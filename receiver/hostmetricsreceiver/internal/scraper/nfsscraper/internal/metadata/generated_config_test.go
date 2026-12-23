@@ -85,9 +85,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						EnabledAttributes:   []NfsServerRepcacheRequestsMetricAttributeKey{NfsServerRepcacheRequestsMetricAttributeKeyNfsServerRepcacheStatus},
 					},
 					NfsServerRPCCount: NfsServerRPCCountMetricConfig{
-						Enabled:             true,
-						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []NfsServerRPCCountMetricAttributeKey{NfsServerRPCCountMetricAttributeKeyErrorType},
+						Enabled: true,
 					},
 					NfsServerThreadCount: NfsServerThreadCountMetricConfig{
 						Enabled: true,
@@ -158,9 +156,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						EnabledAttributes:   []NfsServerRepcacheRequestsMetricAttributeKey{NfsServerRepcacheRequestsMetricAttributeKeyNfsServerRepcacheStatus},
 					},
 					NfsServerRPCCount: NfsServerRPCCountMetricConfig{
-						Enabled:             false,
-						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []NfsServerRPCCountMetricAttributeKey{NfsServerRPCCountMetricAttributeKeyErrorType},
+						Enabled: false,
 					},
 					NfsServerThreadCount: NfsServerThreadCountMetricConfig{
 						Enabled: false,
@@ -269,18 +265,6 @@ func TestNfsServerRepcacheRequestsMetricsConfig_Validate(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "metric nfs.server.repcache.requests doesn't have an attribute invalid, valid attributes: [nfs.server.repcache.status]")
 
 	cfg = DefaultMetricsConfig().NfsServerRepcacheRequests
-	cfg.AggregationStrategy = "invalid"
-	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
-}
-
-func TestNfsServerRPCCountMetricsConfig_Validate(t *testing.T) {
-	cfg := DefaultMetricsConfig().NfsServerRPCCount
-	require.NoError(t, cfg.Validate())
-
-	cfg.EnabledAttributes = []NfsServerRPCCountMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric nfs.server.rpc.count doesn't have an attribute invalid, valid attributes: [error.type]")
-
-	cfg = DefaultMetricsConfig().NfsServerRPCCount
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }

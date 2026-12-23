@@ -39,7 +39,6 @@ all_set:
       attributes: ["nfs.server.repcache.status"]
     nfs.server.rpc.count:
       enabled: true
-      attributes: ["error.type"]
     nfs.server.thread.count:
       enabled: true
 reaggregate_set:
@@ -82,7 +81,6 @@ reaggregate_set:
       attributes: []
     nfs.server.rpc.count:
       enabled: true
-      attributes: []
     nfs.server.thread.count:
       enabled: true
 none_set:
@@ -125,6 +123,5 @@ none_set:
       attributes: ["nfs.server.repcache.status"]
     nfs.server.rpc.count:
       enabled: false
-      attributes: ["error.type"]
     nfs.server.thread.count:
       enabled: false
