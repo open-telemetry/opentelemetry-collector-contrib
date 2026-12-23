@@ -235,7 +235,7 @@ func setupPerformanceCounterTestScraper(
 	enableMetric(cfg)
 	assert.NoError(t, cfg.Validate())
 
-	scrapers, _ := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.Len(t, scrapers, 1)
 
 	return scrapers[0]
@@ -264,7 +264,7 @@ func TestEmptyScrape(t *testing.T) {
 	// Disable all metrics manually that are enabled by default
 	configureAllScraperMetricsAndEvents(cfg, false)
 
-	scrapers, _ := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.Empty(t, scrapers)
 }
 
@@ -305,7 +305,7 @@ func TestSuccessfulScrape(t *testing.T) {
 
 			configureAllScraperMetricsAndEvents(cfg, true)
 
-			scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+			scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 			assert.NotEmpty(t, scrapers)
 			// The receiver owns the shared pool; close it once the test is done.
 			t.Cleanup(func() { assert.NoError(t, provider.close()) })
@@ -433,7 +433,7 @@ func TestDatabasesObjectSeriesIdentity(t *testing.T) {
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionRate.Enabled = true
 	require.NoError(t, cfg.Validate())
 
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	t.Cleanup(func() { assert.NoError(t, provider.close()) })
 	var perf *sqlServerScraperHelper
 	for _, s := range scrapers {
@@ -1087,7 +1087,7 @@ func TestScrapeInvalidQuery(t *testing.T) {
 	assert.NoError(t, cfg.Validate())
 
 	configureAllScraperMetricsAndEvents(cfg, true)
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 	// The receiver owns the shared pool; close it once the test is done.
 	t.Cleanup(func() { assert.NoError(t, provider.close()) })
@@ -1120,7 +1120,7 @@ func TestScrapeCacheAndDiff(t *testing.T) {
 	configureAllScraperMetricsAndEvents(cfg, false)
 
 	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 
 	scraper := scrapers[0]
@@ -1395,7 +1395,7 @@ func TestQueryTextAndPlanQueryMetricsShouldBeCachedSinceFirstCollection(t *testi
 	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
 	cfg.TopQueryCollection.CollectionInterval = cfg.ControllerConfig.CollectionInterval
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 
 	scraper := scrapers[0]
@@ -1474,7 +1474,7 @@ func TestQueryTextAndPlanQuery(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
 	cfg.TopQueryCollection.CollectionInterval = cfg.ControllerConfig.CollectionInterval
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 
 	scraper := scrapers[0]
@@ -1538,7 +1538,7 @@ func TestQueryTextAndPlanQueryDbServerQueryPlanEvent(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled = true
 	cfg.TopQueryCollection.CollectionInterval = cfg.ControllerConfig.CollectionInterval
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 
 	scraper := scrapers[0]
@@ -1637,7 +1637,7 @@ func TestQueryTextAndPlanQueryDbServerQueryPlanEventDisabled(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled = false
 	cfg.TopQueryCollection.CollectionInterval = cfg.ControllerConfig.CollectionInterval
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 
 	scraper := scrapers[0]
@@ -1704,7 +1704,7 @@ func TestQueryTextAndPlanQueryDbServerQueryPlanEventNoRows(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled = true
 	cfg.TopQueryCollection.CollectionInterval = cfg.ControllerConfig.CollectionInterval
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 
 	scraper := scrapers[0]
@@ -1727,7 +1727,7 @@ func TestInvalidQueryTextAndPlanQuery(t *testing.T) {
 	configureAllScraperMetricsAndEvents(cfg, false)
 	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 
 	scraper := scrapers[0]
@@ -1813,7 +1813,7 @@ func TestRecordDatabaseSampleQuery(t *testing.T) {
 			configureAllScraperMetricsAndEvents(cfg, false)
 			cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
 
-			scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+			scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 			assert.NotNil(t, scrapers)
 
 			scraper := scrapers[0]
@@ -1890,7 +1890,7 @@ func setupQuerySampleScraper(t *testing.T, logger *zap.Logger) *sqlServerScraper
 		settings.Logger = logger
 	}
 
-	scrapers, _ := setupSQLServerLogsScrapers(settings, cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, settings, cfg)
 	assert.Len(t, scrapers, 1)
 	return scrapers[0]
 }
@@ -2099,7 +2099,7 @@ func TestMultiStatementProcNoDuplicateRows(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
 	cfg.TopQueryCollection.CollectionInterval = cfg.ControllerConfig.CollectionInterval
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, scrapers)
 
 	scraper := scrapers[0]
@@ -2395,7 +2395,7 @@ func TestRecordDatabaseSampleQueryUsesResourceBuilderForLogs(t *testing.T) {
 	configureAllScraperMetricsAndEvents(cfg, false)
 	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.Len(t, scrapers, 1)
 
 	scraper := scrapers[0]
@@ -2437,7 +2437,7 @@ func TestRecordDatabaseQueryTextAndPlanUsesResourceBuilderForLogs(t *testing.T) 
 	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
 	cfg.TopQueryCollection.CollectionInterval = cfg.ControllerConfig.CollectionInterval
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.Len(t, scrapers, 1)
 
 	scraper := scrapers[0]
@@ -2509,7 +2509,7 @@ func TestRecordWorkerThreadMetrics(t *testing.T) {
 	cfg.MetricsBuilderConfig.Metrics.SqlserverWorkerThreadCount.Enabled = true
 	cfg.MetricsBuilderConfig.Metrics.SqlserverWorkerRequestCount.Enabled = true
 
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotEmpty(t, scrapers)
 
 	var workerScraper *sqlServerScraperHelper
@@ -2624,7 +2624,7 @@ func TestRecordDatabaseStatusMetricsUsesResourceBuilderForMetrics(t *testing.T) 
 	configureAllScraperMetricsAndEvents(cfg, false)
 	cfg.MetricsBuilderConfig.Metrics.SqlserverCPUCount.Enabled = true
 
-	scrapers, _ := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.Len(t, scrapers, 1)
 
 	scraper := scrapers[0]
@@ -2673,7 +2673,7 @@ func TestRecordCPUMemoryMetrics(t *testing.T) {
 	cfg.MetricsBuilderConfig.Metrics.SqlserverHostMemoryLimit.Enabled = true
 	cfg.MetricsBuilderConfig.Metrics.SqlserverHostMemoryUsage.Enabled = true
 
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotEmpty(t, scrapers)
 	defer func() { assert.NoError(t, provider.close()) }()
 
@@ -2761,7 +2761,7 @@ func TestRecordDiskIOMetrics(t *testing.T) {
 	cfg.MetricsBuilderConfig.Metrics.SqlserverDiskOperations.Enabled = true
 	cfg.MetricsBuilderConfig.Metrics.SqlserverDiskIo.Enabled = true
 
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotEmpty(t, scrapers)
 	defer func() { assert.NoError(t, provider.close()) }()
 
@@ -2814,7 +2814,7 @@ func TestRecordTempDBMetrics(t *testing.T) {
 	assert.NoError(t, cfg.Validate())
 	cfg.MetricsBuilderConfig.Metrics.SqlserverDatabaseTempdbSpace.Enabled = true
 
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotEmpty(t, scrapers)
 	defer func() { assert.NoError(t, provider.close()) }()
 
@@ -2864,7 +2864,7 @@ func TestRecordTempDBContentionMetrics(t *testing.T) {
 	assert.NoError(t, cfg.Validate())
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTempdbAllocationWaitersCount.Enabled = true
 
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotEmpty(t, scrapers)
 	defer func() { assert.NoError(t, provider.close()) }()
 
@@ -2914,7 +2914,7 @@ func TestRecordTempDBFileMetrics(t *testing.T) {
 	assert.NoError(t, cfg.Validate())
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTempdbFileSize.Enabled = true
 
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotEmpty(t, scrapers)
 	defer func() { assert.NoError(t, provider.close()) }()
 
@@ -2983,7 +2983,7 @@ func TestRecordLongestRunningTransactionMetrics(t *testing.T) {
 			require.NoError(t, cfg.Validate())
 			cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLongestRunningTime.Enabled = true
 
-			scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+			scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 			require.NotEmpty(t, scrapers)
 			defer func() { assert.NoError(t, provider.close()) }()
 
@@ -3029,7 +3029,7 @@ func TestRecordDatabaseSizeMetrics(t *testing.T) {
 	assert.NoError(t, cfg.Validate())
 	cfg.MetricsBuilderConfig.Metrics.SqlserverDatabaseFileSize.Enabled = true
 
-	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotEmpty(t, scrapers)
 	defer func() { assert.NoError(t, provider.close()) }()
 
@@ -3127,7 +3127,7 @@ func newTopProcedureScraper(t *testing.T) *sqlServerScraperHelper {
 	cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
 	require.NoError(t, cfg.Validate())
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	require.NotEmpty(t, scrapers)
 
 	scraper := scrapers[0]
@@ -3382,7 +3382,7 @@ func newProcedureDefinitionScraper(t *testing.T) *sqlServerScraperHelper {
 	cfg.LogsBuilderConfig.Events.DbServerProcedureDefinition.Enabled = true
 	require.NoError(t, cfg.Validate())
 
-	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 	require.NotEmpty(t, scrapers)
 
 	scraper := scrapers[0]

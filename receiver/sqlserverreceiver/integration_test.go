@@ -109,7 +109,7 @@ func TestIndexPhysicalStatsScraper(t *testing.T) {
 		},
 	}
 
-	scrapers, provider := setupSQLServerScrapers(settings, cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, settings, cfg)
 	require.NotEmpty(t, scrapers)
 	require.NotNil(t, provider)
 
@@ -334,7 +334,7 @@ func TestEventsScraper(t *testing.T) {
 					Logger: zap.Must(zap.NewProduction()),
 				},
 			}
-			scrapers, provider := setupSQLServerLogsScrapers(settings, cfg)
+			scrapers, provider := mustSetupSQLServerLogsScrapers(t, settings, cfg)
 			assert.Len(t, scrapers, 1)
 			scraper := scrapers[0]
 			assert.NoError(t, scraper.Start(t.Context(), componenttest.NewNopHost()))
@@ -379,7 +379,7 @@ func TestSharedConnectionPool(t *testing.T) {
 		},
 	}
 
-	scrapers, provider := setupSQLServerScrapers(settings, cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, settings, cfg)
 	require.Greater(t, len(scrapers), 1, "expected more than one metric scraper to prove pool sharing")
 	require.NotNil(t, provider)
 
@@ -559,8 +559,8 @@ func TestDatabaseFilter(t *testing.T) {
 				signal.configure(cfg)
 				filter.configure(cfg)
 
-				scrapers, provider := setupSQLServerScrapers(settings, cfg)
-				logsScrapers, logsProvider := setupSQLServerLogsScrapers(settings, cfg)
+				scrapers, provider := mustSetupSQLServerScrapers(t, settings, cfg)
+				logsScrapers, logsProvider := mustSetupSQLServerLogsScrapers(t, settings, cfg)
 				scrapers = append(scrapers, logsScrapers...)
 				defer func() {
 					for _, p := range []*dbProvider{provider, logsProvider} {
