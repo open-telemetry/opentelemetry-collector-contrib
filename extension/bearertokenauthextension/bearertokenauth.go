@@ -4,8 +4,6 @@
 package bearertokenauthextension // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/bearertokenauthextension"
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"errors"
@@ -172,11 +170,10 @@ func (b *bearerTokenAuth) updateAuthorizationValues() {
 
 	tokenData := b.tokenResolver.Value()
 	var validTokens []string
-	scanner := bufio.NewScanner(bytes.NewReader([]byte(tokenData)))
-	for scanner.Scan() {
+	for line := range strings.Lines(tokenData) {
 		// A UTF-8 byte order mark at the start of a line is ignored, as some
 		// editors and tools write one at the start of a file.
-		line := strings.TrimPrefix(scanner.Text(), "\ufeff")
+		line = strings.TrimPrefix(line, "\ufeff")
 
 		// Split by whitespace (spaces, tabs, etc.)
 		// strings.Fields handles leading/trailing whitespace and multiple spaces automatically.
