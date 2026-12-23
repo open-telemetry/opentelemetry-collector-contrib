@@ -253,9 +253,6 @@ linters:
         path: ^extension/encoding/awslogsencodingextension/
       - linters:
           - errcheck
-        path: ^extension/encoding/azureencodingextension/
-      - linters:
-          - errcheck
         path: ^extension/encoding/googlecloudlogentryencodingextension/
       - linters:
           - errcheck

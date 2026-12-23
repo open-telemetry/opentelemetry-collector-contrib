@@ -176,7 +176,7 @@ func (r *azureAdministrativeLog) PutProperties(attrs pcommon.Map, _ pcommon.Valu
 		var statusMsg map[string]any
 		if err := gojson.Unmarshal([]byte(r.Properties.StatusMessage), &statusMsg); err == nil {
 			m := attrs.PutEmptyMap(attributeAzureAdministrativeStatusMessage)
-			_ = m.FromRaw(statusMsg)
+			_ = m.FromRaw(statusMsg) //nolint:errcheck // JSON only decodes to types FromRaw supports
 		} else {
 			unmarshaler.AttrPutStrIf(attrs, attributeAzureAdministrativeStatusMessageText, r.Properties.StatusMessage)
 		}
