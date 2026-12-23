@@ -395,9 +395,24 @@ type scopeAssertion struct {
 	MetricsMatch collectionMatch
 }
 
+// scopeAssertionYAML is the on-disk shape of scopeAssertion: the operator keys
+// must be distinct YAML fields because yaml.v3 cannot decode a `version/regex`
+// suffix into the scalarMatcher struct directly.
+type scopeAssertionYAML struct {
+	Name          string  `yaml:"name,omitempty"`
+	Version       *string `yaml:"version,omitempty"`
+	VersionExists *bool   `yaml:"version/exists,omitempty"`
+	VersionRegex  *string `yaml:"version/regex,omitempty"`
+}
+
 // UnmarshalYAML decodes a scope, resolving the version operator keys into a
 // scalarMatcher and the `metrics` collection via decodeCollection.
 func (s *scopeAssertion) UnmarshalYAML(value *yaml.Node) error {
+	var raw scopeAssertionYAML
+	if err := value.Decode(&raw); err != nil {
+		return err
+	}
+
 	var keys map[string]yaml.Node
 	if err := value.Decode(&keys); err != nil {
 		return err
@@ -406,20 +421,7 @@ func (s *scopeAssertion) UnmarshalYAML(value *yaml.Node) error {
 		return fmt.Errorf("scope assertion at line %d: %w", value.Line, err)
 	}
 
-	var name string
-	var exact, regex *string
-	var exists *bool
-	for _, field := range []struct {
-		key string
-		out any
-	}{{"name", &name}, {"version", &exact}, {"version/exists", &exists}, {"version/regex", &regex}} {
-		if node, ok := keys[field.key]; ok {
-			if err := node.Decode(field.out); err != nil {
-				return err
-			}
-		}
-	}
-	version, err := buildVersionMatcher(exact, exists, regex)
+	version, err := buildVersionMatcher(raw.Version, raw.VersionExists, raw.VersionRegex)
 	if err != nil {
 		return err
 	}
@@ -428,7 +430,7 @@ func (s *scopeAssertion) UnmarshalYAML(value *yaml.Node) error {
 		return fmt.Errorf("scope assertion: %w", err)
 	}
 
-	s.Name = name
+	s.Name = raw.Name
 	s.Version = version
 	s.Metrics, s.MetricsMatch = metrics, match
 	return nil

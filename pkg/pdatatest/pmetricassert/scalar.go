@@ -169,7 +169,9 @@ func numericOpHolds[T int64 | float64](op scalarOp, actual, expected T) bool {
 		return actual >= expected
 	case opLt:
 		return actual < expected
-	default:
+	case opLte:
 		return actual <= expected
+	default:
+		return false
 	}
 }
