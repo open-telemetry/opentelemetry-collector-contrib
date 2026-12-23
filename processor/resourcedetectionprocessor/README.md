@@ -973,10 +973,9 @@ The list of the populated resource attributes can be found at [kubeadm Detector 
 
 ### Oracle Cloud Infrastructure (OCI) metadata
 
-The OCI detector implements a *fast probe* to the instance metadata service (IMDS) endpoint to quickly verify if the collector is running on OCI. If this probe fails, the detector returns an empty resource and no error. If the probe succeeds, it then fetches instance metadata; if this fetch fails, the detector logs and returns an error so that partial detection is not silently ignored. This behavior makes it possible to differentiate between the case where the collector is not running on OCI, vs it is running on OCI but the IMDS request failed.
-
-Queries the [Oracle Cloud Infrastructure (OCI) metadata service](https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm)
-to retrieve resource attributes related to the OCI instance environment.
+Detection is delegated to [go.opentelemetry.io/contrib/detectors/oraclecloud](https://pkg.go.dev/go.opentelemetry.io/contrib/detectors/oraclecloud),
+which queries the [Oracle Cloud Infrastructure (OCI) metadata service](https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm)
+to retrieve resource attributes related to the OCI instance environment. IMDS requests bypass configured HTTP proxies.
 
 The list of the populated resource attributes can be found at [OracleCloud Detector Resource Attributes](./internal/oraclecloud/documentation.md).
 
@@ -990,6 +989,8 @@ processors:
     override: false
 ```
 
+> **Note**: When [`fail_on_missing_metadata`](#using-the-fail_on_missing_metadata-parameter) is `true`, this detector returns an error if the IMDS metadata service is unavailable or the Collector is not running on OCI. Partial responses containing some instance metadata are retained without error. When `false` (default), failures are logged at debug level and an empty resource is returned.
+
 **Populated resource attributes:**
 - `cloud.provider`
 - `cloud.platform`
@@ -1000,6 +1001,7 @@ processors:
 - `host.name`
 - `host.type`
 - `k8s.cluster.name`
+- `oracle_cloud.realm`
 
 See [internal/oraclecloud/documentation.md](./internal/oraclecloud/documentation.md) for detailed attribute definitions.
 

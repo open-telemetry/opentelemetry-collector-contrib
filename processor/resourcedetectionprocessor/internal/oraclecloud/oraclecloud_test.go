@@ -7,267 +7,299 @@ package oraclecloud
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/processor/processortest"
+	"go.opentelemetry.io/otel/attribute"
+	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/metadataproviders/oraclecloud"
-	rdpmetadata "github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/oraclecloud/internal/metadata"
 )
 
-var _ oraclecloud.Provider = (*mockMetadata)(nil)
+const testSchemaURL = "https://opentelemetry.io/schemas/1.45.0"
 
-type mockMetadata struct {
-	out *oraclecloud.ComputeMetadata
-	err error
+// fakeDetector stands in for the upstream SDK detector, whose metadata endpoint is
+// not injectable.
+type fakeDetector struct {
+	attrs []attribute.KeyValue
+	err   error
 }
 
-func (m *mockMetadata) Metadata(_ context.Context) (*oraclecloud.ComputeMetadata, error) {
-	return m.out, m.err
+func (f fakeDetector) Detect(context.Context) (*sdkresource.Resource, error) {
+	return sdkresource.NewWithAttributes(testSchemaURL, f.attrs...), f.err
 }
 
-// Patches the IsRunningOnOracleCloudFunc to control probe results for the duration of a test.
-// probeValue simulates whether the code "sees" Oracle Cloud (true = on platform, false = off platform).
-// Automatically restores the original probe after the test.
-func withOracleCloudProbe(t *testing.T, probeValue bool, testFunc func()) {
-	origProbe := oraclecloud.IsRunningOnOracleCloudFunc
-	oraclecloud.IsRunningOnOracleCloudFunc = func(context.Context) bool { return probeValue }
-	t.Cleanup(func() { oraclecloud.IsRunningOnOracleCloudFunc = origProbe })
-	testFunc()
+func withFakeDetector(t *testing.T, f fakeDetector) {
+	t.Helper()
+
+	orig := newResourceDetector
+	newResourceDetector = func() sdkresource.Detector { return f }
+	t.Cleanup(func() { newResourceDetector = orig })
 }
 
-// Validates successful detection and attribute population when simulating Oracle Cloud
-// environment and valid metadata are present. Checks that all expected attributes and schemaURL are set.
-func TestDetect(t *testing.T) {
-	withOracleCloudProbe(t, true, func() {
-		md := &mockMetadata{
-			out: &oraclecloud.ComputeMetadata{
-				HostID:             "ocid1.instance.oc1..aaaaaaa",
-				HostDisplayName:    "my-instance",
-				HostType:           "VM.Standard.E4.Flex",
-				RegionID:           "us-ashburn-1",
-				AvailabilityDomain: "AD-1",
-				Metadata: oraclecloud.InstanceMetadata{
-					OKEClusterDisplayName: "my-oke-cluster",
-					Realm:                 "oc1",
-				},
-			},
+func fullAttributes() []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String("cloud.provider", "oracle_cloud"),
+		attribute.String("cloud.platform", "oracle_cloud_oke"),
+		attribute.String("cloud.region", "us-ashburn-1"),
+		attribute.String("cloud.availability_zone", "AD-1"),
+		attribute.String("host.id", "ocid1.instance.oc1..aaaaaaa"),
+		attribute.String("host.name", "my-instance"),
+		attribute.String("host.type", "VM.Standard.E4.Flex"),
+		attribute.String("k8s.cluster.name", "my-oke-cluster"),
+		attribute.String("oracle_cloud.realm", "oc1"),
+	}
+}
+
+func fullWant() map[string]any {
+	return map[string]any{
+		"cloud.provider":          "oracle_cloud",
+		"cloud.platform":          "oracle_cloud_oke",
+		"cloud.region":            "us-ashburn-1",
+		"cloud.availability_zone": "AD-1",
+		"host.id":                 "ocid1.instance.oc1..aaaaaaa",
+		"host.name":               "my-instance",
+		"host.type":               "VM.Standard.E4.Flex",
+		"k8s.cluster.name":        "my-oke-cluster",
+		"oracle_cloud.realm":      "oc1",
+	}
+}
+
+func computeAttributes() []attribute.KeyValue {
+	full := fullAttributes()
+	attrs := make([]attribute.KeyValue, 0, len(full)-1)
+	for _, kv := range full {
+		switch kv.Key {
+		case attribute.Key("cloud.platform"):
+			attrs = append(attrs, attribute.String("cloud.platform", "oracle_cloud_compute"))
+		case attribute.Key("k8s.cluster.name"):
+			continue
+		default:
+			attrs = append(attrs, kv)
 		}
-		cfg := CreateDefaultConfig()
+	}
+	return attrs
+}
 
-		det, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, false)
-		require.NoError(t, err)
-		det.(*Detector).provider = md
+func computeWant() map[string]any {
+	want := fullWant()
+	want["cloud.platform"] = "oracle_cloud_compute"
+	delete(want, "k8s.cluster.name")
+	return want
+}
 
-		res, schemaURL, err := det.Detect(t.Context())
-		require.NoError(t, err)
-		assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
+func TestNewDetector(t *testing.T) {
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
+	require.NoError(t, err)
+	assert.NotNil(t, d)
+}
 
-		// Per Otel semantic conventions, these are the attribute keys for K8s clusters:
-		// https://opentelemetry.io/docs/specs/semconv/resource/k8s/#cluster
-		// We hardcode them here because no Go constant exists in semconv as of this writing.
-		expected := map[string]any{
-			"cloud.provider":          "oracle_cloud",
-			"cloud.platform":          "oracle_cloud_oke",
-			"cloud.region":            "us-ashburn-1",
-			"cloud.availability_zone": "AD-1",
-			"host.id":                 "ocid1.instance.oc1..aaaaaaa",
-			"host.name":               "my-instance",
-			"host.type":               "VM.Standard.E4.Flex",
-			"k8s.cluster.name":        "my-oke-cluster",
-			"oracle_cloud.realm":      "oc1",
-			// cloud.resource_id omitted as it is disabled by default
+func TestDetect_OK(t *testing.T) {
+	tests := []struct {
+		name  string
+		attrs []attribute.KeyValue
+		want  map[string]any
+	}{
+		{
+			name:  "OKE",
+			attrs: fullAttributes(),
+			want:  fullWant(),
+		},
+		{
+			name:  "Compute",
+			attrs: computeAttributes(),
+			want:  computeWant(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withFakeDetector(t, fakeDetector{attrs: tt.attrs})
+
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
+			require.NoError(t, err)
+
+			res, schemaURL, err := d.Detect(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, testSchemaURL, schemaURL)
+			assert.Equal(t, tt.want, res.Attributes().AsRaw())
+		})
+	}
+}
+
+func TestDetect_DisabledAttributeRemoved(t *testing.T) {
+	withFakeDetector(t, fakeDetector{attrs: fullAttributes()})
+
+	cfg := CreateDefaultConfig()
+	cfg.ResourceAttributes.K8sClusterName.Enabled = false
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+	require.NoError(t, err)
+
+	res, schemaURL, err := d.Detect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, testSchemaURL, schemaURL)
+
+	want := fullWant()
+	delete(want, "k8s.cluster.name")
+	assert.Equal(t, want, res.Attributes().AsRaw())
+}
+
+func TestDetect_CloudResourceID(t *testing.T) {
+	attrsWithoutHostID := make([]attribute.KeyValue, 0, len(fullAttributes())-1)
+	for _, kv := range fullAttributes() {
+		if kv.Key != attribute.Key("host.id") {
+			attrsWithoutHostID = append(attrsWithoutHostID, kv)
 		}
-		assert.Equal(t, expected, res.Attributes().AsRaw())
+	}
+
+	wantResourceIDOnly := fullWant()
+	delete(wantResourceIDOnly, "host.id")
+	wantResourceIDOnly["cloud.resource_id"] = "ocid1.instance.oc1..aaaaaaa"
+
+	wantBoth := fullWant()
+	wantBoth["cloud.resource_id"] = "ocid1.instance.oc1..aaaaaaa"
+
+	wantWithoutHostID := fullWant()
+	delete(wantWithoutHostID, "host.id")
+
+	tests := []struct {
+		name          string
+		hostIDEnabled bool
+		attrs         []attribute.KeyValue
+		want          map[string]any
+	}{
+		{
+			name:  "resource_id enabled and host.id disabled",
+			attrs: fullAttributes(),
+			want:  wantResourceIDOnly,
+		},
+		{
+			name:          "resource_id and host.id both enabled",
+			hostIDEnabled: true,
+			attrs:         fullAttributes(),
+			want:          wantBoth,
+		},
+		{
+			name:          "resource_id enabled without host.id",
+			hostIDEnabled: true,
+			attrs:         attrsWithoutHostID,
+			want:          wantWithoutHostID,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withFakeDetector(t, fakeDetector{attrs: tt.attrs})
+
+			cfg := CreateDefaultConfig()
+			cfg.ResourceAttributes.CloudResourceID.Enabled = true
+			cfg.ResourceAttributes.HostID.Enabled = tt.hostIDEnabled
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+			require.NoError(t, err)
+
+			res, _, err := d.Detect(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, res.Attributes().AsRaw())
+		})
+	}
+}
+
+func TestDetect_EmptyResult(t *testing.T) {
+	tests := []struct {
+		name                  string
+		failOnMissingMetadata bool
+	}{
+		{name: "default"},
+		{name: "fail_on_missing_metadata", failOnMissingMetadata: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withFakeDetector(t, fakeDetector{})
+
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), tt.failOnMissingMetadata)
+			require.NoError(t, err)
+
+			res, schemaURL, err := d.Detect(t.Context())
+			if tt.failOnMissingMetadata {
+				require.EqualError(t, err, "oraclecloud metadata unavailable")
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, 0, res.Attributes().Len())
+			assert.Empty(t, schemaURL)
+		})
+	}
+}
+
+func TestDetect_AllAttributesDisabledFailOnMissingMetadata(t *testing.T) {
+	withFakeDetector(t, fakeDetector{attrs: fullAttributes()})
+
+	cfg := CreateDefaultConfig()
+	cfg.ResourceAttributes = metadata.ResourceAttributesConfig{}
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, true)
+	require.NoError(t, err)
+
+	res, _, err := d.Detect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 0, res.Attributes().Len())
+}
+
+func TestDetect_Error(t *testing.T) {
+	errBoom := errors.New("received unexpected status code 500")
+
+	tests := []struct {
+		name                  string
+		failOnMissingMetadata bool
+	}{
+		{name: "default"},
+		{name: "fail_on_missing_metadata", failOnMissingMetadata: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withFakeDetector(t, fakeDetector{err: errBoom})
+
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), tt.failOnMissingMetadata)
+			require.NoError(t, err)
+
+			res, schemaURL, err := d.Detect(t.Context())
+			if tt.failOnMissingMetadata {
+				require.ErrorIs(t, err, errBoom)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, 0, res.Attributes().Len())
+			assert.Empty(t, schemaURL)
+		})
+	}
+}
+
+func TestDetect_PartialResult(t *testing.T) {
+	withFakeDetector(t, fakeDetector{
+		attrs: []attribute.KeyValue{
+			attribute.String("cloud.provider", "oracle_cloud"),
+			attribute.String("cloud.platform", "oracle_cloud_compute"),
+			attribute.String("host.name", "my-instance"),
+		},
+		err: fmt.Errorf("%w: [host ID: not present in metadata]", sdkresource.ErrPartialResource),
 	})
-}
 
-// Verifies that if the fast probe does not detect Oracle Cloud (simulated using mock probe),
-// the detector returns an empty resource and no error.
-func TestDetect_ProbeFails_ReturnsEmptyResourceNoError(t *testing.T) {
-	withOracleCloudProbe(t, false, func() {
-		cfg := CreateDefaultConfig()
-		det, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, false)
-		require.NoError(t, err)
+	cfg := CreateDefaultConfig()
+	cfg.ResourceAttributes.CloudResourceID.Enabled = true
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, true)
+	require.NoError(t, err)
 
-		res, schemaURL, err := det.Detect(t.Context())
-		require.NoError(t, err)
-		assert.Empty(t, res.Attributes().AsRaw())
-		assert.Empty(t, schemaURL)
-	})
-}
-
-// Verifies that if the probe is positive, metadata fetch fails, and fail_on_missing_metadata=true,
-// the detector returns an error and no resource attributes.
-func TestDetect_ProbeSucceeds_MetadataFails_ReturnsError(t *testing.T) {
-	withOracleCloudProbe(t, true, func() {
-		md := &mockMetadata{
-			out: nil,
-			err: assert.AnError,
-		}
-		cfg := CreateDefaultConfig()
-		det, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, true)
-		require.NoError(t, err)
-		det.(*Detector).provider = md
-
-		res, schemaURL, err := det.Detect(t.Context())
-		require.Error(t, err)
-		assert.Empty(t, res.Attributes().AsRaw())
-		assert.Empty(t, schemaURL)
-	})
-}
-
-// Verifies that if the probe is positive, metadata fetch fails, and fail_on_missing_metadata=false (default),
-// the detector returns an empty resource and no error.
-func TestDetect_ProbeSucceeds_MetadataFails_FlagFalse_ReturnsEmpty(t *testing.T) {
-	withOracleCloudProbe(t, true, func() {
-		md := &mockMetadata{
-			out: nil,
-			err: assert.AnError,
-		}
-		cfg := CreateDefaultConfig()
-		det, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, false)
-		require.NoError(t, err)
-		det.(*Detector).provider = md
-
-		res, schemaURL, err := det.Detect(t.Context())
-		require.NoError(t, err)
-		assert.Empty(t, res.Attributes().AsRaw())
-		assert.Empty(t, schemaURL)
-	})
-}
-
-// Ensures disabling certain resource attributes results in them being omitted from the resource, when on Oracle Cloud.
-func TestDetectDisabledResourceAttributes(t *testing.T) {
-	withOracleCloudProbe(t, true, func() {
-		md := &mockMetadata{
-			out: &oraclecloud.ComputeMetadata{
-				HostID:             "ocid1.instance.oc1..aaaaaaa",
-				HostDisplayName:    "my-instance",
-				HostType:           "VM.Standard.E4.Flex",
-				RegionID:           "us-ashburn-1",
-				AvailabilityDomain: "AD-1",
-				Metadata: oraclecloud.InstanceMetadata{
-					OKEClusterDisplayName: "my-oke-cluster",
-					Realm:                 "oc1",
-				},
-			},
-		}
-		cfg := CreateDefaultConfig()
-		cfg.ResourceAttributes.K8sClusterName.Enabled = false
-
-		det, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, false)
-		require.NoError(t, err)
-		det.(*Detector).provider = md
-
-		res, schemaURL, err := det.Detect(t.Context())
-		require.NoError(t, err)
-		assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
-
-		expected := map[string]any{
-			"cloud.provider":          "oracle_cloud",
-			"cloud.platform":          "oracle_cloud_oke",
-			"cloud.region":            "us-ashburn-1",
-			"cloud.availability_zone": "AD-1",
-			"host.id":                 "ocid1.instance.oc1..aaaaaaa",
-			"host.name":               "my-instance",
-			"host.type":               "VM.Standard.E4.Flex",
-			"oracle_cloud.realm":      "oc1",
-			// K8S attributes omitted as they are disabled
-			// cloud.resource_id omitted as it is disabled by default
-		}
-		assert.Equal(t, expected, res.Attributes().AsRaw())
-	})
-}
-
-// Demonstrates that host.id and cloud.resource_id can be toggled independently:
-// users can opt into cloud.resource_id while opting out of host.id to get only the
-// semconv-native representation of the instance identifier.
-func TestDetectCloudResourceIDEnabledHostIDDisabled(t *testing.T) {
-	withOracleCloudProbe(t, true, func() {
-		md := &mockMetadata{
-			out: &oraclecloud.ComputeMetadata{
-				HostID:             "ocid1.instance.oc1..aaaaaaa",
-				HostDisplayName:    "my-instance",
-				HostType:           "VM.Standard.E4.Flex",
-				RegionID:           "us-ashburn-1",
-				AvailabilityDomain: "AD-1",
-				Metadata: oraclecloud.InstanceMetadata{
-					OKEClusterDisplayName: "my-oke-cluster",
-					Realm:                 "oc1",
-				},
-			},
-		}
-		cfg := CreateDefaultConfig()
-		cfg.ResourceAttributes.CloudResourceID.Enabled = true
-		cfg.ResourceAttributes.HostID.Enabled = false
-
-		det, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, false)
-		require.NoError(t, err)
-		det.(*Detector).provider = md
-
-		res, schemaURL, err := det.Detect(t.Context())
-		require.NoError(t, err)
-		assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
-
-		expected := map[string]any{
-			"cloud.provider":          "oracle_cloud",
-			"cloud.platform":          "oracle_cloud_oke",
-			"cloud.region":            "us-ashburn-1",
-			"cloud.resource_id":       "ocid1.instance.oc1..aaaaaaa",
-			"cloud.availability_zone": "AD-1",
-			"host.name":               "my-instance",
-			"host.type":               "VM.Standard.E4.Flex",
-			"k8s.cluster.name":        "my-oke-cluster",
-			"oracle_cloud.realm":      "oc1",
-			// host.id omitted as it is disabled
-		}
-		assert.Equal(t, expected, res.Attributes().AsRaw())
-	})
-}
-
-// Verifies that host.id and cloud.resource_id can both be enabled at once, each carrying
-// the same OCID value under its own attribute key.
-func TestDetectCloudResourceIDAndHostIDBothEnabled(t *testing.T) {
-	withOracleCloudProbe(t, true, func() {
-		md := &mockMetadata{
-			out: &oraclecloud.ComputeMetadata{
-				HostID:             "ocid1.instance.oc1..aaaaaaa",
-				HostDisplayName:    "my-instance",
-				HostType:           "VM.Standard.E4.Flex",
-				RegionID:           "us-ashburn-1",
-				AvailabilityDomain: "AD-1",
-				Metadata: oraclecloud.InstanceMetadata{
-					OKEClusterDisplayName: "my-oke-cluster",
-					Realm:                 "oc1",
-				},
-			},
-		}
-		cfg := CreateDefaultConfig()
-		cfg.ResourceAttributes.CloudResourceID.Enabled = true
-
-		det, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, false)
-		require.NoError(t, err)
-		det.(*Detector).provider = md
-
-		res, schemaURL, err := det.Detect(t.Context())
-		require.NoError(t, err)
-		assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
-
-		expected := map[string]any{
-			"cloud.provider":          "oracle_cloud",
-			"cloud.platform":          "oracle_cloud_oke",
-			"cloud.region":            "us-ashburn-1",
-			"cloud.resource_id":       "ocid1.instance.oc1..aaaaaaa",
-			"cloud.availability_zone": "AD-1",
-			"host.id":                 "ocid1.instance.oc1..aaaaaaa",
-			"host.name":               "my-instance",
-			"host.type":               "VM.Standard.E4.Flex",
-			"k8s.cluster.name":        "my-oke-cluster",
-			"oracle_cloud.realm":      "oc1",
-		}
-		assert.Equal(t, expected, res.Attributes().AsRaw())
-	})
+	res, schemaURL, err := d.Detect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, testSchemaURL, schemaURL)
+	assert.Equal(t, map[string]any{
+		"cloud.provider": "oracle_cloud",
+		"cloud.platform": "oracle_cloud_compute",
+		"host.name":      "my-instance",
+	}, res.Attributes().AsRaw())
 }
