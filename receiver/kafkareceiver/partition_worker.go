@@ -64,6 +64,12 @@ type pc struct {
 	// currentOffsetReportable flag to track when an active partition has a reportable current offset
 	currentOffsetReportable atomic.Bool
 
+	// startCtx is a child of ctx that a graceful revoke also cancels, see
+	// startDrain. The worker starts no new call once it is done, while the
+	// calls it started keep ctx, so they can finish during the drain.
+	startCtx     context.Context
+	stopStarting context.CancelFunc
+
 	// mu prevents cancellation from racing a new wg.Add.
 	mu sync.RWMutex
 	// wg tracks the number of in-flight message processing goroutines for this
@@ -82,6 +88,17 @@ func (p *pc) add() bool {
 	}
 	p.wg.Add(1)
 	return true
+}
+
+// setContext derives the partition contexts from parent.
+func (p *pc) setContext(parent context.Context) {
+	p.ctx, p.cancel = context.WithCancelCause(parent)
+	p.startCtx, p.stopStarting = context.WithCancel(p.ctx)
+}
+
+// startDrain stops the worker from starting new calls.
+func (p *pc) startDrain() {
+	p.stopStarting()
 }
 
 // cancelContext cancels the partition consumer context while holding the write
@@ -136,14 +153,14 @@ func (c *franzConsumer) runPartitionWorker(pc *pc, tp topicPartition) {
 	for {
 		pc.mailbox.waitForData()
 		select {
-		case <-pc.ctx.Done():
+		case <-pc.startCtx.Done():
 			return
 		case <-pc.mailbox.notify:
 		case <-windowFailed:
 		}
 
 		for {
-			if pc.ctx.Err() != nil {
+			if pc.startCtx.Err() != nil {
 				return
 			}
 			var batch kgo.FetchTopicPartition
@@ -242,9 +259,12 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 			// instead of the whole batch, and that wait has to fit in the re-balance
 			// timeout.
 			//
+			// A drain stops here too: the record in flight has finished, and the
+			// rest of the batch belongs to the next owner.
+			//
 			// break, not return, so processed records still get their After mark and
 			// lag telemetry below.
-			if pc.ctx.Err() != nil {
+			if pc.startCtx.Err() != nil {
 				pc.logger.Debug("stopped processing records, leaving the rest of the batch unmarked",
 					zap.Int64("offset", msg.Offset),
 				)
@@ -274,8 +294,10 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 			// lost. In these cases the error is from context cancellation, not
 			// a real processing failure, and calling SetOffsets could interfere
 			// with the final offset commit.
+			// A draining partition is moving too, so it leaves the record to the
+			// next owner instead of waiting on the poll loop the revoke blocks.
 			select {
-			case <-pc.ctx.Done():
+			case <-pc.startCtx.Done():
 				result.terminal = true
 			case <-c.closing:
 				result.terminal = true
@@ -304,7 +326,7 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 			c.mu.RLock()
 			current := c.assignments[topicPartition{topic: p.Topic, partition: p.Partition}]
 			// A worker can pause only while it owns the assignment and remains active.
-			canPause := current == pc && pc.ctx.Err() == nil
+			canPause := current == pc && pc.startCtx.Err() == nil
 			if canPause {
 				// Pause to prevent later records from passing the failed,
 				// unmarked record.
@@ -402,7 +424,9 @@ func (c *franzConsumer) maxInFlight() int {
 func (c *franzConsumer) processRecordsConcurrent(pc *pc, p kgo.FetchTopicPartition) (fatalRecord *kgo.Record, fatalIsPermanent bool) {
 	w := pc.window
 	for _, msg := range p.Records {
-		if pc.ctx.Err() != nil {
+		// Records not started yet sit above every started one, so stopping
+		// here on a drain leaves no hole below the marks.
+		if pc.startCtx.Err() != nil {
 			break
 		}
 		pc.currentOffset.Store(msg.Offset)
@@ -538,15 +562,16 @@ func (w *inflightWindow) push(rec *kgo.Record, hw int64, size int) *inflightEntr
 }
 
 // acquire waits until a record of size bytes fits under both max_in_flight
-// limits. It returns false when a record has failed or the partition context is
-// done, so a revoked partition does not start another Consume after this wait.
+// limits. It returns false when a record has failed, the partition is draining or
+// its context is done, so a revoked partition does not start another Consume after
+// this wait.
 func (w *inflightWindow) acquire(size int) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	// A waiter is woken by a call finishing, so it sees a cancelled context at
 	// the next release.
 	for {
-		if w.failed || w.pc.ctx.Err() != nil {
+		if w.failed || w.pc.startCtx.Err() != nil {
 			return false
 		}
 		if w.hasRoom(size) {
