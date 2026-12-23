@@ -41,6 +41,10 @@ func (c *Config) Build(set component.TelemetrySettings) (operator.Operator, erro
 		return nil, errors.New("the `max_reads` field must be greater than zero")
 	}
 
+	if c.PublisherCacheSize < 1 {
+		return nil, errors.New("the `publisher_cache_size` field must be greater than zero")
+	}
+
 	if c.StartAt != "end" && c.StartAt != "beginning" {
 		return nil, errors.New("the `start_at` field must be set to `beginning` or `end`")
 	}
@@ -77,6 +81,7 @@ func (c *Config) Build(set component.TelemetrySettings) (operator.Operator, erro
 		eventDataFormat:          c.EventDataFormat,
 		includeLogRecordOriginal: c.IncludeLogRecordOriginal,
 		excludeProviders:         excludeProvidersSet(c.ExcludeProviders),
+		publisherCacheSize:       c.PublisherCacheSize,
 		remote:                   c.Remote,
 		query:                    c.Query,
 		path:                     c.Path,

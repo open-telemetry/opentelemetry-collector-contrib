@@ -13,6 +13,9 @@ import (
 
 const operatorType = "windows_eventlog_input"
 
+// defaultPublisherCacheSize is the default maximum number of cached publishers.
+const defaultPublisherCacheSize = 1024
+
 // EventDataFormat controls the structure of the event_data field in the log body.
 type EventDataFormat string
 
@@ -40,6 +43,7 @@ func NewConfigWithID(operatorID string) *Config {
 		WaitTimeout:         5 * time.Second,
 		IgnoreChannelErrors: false,
 		EventDataFormat:     EventDataFormatMap,
+		PublisherCacheSize:  defaultPublisherCacheSize,
 	}
 }
 
@@ -68,9 +72,12 @@ type Config struct {
 	IncludeLogRecordOriginal bool            `mapstructure:"include_log_record_original,omitempty"`
 	SuppressRenderingInfo    bool            `mapstructure:"suppress_rendering_info,omitempty"`
 	ExcludeProviders         []string        `mapstructure:"exclude_providers,omitempty"`
-	Remote                   RemoteConfig    `mapstructure:"remote,omitempty"`
-	Query                    *string         `mapstructure:"query,omitempty"`
-	Path                     *string         `mapstructure:"path,omitempty"`
+	// PublisherCacheSize is the maximum number of event publishers kept open for rendering.
+	// The least recently used publisher is closed when the limit is reached.
+	PublisherCacheSize int          `mapstructure:"publisher_cache_size,omitempty"`
+	Remote             RemoteConfig `mapstructure:"remote,omitempty"`
+	Query              *string      `mapstructure:"query,omitempty"`
+	Path               *string      `mapstructure:"path,omitempty"`
 }
 
 // RemoteConfig is the configuration for a remote server.
