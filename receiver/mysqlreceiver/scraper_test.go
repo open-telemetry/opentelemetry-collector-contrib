@@ -1667,6 +1667,8 @@ type mockClient struct {
 	replicaStatusFile            string
 	replicaStatusStats           []replicaStatusStats
 	querySamplesFile             string
+	querySamplesErr              error
+	querySamplesSkipped          int
 	topQueriesFile               string
 	topQueriesErr                error
 	topQueriesSkipped            int
@@ -1714,8 +1716,8 @@ type queryPlanSpyClient struct {
 	explainPlan  string
 }
 
-func (c *queryPlanSpyClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) {
-	return c.querySamples, nil
+func (c *queryPlanSpyClient) getQuerySamples(uint64, bool, bool) ([]querySample, int, error) {
+	return c.querySamples, 0, nil
 }
 
 func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
@@ -1813,10 +1815,10 @@ func (c *mockClient) getTableStats() ([]tableStats, error) {
 		text := strings.Split(scanner.Text(), "\t")
 		s.schema = text[0]
 		s.name = text[1]
-		s.rows, _ = parseInt(text[2])
-		s.averageRowLength, _ = parseInt(text[3])
-		s.dataLength, _ = parseInt(text[4])
-		s.indexLength, _ = parseInt(text[5])
+		s.rows, _ = parseUint(text[2])
+		s.averageRowLength, _ = parseUint(text[3])
+		s.dataLength, _ = parseUint(text[4])
+		s.indexLength, _ = parseUint(text[5])
 
 		stats = append(stats, s)
 	}
@@ -1864,10 +1866,10 @@ func (c *mockClient) getTableIoWaitsStats() ([]tableIoWaitsStats, error) {
 
 		s.schema = text[0]
 		s.name = text[1]
-		s.countDelete, _ = parseInt(text[2])
-		s.countFetch, _ = parseInt(text[3])
-		s.countInsert, _ = parseInt(text[4])
-		s.countUpdate, _ = parseInt(text[5])
+		s.countDelete, _ = parseUint(text[2])
+		s.countFetch, _ = parseUint(text[3])
+		s.countInsert, _ = parseUint(text[4])
+		s.countUpdate, _ = parseUint(text[5])
 		s.timeDelete, _ = parseInt(text[6])
 		s.timeFetch, _ = parseInt(text[7])
 		s.timeInsert, _ = parseInt(text[8])
@@ -1895,10 +1897,10 @@ func (c *mockClient) getIndexIoWaitsStats() ([]indexIoWaitsStats, error) {
 		s.schema = text[0]
 		s.name = text[1]
 		s.index = text[2]
-		s.countDelete, _ = parseInt(text[3])
-		s.countFetch, _ = parseInt(text[4])
-		s.countInsert, _ = parseInt(text[5])
-		s.countUpdate, _ = parseInt(text[6])
+		s.countDelete, _ = parseUint(text[3])
+		s.countFetch, _ = parseUint(text[4])
+		s.countInsert, _ = parseUint(text[5])
+		s.countUpdate, _ = parseUint(text[6])
 		s.timeDelete, _ = parseInt(text[7])
 		s.timeFetch, _ = parseInt(text[8])
 		s.timeInsert, _ = parseInt(text[9])
@@ -1927,16 +1929,16 @@ func (c *mockClient) getStatementEventsStats() ([]statementEventStats, error) {
 		s.digest = text[1]
 		s.digestText = text[2]
 		s.sumTimerWait, _ = parseInt(text[3])
-		s.countErrors, _ = parseInt(text[4])
-		s.countWarnings, _ = parseInt(text[5])
-		s.countRowsAffected, _ = parseInt(text[6])
-		s.countRowsSent, _ = parseInt(text[7])
-		s.countRowsExamined, _ = parseInt(text[8])
-		s.countCreatedTmpDiskTables, _ = parseInt(text[9])
-		s.countCreatedTmpTables, _ = parseInt(text[10])
-		s.countSortMergePasses, _ = parseInt(text[11])
-		s.countSortRows, _ = parseInt(text[12])
-		s.countNoIndexUsed, _ = parseInt(text[13])
+		s.countErrors, _ = parseUint(text[4])
+		s.countWarnings, _ = parseUint(text[5])
+		s.countRowsAffected, _ = parseUint(text[6])
+		s.countRowsSent, _ = parseUint(text[7])
+		s.countRowsExamined, _ = parseUint(text[8])
+		s.countCreatedTmpDiskTables, _ = parseUint(text[9])
+		s.countCreatedTmpTables, _ = parseUint(text[10])
+		s.countSortMergePasses, _ = parseUint(text[11])
+		s.countSortRows, _ = parseUint(text[12])
+		s.countNoIndexUsed, _ = parseUint(text[13])
 
 		stats = append(stats, s)
 	}
@@ -1959,16 +1961,16 @@ func (c *mockClient) getTableLockWaitEventStats() ([]tableLockWaitEventStats, er
 
 		s.schema = text[0]
 		s.name = text[1]
-		s.countReadNormal, _ = parseInt(text[2])
-		s.countReadWithSharedLocks, _ = parseInt(text[3])
-		s.countReadHighPriority, _ = parseInt(text[4])
-		s.countReadNoInsert, _ = parseInt(text[5])
-		s.countReadExternal, _ = parseInt(text[6])
-		s.countWriteAllowWrite, _ = parseInt(text[7])
-		s.countWriteConcurrentInsert, _ = parseInt(text[8])
-		s.countWriteLowPriority, _ = parseInt(text[9])
-		s.countWriteNormal, _ = parseInt(text[10])
-		s.countWriteExternal, _ = parseInt(text[11])
+		s.countReadNormal, _ = parseUint(text[2])
+		s.countReadWithSharedLocks, _ = parseUint(text[3])
+		s.countReadHighPriority, _ = parseUint(text[4])
+		s.countReadNoInsert, _ = parseUint(text[5])
+		s.countReadExternal, _ = parseUint(text[6])
+		s.countWriteAllowWrite, _ = parseUint(text[7])
+		s.countWriteConcurrentInsert, _ = parseUint(text[8])
+		s.countWriteLowPriority, _ = parseUint(text[9])
+		s.countWriteNormal, _ = parseUint(text[10])
+		s.countWriteExternal, _ = parseUint(text[11])
 		s.sumTimerReadNormal, _ = parseInt(text[12])
 		s.sumTimerReadWithSharedLocks, _ = parseInt(text[13])
 		s.sumTimerReadHighPriority, _ = parseInt(text[14])
@@ -2077,11 +2079,11 @@ func (c *mockClient) getServerBootTime() (time.Time, error) {
 }
 
 // Generate a function for getQuerySamples to read data from a static file
-func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) {
+func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, int, error) {
 	var samples []querySample
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.querySamplesFile+".txt"))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer file.Close()
 
@@ -2132,7 +2134,7 @@ func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) 
 		samples = append(samples, s)
 	}
 
-	return samples, nil
+	return samples, c.querySamplesSkipped, c.querySamplesErr
 }
 
 func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
@@ -2151,7 +2153,7 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error
 		q.schemaName = text[0]
 		q.digest = text[1]
 		q.digestText = text[2]
-		q.countStar, _ = parseInt(text[3])
+		q.countStar, _ = parseUint(text[3])
 		q.sumTimerWaitNs, _ = parseInt(text[4])
 		// Fallback fixtures (MySQL <8 / MariaDB) leave this field blank since the
 		// fallback template omits query_sample_text.
@@ -2159,10 +2161,10 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error
 			q.querySampleText = text[5]
 		}
 		if len(text) > 6 {
-			q.sumRowsExamined, _ = parseInt(text[6])
+			q.sumRowsExamined, _ = parseUint(text[6])
 		}
 		if len(text) > 7 {
-			q.sumRowsSent, _ = parseInt(text[7])
+			q.sumRowsSent, _ = parseUint(text[7])
 		}
 
 		queries = append(queries, q)
@@ -3090,6 +3092,39 @@ func TestLogDetectedVersion(t *testing.T) {
 // TestScrapeQuerySampleFuncResourceAttributes verifies that scrapeQuerySampleFunc
 // stamps db.system.version and db.system.name resource attributes — exercising emitLogs
 // via the query-sample path (as opposed to the top-query path).
+// TestScrapeQuerySamplesPartialScanError verifies that when getQuerySamples returns
+// both rows and a scan error, the scraper logs a warning and continues processing
+// the good rows instead of aborting.
+func TestScrapeQuerySamplesPartialScanError(t *testing.T) {
+	v8 := mustDBVersion(t, "8.0.27")
+	mc := &mockClient{
+		querySamplesFile:    "query_samples",
+		querySamplesErr:     errors.New("scan error on row 2: value out of range"),
+		querySamplesSkipped: 1,
+		dbVersionOverride:   &v8,
+	}
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](100, 0))
+	require.NoError(t, err)
+	s.sqlclient = mc
+	s.detectedVersion = mc.getDBVersion()
+	core, observed := observer.New(zapcore.WarnLevel)
+	s.logger = zap.New(core)
+
+	logs, err := s.scrapeQuerySampleFunc(t.Context())
+	require.Error(t, err, "partial scan error should be reported")
+	assert.Positive(t, logs.LogRecordCount(), "good rows must still be emitted despite the error")
+
+	warnLogs := observed.FilterMessage("some query sample rows were skipped").All()
+	require.Len(t, warnLogs, 1, "expected one warning log for the skipped row")
+	assert.Equal(t, zapcore.WarnLevel, warnLogs[0].Level)
+	assert.Equal(t, int64(1), warnLogs[0].ContextMap()["skipped_rows"])
+}
+
 func TestScrapeQuerySampleFuncResourceAttributes(t *testing.T) {
 	v8 := mustDBVersion(t, "8.0.27")
 	mc := &mockClient{querySamplesFile: "query_samples", dbVersionOverride: &v8}
