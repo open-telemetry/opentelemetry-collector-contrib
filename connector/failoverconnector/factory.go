@@ -32,6 +32,7 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
 		RetryInterval: 10 * time.Minute,
+		FailoverMode:  FailoverModeLevel,
 	}
 }
 

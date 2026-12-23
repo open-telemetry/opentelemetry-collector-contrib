@@ -58,6 +58,9 @@ func (f *metricsRouter) consumeByHealthyPipeline(ctx context.Context, md pmetric
 		}
 		if err := tc.ConsumeMetrics(ctx, data); err != nil {
 			if f.shouldFailoverOnError(err) {
+				if f.cfg.FailoverMode == FailoverModeBatch {
+					return f.failoverBatch(idx, err, consumeMetricsFunc(ctx, md))
+				}
 				f.reportConsumerError(idx, err)
 				continue
 			}
@@ -87,6 +90,19 @@ func (f *metricsRouter) sampleRetryConsumers(ctx context.Context, md pmetric.Met
 		}
 	}
 	return false, nil
+}
+
+// consumeMetricsFunc returns a function that sends md to a level, copying it first
+// if the level mutates data.
+func consumeMetricsFunc(ctx context.Context, md pmetric.Metrics) func(consumer.Metrics) error {
+	return func(c consumer.Metrics) error {
+		data := md
+		if c.Capabilities().MutatesData {
+			data = pmetric.NewMetrics()
+			md.CopyTo(data)
+		}
+		return c.ConsumeMetrics(ctx, data)
+	}
 }
 
 type metricsFailover struct {

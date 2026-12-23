@@ -62,6 +62,18 @@ func (f *baseFailoverRouter[C]) reportConsumerError(idx int, err error) {
 	f.errTryLock.TryExecute(f.pS.HandleError, idx)
 }
 
+// failoverBatch sends a batch that failed at level idx to the lower levels without
+// marking any level unhealthy, and returns the error of the last level tried.
+func (f *baseFailoverRouter[C]) failoverBatch(idx int, err error, consume func(C) error) error {
+	for i := idx + 1; i < len(f.consumers); i++ {
+		f.logger.Debug("Downstream error triggered failover; sending the failed batch to the next pipeline level", zap.Error(err), zap.Int("pipeline_level", i-1))
+		if err = consume(f.consumers[i]); err == nil || !f.shouldFailoverOnError(err) {
+			return err
+		}
+	}
+	return err
+}
+
 // shouldFailoverOnError goes through the user defined condition
 // to check if given error should cause failover
 func (f *baseFailoverRouter[C]) shouldFailoverOnError(err error) bool {
