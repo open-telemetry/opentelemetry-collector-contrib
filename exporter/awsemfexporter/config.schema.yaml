@@ -163,4 +163,5 @@ properties:
       Otherwise, sending metrics as Embedded Metric Format version 0 (without "_aws")
     type: string
 allOf:
+  - $ref: go.opentelemetry.io/collector/exporter/exporterhelper.timeout_config
   - $ref: /internal/aws/awsutil.aws_session_settings
