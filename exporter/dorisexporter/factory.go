@@ -70,7 +70,10 @@ func createLogsExporter(ctx context.Context, set exporter.Settings, cfg componen
 
 func createTracesExporter(ctx context.Context, set exporter.Settings, cfg component.Config) (exporter.Traces, error) {
 	c := cfg.(*Config)
-	exporter := newTracesExporter(set.Logger, c, set.TelemetrySettings)
+	exporter, err := newTracesExporter(set.Logger, c, set.TelemetrySettings)
+	if err != nil {
+		return nil, err
+	}
 	return exporterhelper.NewTraces(
 		ctx,
 		set,
