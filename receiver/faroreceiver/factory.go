@@ -69,7 +69,11 @@ func createFaroReceiverTraces(
 		return nil, err
 	}
 
-	receiver.Unwrap().(*faroReceiver).RegisterTracesConsumer(nextTraces)
+	fr, ok := receiver.Unwrap().(*faroReceiver)
+	if !ok {
+		return nil, fmt.Errorf("unexpected receiver type %T", receiver.Unwrap())
+	}
+	fr.RegisterTracesConsumer(nextTraces)
 
 	return receiver, nil
 }
@@ -90,7 +94,11 @@ func createFaroReceiverLogs(
 		return nil, err
 	}
 
-	receiver.Unwrap().(*faroReceiver).RegisterLogsConsumer(nextLogs)
+	fr, ok := receiver.Unwrap().(*faroReceiver)
+	if !ok {
+		return nil, fmt.Errorf("unexpected receiver type %T", receiver.Unwrap())
+	}
+	fr.RegisterLogsConsumer(nextLogs)
 
 	return receiver, nil
 }
