@@ -218,21 +218,25 @@ func TestWithSourcesReplacesDefaults(t *testing.T) {
 
 func TestWithSourcesSubsetOfBuiltInSources(t *testing.T) {
 	factory := NewFactoryWithOptions(WithSources(noop.NewFactory(), dns.NewFactory()))
-
-	cfg := factory.CreateDefaultConfig().(*Config)
-	cfg.Lookups = []LookupConfig{testLookupConfig(`log.attributes["test.key"]`)}
 	settings := processortest.NewNopSettings(metadata.Type)
 
-	for _, sourceType := range []string{"noop", "dns"} {
+	// Each source type gets its own config: processors built from the same
+	// component ID and config share one source.
+	newConfig := func(sourceType string) *Config {
+		cfg := factory.CreateDefaultConfig().(*Config)
+		cfg.Lookups = []LookupConfig{testLookupConfig(`log.attributes["test.key"]`)}
 		cfg.Source.Type = sourceType
-		proc, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
+		return cfg
+	}
+
+	for _, sourceType := range []string{"noop", "dns"} {
+		proc, err := factory.CreateLogs(t.Context(), settings, newConfig(sourceType), consumertest.NewNop())
 		require.NoError(t, err, sourceType)
 		require.NotNil(t, proc)
 	}
 
 	for _, sourceType := range []string{"yaml", "csv"} {
-		cfg.Source.Type = sourceType
-		_, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
+		_, err := factory.CreateLogs(t.Context(), settings, newConfig(sourceType), consumertest.NewNop())
 		require.ErrorContains(t, err, "unknown source type", sourceType)
 	}
 }
