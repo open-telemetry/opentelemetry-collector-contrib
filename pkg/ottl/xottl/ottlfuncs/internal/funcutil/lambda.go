@@ -45,22 +45,27 @@ func EvaluateFunction[K, R any](tCtx K, lambda *xottl.LambdaActivation[K], args 
 }
 
 // SetLambdaArgs sets all positional arguments for a [xottl.LambdaActivation] in a single call.
-// Bound arguments (those whose formal is not a blank identifier "_") are normalized via
-// [ottlcommon.NormalizeValue] before passing to [xottl.LambdaActivation.SetArg]; unbound
-// arguments are set to nil since the lambda body discards them. Panics if the number of
-// arguments exceeds the number of formals.
+// See [SetLambdaArg] for how each argument is handled. Panics if the number of arguments
+// exceeds the number of formals.
 func SetLambdaArgs[K any](lambda *xottl.LambdaActivation[K], args ...any) error {
 	for i, v := range args {
-		var normalizedValue any
-		if lambda.IsArgBound(i) {
-			normalizedValue = ottlcommon.NormalizeValue(v)
-		}
-		err := lambda.SetArg(i, normalizedValue)
-		if err != nil {
+		if err := SetLambdaArg[K](lambda, i, v); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// SetLambdaArg sets the i-th positional argument for a [xottl.LambdaActivation].
+// If the argument is bound (its formal is not a blank identifier "_"), the value is normalized via
+// [ottlcommon.NormalizeValue] before passing to [xottl.LambdaActivation.SetArg]; unbound
+// arguments are set to nil since the lambda body discards them. Panics if i is out of range.
+func SetLambdaArg[K any](lambda *xottl.LambdaActivation[K], i int, v any) error {
+	var normalizedValue any
+	if lambda.IsArgBound(i) {
+		normalizedValue = ottlcommon.NormalizeValue(v)
+	}
+	return lambda.SetArg(i, normalizedValue)
 }
 
 // EvaluateLambdaActivation evaluates a lambda activation with the given context and returns the result.
