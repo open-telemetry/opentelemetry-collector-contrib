@@ -125,6 +125,7 @@ const (
 	faroExceptionHash       = "hash"
 	faroExceptionStacktrace = "stacktrace"
 	faroExceptionFatal      = "fatal"
+	faroExceptionCategory   = "category"
 
 	faroStacktraceFunction = "function"
 	faroStackTraceModule   = "module"
@@ -894,6 +895,9 @@ func extractExceptionFromKeyVal(kv map[string]string) (faroTypes.Exception, erro
 		}
 		exception.Fatal = parsed
 	}
+	if category, ok := kv[faroExceptionCategory]; ok {
+		exception.Category = faroTypes.ExceptionCategory(category)
+	}
 	exceptionContext := extractExceptionContextFromKeyVal(kv)
 	if len(exceptionContext) > 0 {
 		exception.Context = exceptionContext
@@ -945,6 +949,9 @@ func parseStacktraceFromString(stacktraceStr, exceptionType, exceptionValue stri
 	for frameStr := range framesAsArrayOfStrings {
 		frame, err := parseFrameFromString(frameStr)
 		if err != nil {
+			if len(frames) == 0 {
+				return &faroTypes.Stacktrace{Raw: stacktraceStr}, nil
+			}
 			return nil, err
 		}
 		if frame != nil {

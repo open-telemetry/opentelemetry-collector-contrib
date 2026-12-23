@@ -819,6 +819,26 @@ func Test_extractExceptionFromKeyVal_Fatal(t *testing.T) {
 	}
 }
 
+func Test_extractExceptionFromKeyVal_Category(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		extra        map[string]string
+		wantCategory faroTypes.ExceptionCategory
+	}{
+		{name: "category absent"},
+		{name: "category crash", extra: map[string]string{"category": "crash"}, wantCategory: faroTypes.ExceptionCategoryCrash},
+		{name: "category handled_error", extra: map[string]string{"category": "handled_error"}, wantCategory: faroTypes.ExceptionCategoryHandledError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			kv := map[string]string{"type": "Error", "value": "boom"}
+			maps.Copy(kv, tt.extra)
+			exception, err := extractExceptionFromKeyVal(kv)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCategory, exception.Category)
+		})
+	}
+}
+
 func Test_parseFrameFromString(t *testing.T) {
 	testcases := []struct {
 		name     string
@@ -945,11 +965,13 @@ func Test_parseStacktraceFromString(t *testing.T) {
 		stacktrace string
 		wantErr    bool
 		wantFrames int
+		wantRaw    string
 	}{
 		{name: "empty"},
 		{name: "exception header only", stacktrace: "Error: failure"},
 		{name: "valid frame", stacktrace: "Error: failure\n  at " + validFrame, wantFrames: 1},
-		{name: "unparseable frame", stacktrace: "Error: failure\n  at invalid", wantErr: true},
+		{name: "unparseable frame keeps raw", stacktrace: "Error: failure\n  at invalid", wantRaw: "Error: failure\n  at invalid"},
+		{name: "unparseable multi-line stack keeps raw", stacktrace: "java.lang.RuntimeException: boom\n\tat com.example.Main.run(Main.java:10)", wantRaw: "java.lang.RuntimeException: boom\n\tat com.example.Main.run(Main.java:10)"},
 		{name: "unparseable frame after valid frame", stacktrace: "Error: failure\n  at " + validFrame + "\n  at invalid", wantErr: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -962,6 +984,7 @@ func Test_parseStacktraceFromString(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, stacktrace)
 			assert.Len(t, stacktrace.Frames, tt.wantFrames)
+			assert.Equal(t, tt.wantRaw, stacktrace.Raw)
 		})
 	}
 }
