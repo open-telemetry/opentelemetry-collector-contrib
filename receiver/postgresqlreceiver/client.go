@@ -1936,16 +1936,16 @@ func (c *postgreSQLClient) getTableDefinitions(ctx context.Context, maxTables, m
 		if t.kind, ok = tableKinds[relkind]; !ok {
 			return tableDefinitions{}, fmt.Errorf("unexpected relkind %q of table %s.%s", relkind, t.schemaName, t.name)
 		}
-		t.partitionKey = obfuscateDefinition(t.partitionKey)
-		if t.columns, err = decodeDefinitions(columns, "default"); err != nil {
+		if t.columns, err = decodeDefinitions(columns); err != nil {
 			return tableDefinitions{}, fmt.Errorf("failed to decode columns of table %s.%s: %w", t.schemaName, t.name, err)
 		}
-		if t.indexes, err = decodeDefinitions(indexes, "definition"); err != nil {
+		if t.indexes, err = decodeDefinitions(indexes); err != nil {
 			return tableDefinitions{}, fmt.Errorf("failed to decode indexes of table %s.%s: %w", t.schemaName, t.name, err)
 		}
-		if t.foreignKeys, err = decodeDefinitions(foreignKeys, "definition"); err != nil {
+		if t.foreignKeys, err = decodeDefinitions(foreignKeys); err != nil {
 			return tableDefinitions{}, fmt.Errorf("failed to decode foreign keys of table %s.%s: %w", t.schemaName, t.name, err)
 		}
+		obfuscateTableDefinition(&t)
 		result.tables = append(result.tables, t)
 	}
 	return result, rows.Err()
@@ -1958,19 +1958,15 @@ var tableKinds = map[string]metadata.AttributePostgresqlTableKind{
 	"f": metadata.AttributePostgresqlTableKindForeign,
 }
 
-// decodeDefinitions decodes a JSON array of objects aggregated by the catalog query and
-// obfuscates the SQL held in each object's definitionKey (a column default, an index or
-// constraint definition). JSON null becomes an empty value.
-func decodeDefinitions(data []byte, definitionKey string) ([]any, error) {
+// decodeDefinitions decodes a JSON array of objects aggregated by the catalog query into a list of
+// maps. JSON null becomes an empty value.
+func decodeDefinitions(data []byte) ([]any, error) {
 	var objects []map[string]any
 	if err := json.Unmarshal(data, &objects); err != nil {
 		return nil, err
 	}
 	list := make([]any, len(objects))
 	for i, object := range objects {
-		if definition, ok := object[definitionKey].(string); ok {
-			object[definitionKey] = obfuscateDefinition(definition)
-		}
 		list[i] = object
 	}
 	return list, nil

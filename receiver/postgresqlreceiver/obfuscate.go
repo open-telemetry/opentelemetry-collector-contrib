@@ -244,3 +244,28 @@ func obfuscateDefinition(definition string) string {
 	}
 	return obfuscated.Query
 }
+
+// obfuscateTableDefinition obfuscates every part of a table definition that holds SQL.
+func obfuscateTableDefinition(t *tableDefinition) {
+	t.partitionKey = obfuscateDefinition(t.partitionKey)
+	obfuscateField(t.columns, "default")
+	obfuscateField(t.indexes, "definition")
+	for _, index := range t.indexes {
+		keys, _ := index.(map[string]any)["key_columns"].([]any)
+		obfuscateField(keys, "expression")
+	}
+	obfuscateField(t.foreignKeys, "definition")
+}
+
+// obfuscateField obfuscates the string held in key by each map of list, if any.
+func obfuscateField(list []any, key string) {
+	for _, item := range list {
+		object, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if value, ok := object[key].(string); ok {
+			object[key] = obfuscateDefinition(value)
+		}
+	}
+}

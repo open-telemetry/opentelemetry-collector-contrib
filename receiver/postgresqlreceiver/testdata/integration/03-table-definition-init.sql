@@ -13,6 +13,8 @@ CREATE TABLE public.accounts (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX accounts_email_idx ON public.accounts (email) WHERE email IS NOT NULL;
+-- A descending key and an INCLUDE column, reported in key_columns and included_columns.
+CREATE INDEX accounts_created_idx ON public.accounts (created_at DESC) INCLUDE (email);
 
 CREATE SCHEMA sales AUTHORIZATION "AppOwner";
 CREATE TABLE sales.orders (

@@ -300,16 +300,21 @@ attributes:
       `schema_collection.max_columns`.
     type: slice
   postgresql.table.foreign_keys:
-    description: The foreign key constraints of the table, each a map with `name` and `definition`.
+    description: >-
+      The foreign key constraints of the table, each a map with `name`, `definition`,
+      `referenced_schema`, `referenced_table`, `columns` and `referenced_columns` (in key order,
+      paired by position), and `on_delete` (`no_action`, `restrict`, `cascade`, `set_null` or
+      `set_default`).
     type: slice
   postgresql.table.id:
     description: The object identifier (OID) of the table.
     type: string
   postgresql.table.indexes:
     description: >-
-      The indexes of the table, each a map with `name`, `definition` and the index flags
-      `is_unique`, `is_exclusion`, `is_immediate`, `is_clustered`, `is_valid`, `is_checkxmin`,
-      `is_ready`, `is_live`, `is_replident` and `is_partial`.
+      The indexes of the table, each a map with `name`, `definition`, `is_unique`, `is_valid`,
+      `key_columns` and `included_columns`. `key_columns` lists the keys in order, each a map
+      with either `column` (a column name) or `expression`. `included_columns` lists the names
+      of the columns added with `INCLUDE`.
     type: slice
   postgresql.table.kind:
     description: The kind of table.

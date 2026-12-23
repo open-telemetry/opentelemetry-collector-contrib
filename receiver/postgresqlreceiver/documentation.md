@@ -760,8 +760,8 @@ The definition of a table read from the system catalog: its database, schema, co
 | postgresql.table.partition_key | The partition key definition of a partitioned table, or an empty string otherwise. | Any Str | - |
 | postgresql.table.partition_count | The number of partitions (or inheritance children) of the table. 0 when it has none. | Any Int | - |
 | postgresql.table.columns | The columns of the table in definition order, each a map with `name`, `data_type`, `nullable` and `default` (empty when the column has no default). Limited by `schema_collection.max_columns`. | Any Slice | - |
-| postgresql.table.indexes | The indexes of the table, each a map with `name`, `definition` and the index flags `is_unique`, `is_exclusion`, `is_immediate`, `is_clustered`, `is_valid`, `is_checkxmin`, `is_ready`, `is_live`, `is_replident` and `is_partial`. | Any Slice | - |
-| postgresql.table.foreign_keys | The foreign key constraints of the table, each a map with `name` and `definition`. | Any Slice | - |
+| postgresql.table.indexes | The indexes of the table, each a map with `name`, `definition`, `is_unique`, `is_valid`, `key_columns` and `included_columns`. `key_columns` lists the keys in order, each a map with either `column` (a column name) or `expression`. `included_columns` lists the names of the columns added with `INCLUDE`. | Any Slice | - |
+| postgresql.table.foreign_keys | The foreign key constraints of the table, each a map with `name`, `definition`, `referenced_schema`, `referenced_table`, `columns` and `referenced_columns` (in key order, paired by position), and `on_delete` (`no_action`, `restrict`, `cascade`, `set_null` or `set_default`). | Any Slice | - |
 | postgresql.table.column_count | The number of columns in the table. | Any Int | - |
 | postgresql.schema.name | The name of the schema. | Any Str | - |
 | postgresql.schema.id | The object identifier (OID) of the schema. | Any Str | - |

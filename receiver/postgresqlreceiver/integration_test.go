@@ -1484,15 +1484,21 @@ func tableDefinitionsFromContainerTest(pgVersion string) func(*testing.T) {
 				map[string]any{"name": "email", "data_type": "text", "nullable": true, "default": nil},
 			}, accounts.columns)
 			indexes := objects(accounts.indexes)
-			require.Len(t, indexes, 2)
-			emailIdx := indexes[0]
+			require.Len(t, indexes, 3)
+			createdIdx := indexes[0]
+			assert.Equal(t, "accounts_created_idx", createdIdx["name"])
+			// INCLUDE columns are kept apart from the keys.
+			assert.Equal(t, []any{map[string]any{"column": "created_at"}}, createdIdx["key_columns"])
+			assert.Equal(t, []any{"email"}, createdIdx["included_columns"])
+			emailIdx := indexes[1]
 			assert.Equal(t, "accounts_email_idx", emailIdx["name"])
-			assert.Equal(t, true, emailIdx["is_partial"])
+			assert.Equal(t, []any{map[string]any{"column": "email"}}, emailIdx["key_columns"])
 			assert.Equal(t, true, emailIdx["is_valid"])
 			// NULL isn't a literal worth hiding: the predicate keeps its meaning.
 			assert.Contains(t, emailIdx["definition"], "WHERE (email IS NOT NULL)")
-			pkey := indexes[1]
+			pkey := indexes[2]
 			assert.Equal(t, "accounts_pkey", pkey["name"])
+			assert.Equal(t, []any{map[string]any{"column": "id"}}, pkey["key_columns"])
 			assert.Equal(t, true, pkey["is_unique"])
 			assert.Contains(t, pkey["definition"], "CREATE UNIQUE INDEX accounts_pkey ON public.accounts")
 			assert.Empty(t, accounts.foreignKeys)
@@ -1510,6 +1516,11 @@ func tableDefinitionsFromContainerTest(pgVersion string) func(*testing.T) {
 			fk := foreignKeys[0]
 			assert.Equal(t, "orders_account_id_fkey", fk["name"])
 			assert.Contains(t, fk["definition"], "FOREIGN KEY (account_id) REFERENCES")
+			assert.Equal(t, "public", fk["referenced_schema"])
+			assert.Equal(t, "accounts", fk["referenced_table"])
+			assert.Equal(t, []any{"account_id"}, fk["columns"])
+			assert.Equal(t, []any{"id"}, fk["referenced_columns"])
+			assert.Equal(t, "no_action", fk["on_delete"])
 
 			// max_tables cuts the listing, but table_count still counts every table.
 			definitions, tablesErr = otelClient.getTableDefinitions(ctx, 1, 50)

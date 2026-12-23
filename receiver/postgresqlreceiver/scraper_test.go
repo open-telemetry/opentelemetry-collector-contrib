@@ -4006,7 +4006,7 @@ func TestScrapeTableDefinitions(t *testing.T) {
 			AddRow("2200", "public", "app_owner", "16385", "accounts", "app_owner", "r", int64(9),
 				"", int64(0), int64(4),
 				[]byte(`[{"name":"id","data_type":"integer","nullable":false,"default":"nextval('accounts_id_seq'::regclass)"},{"name":"email","data_type":"text","nullable":true,"default":null}]`),
-				[]byte(`[{"name":"accounts_pkey","definition":"CREATE UNIQUE INDEX accounts_pkey ON public.accounts USING btree (id)","is_unique":true,"is_exclusion":false,"is_immediate":true,"is_clustered":false,"is_valid":true,"is_checkxmin":false,"is_ready":true,"is_live":true,"is_replident":false,"is_partial":false}]`),
+				[]byte(`[{"name":"accounts_pkey","definition":"CREATE UNIQUE INDEX accounts_pkey ON public.accounts USING btree (id)","is_unique":true,"is_valid":true,"key_columns":[{"column":"id"}],"included_columns":[]}]`),
 				[]byte(`[]`)).
 			AddRow("16400", "sales", "sales_owner", "16401", "orders", "sales_owner", "p", int64(9),
 				"RANGE (created_at)", int64(12), int64(1),

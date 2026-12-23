@@ -377,8 +377,9 @@ connections, minus `exclude_databases`) to read its catalog. Temporary schemas a
 partitions of a partitioned table are reported through their parent
 (`postgresql.table.partition_key` and `postgresql.table.partition_count`). The columns, indexes and
 foreign keys are reported as lists of maps in `postgresql.table.columns`,
-`postgresql.table.indexes` and `postgresql.table.foreign_keys`. Column defaults, index and foreign
-key definitions, and partition keys are obfuscated.
+`postgresql.table.indexes` and `postgresql.table.foreign_keys`. Besides their SQL `definition`,
+indexes and foreign keys are described by structured fields. Column defaults, index and foreign key
+definitions, index key expressions, and partition keys are obfuscated.
 
 Each database is its own collection, and a pipeline may deliver it across several requests:
 - All events of one database's collection have the same timestamp, different for each database.

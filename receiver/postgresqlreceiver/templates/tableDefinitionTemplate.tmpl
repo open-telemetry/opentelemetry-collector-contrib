@@ -45,15 +45,26 @@ SELECT
       'name', ic.relname,
       'definition', pg_get_indexdef(ix.indexrelid),
       'is_unique', ix.indisunique,
-      'is_exclusion', ix.indisexclusion,
-      'is_immediate', ix.indimmediate,
-      'is_clustered', ix.indisclustered,
       'is_valid', ix.indisvalid,
-      'is_checkxmin', ix.indcheckxmin,
-      'is_ready', ix.indisready,
-      'is_live', ix.indislive,
-      'is_replident', ix.indisreplident,
-      'is_partial', ix.indpred IS NOT NULL
+      -- Key columns in order. A column key is reported by name (attname: unquoted, unlike
+      -- pg_get_indexdef), an expression key by its text.
+      'key_columns', COALESCE((
+        SELECT json_agg(json_strip_nulls(json_build_object(
+          'column', ka.attname,
+          'expression', CASE WHEN k.attnum = 0 THEN pg_get_indexdef(ix.indexrelid, k.ord::int, true) END
+        )) ORDER BY k.ord)
+        FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+        LEFT JOIN pg_attribute ka ON ka.attrelid = ix.indrelid AND ka.attnum = k.attnum AND k.attnum > 0
+        WHERE k.ord <= cardinality(ix.indoption::int2[])
+      ), '[]'),
+      -- INCLUDE columns. indoption has one entry per key column, so its length is the number of
+      -- keys on every version: INCLUDE (PostgreSQL 11+) columns come after it.
+      'included_columns', COALESCE((
+        SELECT json_agg(ia.attname ORDER BY k.ord)
+        FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+        JOIN pg_attribute ia ON ia.attrelid = ix.indrelid AND ia.attnum = k.attnum
+        WHERE k.ord > cardinality(ix.indoption::int2[])
+      ), '[]')
     ) ORDER BY ic.relname)
     FROM pg_index ix
     JOIN pg_class ic ON ic.oid = ix.indexrelid
@@ -62,9 +73,27 @@ SELECT
   COALESCE((
     SELECT json_agg(json_build_object(
       'name', con.conname,
-      'definition', pg_get_constraintdef(con.oid)
+      'definition', pg_get_constraintdef(con.oid),
+      'referenced_schema', rn.nspname,
+      'referenced_table', rc.relname,
+      -- Local and referenced columns in key order, so they pair up by position.
+      'columns', (
+        SELECT json_agg(fa.attname ORDER BY k.ord)
+        FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+        JOIN pg_attribute fa ON fa.attrelid = con.conrelid AND fa.attnum = k.attnum
+      ),
+      'referenced_columns', (
+        SELECT json_agg(ra.attname ORDER BY k.ord)
+        FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
+        JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = k.attnum
+      ),
+      'on_delete', CASE con.confdeltype
+        WHEN 'a' THEN 'no_action' WHEN 'r' THEN 'restrict' WHEN 'c' THEN 'cascade'
+        WHEN 'n' THEN 'set_null' WHEN 'd' THEN 'set_default' END
     ) ORDER BY con.conname)
     FROM pg_constraint con
+    JOIN pg_class rc ON rc.oid = con.confrelid
+    JOIN pg_namespace rn ON rn.oid = rc.relnamespace
     WHERE con.conrelid = l.oid AND con.contype = 'f'
   ), '[]') AS foreign_keys
 FROM listed l

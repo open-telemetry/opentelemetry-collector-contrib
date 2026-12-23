@@ -1249,3 +1249,45 @@ func expectTableDefinitionsQuery(mock sqlmock.Sqlmock, query string) *sqlmock.Ex
 	mock.ExpectRollback()
 	return expected
 }
+
+func TestGetTableDefinitionsStructuredIndexesAndForeignKeys(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	expectTableDefinitionsQuery(mock, `FROM pg_class c`).
+		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
+			AddRow("2200", "public", "o", "16385", "orders", "o", "r", int64(1), "", int64(0), int64(3),
+				[]byte(`[]`),
+				[]byte(`[{"name" : "orders_idx", "definition" : "CREATE INDEX orders_idx ON public.orders USING btree (created_at DESC, upper(code || 'x'::text), ((payload ->> 'customer_id'::text))) INCLUDE (note)", "is_unique" : false, "is_valid" : true, `+
+					`"key_columns" : [{"column" : "created_at"}, {"expression" : "upper(code || 'x'::text)"}, {"expression" : "(payload ->> 'customer_id'::text)"}], "included_columns" : ["note"]}]`),
+				[]byte(`[{"name" : "orders_fkey", "definition" : "FOREIGN KEY (tenant, account_id) REFERENCES accounts(tenant, id) ON DELETE CASCADE", "referenced_schema" : "public", "referenced_table" : "accounts", `+
+					`"columns" : ["tenant", "account_id"], "referenced_columns" : ["tenant", "id"], "on_delete" : "cascade"}]`)))
+
+	c := &postgreSQLClient{client: db}
+	definitions, err := c.getTableDefinitions(t.Context(), 10, 10)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+	require.Len(t, definitions.tables, 1)
+	table := definitions.tables[0]
+
+	// Column keys are names; expression keys are SQL, obfuscated like the definitions.
+	index := table.indexes[0].(map[string]any)
+	assert.Equal(t, []any{
+		map[string]any{"column": "created_at"},
+		map[string]any{"expression": "upper(code || ?::text)"},
+		map[string]any{"expression": "(payload ->> 'customer_id'::text)"},
+	}, index["key_columns"])
+	assert.Equal(t, []any{"note"}, index["included_columns"])
+	assert.Equal(t, true, index["is_valid"])
+
+	assert.Equal(t, map[string]any{
+		"name":               "orders_fkey",
+		"definition":         "FOREIGN KEY (tenant, account_id) REFERENCES accounts(tenant, id) ON DELETE CASCADE",
+		"referenced_schema":  "public",
+		"referenced_table":   "accounts",
+		"columns":            []any{"tenant", "account_id"},
+		"referenced_columns": []any{"tenant", "id"},
+		"on_delete":          "cascade",
+	}, table.foreignKeys[0])
+}

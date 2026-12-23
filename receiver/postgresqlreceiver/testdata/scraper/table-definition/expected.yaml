@@ -3,10 +3,10 @@ resourceLogs:
       attributes:
         - key: service.instance.id
           value:
-            stringValue: localhost:5432
+            stringValue: COMP-MJ7YJ30DGH:5432
         - key: server.address
           value:
-            stringValue: localhost
+            stringValue: COMP-MJ7YJ30DGH
         - key: server.port
           value:
             intValue: "5432"
@@ -45,7 +45,7 @@ resourceLogs:
                   stringValue: ok
             body: {}
             eventName: db.server.database_definition
-            timeUnixNano: "1797499268548000000"
+            timeUnixNano: "1798031344560000000"
           - attributes:
               - key: db.system.name
                 value:
@@ -79,7 +79,7 @@ resourceLogs:
                   stringValue: ok
             body: {}
             eventName: db.server.database_definition
-            timeUnixNano: "1797499268549000000"
+            timeUnixNano: "1798031344561000000"
           - attributes:
               - key: db.system.name
                 value:
@@ -113,7 +113,7 @@ resourceLogs:
                   stringValue: ok
             body: {}
             eventName: db.server.database_definition
-            timeUnixNano: "1797499268550000000"
+            timeUnixNano: "1798031344562000000"
           - attributes:
               - key: db.system.name
                 value:
@@ -147,7 +147,7 @@ resourceLogs:
                   stringValue: failed
             body: {}
             eventName: db.server.database_definition
-            timeUnixNano: "1797499268551000000"
+            timeUnixNano: "1798031344563000000"
           - attributes:
               - key: db.system.name
                 value:
@@ -170,15 +170,12 @@ resourceLogs:
               - key: postgresql.database.encoding
                 value:
                   stringValue: UTF8
-              - key: postgresql.schema.name
+              - key: postgresql.database.table_count
                 value:
-                  stringValue: public
-              - key: postgresql.schema.id
+                  intValue: "9"
+              - key: postgresql.database.reported_table_count
                 value:
-                  stringValue: "2200"
-              - key: postgresql.schema.owner.name
-                value:
-                  stringValue: app_owner
+                  intValue: "2"
               - key: postgresql.table.id
                 value:
                   stringValue: "16385"
@@ -231,30 +228,6 @@ resourceLogs:
                     values:
                       - kvlistValue:
                           values:
-                            - key: is_checkxmin
-                              value:
-                                boolValue: false
-                            - key: is_live
-                              value:
-                                boolValue: true
-                            - key: is_unique
-                              value:
-                                boolValue: true
-                            - key: is_exclusion
-                              value:
-                                boolValue: false
-                            - key: is_clustered
-                              value:
-                                boolValue: false
-                            - key: is_ready
-                              value:
-                                boolValue: true
-                            - key: is_replident
-                              value:
-                                boolValue: false
-                            - key: is_partial
-                              value:
-                                boolValue: false
                             - key: name
                               value:
                                 stringValue: accounts_pkey
@@ -262,30 +235,45 @@ resourceLogs:
                               value:
                                 stringValue: CREATE UNIQUE INDEX accounts_pkey ON
                                   public.accounts USING btree (id)
-                            - key: is_immediate
+                            - key: is_unique
                               value:
                                 boolValue: true
                             - key: is_valid
                               value:
                                 boolValue: true
+                            - key: key_columns
+                              value:
+                                arrayValue:
+                                  values:
+                                    - kvlistValue:
+                                        values:
+                                          - key: column
+                                            value:
+                                              stringValue: id
+                            - key: included_columns
+                              value:
+                                arrayValue: {}
               - key: postgresql.table.foreign_keys
                 value:
                   arrayValue: {}
-              - key: postgresql.database.table_count
-                value:
-                  intValue: "9"
-              - key: postgresql.database.reported_table_count
-                value:
-                  intValue: "2"
               - key: postgresql.table.column_count
                 value:
                   intValue: "4"
+              - key: postgresql.schema.name
+                value:
+                  stringValue: public
+              - key: postgresql.schema.id
+                value:
+                  stringValue: "2200"
+              - key: postgresql.schema.owner.name
+                value:
+                  stringValue: app_owner
               - key: postgresql.schema_collection.interval
                 value:
                   intValue: "600"
             body: {}
             eventName: db.server.table_definition
-            timeUnixNano: "1797499268548000000"
+            timeUnixNano: "1798031344560000000"
           - attributes:
               - key: db.system.name
                 value:
@@ -308,15 +296,12 @@ resourceLogs:
               - key: postgresql.database.encoding
                 value:
                   stringValue: UTF8
-              - key: postgresql.schema.name
+              - key: postgresql.database.table_count
                 value:
-                  stringValue: sales
-              - key: postgresql.schema.id
+                  intValue: "9"
+              - key: postgresql.database.reported_table_count
                 value:
-                  stringValue: "16400"
-              - key: postgresql.schema.owner.name
-                value:
-                  stringValue: sales_owner
+                  intValue: "2"
               - key: postgresql.table.id
                 value:
                   stringValue: "16401"
@@ -338,6 +323,9 @@ resourceLogs:
                     values:
                       - kvlistValue:
                           values:
+                            - key: name
+                              value:
+                                stringValue: account_id
                             - key: data_type
                               value:
                                 stringValue: integer
@@ -346,9 +334,6 @@ resourceLogs:
                                 boolValue: false
                             - key: default
                               value: {}
-                            - key: name
-                              value:
-                                stringValue: account_id
               - key: postgresql.table.indexes
                 value:
                   arrayValue: {}
@@ -358,27 +343,30 @@ resourceLogs:
                     values:
                       - kvlistValue:
                           values:
-                            - key: name
-                              value:
-                                stringValue: orders_account_id_fkey
                             - key: definition
                               value:
                                 stringValue: FOREIGN KEY (account_id) REFERENCES public.accounts(id)
-              - key: postgresql.database.table_count
-                value:
-                  intValue: "9"
-              - key: postgresql.database.reported_table_count
-                value:
-                  intValue: "2"
+                            - key: name
+                              value:
+                                stringValue: orders_account_id_fkey
               - key: postgresql.table.column_count
                 value:
                   intValue: "1"
+              - key: postgresql.schema.name
+                value:
+                  stringValue: sales
+              - key: postgresql.schema.id
+                value:
+                  stringValue: "16400"
+              - key: postgresql.schema.owner.name
+                value:
+                  stringValue: sales_owner
               - key: postgresql.schema_collection.interval
                 value:
                   intValue: "600"
             body: {}
             eventName: db.server.table_definition
-            timeUnixNano: "1797499268548000000"
+            timeUnixNano: "1798031344560000000"
           - attributes:
               - key: db.system.name
                 value:
@@ -401,15 +389,12 @@ resourceLogs:
               - key: postgresql.database.encoding
                 value:
                   stringValue: UTF8
-              - key: postgresql.schema.name
+              - key: postgresql.database.table_count
                 value:
-                  stringValue: public
-              - key: postgresql.schema.id
+                  intValue: "1"
+              - key: postgresql.database.reported_table_count
                 value:
-                  stringValue: "2200"
-              - key: postgresql.schema.owner.name
-                value:
-                  stringValue: billing_owner
+                  intValue: "1"
               - key: postgresql.table.id
                 value:
                   stringValue: "16387"
@@ -448,21 +433,24 @@ resourceLogs:
               - key: postgresql.table.foreign_keys
                 value:
                   arrayValue: {}
-              - key: postgresql.database.table_count
-                value:
-                  intValue: "1"
-              - key: postgresql.database.reported_table_count
-                value:
-                  intValue: "1"
               - key: postgresql.table.column_count
                 value:
                   intValue: "1"
+              - key: postgresql.schema.name
+                value:
+                  stringValue: public
+              - key: postgresql.schema.id
+                value:
+                  stringValue: "2200"
+              - key: postgresql.schema.owner.name
+                value:
+                  stringValue: billing_owner
               - key: postgresql.schema_collection.interval
                 value:
                   intValue: "600"
             body: {}
             eventName: db.server.table_definition
-            timeUnixNano: "1797499268549000000"
+            timeUnixNano: "1798031344561000000"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/postgresqlreceiver
           version: latest
