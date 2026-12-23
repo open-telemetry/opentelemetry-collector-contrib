@@ -33,6 +33,8 @@ const (
 	// #nosec G101 - not hardcoded credentials
 	ErrPasswordAndDBAuth    = "invalid config: set either 'password' or 'db_auth', not both"
 	ErrEmptyConnectDatabase = "invalid config: 'connect_database' cannot be empty"
+	// #nosec G101 - not hardcoded credentials
+	ErrDBAuthRequiresTLS = "invalid config: 'db_auth' requires TLS; set 'tls.insecure' to false"
 )
 
 // db.server.query_plan is collected as part of top query collection, so on its own it reports nothing.
@@ -111,11 +113,14 @@ func (cfg *Config) Validate() error {
 	// are mutually exclusive. A username alongside a db_auth block is expected —
 	// the provider may use it as a mint input. When a db_auth block is configured,
 	// the password is supplied by the provider, so the top-level password is not
-	// required.
+	// required. A db_auth credential (for example an AWS IAM token) must not be
+	// sent over an unencrypted connection, so db_auth also requires TLS.
 	dbAuthConfigured := !cfg.DBAuth.IsEmpty()
 	switch {
 	case dbAuthConfigured && cfg.Password != "":
 		err = multierr.Append(err, errors.New(ErrPasswordAndDBAuth))
+	case dbAuthConfigured && cfg.ClientConfig.Insecure:
+		err = multierr.Append(err, errors.New(ErrDBAuthRequiresTLS))
 	case !dbAuthConfigured && cfg.Password == "":
 		err = multierr.Append(err, errors.New(ErrNoPassword))
 	}

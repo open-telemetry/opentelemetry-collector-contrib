@@ -678,6 +678,12 @@ func (p *postgreSQLScraper) start(ctx context.Context, host component.Host) erro
 	}
 	if provider != nil {
 		p.clientFactory.setCredentialProvider(provider)
+		if p.config.ClientConfig.InsecureSkipVerify {
+			// The connection is encrypted but the server certificate is not checked,
+			// so an impostor server could receive the db_auth credential. This stays
+			// a warning because insecure_skip_verify defaults to true.
+			p.logger.Warn("db_auth is configured with tls.insecure_skip_verify enabled; the server certificate is not verified and the credential could be sent to an impostor server. Set tls.insecure_skip_verify: false and tls.ca_file")
+		}
 	}
 
 	if p.metricsVersionEnabled() || p.logsVersionEnabled() {
