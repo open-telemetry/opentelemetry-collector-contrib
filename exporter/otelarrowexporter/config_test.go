@@ -23,6 +23,9 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
+	"go.opentelemetry.io/collector/exporter/exportertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/otelarrowexporter/internal/arrow"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/compression/zstd"
@@ -36,7 +39,7 @@ func TestUnmarshalDefaultConfig(t *testing.T) {
 	assert.NoError(t, cm.Unmarshal(cfg))
 	assert.Equal(t, factory.CreateDefaultConfig(), cfg)
 	assert.Equal(t, "round_robin", cfg.(*Config).ClientConfig.BalancerName)
-	assert.Equal(t, arrow.DefaultPrioritizer, cfg.(*Config).Arrow.Prioritizer)
+	assert.Equal(t, arrow.DefaultPrioritizer, cfg.(*Config).Arrow.Get().Prioritizer)
 }
 
 func TestUnmarshalConfig(t *testing.T) {
@@ -94,7 +97,8 @@ func TestUnmarshalConfig(t *testing.T) {
 				BalancerName:    "experimental",
 				Auth:            configoptional.Some(configauth.Config{AuthenticatorID: component.NewID(component.MustNewType("nop"))}),
 			},
-			Arrow: ArrowConfig{
+			Arrow: configoptional.Some(ArrowConfig{
+				DowngradeEnabled: false,
 				StreamRestartBackOff: configretry.BackOffConfig{
 					Enabled:             true,
 					InitialInterval:     250 * time.Millisecond,
@@ -107,15 +111,84 @@ func TestUnmarshalConfig(t *testing.T) {
 				PayloadCompression: configcompression.TypeZstd,
 				Zstd:               zstd.DefaultEncoderConfig(),
 				Prioritizer:        "leastloaded8",
-			},
+			}),
 		}, cfg)
 }
 
+func TestArrowProtocolSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		flags     map[string]any
+		enabled   bool
+		downgrade bool
+		warnings  []string
+	}{
+		{"defaults", map[string]any{}, true, true, nil},
+		{"OTLP only", map[string]any{"enabled": false}, false, false, nil},
+		{"Arrow only", map[string]any{"downgrade_enabled": false}, true, false, nil},
+		{
+			"legacy OTLP only",
+			map[string]any{"disabled": true},
+			false, false,
+			[]string{"arrow.disabled is deprecated; use arrow.enabled: false instead"},
+		},
+		{
+			"legacy Arrow only",
+			map[string]any{"disabled": false, "disable_downgrade": true},
+			true, false,
+			[]string{"arrow.disabled is deprecated; use arrow.enabled: true instead", "arrow.disable_downgrade is deprecated; use arrow.downgrade_enabled: false instead"},
+		},
+		{
+			"mixed keys",
+			map[string]any{"enabled": true, "disable_downgrade": false},
+			true, true,
+			[]string{"arrow.disable_downgrade is deprecated; use arrow.downgrade_enabled: true instead"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			factory := NewFactory()
+			cfg := factory.CreateDefaultConfig().(*Config)
+			tc.flags["num_streams"] = 3
+			cm := confmap.NewFromStringMap(map[string]any{"endpoint": "localhost:4317", "arrow": tc.flags})
+			require.NoError(t, cm.Unmarshal(cfg))
+			require.NoError(t, confmap.Validate(cfg))
+			require.Equal(t, tc.enabled, cfg.Arrow.HasValue())
+			if tc.enabled {
+				assert.Equal(t, tc.downgrade, cfg.Arrow.Get().DowngradeEnabled)
+				assert.Equal(t, 3, cfg.Arrow.Get().NumStreams)
+			}
+
+			set := exportertest.NewNopSettings(factory.Type())
+			core, logs := observer.New(zap.WarnLevel)
+			set.Logger = zap.New(core)
+			_, err := newMetadataExporter(cfg, set, createArrowTracesStream)
+			require.NoError(t, err)
+			require.Equal(t, len(tc.warnings), logs.Len())
+			for _, msg := range tc.warnings {
+				assert.Equal(t, 1, logs.FilterMessage(msg).Len())
+			}
+		})
+	}
+}
+
+func TestInvalidArrowProtocolSettings(t *testing.T) {
+	for _, tc := range []struct {
+		flags map[string]any
+		want  string
+	}{
+		{map[string]any{"enabled": false, "disabled": false}, "cannot specify both arrow.disabled and arrow.enabled"},
+		{map[string]any{"disable_downgrade": false, "downgrade_enabled": true}, "cannot specify both arrow.disable_downgrade and arrow.downgrade_enabled"},
+		{map[string]any{"disabled": "no"}, "arrow.disabled must be a boolean"},
+	} {
+		cm := confmap.NewFromStringMap(map[string]any{"arrow": tc.flags})
+		require.ErrorContains(t, cm.Unmarshal(createDefaultConfig()), tc.want)
+	}
+}
+
 func TestArrowConfigValidate(t *testing.T) {
-	settings := func(enabled bool, numStreams int, maxStreamLifetime time.Duration, level zstd.Level) *ArrowConfig {
+	settings := func(numStreams int, maxStreamLifetime time.Duration, level zstd.Level) *ArrowConfig {
 		return &ArrowConfig{
 			StreamRestartBackOff: arrow.NewDefaultStreamRestartConfig(),
-			Disabled:             !enabled,
 			NumStreams:           numStreams,
 			MaxStreamLifetime:    maxStreamLifetime,
 			Zstd: zstd.EncoderConfig{
@@ -123,28 +196,25 @@ func TestArrowConfigValidate(t *testing.T) {
 			},
 		}
 	}
-	require.NoError(t, settings(true, 1, 10*time.Second, zstd.DefaultLevel).Validate())
-	require.NoError(t, settings(false, 1, 10*time.Second, zstd.DefaultLevel).Validate())
-	require.NoError(t, settings(true, 2, 1*time.Second, zstd.DefaultLevel).Validate())
-	require.NoError(t, settings(true, math.MaxInt, 10*time.Second, zstd.DefaultLevel).Validate())
-	require.NoError(t, settings(true, math.MaxInt, 10*time.Second, zstd.MaxLevel).Validate())
-	require.NoError(t, settings(true, math.MaxInt, 10*time.Second, zstd.MinLevel).Validate())
+	require.NoError(t, settings(1, 10*time.Second, zstd.DefaultLevel).Validate())
+	require.NoError(t, settings(2, 1*time.Second, zstd.DefaultLevel).Validate())
+	require.NoError(t, settings(math.MaxInt, 10*time.Second, zstd.DefaultLevel).Validate())
+	require.NoError(t, settings(math.MaxInt, 10*time.Second, zstd.MaxLevel).Validate())
+	require.NoError(t, settings(math.MaxInt, 10*time.Second, zstd.MinLevel).Validate())
 
-	require.Error(t, settings(true, 0, 10*time.Second, zstd.DefaultLevel).Validate())
-	require.Contains(t, settings(true, 0, 10*time.Second, zstd.DefaultLevel).Validate().Error(), "stream count must be")
-	require.Contains(t, settings(true, 1, -1*time.Second, zstd.DefaultLevel).Validate().Error(), "max stream life must be")
-	require.Error(t, settings(false, -1, 10*time.Second, zstd.DefaultLevel).Validate())
-	require.Error(t, settings(false, 1, -1*time.Second, zstd.DefaultLevel).Validate())
-	require.Error(t, settings(true, math.MinInt, 10*time.Second, zstd.DefaultLevel).Validate())
-	require.Error(t, settings(true, math.MaxInt, 10*time.Second, zstd.MinLevel-1).Validate())
-	require.Error(t, settings(true, math.MaxInt, 10*time.Second, zstd.MaxLevel+1).Validate())
+	require.ErrorContains(t, settings(0, 10*time.Second, zstd.DefaultLevel).Validate(), "stream count must be")
+	require.ErrorContains(t, settings(1, -1*time.Second, zstd.DefaultLevel).Validate(), "max stream life must be")
+	require.Error(t, settings(-1, 10*time.Second, zstd.DefaultLevel).Validate())
+	require.Error(t, settings(math.MinInt, 10*time.Second, zstd.DefaultLevel).Validate())
+	require.Error(t, settings(math.MaxInt, 10*time.Second, zstd.MinLevel-1).Validate())
+	require.Error(t, settings(math.MaxInt, 10*time.Second, zstd.MaxLevel+1).Validate())
 }
 
 func TestDefaultConfigValid(t *testing.T) {
 	cfg := createDefaultConfig()
 	// this must be set by the user and config
 	// validation always checks that a value is set.
-	cfg.(*Config).Arrow.MaxStreamLifetime = 2 * time.Second
+	cfg.(*Config).Arrow.Get().MaxStreamLifetime = 2 * time.Second
 	require.NoError(t, confmap.Validate(cfg))
 }
 
@@ -193,7 +263,7 @@ func TestStreamRestartConfigValidate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)
-			tc.change(&cfg.Arrow.StreamRestartBackOff)
+			tc.change(&cfg.Arrow.Get().StreamRestartBackOff)
 			require.ErrorContains(t, confmap.Validate(cfg), tc.wantError)
 		})
 	}
@@ -223,7 +293,7 @@ func TestUnmarshalStreamRestartConfig(t *testing.T) {
 				return
 			}
 			require.NoError(t, confmap.Validate(cfg))
-			require.Equal(t, arrow.NewDefaultStreamRestartConfig(), cfg.Arrow.StreamRestartBackOff)
+			require.Equal(t, arrow.NewDefaultStreamRestartConfig(), cfg.Arrow.Get().StreamRestartBackOff)
 		})
 	}
 }
