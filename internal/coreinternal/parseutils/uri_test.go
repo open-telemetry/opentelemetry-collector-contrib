@@ -626,3 +626,22 @@ func TestParseSemconv(t *testing.T) {
 		})
 	}
 }
+
+func TestParseURIExtension(t *testing.T) {
+	for _, tc := range []struct{ path, extension string }{
+		{"/v1.2/status", ""},
+		{"/assets.min/", ""},
+		{"/v1.2/archive.tar.gz", "gz"},
+		{"/v1.2/file.", ""},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			fields, err := ParseURI(tc.path, true)
+			require.NoError(t, err)
+			if tc.extension == "" {
+				require.NotContains(t, fields, "url.extension")
+			} else {
+				require.Equal(t, tc.extension, fields["url.extension"])
+			}
+		})
+	}
+}
