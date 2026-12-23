@@ -15,10 +15,9 @@ func TestConfigValidate(t *testing.T) {
 		cfg   Config
 		valid bool
 	}{
-		{name: "valid", cfg: Config{Nodes: []string{"localhost"}, CQL: CQLConfig{Port: 9042}}, valid: true},
-		{name: "missing nodes", cfg: Config{CQL: CQLConfig{Port: 9042}}},
-		{name: "invalid port", cfg: Config{Nodes: []string{"localhost"}, CQL: CQLConfig{Port: 70000}}},
-		{name: "invalid node", cfg: Config{Nodes: []string{"bad host"}, CQL: CQLConfig{Port: 9042}}},
+		{name: "valid", cfg: Config{Endpoint: "localhost:9042"}, valid: true},
+		{name: "missing endpoint", cfg: Config{}},
+		{name: "invalid endpoint", cfg: Config{Endpoint: "bad host"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -24,11 +24,10 @@ JMX collection is outside the scope of this receiver.
 ```yaml
 receivers:
   cassandra:
-    nodes: ["cassandra-1", "cassandra-2"]
+    endpoint: "cassandra-1:9042"
     username: ${env:CASSANDRA_USER}
     password: ${env:CASSANDRA_PASSWORD}
     cql:
-      port: 9042
       tls: {}
 ```
 
