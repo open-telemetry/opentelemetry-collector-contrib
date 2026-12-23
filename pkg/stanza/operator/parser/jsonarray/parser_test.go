@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/valyala/fastjson"
 	"go.opentelemetry.io/collector/component/componenttest"
 
 	commontestutil "github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
@@ -240,6 +241,117 @@ func TestParserJarray(t *testing.T) {
 			false,
 			false,
 		},
+		{
+			"non-integer-numbers",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
+			},
+			[]entry.Entry{
+				{
+					Body: "[1.5, -0.25, 1e3, 1.0, 9223372036854775808, -9223372036854775809, 42, -7, 0]",
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: []any{1.5, -0.25, float64(1000), float64(1), 9.223372036854775808e18, -9.223372036854775809e18, int64(42), int64(-7), int64(0)},
+				},
+			},
+			false,
+			false,
+		},
+		{
+			"non-integer-numbers-with-header",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewAttributeField()}
+				p.Header = "ratio,count"
+			},
+			[]entry.Entry{
+				{
+					Body: "[0.75, 3]",
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: "[0.75, 3]",
+					Attributes: map[string]any{
+						"ratio": 0.75,
+						"count": int64(3),
+					},
+				},
+			},
+			false,
+			false,
+		},
+		{
+			"nested-arrays-and-objects",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
+			},
+			[]entry.Entry{
+				{
+					Body: `["Hello", 42, {"name": "Alice", "age": 25}, [1, 2, 3], [], [[0.5], {"k": "v"}], true, null]`,
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: []any{"Hello", int64(42), `{"name":"Alice","age":25}`, "[1,2,3]", "[]", `[[0.5],{"k":"v"}]`, true, nil},
+				},
+			},
+			false,
+			false,
+		},
+		{
+			"nested-array-with-header",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewAttributeField()}
+				p.Header = "name,tags"
+			},
+			[]entry.Entry{
+				{
+					Body: `["stanza", ["a", "b"]]`,
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: `["stanza", ["a", "b"]]`,
+					Attributes: map[string]any{
+						"name": "stanza",
+						"tags": `["a","b"]`,
+					},
+				},
+			},
+			false,
+			false,
+		},
+		{
+			"number-out-of-range",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
+			},
+			[]entry.Entry{
+				{
+					Body: "[1, 1e400]",
+				},
+			},
+			nil,
+			false,
+			true,
+		},
+		{
+			"number-out-of-range-with-header",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewAttributeField()}
+				p.Header = "small,huge"
+			},
+			[]entry.Entry{
+				{
+					Body: "[1, -1e400]",
+				},
+			},
+			nil,
+			false,
+			true,
+		},
 	}
 
 	for _, tc := range cases {
@@ -402,4 +514,53 @@ func TestBuildParserJarray(t *testing.T) {
 		_, err := c.Build(set)
 		require.NoError(t, err)
 	})
+}
+
+func TestConvertNumber(t *testing.T) {
+	cases := []struct {
+		name     string
+		input    string
+		expected any
+		errMsg   string
+	}{
+		{name: "zero", input: "0", expected: int64(0)},
+		{name: "positive integer", input: "42", expected: int64(42)},
+		{name: "negative integer", input: "-7", expected: int64(-7)},
+		{name: "max int64", input: "9223372036854775807", expected: int64(9223372036854775807)},
+		{name: "min int64", input: "-9223372036854775808", expected: int64(-9223372036854775808)},
+		{name: "above max int64", input: "9223372036854775808", expected: 9.223372036854775808e18},
+		{name: "below min int64", input: "-9223372036854775809", expected: -9.223372036854775809e18},
+		{name: "fraction", input: "1.5", expected: 1.5},
+		{name: "negative fraction", input: "-0.25", expected: -0.25},
+		{name: "integral fraction", input: "1.0", expected: float64(1)},
+		{name: "exponent", input: "1e3", expected: float64(1000)},
+		{name: "negative exponent", input: "2.5E-3", expected: 0.0025},
+		{name: "above max float64", input: "1e400", errMsg: "number 1e400 is out of range"},
+		{name: "below min float64", input: "-1e400", errMsg: "number -1e400 is out of range"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := fastjson.Parse(tc.input)
+			require.NoError(t, err)
+
+			got, err := convertNumber(v)
+			if tc.errMsg != "" {
+				require.EqualError(t, err, tc.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, got)
+		})
+	}
+}
+
+func TestParseErrorIdentifiesValue(t *testing.T) {
+	parse := generateParseToArrayFunc(new(fastjson.ParserPool))
+	_, err := parse("[1, 1e400]")
+	require.EqualError(t, err, "element 1: number 1e400 is out of range")
+
+	parse = generateParseToMapFunc(new(fastjson.ParserPool), []string{"small", "huge"})
+	_, err = parse("[1, 1e400]")
+	require.EqualError(t, err, `field "huge": number 1e400 is out of range`)
 }
