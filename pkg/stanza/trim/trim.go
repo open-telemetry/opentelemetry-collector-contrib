@@ -91,7 +91,9 @@ func ToLength(splitFunc bufio.SplitFunc, maxLength int) bufio.SplitFunc {
 // The skipping parameter is a pointer to a bool that tracks whether we're currently
 // skipping the remainder of an oversized entry. This allows the state to be persisted
 // across multiple reader recreations (e.g., between poll cycles).
-func ToLengthWithTruncate(splitFunc bufio.SplitFunc, maxLength int, skipping *bool) bufio.SplitFunc {
+// If keepSkippingAtEOF is true, the skip does not end when no data is left at EOF, because
+// splitFunc only ends an entry on data that follows it, such as a newline.
+func ToLengthWithTruncate(splitFunc bufio.SplitFunc, maxLength int, skipping *bool, keepSkippingAtEOF bool) bufio.SplitFunc {
 	if maxLength <= 0 {
 		return splitFunc
 	}
@@ -116,18 +118,23 @@ func ToLengthWithTruncate(splitFunc bufio.SplitFunc, maxLength int, skipping *bo
 			}
 
 			// splitFunc needs more data but didn't return anything.
-			// If buffer appears to be at capacity, we must advance to avoid "token too long" error.
-			// Buffer is at capacity if: dataLen == maxLength (buffer limited to maxLength),
-			// OR dataLen == lastDataLen (buffer couldn't grow between calls).
-			if dataLen == maxLength || (dataLen > maxLength && dataLen == lastDataLen) {
-				// Buffer at capacity, skip all available data and stay in skip mode
-				return dataLen, nil, nil
+			if atEOF && dataLen == 0 && !keepSkippingAtEOF {
+				// The entry was truncated at the end of the data, and a new entry may start next.
+				*skipping = false
 			}
 
-			// At EOF, done skipping
-			if atEOF {
-				*skipping = false
-				return dataLen, nil, nil
+			// At EOF the rest of the entry may be written after this poll, and once the buffer holds
+			// maxLength bytes the scanner fails with "token too long" if nothing is advanced.
+			// Skip all but the last half of maxLength bytes, which may hold the start of a boundary
+			// that spans reads, so the remainder is not read again on every poll.
+			if atEOF || dataLen >= maxLength {
+				advance := max(dataLen-maxLength/2, 0)
+				// Keep the next slice on a code unit boundary of UTF-16 and UTF-32 input.
+				// A full buffer must advance, but at EOF the data can be kept for the next poll.
+				if aligned := advance &^ 3; aligned > 0 || atEOF {
+					advance = aligned
+				}
+				return advance, nil, nil
 			}
 
 			// Request more data, stay in skip mode

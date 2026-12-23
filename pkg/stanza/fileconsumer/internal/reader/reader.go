@@ -96,6 +96,7 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 	if r.compression == "gzip" || (r.compression == "auto" && r.FileType == gzipExtension) {
 		// createGzipReader resets decompressedBytesToSkip, so capture the state before calling it.
 		startOffset, startRecordNum, startSkip := r.Offset, r.RecordNum, r.decompressedBytesToSkip
+		startTruncateSkipping := r.TruncateSkipping
 		currentEOF, err := r.createGzipReader()
 		if err != nil {
 			return
@@ -106,6 +107,7 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 		defer func() {
 			if !completed {
 				r.Offset, r.RecordNum, r.decompressedBytesToSkip = startOffset, startRecordNum, startSkip
+				r.TruncateSkipping = startTruncateSkipping
 				return
 			}
 			r.Offset = currentEOF
@@ -267,6 +269,16 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 
 	numTokensBatched := 0
 	tokenOffsets[0] = r.Offset
+
+	// TruncateSkipping describes the data at Offset, but the scanner moves it ahead of Offset.
+	// If reading is interrupted, roll it back to the value that matches Offset.
+	skippingAtOffset := r.TruncateSkipping
+	defer func() {
+		if !completed {
+			r.TruncateSkipping = skippingAtOffset
+		}
+	}()
+
 	// Iterate over the contents of the file.
 	for {
 		select {
@@ -287,8 +299,10 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 					return false
 				}
 				r.RecordNum += int64(numTokensBatched)
-				r.Offset = s.Pos()
 			}
+			// Also move past data consumed without a token, such as the remainder of a truncated
+			// entry, or it is read again on the next poll.
+			r.Offset = s.Pos()
 
 			if scanErr == nil && r.deleteAtEOF {
 				r.delete()
@@ -312,6 +326,7 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 		if err != nil {
 			r.set.Logger.Error("failed to decode token", zap.Error(err))
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
+			skippingAtOffset = r.TruncateSkipping
 			continue
 		}
 		numTokensBatched++
@@ -325,6 +340,7 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			r.RecordNum += int64(numTokensBatched)
 			numTokensBatched = 0
 			r.Offset, tokenOffsets[0] = s.Pos(), s.Pos()
+			skippingAtOffset = r.TruncateSkipping
 		}
 	}
 }
