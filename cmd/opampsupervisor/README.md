@@ -221,7 +221,7 @@ When the connection starts, the server sends its signing certificate and the int
 - chains to the trust anchor;
 - lists the `codeSigning` extended key usage (`1.3.6.1.5.5.7.3.3`), so a TLS server certificate cannot be used;
 - permits `digitalSignature`, if it has a key usage extension;
-- has a `dNSName` or `iPAddress` subject alternative name that matches the host in `server::endpoint` (over HTTP, the host that sent the response after redirects);
+- has a `dNSName` or `iPAddress` subject alternative name that matches the host the Supervisor connected to: the host in `server::endpoint`, or the redirect target if the server redirected it;
 - is within its validity period, which is checked for every message;
 - has an ECDSA P-256, ECDSA P-384, RSA (at least 2048 bits) or Ed25519 key.
 
