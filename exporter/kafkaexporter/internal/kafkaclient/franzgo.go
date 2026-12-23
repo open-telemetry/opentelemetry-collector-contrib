@@ -194,24 +194,57 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 		}
 	}
 	result := p.client.ProduceSync(ctx, records...)
-	var errs []error
+	if result.FirstErr() == nil {
+		return nil
+	}
+
+	type key struct {
+		topic       string
+		reason      string
+		recordBytes int
+		permanent   bool
+		tooLarge    bool
+	}
+	type group struct {
+		err   error
+		count int
+	}
+	indices := make(map[key]int)
+	var groups []group
 	for _, r := range result {
 		if r.Err == nil {
 			continue
 		}
+		var kafkaErr *kerr.Error
+		permanent := errors.As(r.Err, &kafkaErr) && !kafkaErr.Retriable
+		tooLarge := errors.Is(r.Err, kerr.MessageTooLarge)
+		k := key{topic: r.Record.Topic, reason: r.Err.Error(), permanent: permanent, tooLarge: tooLarge}
+		if tooLarge {
+			k.recordBytes = recordUserSize(r.Record)
+		}
+		if i, ok := indices[k]; ok {
+			groups[i].count++
+			continue
+		}
 		var err error
-		if errors.Is(r.Err, kerr.MessageTooLarge) {
+		if tooLarge {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic,
-				&MessageTooLargeError{RecordBytes: recordUserSize(r.Record), MaxMessageBytes: p.maxMessageBytes, Err: r.Err})
+				&MessageTooLargeError{RecordBytes: k.recordBytes, MaxMessageBytes: p.maxMessageBytes, Err: r.Err})
 		} else {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic, r.Err)
 		}
-		// check if its defined as a non-retriable error by franzgo
-		kgoErr := &kerr.Error{}
-		if errors.As(r.Err, &kgoErr) && !kgoErr.Retriable {
+		if permanent {
 			err = consumererror.NewPermanent(err)
 		}
-		errs = append(errs, err)
+		indices[k] = len(groups)
+		groups = append(groups, group{err: err, count: 1})
+	}
+	var errs []error
+	for _, group := range groups {
+		if group.count > 1 {
+			group.err = fmt.Errorf("%w (%d records)", group.err, group.count)
+		}
+		errs = append(errs, group.err)
 	}
 	return errors.Join(errs...)
 }

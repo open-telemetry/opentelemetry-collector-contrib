@@ -155,6 +155,25 @@ func TestStatusReporter_ComponentStatus(t *testing.T) {
 	}
 }
 
+func TestExportData_GroupsProduceErrors(t *testing.T) {
+	client, err := kgo.NewClient(kgo.SeedBrokers("127.0.0.1:1"))
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+	producer := NewFranzSyncProducer(client, nil, nil, 512, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = producer.ExportData(ctx, []*kgo.Record{
+		{Topic: "logs"},
+		{Topic: "logs"},
+		{Topic: "metrics"},
+	})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), `error exporting to topic "logs": context canceled (2 records)`)
+	assert.Contains(t, err.Error(), `error exporting to topic "metrics": context canceled`)
+	assert.Len(t, strings.Split(err.Error(), "\n"), 2)
+}
+
 func TestExportData_MessageTooLarge(t *testing.T) {
 	const (
 		topic           = "test-topic"
