@@ -190,7 +190,11 @@ func (t *TransformerOperator) Skip(_ context.Context, entry *entry.Entry) (bool,
 		return false, fmt.Errorf("running if expr: %w", err)
 	}
 
-	return !matches.(bool), nil
+	matched, ok := matches.(bool)
+	if !ok {
+		return false, fmt.Errorf("if expression returned %T, expected bool", matches)
+	}
+	return !matched, nil
 }
 
 func zapAttributes(entry *entry.Entry, action string, err error) []zap.Field {

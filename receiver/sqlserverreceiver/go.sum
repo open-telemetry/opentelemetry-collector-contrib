@@ -20,8 +20,8 @@ github.com/AzureAD/microsoft-authentication-extensions-for-go/cache v0.1.1 h1:WJ
 github.com/AzureAD/microsoft-authentication-extensions-for-go/cache v0.1.1/go.mod h1:tCcJZ0uHAmvjsVYzEFivsRTN00oz5BEsRgQHu5JZ9WE=
 github.com/AzureAD/microsoft-authentication-library-for-go v1.8.0 h1:Nljr4q1GRA/5vCrMONS+g4u4LRHNgOXVSh3O43J2CnI=
 github.com/AzureAD/microsoft-authentication-library-for-go v1.8.0/go.mod h1:Y33QHnf0FfdVewFFISOGe20mkZbxX4H839o955/PoeI=
-github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.1 h1:jVhb+s2+BhRanoofvOWjLnXd0cZZmMznOT2PS74nONw=
-github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.1/go.mod h1:MmnFodpNByug6ndLqykKS5pxXADMfp1fhsYbIwNAfc8=
+github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.3 h1:PYiBQloBm8wrNPRNQ1LUs51hCDBg1of9zQr3HggkNCg=
+github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.3/go.mod h1:MmnFodpNByug6ndLqykKS5pxXADMfp1fhsYbIwNAfc8=
 github.com/DataDog/datadog-go/v5 v5.9.1 h1:jOxw/TaxGWok8RIxbpqn2p3RzSnQr/m3Q6TgaHqqOU0=
 github.com/DataDog/datadog-go/v5 v5.9.1/go.mod h1:2SBt8zJu6r7sRQHZFMQ8oCukWTKj0ymwulmNgQzJ1JM=
 github.com/DataDog/go-sqllexer v0.2.6 h1:ZRwIYWbM3V2zPNlicUAumXabcitpC6JvWs9jUQS90Tk=

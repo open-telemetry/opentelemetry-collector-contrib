@@ -275,7 +275,7 @@ func (s *server) addConn(c net.Conn) bool {
 // live.
 func (s *server) refuseConn(conn net.Conn) {
 	if tcpConn, ok := conn.(*net.TCPConn); ok {
-		_ = tcpConn.SetLinger(0)
+		_ = tcpConn.SetLinger(0) //nolint:errcheck // best effort, the connection is closed right after
 	}
 	_ = conn.Close()
 	s.logger.Debug("Refused connection over max_connections",

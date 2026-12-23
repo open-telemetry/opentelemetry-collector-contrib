@@ -6,6 +6,7 @@ package awss3exporter // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -160,6 +161,35 @@ func (c *Config) Validate() error {
 		errs = multierr.Append(errs, errors.New("both access_key and secret_key must either be set together or left empty"))
 	} else if c.S3Uploader.AccessKey != "" && c.S3Uploader.RoleArn != "" {
 		errs = multierr.Append(errs, errors.New("cannot use both static credentials (access_key/secret_key) and role_arn"))
+	}
+
+	errs = multierr.Append(errs, c.validateRoutingKeys())
+	return errs
+}
+
+// validateRoutingKeys rejects resource_attrs_to_s3 keys that would be treated
+// as the same partition key even though resource attributes are case-sensitive.
+func (c *Config) validateRoutingKeys() error {
+	var errs error
+	r := c.ResourceAttrsToS3
+	if r.S3Bucket != "" && r.S3Prefix != "" && r.S3Bucket != r.S3Prefix && strings.EqualFold(r.S3Bucket, r.S3Prefix) {
+		errs = multierr.Append(errs, fmt.Errorf(
+			"resource_attrs_to_s3: s3_bucket %q and s3_prefix %q must not differ only in case", r.S3Bucket, r.S3Prefix,
+		))
+	}
+
+	if !c.QueueSettings.HasValue() || !c.QueueSettings.Get().Batch.HasValue() {
+		return errs
+	}
+	metadataKeys := c.QueueSettings.Get().Batch.Get().Partition.MetadataKeys
+	for _, routingKey := range r.routingKeys() {
+		for _, mk := range metadataKeys {
+			if routingKey != mk && strings.EqualFold(routingKey, mk) {
+				errs = multierr.Append(errs, fmt.Errorf(
+					"resource_attrs_to_s3 key %q conflicts with sending_queue::batch::partition::metadata_keys entry %q: they differ only in case", routingKey, mk,
+				))
+			}
+		}
 	}
 	return errs
 }
