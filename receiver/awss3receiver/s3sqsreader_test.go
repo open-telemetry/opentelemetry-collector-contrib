@@ -296,6 +296,90 @@ func TestS3SQSReader_ReadAll(t *testing.T) {
 	mockSQS.AssertExpectations(t)
 }
 
+func TestS3SQSReader_ProcessMessageEventBridgeFormats(t *testing.T) {
+	eventBridgeCreated := `{
+		"version": "0",
+		"id": "event-id",
+		"detail-type": "Object Created",
+		"source": "aws.s3",
+		"account": "123456789012",
+		"time": "2026-12-22T10:00:00Z",
+		"region": "us-east-1",
+		"resources": ["arn:aws:s3:::test-bucket"],
+		"detail": {
+			"version": "0",
+			"bucket": {"name": "test-bucket"},
+			"object": {"key": "eventbridge-key", "size": 10, "etag": "etag", "sequencer": "seq"},
+			"request-id": "request-id",
+			"requester": "requester",
+			"source-ip-address": "1.2.3.4",
+			"reason": "PutObject"
+		}
+	}`
+	snsWrapped := func(message string) string {
+		body, err := json.Marshal(snsMessage{Type: "Notification", Message: message})
+		require.NoError(t, err)
+		return string(body)
+	}
+
+	tests := map[string]struct {
+		body        string
+		expectedKey string
+		expectedOK  bool
+	}{
+		"eventbridge_object_created": {
+			body:        eventBridgeCreated,
+			expectedKey: "eventbridge-key",
+			expectedOK:  true,
+		},
+		"sns_wrapped_eventbridge_object_created": {
+			body:        snsWrapped(eventBridgeCreated),
+			expectedKey: "eventbridge-key",
+			expectedOK:  true,
+		},
+		"eventbridge_non_create_event": {
+			body:       strings.Replace(eventBridgeCreated, "Object Created", "Object Deleted", 1),
+			expectedOK: true,
+		},
+		"eventbridge_non_s3_source": {
+			body:       strings.Replace(eventBridgeCreated, `"source": "aws.s3"`, `"source": "aws.ec2"`, 1),
+			expectedOK: false,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			mockS3 := new(mockS3ClientSQS)
+			if tc.expectedKey != "" {
+				mockS3.On("GetObject", mock.Anything, &s3.GetObjectInput{
+					Bucket: aws.String("test-bucket"),
+					Key:    aws.String(tc.expectedKey),
+				}).Return([]byte("test-content"), nil)
+			}
+
+			reader := &s3SQSNotificationReader{
+				logger:   zap.NewNop(),
+				s3Client: mockS3,
+				s3Bucket: "test-bucket",
+				s3Prefix: "",
+			}
+
+			var gotKey string
+			ok := reader.processMessage(t.Context(), types.Message{
+				Body: aws.String(tc.body),
+			}, func(_ context.Context, key string, stream io.Reader) error {
+				gotKey = key
+				_, err := io.ReadAll(stream)
+				return err
+			})
+
+			require.Equal(t, tc.expectedOK, ok)
+			require.Equal(t, tc.expectedKey, gotKey)
+			mockS3.AssertExpectations(t)
+		})
+	}
+}
+
 // TestS3SQSReader_ReadAllDirectS3EventNotification tests processing S3 event notifications received directly in SQS
 // without being wrapped in an SNS notification
 func TestS3SQSReader_ReadAllDirectS3EventNotification(t *testing.T) {
