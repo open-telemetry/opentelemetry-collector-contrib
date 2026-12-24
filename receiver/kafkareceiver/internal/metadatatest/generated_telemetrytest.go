@@ -119,7 +119,7 @@ func AssertEqualKafkaReceiverCurrentOffset(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_current_offset",
 		Description: "Current message offset [Development]",
-		Unit:        "1",
+		Unit:        "",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -226,7 +226,7 @@ func AssertEqualKafkaReceiverPartitionPaused(t *testing.T, tt *componenttest.Tel
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_partition_paused",
 		Description: "Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise. [Development]",
-		Unit:        "1",
+		Unit:        "{partition}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
