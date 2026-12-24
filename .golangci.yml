@@ -900,9 +900,6 @@ linters:
         path: ^processor/remotetapprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/schemaprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/transformprocessor/
       - linters:
           - forcetypeassert
