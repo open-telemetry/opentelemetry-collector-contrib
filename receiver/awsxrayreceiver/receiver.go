@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
@@ -85,11 +87,15 @@ func (x *xrayReceiver) Start(ctx context.Context, host component.Host) error {
 	// TODO: Might want to pass `host` into read() below to report a fatal error
 	x.poller.Start(ctx)
 	go x.start()
-	go func() {
-		_ = x.server.ListenAndServe()
-	}()
+	go x.serveProxy(host)
 	x.settings.Logger.Info("X-Ray TCP proxy server started")
 	return nil
+}
+
+func (x *xrayReceiver) serveProxy(host component.Host) {
+	if err := x.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		componentstatus.ReportStatus(host, componentstatus.NewFatalErrorEvent(err))
+	}
 }
 
 func (x *xrayReceiver) Shutdown(ctx context.Context) error {

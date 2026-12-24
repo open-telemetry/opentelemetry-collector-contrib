@@ -103,6 +103,7 @@ func TestSplitHostPort(t *testing.T) {
 		{dbURL: "jdbc:postgresql://user:secret@db.example.com:5432", wantHost: "db.example.com", wantPort: 5432, wantOK: true},
 		{dbURL: "jdbc:mysql://host1:3306,host2:3306"},
 		{dbURL: "jdbc:mysql://db.example.com:notaport"},
+		{dbURL: "jdbc:mysql://db.example.com:999999999999999999999999"},
 		{dbURL: "jdbc:sqlite:"},
 	}
 
