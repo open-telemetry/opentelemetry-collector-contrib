@@ -742,9 +742,6 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^processor/transformprocessor/
-      - linters:
-          - exhaustive
         path: ^receiver/datadogreceiver/
       - linters:
           - exhaustive
@@ -901,9 +898,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^processor/schemaprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/transformprocessor/
       - linters:
           - forcetypeassert
         path: ^receiver/activedirectoryinvreceiver/
