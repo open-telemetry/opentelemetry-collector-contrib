@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -28,6 +27,7 @@ import (
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	farotranslator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/faro"
 )
 
@@ -42,6 +42,9 @@ type faroExporter struct {
 const (
 	headerRetryAfter = "Retry-After"
 	jsonContentType  = "application/json"
+
+	// maxErrorBodySize caps how much of a non-2xx response body is included in export errors.
+	maxErrorBodySize = 4 << 10
 )
 
 func newExporter(cfg component.Config, set exporter.Settings) (*faroExporter, error) {
@@ -115,9 +118,9 @@ func (fe *faroExporter) export(ctx context.Context, fp *faro.Payload) error {
 
 	var errString string
 	var formattedErr error
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := boundedio.ReadAll(resp.Body, maxErrorBodySize)
 	bodyContent := "unknown response"
-	if err == nil {
+	if err == nil || errors.Is(err, boundedio.ErrTooLarge) {
 		bodyContent = string(bodyBytes)
 	}
 
