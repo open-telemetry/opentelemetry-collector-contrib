@@ -21,12 +21,20 @@ var builderPool = sync.Pool{
 	},
 }
 
+func getBuilder(pool *sync.Pool) *strings.Builder {
+	builder, ok := pool.Get().(*strings.Builder)
+	if !ok || builder == nil {
+		return new(strings.Builder)
+	}
+	builder.Reset()
+	return builder
+}
+
 // buildGroupKey assembles the grouping key for a span using its name,
 // status, and configured attribute matches. A pooled builder minimizes
 // allocations in this frequently executed path.
 func (p *spanPruningProcessor) buildGroupKey(span ptrace.Span) string {
-	builder := builderPool.Get().(*strings.Builder)
-	builder.Reset()
+	builder := getBuilder(&builderPool)
 	defer builderPool.Put(builder)
 
 	builder.WriteString(span.Name())
@@ -138,8 +146,7 @@ func writeAttributeSliceKey(builder *strings.Builder, value pcommon.Slice) {
 // depths are never grouped together (which would anchor the summary, and any
 // reparented spans, at a non-deterministic depth).
 func (*spanPruningProcessor) buildParentGroupKey(span ptrace.Span, depth int) string {
-	builder := builderPool.Get().(*strings.Builder)
-	builder.Reset()
+	builder := getBuilder(&builderPool)
 	defer builderPool.Put(builder)
 
 	builder.WriteString(strconv.Itoa(depth))
@@ -164,8 +171,7 @@ func (p *spanPruningProcessor) buildLeafGroupKey(node *spanNode) string {
 		return node.groupKey
 	}
 
-	builder := builderPool.Get().(*strings.Builder)
-	builder.Reset()
+	builder := getBuilder(&builderPool)
 	defer builderPool.Put(builder)
 
 	// Include parent span name plus tree depth to separate groups by parent.
