@@ -5,6 +5,7 @@ package splunkhecreceiver // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	translator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/splunk"
 )
 
@@ -25,6 +27,9 @@ const (
 	sourcetype = "sourcetype"
 	host       = "host"
 	queryTime  = "time"
+
+	// maxRawLineSize limits a single line read from the raw HEC endpoint when splitting by line.
+	maxRawLineSize = 10 * 1024 * 1024
 )
 
 var errCannotConvertValue = errors.New("cannot convert field value to attribute")
@@ -96,13 +101,25 @@ func splunkHecRawToLogData(bodyReader io.Reader, query url.Values, resourceCusto
 		logRecord.SetTimestamp(timestamp)
 		logRecord.SetObservedTimestamp(observedTimestamp)
 	} else {
-		sc := bufio.NewScanner(bodyReader)
-		for sc.Scan() {
-			logRecord := sl.LogRecords().AppendEmpty()
-			logLine := sc.Text()
-			logRecord.Body().SetStr(logLine)
-			logRecord.SetTimestamp(timestamp)
-			logRecord.SetObservedTimestamp(observedTimestamp)
+		br := bufio.NewReader(bodyReader)
+		for {
+			line, err := boundedio.ReadLine(br, maxRawLineSize)
+			eof := errors.Is(err, io.EOF)
+			if err != nil && (!eof || errors.Is(err, boundedio.ErrTooLarge)) {
+				return ld, 0, err
+			}
+			if len(line) > 0 || err == nil {
+				if trimmed, ok := bytes.CutSuffix(line, []byte("\n")); ok {
+					line = bytes.TrimSuffix(trimmed, []byte("\r"))
+				}
+				logRecord := sl.LogRecords().AppendEmpty()
+				logRecord.Body().SetStr(string(line))
+				logRecord.SetTimestamp(timestamp)
+				logRecord.SetObservedTimestamp(observedTimestamp)
+			}
+			if eof {
+				break
+			}
 		}
 	}
 
