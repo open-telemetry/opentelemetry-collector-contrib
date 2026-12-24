@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
@@ -22,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/extension/extensionauth"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
+	"google.golang.org/grpc/credentials"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth"
 )
@@ -64,6 +66,7 @@ type tokenSource interface {
 var (
 	_ extension.Extension      = (*authenticator)(nil)
 	_ extensionauth.HTTPClient = (*authenticator)(nil)
+	_ extensionauth.GRPCClient = (*authenticator)(nil)
 	_ extensionauth.Server     = (*authenticator)(nil)
 	_ azcore.TokenCredential   = (*authenticator)(nil)
 	_ dbauth.Provider          = (*authenticator)(nil)
@@ -310,6 +313,71 @@ func (a *authenticator) RoundTripper(base http.RoundTripper) (http.RoundTripper,
 		base: base,
 		auth: a,
 	}, nil
+}
+
+// PerRPCCredentials returns gRPC per-RPC credentials that add the Azure bearer
+// token to outgoing gRPC requests.
+func (a *authenticator) PerRPCCredentials() (credentials.PerRPCCredentials, error) {
+	return &perRPCCredentials{auth: a}, nil
+}
+
+type perRPCCredentials struct {
+	auth *authenticator
+}
+
+var _ credentials.PerRPCCredentials = (*perRPCCredentials)(nil)
+
+// GetRequestMetadata adds the bearer token for the target host as the gRPC
+// authorization metadata. The audience passed by gRPC is a URI such as
+// https://management.azure.com/v1/traces, so the host is taken from its first
+// component.
+func (c *perRPCCredentials) GetRequestMetadata(ctx context.Context, uri ...string) (map[string]string, error) {
+	ri, _ := credentials.RequestInfoFromContext(ctx)
+	if err := credentials.CheckSecurityLevel(ri.AuthInfo, credentials.PrivacyAndIntegrity); err != nil {
+		return nil, fmt.Errorf("unable to transfer PerRPCCredentials: %w", err)
+	}
+
+	host, err := hostFromAudience(uri)
+	if err != nil {
+		return nil, err
+	}
+
+	token, err := c.auth.getTokenForHost(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("azure_auth: failed to get token: %w", err)
+	}
+	return map[string]string{
+		"authorization": "Bearer " + token,
+	}, nil
+}
+
+// RequireTransportSecurity indicates whether the credentials require transport
+// security.
+func (*perRPCCredentials) RequireTransportSecurity() bool {
+	return true
+}
+
+func hostFromAudience(uri []string) (string, error) {
+	if len(uri) == 0 || strings.TrimSpace(uri[0]) == "" {
+		return "", errors.New("azure_auth: gRPC request has no audience URI")
+	}
+	raw := uri[0]
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("azure_auth: failed to parse gRPC audience %q: %w", raw, err)
+	}
+	if u.Hostname() == "" && !strings.Contains(raw, "://") {
+		// Also accept a bare host or host:port when no scheme is present.
+		u, err = url.Parse("https://" + raw)
+		if err != nil {
+			return "", fmt.Errorf("azure_auth: failed to parse gRPC audience %q: %w", raw, err)
+		}
+	}
+	host := u.Hostname()
+	if host == "" {
+		return "", fmt.Errorf("azure_auth: gRPC audience %q has no host", raw)
+	}
+	return host, nil
 }
 
 type roundTripper struct {
