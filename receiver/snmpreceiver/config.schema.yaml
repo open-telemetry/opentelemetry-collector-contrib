@@ -222,8 +222,17 @@ $defs:
         type: boolean
       listen_address:
         type: string
+      max_varbinds:
+        description: MaxVarbindsPerNotification limits variable bindings, including
+          protocol fields, before constructing a notification log.
+        type: integer
       queue_size:
         type: integer
+      queue_size_bytes:
+        description: QueueSizeBytes limits the serialized OTLP bytes of queued notifications
+          and the notification currently being delivered.
+        type: integer
+        x-customType: int64
       v3:
         x-pointer: true
         $ref: trap_v_3_config
