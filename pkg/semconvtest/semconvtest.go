@@ -6,6 +6,7 @@
 package semconvtest // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/semconvtest"
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -35,6 +36,8 @@ const (
 	sendTimeout     = 10 * time.Second
 	stopTimeout     = 10 * time.Second
 	shutdownTimeout = 10 * time.Second
+
+	maxWeaverResponseBodySize = 10 << 20
 
 	// minWeaverVersion is the oldest otel/weaver version supported by this
 	// package: v0.22.1 introduced the --output=http flag that returns the
@@ -430,16 +433,19 @@ func doRequest(ctx context.Context, method, url string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
+	var body bytes.Buffer
+	if _, err := io.Copy(&body, io.LimitReader(resp.Body, maxWeaverResponseBodySize+1)); err != nil {
 		return nil, fmt.Errorf("failed to read %s response: %w", method, err)
+	}
+	if body.Len() > maxWeaverResponseBodySize {
+		return nil, fmt.Errorf("%s %s response body exceeds %d bytes", method, url, maxWeaverResponseBodySize)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s %s returned status %d: %s", method, url, resp.StatusCode, body)
+		return nil, fmt.Errorf("%s %s returned status %d: %s", method, url, resp.StatusCode, body.Bytes())
 	}
 
-	return body, nil
+	return body.Bytes(), nil
 }
 
 // stop ends the Weaver live-check run and returns the report body.

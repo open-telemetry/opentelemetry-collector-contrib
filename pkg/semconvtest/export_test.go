@@ -13,6 +13,12 @@ import "fmt"
 // semconvtest_integration_test.go instead of an internal test file.
 var ValidateWeaverVersion = validateWeaverVersion
 
+// DoRequestForTest exposes doRequest to the external integration test package.
+var DoRequestForTest = doRequest
+
+// MaxWeaverResponseBodySizeForTest exposes the response limit to integration tests.
+const MaxWeaverResponseBodySizeForTest = maxWeaverResponseBodySize
+
 // DefaultRegistry is the registry runLiveCheck uses when no option selects
 // one. Tests assert against it instead of a literal so a Renovate pin bump
 // does not break them.
