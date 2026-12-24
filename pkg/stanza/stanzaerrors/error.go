@@ -23,7 +23,10 @@ func (e AgentError) Error() string {
 	if len(e.Details) == 0 {
 		return e.Description
 	}
-	marshaled, _ := json.Marshal(e.Details)
+	marshaled, err := json.Marshal(e.Details)
+	if err != nil {
+		return e.Description
+	}
 	return fmt.Sprintf("%s: %s", e.Description, string(marshaled))
 }
 
@@ -36,7 +39,7 @@ func (e AgentError) MarshalLogObject(encoder zapcore.ObjectEncoder) error {
 	}
 
 	if len(e.Details) != 0 {
-		_ = encoder.AddObject("details", e.Details)
+		return encoder.AddObject("details", e.Details)
 	}
 
 	return nil

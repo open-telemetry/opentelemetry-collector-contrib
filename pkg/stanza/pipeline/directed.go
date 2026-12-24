@@ -54,7 +54,10 @@ func (p *DirectedPipeline) Stop() error {
 }
 
 func (p *DirectedPipeline) start(persister operator.Persister) error {
-	sortedNodes, _ := topo.Sort(p.Graph)
+	sortedNodes, err := topo.Sort(p.Graph)
+	if err != nil {
+		return fmt.Errorf("sort pipeline before start: %w", err)
+	}
 	for _, node := range slices.Backward(sortedNodes) {
 		operatorNode, ok := node.(OperatorNode)
 		if !ok {
@@ -74,8 +77,10 @@ func (p *DirectedPipeline) start(persister operator.Persister) error {
 }
 
 func (p *DirectedPipeline) stop() error {
-	var err error
-	sortedNodes, _ := topo.Sort(p.Graph)
+	sortedNodes, err := topo.Sort(p.Graph)
+	if err != nil {
+		return fmt.Errorf("sort pipeline before stop: %w", err)
+	}
 	for _, node := range sortedNodes {
 		operatorNode, ok := node.(OperatorNode)
 		if !ok {

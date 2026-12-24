@@ -165,7 +165,7 @@ func (t *fileTracker) PreviousPollFiles() []*reader.Reader {
 
 func (t *fileTracker) ClosePreviousFiles() (filesClosed int) {
 	// t.previousPollFiles -> t.knownFiles[0]
-	for r, _ := t.previousPollFiles.Pop(); r != nil; r, _ = t.previousPollFiles.Pop() {
+	for r, err := t.previousPollFiles.Pop(); err == nil; r, err = t.previousPollFiles.Pop() {
 		t.knownFiles[0].Add(r.Close())
 		filesClosed++
 	}
@@ -343,7 +343,7 @@ func (t *noStateTracker) GetCurrentFile(fp *fingerprint.Fingerprint) *reader.Rea
 }
 
 func (t *noStateTracker) EndConsume() (filesClosed int) {
-	for r, _ := t.currentPollFiles.Pop(); r != nil; r, _ = t.currentPollFiles.Pop() {
+	for r, err := t.currentPollFiles.Pop(); err == nil; r, err = t.currentPollFiles.Pop() {
 		r.Close()
 		filesClosed++
 	}

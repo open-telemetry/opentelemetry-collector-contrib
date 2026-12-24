@@ -160,6 +160,17 @@ func TestPipeline(t *testing.T) {
 		require.ErrorContains(t, err, "connection already exists")
 	})
 
+	t.Run("CycleDuringLifecycle", func(t *testing.T) {
+		graph := simple.NewDirectedGraph()
+		a, b := simple.Node(1), simple.Node(2)
+		graph.SetEdge(graph.NewEdge(a, b))
+		graph.SetEdge(graph.NewEdge(b, a))
+		pipeline := &DirectedPipeline{Graph: graph}
+
+		require.ErrorContains(t, pipeline.start(nil), "sort pipeline before start")
+		require.ErrorContains(t, pipeline.stop(), "sort pipeline before stop")
+	})
+
 	t.Run("Cyclical", func(t *testing.T) {
 		mockOperator1 := testutil.NewMockOperator("operator1")
 		mockOperator2 := testutil.NewMockOperator("operator2")

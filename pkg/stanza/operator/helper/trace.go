@@ -105,13 +105,13 @@ func (t *TraceParser) Parse(entry *entry.Entry) error {
 	if errTraceID != nil || errTraceFlags != nil || errSpanID != nil {
 		err := stanzaerrors.NewError("Error decoding traces for logs", "")
 		if errTraceID != nil {
-			_ = err.WithDetails("trace_id", errTraceID.Error())
+			err = err.WithDetails("trace_id", errTraceID.Error())
 		}
 		if errSpanID != nil {
-			_ = err.WithDetails("span_id", errSpanID.Error())
+			err = err.WithDetails("span_id", errSpanID.Error())
 		}
 		if errTraceFlags != nil {
-			_ = err.WithDetails("trace_flags", errTraceFlags.Error())
+			err = err.WithDetails("trace_flags", errTraceFlags.Error())
 		}
 		return err
 	}

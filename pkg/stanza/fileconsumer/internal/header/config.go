@@ -26,7 +26,6 @@ type Config struct {
 }
 
 func NewConfig(set component.TelemetrySettings, matchRegex string, metadataOperators []operator.Config, enc encoding.Encoding) (*Config, error) {
-	var err error
 	if len(metadataOperators) == 0 {
 		return nil, errors.New("at least one operator must be specified for `metadata_operators`")
 	}
@@ -35,9 +34,13 @@ func NewConfig(set component.TelemetrySettings, matchRegex string, metadataOpera
 		return nil, errors.New("encoding must be specified")
 	}
 
+	output, err := newPipelineOutput(set)
+	if err != nil {
+		return nil, err
+	}
 	p, err := pipeline.Config{
 		Operators:     metadataOperators,
-		DefaultOutput: newPipelineOutput(set),
+		DefaultOutput: output,
 	}.Build(set)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build pipelines: %w", err)

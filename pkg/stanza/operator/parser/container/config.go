@@ -146,7 +146,6 @@ func newCacheOrNil(size int, shouldCreate bool) *lru.Cache[string, map[string]an
 	if size <= 0 {
 		size = defaultPathCacheSize
 	}
-	// lru will only return error when the size is less than 0
-	cache, _ := lru.New[string, map[string]any](size)
+	cache, _ := lru.New[string, map[string]any](size) //nolint:errcheck // The size is positive after applying the default.
 	return cache
 }

@@ -80,7 +80,12 @@ func copyInterfaceArray(a []any) []any {
 // If this process fails, the result will be an empty interface.
 func copyUnknown(value any) any {
 	var result any
-	b, _ := json.Marshal(value)
-	_ = json.Unmarshal(b, &result)
+	b, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	if err := json.Unmarshal(b, &result); err != nil {
+		return nil
+	}
 	return result
 }
