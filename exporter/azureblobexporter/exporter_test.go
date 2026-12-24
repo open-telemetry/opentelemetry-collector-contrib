@@ -86,7 +86,7 @@ func TestNewExporterInvalidCompression(t *testing.T) {
 
 	c := &Config{
 		Compression:         configcompression.TypeGzip,
-		CompressionSettings: configcompression.CompressionParams{Level: 10},
+		CompressionSettings: configcompression.CompressionParams{Level: 100},
 	}
 	ae, err := newAzureBlobExporter(c, zaptest.NewLogger(t), pipeline.SignalLogs)
 	require.ErrorContains(t, err, "failed to create compression writer")
