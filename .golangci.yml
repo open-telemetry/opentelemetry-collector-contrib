@@ -190,9 +190,6 @@ linters:
         path: ^cmd/opampsupervisor/
       - linters:
           - errcheck
-        path: ^connector/signaltometricsconnector/
-      - linters:
-          - errcheck
         path: ^exporter/alibabacloudlogserviceexporter/
       - linters:
           - errcheck
