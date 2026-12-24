@@ -358,7 +358,7 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID, exp
 	}
 
 	if explainFunction != "" {
-		return c.explainQueryViaFunction(ctx, query, queryID, explainFunction, logger)
+		return c.explainQueryViaFunction(ctx, query, explainFunction, logger)
 	}
 	return c.explainQueryInline(ctx, query, queryID, logger)
 }
@@ -379,8 +379,7 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 
 	conn, err := c.client.Conn(ctx)
 	if err != nil {
-		logger.Error("failed to obtain a dedicated connection for EXPLAIN", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("obtaining query plan connection: %w", err)
 	}
 	defer conn.Close()
 
@@ -407,12 +406,10 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 				return "", fmt.Errorf("check PostgreSQL version for EXPLAIN fallback: %w", versionErr)
 			}
 			if version >= 160000 {
-				return runInlineExplain(ctx, conn, "/* otel-collector-ignore */ EXPLAIN (FORMAT JSON, GENERIC_PLAN) "+query, queryID, logger)
+				return runInlineExplain(ctx, conn, "/* otel-collector-ignore */ EXPLAIN (FORMAT JSON, GENERIC_PLAN) "+query, logger)
 			}
 		}
-		// A syntax error's character position refers to the repaired text, not the caller's.
-		logger.Error("failed to prepare statement for EXPLAIN", zap.Error(err), zap.String("queryID", queryID), zap.String("preparedQuery", query))
-		return "", err
+		return "", fmt.Errorf("preparing query plan: %w", err)
 	}
 
 	paramCountSQL := fmt.Sprintf(
@@ -422,18 +419,15 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 	paramCountDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, paramCountSQL, logger, sqlquery.TelemetryConfig{})
 	paramCountResult, err := paramCountDb.QueryRows(ctx)
 	if err != nil {
-		logger.Error("failed to look up prepared statement parameter count", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("reading query parameter count: %w", err)
 	}
 	if len(paramCountResult) == 0 {
-		logger.Error("prepared statement not found in pg_prepared_statements after PREPARE succeeded", zap.String("queryID", queryID))
 		return "", fmt.Errorf("prepared statement otel_%s not found in pg_prepared_statements", normalizedQueryID)
 	}
 
 	paramCount, err := strconv.Atoi(paramCountResult[0]["param_count"])
 	if err != nil {
-		logger.Error("failed to parse prepared statement parameter count", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("parsing query parameter count: %w", err)
 	}
 
 	nullsString := ""
@@ -445,15 +439,14 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 		nullsString = "(" + strings.Join(nulls, ", ") + ")"
 	}
 	explainStatement := fmt.Sprintf("EXPLAIN(FORMAT JSON) EXECUTE otel_%s%s;", normalizedQueryID, nullsString)
-	return runInlineExplain(ctx, conn, explainStatement, queryID, logger)
+	return runInlineExplain(ctx, conn, explainStatement, logger)
 }
 
-func runInlineExplain(ctx context.Context, conn *sql.Conn, statement, queryID string, logger *zap.Logger) (string, error) {
+func runInlineExplain(ctx context.Context, conn *sql.Conn, statement string, logger *zap.Logger) (string, error) {
 	explainDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, statement, logger, sqlquery.TelemetryConfig{})
 	result, err := explainDb.QueryRows(ctx)
 	if err != nil {
-		logger.Error("failed to explain statement", zap.Error(err))
-		return "", err
+		return "", fmt.Errorf("executing query plan: %w", err)
 	}
 
 	if len(result) == 0 {
@@ -462,8 +455,7 @@ func runInlineExplain(ctx context.Context, conn *sql.Conn, statement, queryID st
 
 	plan, err := obfuscateSQLExecPlan(result[0]["QUERY PLAN"])
 	if err != nil {
-		logger.Error("failed to obfuscate explain plan", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("obfuscating query plan: %w", err)
 	}
 
 	return plan, nil
