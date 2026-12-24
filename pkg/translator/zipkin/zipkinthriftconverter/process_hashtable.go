@@ -24,7 +24,7 @@ func (ph processHashtable) hash(process *model.Process) uint64 {
 		// for testing collisions
 		return ph.extHash(process)
 	}
-	hc, _ := model.HashCode(process)
+	hc, _ := model.HashCode(process) //nolint:errcheck // a zero hash is only a collision, which add handles
 	return hc
 }
 

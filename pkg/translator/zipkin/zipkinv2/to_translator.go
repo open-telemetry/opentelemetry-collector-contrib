@@ -444,19 +444,7 @@ func tagsToAttributeMap(tags map[string]string, dest pcommon.Map, parseStringTag
 
 		for _, k := range keys {
 			if parseStringTags {
-				switch zipkin.DetermineValueType(val) {
-				case pcommon.ValueTypeInt:
-					iValue, _ := strconv.ParseInt(val, 10, 64)
-					dest.PutInt(k, iValue)
-				case pcommon.ValueTypeDouble:
-					fValue, _ := strconv.ParseFloat(val, 64)
-					dest.PutDouble(k, fValue)
-				case pcommon.ValueTypeBool:
-					bValue, _ := strconv.ParseBool(val)
-					dest.PutBool(k, bValue)
-				default:
-					dest.PutStr(k, val)
-				}
+				zipkin.SetParsedValue(val, dest.PutEmpty(k))
 			} else {
 				dest.PutStr(k, val)
 			}

@@ -9,6 +9,7 @@ import (
 
 	zipkinmodel "github.com/openzipkin/zipkin-go/model"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -362,4 +363,10 @@ func TestV2SpanWithoutTimestampGetsTag(t *testing.T) {
 	wasAbsent, mapContainedKey := gs.Attributes().Get(zipkin.StartTimeAbsent)
 	assert.True(t, mapContainedKey)
 	assert.True(t, wasAbsent.Bool())
+}
+
+func TestTagsToAttributeMapIntTooLarge(t *testing.T) {
+	dest := pcommon.NewMap()
+	require.NoError(t, tagsToAttributeMap(map[string]string{"id": "20261217123456789012", "count": "42"}, dest, true))
+	assert.Equal(t, map[string]any{"id": "20261217123456789012", "count": int64(42)}, dest.AsRaw())
 }
