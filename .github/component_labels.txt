@@ -261,6 +261,7 @@ receiver/azureeventhubreceiver receiver/azureeventhub
 receiver/azurefunctionsreceiver receiver/azurefunctions
 receiver/azuremonitorreceiver receiver/azuremonitor
 receiver/carbonreceiver receiver/carbon
+receiver/cassandrareceiver receiver/cassandra
 receiver/chronyreceiver receiver/chrony
 receiver/ciscoosreceiver receiver/ciscoos
 receiver/ciscoosreceiver/internal/scraper/interfacesscraper receiver/ciscoos/internal/scraper/interfaces
