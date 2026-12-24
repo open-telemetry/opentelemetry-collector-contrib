@@ -4,7 +4,7 @@
 change_type: bug_fix
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
-component: receiver/splunkhec
+component: receiver/splunk_hec
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
 note: Replace `bufio.Scanner` with `boundedio.ReadLine` on the raw endpoint so lines longer than 64 KiB are not dropped and read errors are returned instead of HTTP 200.

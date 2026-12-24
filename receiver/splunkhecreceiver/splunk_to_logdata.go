@@ -104,7 +104,8 @@ func splunkHecRawToLogData(bodyReader io.Reader, query url.Values, resourceCusto
 		br := bufio.NewReader(bodyReader)
 		for {
 			line, err := boundedio.ReadLine(br, maxRawLineSize)
-			if err != nil && err != io.EOF {
+			eof := errors.Is(err, io.EOF)
+			if err != nil && (!eof || errors.Is(err, boundedio.ErrTooLarge)) {
 				return ld, 0, err
 			}
 			if len(line) > 0 || err == nil {
@@ -116,7 +117,7 @@ func splunkHecRawToLogData(bodyReader io.Reader, query url.Values, resourceCusto
 				logRecord.SetTimestamp(timestamp)
 				logRecord.SetObservedTimestamp(observedTimestamp)
 			}
-			if err == io.EOF {
+			if eof {
 				break
 			}
 		}
