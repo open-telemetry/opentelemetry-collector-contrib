@@ -81,7 +81,7 @@ func (s *azureBatchScraper) GetMetricsBatchValuesClient(region string) (*azmetri
 }
 
 func (s *azureBatchScraper) start(_ context.Context, host component.Host) (err error) {
-	if s.cred, err = loadCredentials(s.settings.Logger, s.cfg, host); err != nil {
+	if s.cred, err = s.cfg.Authentication.loadCredentials(host); err != nil {
 		return err
 	}
 

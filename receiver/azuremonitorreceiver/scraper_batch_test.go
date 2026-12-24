@@ -228,22 +228,12 @@ func TestAzureScraperBatchScrape(t *testing.T) {
 				getMetricsQueryResponseMockData(),
 			)
 
-			s := &azureBatchScraper{
-				cfg:                          tt.fields.cfg,
-				mbs:                          newConcurrentMapImpl[*metadata.MetricsBuilder](),
-				mutex:                        &sync.Mutex{},
-				time:                         getTimeMock(),
-				clientOptionsResolver:        optionsResolver,
-				receiverSettings:             settings,
-				settings:                     settings.TelemetrySettings,
-				storageAccountSpecificConfig: newStorageAccountSpecificConfig(tt.fields.cfg.Services),
-
-				// From there, initialize everything that is normally initialized in start() func
-				subscriptions: map[string]*azureSubscription{},
-				resources:     map[string]map[string]*azureResource{},
-				regions:       map[string]map[string]struct{}{},
-				resourceTypes: map[string]map[string]*azureType{},
-			}
+			s := newBatchScraper(tt.fields.cfg, settings)
+			s.time = getTimeMock()
+			s.clientOptionsResolver = optionsResolver
+			host := newTestHost()
+			require.NoError(t, s.start(tt.args.ctx, host))
+			require.Same(t, host[testAuthID], s.cred)
 
 			metrics, err := s.scrape(tt.args.ctx)
 			if (err != nil) != tt.wantErr {

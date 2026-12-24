@@ -37,6 +37,7 @@ func TestNewScraper(t *testing.T) {
 
 func createDefaultTestConfig() *Config {
 	cfg := createDefaultConfig().(*Config)
+	cfg.Authentication = &AuthConfig{AuthenticatorID: testAuthID}
 	cfg.TenantID = "fake-tenant-id"
 	cfg.SubscriptionIDs = []string{"subscriptionId1", "subscriptionId3"}
 	return cfg
@@ -140,19 +141,12 @@ func TestAzureScraperScrape(t *testing.T) {
 				nil,
 			)
 
-			s := &azureScraper{
-				cfg:                          tt.fields.cfg,
-				settings:                     settings.TelemetrySettings,
-				mb:                           metadata.NewMetricsBuilder(tt.fields.cfg.MetricsBuilderConfig, settings),
-				mutex:                        &sync.Mutex{},
-				time:                         getTimeMock(),
-				clientOptionsResolver:        optionsResolver,
-				storageAccountSpecificConfig: newStorageAccountSpecificConfig(tt.fields.cfg.Services),
-
-				// From there, initialize everything that is normally initialized in start() func
-				subscriptions: map[string]*azureSubscription{},
-				resources:     map[string]map[string]*azureResource{},
-			}
+			s := newScraper(tt.fields.cfg, settings)
+			s.time = getTimeMock()
+			s.clientOptionsResolver = optionsResolver
+			host := newTestHost()
+			require.NoError(t, s.start(tt.args.ctx, host))
+			require.Same(t, host[testAuthID], s.cred)
 
 			metrics, err := s.scrape(tt.args.ctx)
 			if (err != nil) != tt.wantErr {
