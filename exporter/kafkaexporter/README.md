@@ -197,7 +197,7 @@ Available only for traces:
 
 Available only for logs:
 
-- `raw`: if the log record body is a byte array, it is sent as is. Otherwise, it is serialized to JSON. Resource and record attributes are discarded.
+- `raw`: if the log record body is a byte array, it is sent as is. Otherwise, it is serialized to JSON. `NaN` and infinite values are written as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`. Resource and record attributes are discarded.
 
 ### Example configuration
 

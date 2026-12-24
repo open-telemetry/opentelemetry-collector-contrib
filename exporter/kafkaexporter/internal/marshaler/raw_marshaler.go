@@ -6,6 +6,7 @@ package marshaler // import "github.com/open-telemetry/opentelemetry-collector-c
 import (
 	"encoding/json"
 	"errors"
+	"math"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -66,5 +67,34 @@ func (RawLogsMarshaler) interfaceAsBytes(value any) ([]byte, error) {
 	if value == nil {
 		return []byte{}, nil
 	}
-	return json.Marshal(value)
+
+	return json.Marshal(sanitizeNonFinite(value))
+}
+
+func sanitizeNonFinite(value any) any {
+	switch v := value.(type) {
+	case float64:
+		switch {
+		case math.IsNaN(v):
+			return "NaN"
+		case math.IsInf(v, 1):
+			return "Infinity"
+		case math.IsInf(v, -1):
+			return "-Infinity"
+		default:
+			return value
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = sanitizeNonFinite(item)
+		}
+		return value
+	case map[string]any:
+		for k, val := range v {
+			v[k] = sanitizeNonFinite(val)
+		}
+		return value
+	default:
+		return value
+	}
 }
