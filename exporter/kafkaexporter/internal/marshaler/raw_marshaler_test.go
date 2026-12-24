@@ -4,6 +4,7 @@
 package marshaler
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -105,6 +106,87 @@ func Test_RawMarshaler(t *testing.T) {
 			errorExpected: false,
 			marshaled:     []byte(`{"bar":"bar","foo":"foo","foobar":false}`),
 		},
+		{
+			name: "double NaN",
+			logRecord: func() plog.LogRecord {
+				lr := plog.NewLogRecord()
+				lr.Body().SetDouble(math.NaN())
+				return lr
+			},
+			errorExpected: false,
+			marshaled:     []byte(`"NaN"`),
+		},
+		{
+			name: "double +Inf",
+			logRecord: func() plog.LogRecord {
+				lr := plog.NewLogRecord()
+				lr.Body().SetDouble(math.Inf(1))
+				return lr
+			},
+			errorExpected: false,
+			marshaled:     []byte(`"Infinity"`),
+		},
+		{
+			name: "double -Inf",
+			logRecord: func() plog.LogRecord {
+				lr := plog.NewLogRecord()
+				lr.Body().SetDouble(math.Inf(-1))
+				return lr
+			},
+			errorExpected: false,
+			marshaled:     []byte(`"-Infinity"`),
+		},
+		{
+			name: "map with NaN",
+			logRecord: func() plog.LogRecord {
+				lr := plog.NewLogRecord()
+				m := lr.Body().SetEmptyMap()
+				m.PutStr("host", "a")
+				m.PutDouble("ratio", math.NaN())
+				return lr
+			},
+			errorExpected: false,
+			marshaled:     []byte(`{"host":"a","ratio":"NaN"}`),
+		},
+		{
+			name: "slice with +Inf",
+			logRecord: func() plog.LogRecord {
+				lr := plog.NewLogRecord()
+				sl := lr.Body().SetEmptySlice()
+				sl.AppendEmpty().SetDouble(42)
+				sl.AppendEmpty().SetDouble(math.Inf(1))
+				sl.AppendEmpty().SetBool(true)
+				return lr
+			},
+			errorExpected: false,
+			marshaled:     []byte(`[42,"Infinity",true]`),
+		},
+		{
+			name: "slice with -Inf",
+			logRecord: func() plog.LogRecord {
+				lr := plog.NewLogRecord()
+				sl := lr.Body().SetEmptySlice()
+				sl.AppendEmpty().SetDouble(42)
+				sl.AppendEmpty().SetDouble(math.Inf(-1))
+				sl.AppendEmpty().SetBool(false)
+				return lr
+			},
+			errorExpected: false,
+			marshaled:     []byte(`[42,"-Infinity",false]`),
+		},
+		{
+			name: "slice with -Inf nested in map",
+			logRecord: func() plog.LogRecord {
+				lr := plog.NewLogRecord()
+				sl := lr.Body().SetEmptyMap().PutEmptySlice("values")
+				sl.AppendEmpty().SetDouble(42)
+				sl.AppendEmpty().SetDouble(math.Inf(-1))
+				sl.AppendEmpty().SetDouble(1.5)
+				return lr
+			},
+			errorExpected: false,
+			marshaled:     []byte(`{"values":[42,"-Infinity",1.5]}`),
+		},
 	}
 
 	for _, test := range tests {
@@ -132,4 +214,19 @@ func Test_RawMarshaler(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_RawMarshaler_NonFiniteInBatch(t *testing.T) {
+	logs := plog.NewLogs()
+	records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+	records.AppendEmpty().Body().SetStr("first")
+	records.AppendEmpty().Body().SetDouble(math.NaN())
+	records.AppendEmpty().Body().SetStr("last")
+
+	var values []string
+	err := RawLogsMarshaler{}.MarshalLogs(logs, func(_, value []byte) {
+		values = append(values, string(value))
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{`"first"`, `"NaN"`, `"last"`}, values)
 }
