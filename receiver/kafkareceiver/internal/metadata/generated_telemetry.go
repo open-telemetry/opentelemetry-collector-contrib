@@ -177,7 +177,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaReceiverCurrentOffset, err = builder.meter.Int64ObservableGauge(
 		"otelcol_kafka_receiver_current_offset",
 		metric.WithDescription("Current message offset [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit(""),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverLatency, err = builder.meter.Int64Histogram(
@@ -219,7 +219,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaReceiverPartitionPaused, err = builder.meter.Int64ObservableGauge(
 		"otelcol_kafka_receiver_partition_paused",
 		metric.WithDescription("Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{partition}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverPartitionStart, err = builder.meter.Int64Counter(

@@ -115,7 +115,7 @@ Reported only for currently assigned partitions after processing at least one re
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+|  | Gauge | Int | Development |
 
 #### Attributes
 
@@ -229,7 +229,7 @@ Reported for every currently assigned partition. Set when message_marking.after 
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {partition} | Gauge | Int | Development |
 
 #### Attributes
 
