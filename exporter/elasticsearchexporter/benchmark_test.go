@@ -139,3 +139,14 @@ func benchECSSpans(n int) []ptrace.Span {
 	}
 	return spans
 }
+
+func BenchmarkRouteRecord(b *testing.B) {
+	res := pcommon.NewResource()
+	scope := pcommon.NewInstrumentationScope()
+	attrs := pcommon.NewMap()
+	attrs.PutStr("data_stream.dataset", "my.app")
+	b.ReportAllocs()
+	for b.Loop() {
+		_, _ = routeRecord(res, scope, attrs, MappingOTel, defaultDataStreamTypeLogs)
+	}
+}

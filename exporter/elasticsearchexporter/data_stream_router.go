@@ -53,23 +53,72 @@ func isAllowedDataStreamType(dsType string) bool {
 	}
 }
 
+// disallowedSet is a set of disallowed ASCII runes together with a byte lookup
+// table of everything that forces the general strings.Map path: uppercase
+// ASCII, disallowed runes, and every non-ASCII byte.
+type disallowedSet struct {
+	runes         string
+	needsSanitize [256]bool
+}
+
+func newDisallowedSet(runes string) *disallowedSet {
+	d := &disallowedSet{runes: runes}
+	for i := 0x80; i < len(d.needsSanitize); i++ {
+		d.needsSanitize[i] = true
+	}
+	for c := 'A'; c <= 'Z'; c++ {
+		d.needsSanitize[c] = true
+	}
+	for _, c := range runes {
+		d.needsSanitize[c] = true
+	}
+	return d
+}
+
+var (
+	datasetDisallowed   = newDisallowedSet(disallowedDatasetRunes)
+	namespaceDisallowed = newDisallowedSet(disallowedNamespaceRunes)
+)
+
+// needsSanitizing reports whether s contains a byte that sanitizing would change
+// or that is not ASCII (such strings take the general strings.Map path).
+func (d *disallowedSet) needsSanitizing(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if d.needsSanitize[s[i]] {
+			return true
+		}
+	}
+	return false
+}
+
+func truncateField(field string, limit int) string {
+	if len(field) > limit {
+		return field[:limit]
+	}
+	return field
+}
+
 // Sanitize the datastream fields (dataset, namespace) to apply restrictions
 // as outlined in https://www.elastic.co/guide/en/ecs/current/ecs-data_stream.html
 // The suffix will be appended after truncation of max bytes.
-func sanitizeDataStreamField(field, disallowed, appendSuffix string) string {
-	field = strings.Map(func(r rune) rune {
-		if strings.ContainsRune(disallowed, r) {
-			return '_'
-		}
-		return unicode.ToLower(r)
-	}, field)
+func sanitizeDataStreamField(field string, disallowed *disallowedSet, appendSuffix string) string {
+	return sanitizeDataStreamFieldBase(field, disallowed, len(appendSuffix)) + appendSuffix
+}
 
-	if len(field) > maxDataStreamBytes-len(appendSuffix) {
-		field = field[:maxDataStreamBytes-len(appendSuffix)]
+// sanitizeDataStreamFieldBase is sanitizeDataStreamField without appending the
+// suffix; suffixLen is only used to compute the truncation limit. Fields that
+// are already lowercase ASCII without disallowed runes are returned as is,
+// without allocating.
+func sanitizeDataStreamFieldBase(field string, disallowed *disallowedSet, suffixLen int) string {
+	if disallowed.needsSanitizing(field) {
+		field = strings.Map(func(r rune) rune {
+			if strings.ContainsRune(disallowed.runes, r) {
+				return '_'
+			}
+			return unicode.ToLower(r)
+		}, field)
 	}
-	field += appendSuffix
-
-	return field
+	return truncateField(field, maxDataStreamBytes-suffixLen)
 }
 
 // Sanitize the index name to apply restrictions
@@ -250,9 +299,9 @@ func routeRecord(
 		datasetSuffix += ".otel"
 	}
 
-	dataset = sanitizeDataStreamField(dataset, disallowedDatasetRunes, datasetSuffix)
-	namespace = sanitizeDataStreamField(namespace, disallowedNamespaceRunes, "")
-	return elasticsearch.NewDataStreamIndex(dsType, dataset, namespace), nil
+	dataset = sanitizeDataStreamFieldBase(dataset, datasetDisallowed, len(datasetSuffix))
+	namespace = sanitizeDataStreamFieldBase(namespace, namespaceDisallowed, 0)
+	return elasticsearch.NewDataStreamIndexWithSuffix(dsType, dataset, datasetSuffix, namespace), nil
 }
 
 func applyScopeRouting(scope pcommon.InstrumentationScope) (string, bool) {
