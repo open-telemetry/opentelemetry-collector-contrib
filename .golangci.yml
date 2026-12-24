@@ -745,9 +745,6 @@ linters:
         path: ^processor/transformprocessor/
       - linters:
           - exhaustive
-        path: ^receiver/datadogreceiver/
-      - linters:
-          - exhaustive
         path: ^receiver/prometheusremotewritereceiver/
       - linters:
           - exhaustive
