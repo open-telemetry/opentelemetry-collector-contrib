@@ -17,6 +17,7 @@ import (
 	"golang.org/x/text/encoding"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/textutils"
+	stanzametadata "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/input/tcp/internal/metadata"
@@ -125,8 +126,11 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 	}
 	splitFunc = trim.WithFunc(splitFunc, c.TrimConfig.Func())
 
+	useStableNetworkAttributes := stanzametadata.StanzaTCPUseStableNetworkAttributesFeatureGate.IsEnabled()
+
+	// The stable attributes carry no host names, so nothing needs resolving.
 	var resolver *helper.IPResolver
-	if c.AddAttributes {
+	if c.AddAttributes && !useStableNetworkAttributes {
 		resolver = helper.NewIPResolver()
 	}
 
@@ -140,13 +144,14 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 	}
 
 	tcpInput := &Input{
-		InputOperator:   inputOperator,
-		address:         c.ListenAddress,
-		MaxLogSize:      int(c.MaxLogSize),
-		addAttributes:   c.AddAttributes,
-		OneLogPerPacket: c.OneLogPerPacket,
-		encoding:        enc,
-		splitFunc:       splitFunc,
+		InputOperator:              inputOperator,
+		address:                    c.ListenAddress,
+		MaxLogSize:                 int(c.MaxLogSize),
+		addAttributes:              c.AddAttributes,
+		useStableNetworkAttributes: useStableNetworkAttributes,
+		OneLogPerPacket:            c.OneLogPerPacket,
+		encoding:                   enc,
+		splitFunc:                  splitFunc,
 		backoff: backoff.Backoff{
 			Max: 3 * time.Second,
 		},

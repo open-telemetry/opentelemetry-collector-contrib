@@ -46,6 +46,14 @@ var StanzaSynchronousLogEmitterFeatureGate = featuregate.GlobalRegistry().MustRe
 	featuregate.WithRegisterFromVersion("v0.122.0"),
 )
 
+var StanzaTCPUseStableNetworkAttributesFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"stanza.tcp.useStableNetworkAttributes",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, the tcp_input operator's `add_attributes` option emits stable network semantic convention attributes (network.transport, network.local.address, network.local.port, network.peer.address, network.peer.port) instead of the deprecated ones (net.transport, net.host.ip, net.host.port, net.host.name, net.peer.ip, net.peer.port, net.peer.name)."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49051"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)
+
 var StanzaUDPUseStableNetworkAttributesFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"stanza.udp.useStableNetworkAttributes",
 	featuregate.StageAlpha,
