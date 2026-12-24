@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 	"software.sslmate.com/src/go-pkcs12"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/tlscheckreceiver/internal/metadata"
 )
 
@@ -1173,6 +1176,16 @@ func TestValidateFilepath(t *testing.T) {
 		},
 	}
 
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		unreadable := filepath.Join(t.TempDir(), "unreadable.pem")
+		require.NoError(t, os.WriteFile(unreadable, []byte("cert"), 0o000))
+		testCases = append(testCases, struct {
+			desc        string
+			filePath    string
+			expectedErr string
+		}{desc: "unreadable file", filePath: unreadable, expectedErr: "certificate file is not readable"})
+	}
+
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			err := validateFilepath(tc.filePath)
@@ -1221,4 +1234,17 @@ func TestScrape_JKSAliasFailsBothLookups(t *testing.T) {
 	fields := debugLogs.All()[0].ContextMap()
 	require.Equal(t, jksFile, fields["file_path"])
 	require.Equal(t, "test-pke-alias", fields["alias"])
+}
+
+func TestScrape_PEMFileTooLarge(t *testing.T) {
+	certFile := filepath.Join(t.TempDir(), "certs.pem")
+	require.NoError(t, os.WriteFile(certFile, make([]byte, maxPEMFileSize+1), 0o600))
+	cfg := &Config{
+		Targets:              []*CertificateTarget{{FilePath: certFile}},
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+	s := newScraper(cfg, receivertest.NewNopSettings(receivertest.NewNopFactory().Type()), mockGetConnectionStateValid)
+
+	_, err := s.scrape(t.Context())
+	require.ErrorContains(t, err, boundedio.ErrTooLarge.Error())
 }

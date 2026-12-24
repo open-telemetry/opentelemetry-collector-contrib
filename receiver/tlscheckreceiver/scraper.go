@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -29,6 +28,7 @@ import (
 	"go.uber.org/zap"
 	"software.sslmate.com/src/go-pkcs12"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/tlscheckreceiver/internal/metadata"
 )
 
@@ -79,10 +79,11 @@ func validateFilepath(filePath string) error {
 	if !fileInfo.Mode().IsRegular() {
 		return fmt.Errorf("certificate path is not a regular file: %s", filePath)
 	}
-	if _, err := os.ReadFile(cleanPath); err != nil {
+	file, err := os.Open(cleanPath)
+	if err != nil {
 		return fmt.Errorf("certificate file is not readable: %s", filePath)
 	}
-	return nil
+	return file.Close()
 }
 
 // resolveFileFormat returns the effective FileFormat for a target.
@@ -225,6 +226,9 @@ func (s *scraper) scrapeFile(target *CertificateTarget, metrics *pmetric.Metrics
 	}
 }
 
+// maxPEMFileSize bounds a PEM file; even large CA bundles are under 1 MiB.
+const maxPEMFileSize = 16 << 20
+
 func (s *scraper) scrapePEM(target *CertificateTarget, metrics *pmetric.Metrics, mux *sync.Mutex, errs chan error) {
 	filePath := target.FilePath
 	file, err := os.Open(filePath)
@@ -234,7 +238,7 @@ func (s *scraper) scrapePEM(target *CertificateTarget, metrics *pmetric.Metrics,
 		return
 	}
 	defer file.Close()
-	data, err := io.ReadAll(file)
+	data, err := boundedio.ReadAll(file, maxPEMFileSize)
 	if err != nil {
 		s.settings.Logger.Error("Failed to read certificate file", zap.String("file_path", filePath), zap.Error(err))
 		errs <- err
