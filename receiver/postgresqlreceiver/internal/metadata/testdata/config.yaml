@@ -63,6 +63,12 @@ all_set:
     postgresql.replication.data_delay:
       enabled: true
       attributes: ["replication_client"]
+    postgresql.replication.lsn.delay:
+      enabled: true
+      attributes: ["replication_client","postgresql.replication.stage"]
+    postgresql.replication.xmin.age:
+      enabled: true
+      attributes: ["replication_client"]
     postgresql.rollbacks:
       enabled: true
       attributes: ["db.namespace"]
@@ -217,6 +223,12 @@ reaggregate_set:
     postgresql.replication.data_delay:
       enabled: true
       attributes: []
+    postgresql.replication.lsn.delay:
+      enabled: true
+      attributes: []
+    postgresql.replication.xmin.age:
+      enabled: true
+      attributes: []
     postgresql.rollbacks:
       enabled: true
       attributes: []
@@ -369,6 +381,12 @@ none_set:
       enabled: false
       attributes: ["db.namespace"]
     postgresql.replication.data_delay:
+      enabled: false
+      attributes: ["replication_client"]
+    postgresql.replication.lsn.delay:
+      enabled: false
+      attributes: ["replication_client","postgresql.replication.stage"]
+    postgresql.replication.xmin.age:
       enabled: false
       attributes: ["replication_client"]
     postgresql.rollbacks:
