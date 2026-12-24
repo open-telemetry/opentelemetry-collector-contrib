@@ -354,6 +354,14 @@ Number of disk blocks read in this database.
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
 
+### postgresql.checksum.enabled
+
+Whether data checksums are enabled for the cluster, 1 if they are and 0 if they are not.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Int | Development |
+
 ### postgresql.database.locks
 
 The number of database locks, including those held by the receiver's own connections.
@@ -541,6 +549,14 @@ Number of rows updated by queries in the database.
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
+
+### postgresql.uptime
+
+The time the server has been running since it was last started.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| s | Gauge | Int | Development |
 
 ### postgresql.vector.insert.duration
 

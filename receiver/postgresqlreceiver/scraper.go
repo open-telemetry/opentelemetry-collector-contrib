@@ -305,6 +305,7 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 	p.collectWalAge(ctx, now, listClient, &errs)
 	p.collectReplicationStats(ctx, now, listClient, &errs)
 	p.collectMaxConnections(ctx, now, listClient, &errs)
+	p.collectServerState(ctx, now, listClient, &errs)
 	p.collectServerScopedLocks(ctx, now, listClient, &errs)
 
 	if p.useOTelSemconv {
@@ -1241,6 +1242,35 @@ func (p *postgreSQLScraper) collectMaxConnections(
 		return
 	}
 	p.mb.RecordPostgresqlConnectionMaxDataPoint(now, mc)
+}
+
+func (p *postgreSQLScraper) serverStateMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlUptime.Enabled ||
+		m.PostgresqlChecksumEnabled.Enabled
+}
+
+func (p *postgreSQLScraper) collectServerState(
+	ctx context.Context,
+	now pcommon.Timestamp,
+	client client,
+	errs *errsMux,
+) {
+	if !p.serverStateMetricsEnabled() {
+		return
+	}
+
+	state, err := client.getServerState(ctx)
+	if err != nil {
+		errs.addPartial(err)
+		return
+	}
+	checksums := int64(0)
+	if state.checksumsEnabled {
+		checksums = 1
+	}
+	p.mb.RecordPostgresqlChecksumEnabledDataPoint(now, checksums)
+	p.mb.RecordPostgresqlUptimeDataPoint(now, state.uptimeSeconds)
 }
 
 // wal.delay/wal.lag naming depends on a feature gate; both are checked here.
