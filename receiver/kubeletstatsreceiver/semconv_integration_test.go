@@ -73,6 +73,7 @@ var semconvV1CompliantMetrics = map[kubelet.MetricGroup][]string{
 		"k8s.node.memory.rss",
 		"k8s.node.memory.usage",
 		"k8s.node.memory.working_set",
+		"k8s.node.network.errors",
 	},
 	kubelet.PodMetricGroup: {
 		"k8s.pod.filesystem.available",
@@ -82,6 +83,7 @@ var semconvV1CompliantMetrics = map[kubelet.MetricGroup][]string{
 		"k8s.pod.memory.rss",
 		"k8s.pod.memory.usage",
 		"k8s.pod.memory.working_set",
+		"k8s.pod.network.errors",
 	},
 }
 
@@ -91,10 +93,10 @@ func TestSemconvCompliance(t *testing.T) {
 	testSemconvCompliance(t, semconvCompliantMetrics)
 }
 
-// TestSemconvComplianceV1 checks the metrics emitted with the
-// receiver.kubelet_stats.EmitV1K8sConventions feature gate enabled.
+// TestSemconvComplianceV1 checks the metrics emitted with only the v1 schema enabled.
 func TestSemconvComplianceV1(t *testing.T) {
 	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate, true)()
+	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate, true)()
 	compliant := maps.Clone(semconvCompliantMetrics)
 	for group, metrics := range semconvV1CompliantMetrics {
 		compliant[group] = slices.Concat(compliant[group], metrics)

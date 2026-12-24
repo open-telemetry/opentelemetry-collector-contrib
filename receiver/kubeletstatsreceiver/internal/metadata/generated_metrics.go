@@ -84,6 +84,32 @@ var MapAttributeFsType = map[string]AttributeFsType{
 	"logs":   AttributeFsTypeLogs,
 }
 
+// AttributeNetworkIoDirection specifies the value network.io.direction attribute.
+type AttributeNetworkIoDirection int
+
+const (
+	_ AttributeNetworkIoDirection = iota
+	AttributeNetworkIoDirectionReceive
+	AttributeNetworkIoDirectionTransmit
+)
+
+// String returns the string representation of the AttributeNetworkIoDirection.
+func (av AttributeNetworkIoDirection) String() string {
+	switch av {
+	case AttributeNetworkIoDirectionReceive:
+		return "receive"
+	case AttributeNetworkIoDirectionTransmit:
+		return "transmit"
+	}
+	return ""
+}
+
+// MapAttributeNetworkIoDirection is a helper map of string to AttributeNetworkIoDirection attribute value.
+var MapAttributeNetworkIoDirection = map[string]AttributeNetworkIoDirection{
+	"receive":  AttributeNetworkIoDirectionReceive,
+	"transmit": AttributeNetworkIoDirectionTransmit,
+}
+
 var MetricsInfo = metricsInfo{
 	ContainerCPUTime: metricInfo{
 		Name: "container.cpu.time",
@@ -228,6 +254,10 @@ var MetricsInfo = metricsInfo{
 		Name:       "k8s.node.network.errors",
 		Attributes: []string{"interface", "direction"},
 	},
+	K8sNodeNetworkErrorsV1: metricInfo{
+		Name:       "k8s.node.network.errors",
+		Attributes: []string{"network.interface.name", "network.io.direction"},
+	},
 	K8sNodeNetworkIo: metricInfo{
 		Name:       "k8s.node.network.io",
 		Attributes: []string{"interface", "direction"},
@@ -332,6 +362,10 @@ var MetricsInfo = metricsInfo{
 		Name:       "k8s.pod.network.errors",
 		Attributes: []string{"interface", "direction"},
 	},
+	K8sPodNetworkErrorsV1: metricInfo{
+		Name:       "k8s.pod.network.errors",
+		Attributes: []string{"network.interface.name", "network.io.direction"},
+	},
 	K8sPodNetworkIo: metricInfo{
 		Name:       "k8s.pod.network.io",
 		Attributes: []string{"interface", "direction"},
@@ -407,6 +441,7 @@ type metricsInfo struct {
 	K8sNodeMemoryWorkingSet                metricInfo
 	K8sNodeMemoryWorkingSetV1              metricInfo
 	K8sNodeNetworkErrors                   metricInfo
+	K8sNodeNetworkErrorsV1                 metricInfo
 	K8sNodeNetworkIo                       metricInfo
 	K8sNodePidLimit                        metricInfo
 	K8sNodePidUsage                        metricInfo
@@ -441,6 +476,7 @@ type metricsInfo struct {
 	K8sPodMemoryLimitUtilization           metricInfo
 	K8sPodMemoryRequestUtilization         metricInfo
 	K8sPodNetworkErrors                    metricInfo
+	K8sPodNetworkErrorsV1                  metricInfo
 	K8sPodNetworkIo                        metricInfo
 	K8sPodUptime                           metricInfo
 	K8sPodVolumeUsage                      metricInfo
@@ -2933,6 +2969,106 @@ func newMetricK8sNodeNetworkErrors(cfg K8sNodeNetworkErrorsMetricConfig) metricK
 	return m
 }
 
+type metricK8sNodeNetworkErrorsV1 struct {
+	data          pmetric.Metric                     // data buffer for generated metric.
+	config        K8sNodeNetworkErrorsV1MetricConfig // metric config provided by user.
+	capacity      int                                // max observed number of data points added to the metric.
+	aggDataPoints []int64                            // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                     // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills k8s.node.network.errors@v1 metric with initial data.
+func (m *metricK8sNodeNetworkErrorsV1) init() {
+	m.data.SetName("k8s.node.network.errors")
+	m.data.SetDescription("Node network errors.")
+	m.data.SetUnit("{error}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricK8sNodeNetworkErrorsV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, networkInterfaceNameAttributeValue string, networkIoDirectionAttributeValue string, interfaceAttributeValue string, directionAttributeValue string, emitLegacyAttrs bool) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, K8sNodeNetworkErrorsV1MetricAttributeKeyNetworkInterfaceName) {
+		dp.Attributes().PutStr("network.interface.name", networkInterfaceNameAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, K8sNodeNetworkErrorsV1MetricAttributeKeyNetworkIoDirection) {
+		dp.Attributes().PutStr("network.io.direction", networkIoDirectionAttributeValue)
+	}
+	if emitLegacyAttrs {
+		dp.Attributes().PutStr("interface", interfaceAttributeValue)
+		dp.Attributes().PutStr("direction", directionAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sNodeNetworkErrorsV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sNodeNetworkErrorsV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetIntValue(m.data.Sum().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sNodeNetworkErrorsV1(cfg K8sNodeNetworkErrorsV1MetricConfig) metricK8sNodeNetworkErrorsV1 {
+	m := metricK8sNodeNetworkErrorsV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sNodeNetworkIo struct {
 	data          pmetric.Metric               // data buffer for generated metric.
 	config        K8sNodeNetworkIoMetricConfig // metric config provided by user.
@@ -4751,6 +4887,106 @@ func newMetricK8sPodNetworkErrors(cfg K8sPodNetworkErrorsMetricConfig) metricK8s
 	return m
 }
 
+type metricK8sPodNetworkErrorsV1 struct {
+	data          pmetric.Metric                    // data buffer for generated metric.
+	config        K8sPodNetworkErrorsV1MetricConfig // metric config provided by user.
+	capacity      int                               // max observed number of data points added to the metric.
+	aggDataPoints []int64                           // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                    // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills k8s.pod.network.errors@v1 metric with initial data.
+func (m *metricK8sPodNetworkErrorsV1) init() {
+	m.data.SetName("k8s.pod.network.errors")
+	m.data.SetDescription("Pod network errors.")
+	m.data.SetUnit("{error}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricK8sPodNetworkErrorsV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, networkInterfaceNameAttributeValue string, networkIoDirectionAttributeValue string, interfaceAttributeValue string, directionAttributeValue string, emitLegacyAttrs bool) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, K8sPodNetworkErrorsV1MetricAttributeKeyNetworkInterfaceName) {
+		dp.Attributes().PutStr("network.interface.name", networkInterfaceNameAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, K8sPodNetworkErrorsV1MetricAttributeKeyNetworkIoDirection) {
+		dp.Attributes().PutStr("network.io.direction", networkIoDirectionAttributeValue)
+	}
+	if emitLegacyAttrs {
+		dp.Attributes().PutStr("interface", interfaceAttributeValue)
+		dp.Attributes().PutStr("direction", directionAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodNetworkErrorsV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodNetworkErrorsV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetIntValue(m.data.Sum().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodNetworkErrorsV1(cfg K8sPodNetworkErrorsV1MetricConfig) metricK8sPodNetworkErrorsV1 {
+	m := metricK8sPodNetworkErrorsV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sPodNetworkIo struct {
 	data          pmetric.Metric              // data buffer for generated metric.
 	config        K8sPodNetworkIoMetricConfig // metric config provided by user.
@@ -5258,6 +5494,7 @@ type MetricsBuilder struct {
 	metricK8sNodeMemoryWorkingSet                metricK8sNodeMemoryWorkingSet
 	metricK8sNodeMemoryWorkingSetV1              metricK8sNodeMemoryWorkingSetV1
 	metricK8sNodeNetworkErrors                   metricK8sNodeNetworkErrors
+	metricK8sNodeNetworkErrorsV1                 metricK8sNodeNetworkErrorsV1
 	metricK8sNodeNetworkIo                       metricK8sNodeNetworkIo
 	metricK8sNodePidLimit                        metricK8sNodePidLimit
 	metricK8sNodePidUsage                        metricK8sNodePidUsage
@@ -5292,6 +5529,7 @@ type MetricsBuilder struct {
 	metricK8sPodMemoryLimitUtilization           metricK8sPodMemoryLimitUtilization
 	metricK8sPodMemoryRequestUtilization         metricK8sPodMemoryRequestUtilization
 	metricK8sPodNetworkErrors                    metricK8sPodNetworkErrors
+	metricK8sPodNetworkErrorsV1                  metricK8sPodNetworkErrorsV1
 	metricK8sPodNetworkIo                        metricK8sPodNetworkIo
 	metricK8sPodUptime                           metricK8sPodUptime
 	metricK8sPodVolumeUsage                      metricK8sPodVolumeUsage
@@ -5384,6 +5622,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricK8sNodeMemoryWorkingSet:                newMetricK8sNodeMemoryWorkingSet(mbc.Metrics.K8sNodeMemoryWorkingSet),
 		metricK8sNodeMemoryWorkingSetV1:              newMetricK8sNodeMemoryWorkingSetV1(mbc.Metrics.K8sNodeMemoryWorkingSetV1),
 		metricK8sNodeNetworkErrors:                   newMetricK8sNodeNetworkErrors(mbc.Metrics.K8sNodeNetworkErrors),
+		metricK8sNodeNetworkErrorsV1:                 newMetricK8sNodeNetworkErrorsV1(mbc.Metrics.K8sNodeNetworkErrorsV1),
 		metricK8sNodeNetworkIo:                       newMetricK8sNodeNetworkIo(mbc.Metrics.K8sNodeNetworkIo),
 		metricK8sNodePidLimit:                        newMetricK8sNodePidLimit(mbc.Metrics.K8sNodePidLimit),
 		metricK8sNodePidUsage:                        newMetricK8sNodePidUsage(mbc.Metrics.K8sNodePidUsage),
@@ -5418,6 +5657,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricK8sPodMemoryLimitUtilization:           newMetricK8sPodMemoryLimitUtilization(mbc.Metrics.K8sPodMemoryLimitUtilization),
 		metricK8sPodMemoryRequestUtilization:         newMetricK8sPodMemoryRequestUtilization(mbc.Metrics.K8sPodMemoryRequestUtilization),
 		metricK8sPodNetworkErrors:                    newMetricK8sPodNetworkErrors(mbc.Metrics.K8sPodNetworkErrors),
+		metricK8sPodNetworkErrorsV1:                  newMetricK8sPodNetworkErrorsV1(mbc.Metrics.K8sPodNetworkErrorsV1),
 		metricK8sPodNetworkIo:                        newMetricK8sPodNetworkIo(mbc.Metrics.K8sPodNetworkIo),
 		metricK8sPodUptime:                           newMetricK8sPodUptime(mbc.Metrics.K8sPodUptime),
 		metricK8sPodVolumeUsage:                      newMetricK8sPodVolumeUsage(mbc.Metrics.K8sPodVolumeUsage),
@@ -5952,6 +6192,39 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		}
 	}
 	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeNetworkErrors.config.Enabled && !mb.metricK8sNodeNetworkErrorsV1.config.enabledSetByUser {
+			mb.metricK8sNodeNetworkErrorsV1.config.Enabled = true
+			mb.metricK8sNodeNetworkErrorsV1.data = pmetric.NewMetric()
+			mb.metricK8sNodeNetworkErrorsV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeNetworkErrors.config.Enabled && mb.metricK8sNodeNetworkErrorsV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sNodeNetworkErrors.data.Type() != mb.metricK8sNodeNetworkErrorsV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.network.errors` disabled: same emitted name as `k8s.node.network.errors@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sNodeNetworkErrors.Attributes, MetricsInfo.K8sNodeNetworkErrorsV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.network.errors` disabled: same emitted name as `k8s.node.network.errors@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sNodeNetworkErrors.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sNodeNetworkErrorsV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sNodeNetworkErrors.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sNodeNetworkErrorsV1.config.Enabled {
+			mb.metricK8sNodeNetworkErrorsV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.node.network.errors@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
 		if mb.metricK8sPodFilesystemAvailable.config.Enabled && !mb.metricK8sPodFilesystemAvailableV1.config.enabledSetByUser {
 			mb.metricK8sPodFilesystemAvailableV1.config.Enabled = true
 			mb.metricK8sPodFilesystemAvailableV1.data = pmetric.NewMetric()
@@ -6182,6 +6455,39 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 			settings.Logger.Warn("[WARNING] metric `k8s.pod.memory.working_set@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
 		}
 	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodNetworkErrors.config.Enabled && !mb.metricK8sPodNetworkErrorsV1.config.enabledSetByUser {
+			mb.metricK8sPodNetworkErrorsV1.config.Enabled = true
+			mb.metricK8sPodNetworkErrorsV1.data = pmetric.NewMetric()
+			mb.metricK8sPodNetworkErrorsV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodNetworkErrors.config.Enabled && mb.metricK8sPodNetworkErrorsV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sPodNetworkErrors.data.Type() != mb.metricK8sPodNetworkErrorsV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.network.errors` disabled: same emitted name as `k8s.pod.network.errors@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sPodNetworkErrors.Attributes, MetricsInfo.K8sPodNetworkErrorsV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.network.errors` disabled: same emitted name as `k8s.pod.network.errors@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sPodNetworkErrors.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sPodNetworkErrorsV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sPodNetworkErrors.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sPodNetworkErrorsV1.config.Enabled {
+			mb.metricK8sPodNetworkErrorsV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.pod.network.errors@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
 
 	for _, op := range options {
 		op.apply(mb)
@@ -6299,6 +6605,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricK8sNodeMemoryWorkingSet.emit(ils.Metrics())
 	mb.metricK8sNodeMemoryWorkingSetV1.emit(ils.Metrics())
 	mb.metricK8sNodeNetworkErrors.emit(ils.Metrics())
+	mb.metricK8sNodeNetworkErrorsV1.emit(ils.Metrics())
 	mb.metricK8sNodeNetworkIo.emit(ils.Metrics())
 	mb.metricK8sNodePidLimit.emit(ils.Metrics())
 	mb.metricK8sNodePidUsage.emit(ils.Metrics())
@@ -6333,6 +6640,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricK8sPodMemoryLimitUtilization.emit(ils.Metrics())
 	mb.metricK8sPodMemoryRequestUtilization.emit(ils.Metrics())
 	mb.metricK8sPodNetworkErrors.emit(ils.Metrics())
+	mb.metricK8sPodNetworkErrorsV1.emit(ils.Metrics())
 	mb.metricK8sPodNetworkIo.emit(ils.Metrics())
 	mb.metricK8sPodUptime.emit(ils.Metrics())
 	mb.metricK8sPodVolumeUsage.emit(ils.Metrics())
@@ -6631,8 +6939,15 @@ func (mb *MetricsBuilder) RecordK8sNodeMemoryWorkingSetDataPoint(ts pcommon.Time
 }
 
 // RecordK8sNodeNetworkErrorsDataPoint adds a data point to k8s.node.network.errors metric.
-func (mb *MetricsBuilder) RecordK8sNodeNetworkErrorsDataPoint(ts pcommon.Timestamp, val int64, interfaceAttributeValue string, directionAttributeValue AttributeDirection) {
-	mb.metricK8sNodeNetworkErrors.recordDataPoint(mb.startTime, ts, val, interfaceAttributeValue, directionAttributeValue.String())
+func (mb *MetricsBuilder) RecordK8sNodeNetworkErrorsDataPoint(ts pcommon.Timestamp, val int64, interfaceAttributeValue string, directionAttributeValue AttributeDirection, networkInterfaceNameAttributeValue string, networkIoDirectionAttributeValue AttributeNetworkIoDirection) {
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sNodeNetworkErrors.recordDataPoint(mb.startTime, ts, val, interfaceAttributeValue, directionAttributeValue.String())
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sNodeNetworkErrorsV1.recordDataPoint(mb.startTime, ts, val, networkInterfaceNameAttributeValue, networkIoDirectionAttributeValue.String(), interfaceAttributeValue, directionAttributeValue.String(), emitLegacy)
+	}
 }
 
 // RecordK8sNodeNetworkIoDataPoint adds a data point to k8s.node.network.io metric.
@@ -6815,8 +7130,15 @@ func (mb *MetricsBuilder) RecordK8sPodMemoryRequestUtilizationDataPoint(ts pcomm
 }
 
 // RecordK8sPodNetworkErrorsDataPoint adds a data point to k8s.pod.network.errors metric.
-func (mb *MetricsBuilder) RecordK8sPodNetworkErrorsDataPoint(ts pcommon.Timestamp, val int64, interfaceAttributeValue string, directionAttributeValue AttributeDirection) {
-	mb.metricK8sPodNetworkErrors.recordDataPoint(mb.startTime, ts, val, interfaceAttributeValue, directionAttributeValue.String())
+func (mb *MetricsBuilder) RecordK8sPodNetworkErrorsDataPoint(ts pcommon.Timestamp, val int64, interfaceAttributeValue string, directionAttributeValue AttributeDirection, networkInterfaceNameAttributeValue string, networkIoDirectionAttributeValue AttributeNetworkIoDirection) {
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sPodNetworkErrors.recordDataPoint(mb.startTime, ts, val, interfaceAttributeValue, directionAttributeValue.String())
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sPodNetworkErrorsV1.recordDataPoint(mb.startTime, ts, val, networkInterfaceNameAttributeValue, networkIoDirectionAttributeValue.String(), interfaceAttributeValue, directionAttributeValue.String(), emitLegacy)
+	}
 }
 
 // RecordK8sPodNetworkIoDataPoint adds a data point to k8s.pod.network.io metric.
