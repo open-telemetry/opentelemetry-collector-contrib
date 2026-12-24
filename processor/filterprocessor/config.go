@@ -32,7 +32,7 @@ var (
 	errProfilesConfigGateDisabled    = errors.New("'profiles' requires the 'processor.filter.enableProfiles' feature gate to be enabled")
 )
 
-// Config defines configuration for Resource processor.
+// Config defines configuration for the Filter processor.
 type Config struct {
 	// ErrorMode determines how the processor reacts to errors that occur while processing an OTTL condition.
 	// Valid values are `ignore` and `propagate`.

@@ -118,7 +118,7 @@ $defs:
         type: array
         items:
           type: string
-description: Config defines configuration for Resource processor.
+description: Config defines configuration for the Filter processor.
 type: object
 properties:
   error_mode:
