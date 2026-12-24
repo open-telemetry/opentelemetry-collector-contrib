@@ -442,12 +442,12 @@ func FuzzSanitizeDataStreamField(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, in string) {
-		for _, disallowed := range []string{disallowedDatasetRunes, disallowedNamespaceRunes, disallowedIndexRunes} {
+		for _, disallowed := range []*disallowedSet{datasetDisallowed, namespaceDisallowed, newDisallowedSet(disallowedIndexRunes)} {
 			for _, suffix := range []string{"", ".otel"} {
 				require.Equal(t,
-					referenceSanitizeDataStreamField(in, disallowed, suffix),
+					referenceSanitizeDataStreamField(in, disallowed.runes, suffix),
 					sanitizeDataStreamField(in, disallowed, suffix),
-					"input %q disallowed %q suffix %q", in, disallowed, suffix)
+					"input %q disallowed %q suffix %q", in, disallowed.runes, suffix)
 			}
 		}
 	})

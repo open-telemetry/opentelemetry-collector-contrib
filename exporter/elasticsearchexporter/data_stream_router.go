@@ -53,50 +53,38 @@ func isAllowedDataStreamType(dsType string) bool {
 	}
 }
 
-// needsSanitizeTables hold, per disallowed rune set, which bytes force the
-// general strings.Map path: uppercase ASCII, disallowed runes, and every
-// non-ASCII byte. Sets without a dedicated table always take the general path.
-var (
-	datasetNeedsSanitize   = newNeedsSanitizeTable(disallowedDatasetRunes)
-	namespaceNeedsSanitize = newNeedsSanitizeTable(disallowedNamespaceRunes)
-	otherNeedsSanitize     = func() (t [256]bool) {
-		for i := range t {
-			t[i] = true
-		}
-		return t
-	}()
-)
+// disallowedSet is a set of disallowed ASCII runes together with a byte lookup
+// table of everything that forces the general strings.Map path: uppercase
+// ASCII, disallowed runes, and every non-ASCII byte.
+type disallowedSet struct {
+	runes         string
+	needsSanitize [256]bool
+}
 
-func newNeedsSanitizeTable(disallowed string) (t [256]bool) {
-	for i := 0x80; i < len(t); i++ {
-		t[i] = true
+func newDisallowedSet(runes string) *disallowedSet {
+	d := &disallowedSet{runes: runes}
+	for i := 0x80; i < len(d.needsSanitize); i++ {
+		d.needsSanitize[i] = true
 	}
 	for c := 'A'; c <= 'Z'; c++ {
-		t[c] = true
+		d.needsSanitize[c] = true
 	}
-	for _, c := range disallowed {
-		t[c] = true
+	for _, c := range runes {
+		d.needsSanitize[c] = true
 	}
-	return t
+	return d
 }
 
-// disallowedTable returns the lookup table for one of the known disallowed rune sets.
-func disallowedTable(disallowed string) *[256]bool {
-	switch disallowed {
-	case disallowedDatasetRunes:
-		return &datasetNeedsSanitize
-	case disallowedNamespaceRunes:
-		return &namespaceNeedsSanitize
-	default:
-		return &otherNeedsSanitize
-	}
-}
+var (
+	datasetDisallowed   = newDisallowedSet(disallowedDatasetRunes)
+	namespaceDisallowed = newDisallowedSet(disallowedNamespaceRunes)
+)
 
-// needsSanitize reports whether s contains a byte that sanitizing would change
+// needsSanitizing reports whether s contains a byte that sanitizing would change
 // or that is not ASCII (such strings take the general strings.Map path).
-func needsSanitize(s string, table *[256]bool) bool {
+func (d *disallowedSet) needsSanitizing(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if table[s[i]] {
+		if d.needsSanitize[s[i]] {
 			return true
 		}
 	}
@@ -113,7 +101,7 @@ func truncateField(field string, limit int) string {
 // Sanitize the datastream fields (dataset, namespace) to apply restrictions
 // as outlined in https://www.elastic.co/guide/en/ecs/current/ecs-data_stream.html
 // The suffix will be appended after truncation of max bytes.
-func sanitizeDataStreamField(field, disallowed, appendSuffix string) string {
+func sanitizeDataStreamField(field string, disallowed *disallowedSet, appendSuffix string) string {
 	return sanitizeDataStreamFieldBase(field, disallowed, len(appendSuffix)) + appendSuffix
 }
 
@@ -121,10 +109,10 @@ func sanitizeDataStreamField(field, disallowed, appendSuffix string) string {
 // suffix; suffixLen is only used to compute the truncation limit. Fields that
 // are already lowercase ASCII without disallowed runes are returned as is,
 // without allocating.
-func sanitizeDataStreamFieldBase(field, disallowed string, suffixLen int) string {
-	if needsSanitize(field, disallowedTable(disallowed)) {
+func sanitizeDataStreamFieldBase(field string, disallowed *disallowedSet, suffixLen int) string {
+	if disallowed.needsSanitizing(field) {
 		field = strings.Map(func(r rune) rune {
-			if strings.ContainsRune(disallowed, r) {
+			if strings.ContainsRune(disallowed.runes, r) {
 				return '_'
 			}
 			return unicode.ToLower(r)
@@ -311,8 +299,8 @@ func routeRecord(
 		datasetSuffix += ".otel"
 	}
 
-	dataset = sanitizeDataStreamFieldBase(dataset, disallowedDatasetRunes, len(datasetSuffix))
-	namespace = sanitizeDataStreamFieldBase(namespace, disallowedNamespaceRunes, 0)
+	dataset = sanitizeDataStreamFieldBase(dataset, datasetDisallowed, len(datasetSuffix))
+	namespace = sanitizeDataStreamFieldBase(namespace, namespaceDisallowed, 0)
 	return elasticsearch.NewDataStreamIndexWithSuffix(dsType, dataset, datasetSuffix, namespace), nil
 }
 
