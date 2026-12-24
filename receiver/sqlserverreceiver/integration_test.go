@@ -172,6 +172,20 @@ func TestIndexPhysicalStatsScraper(t *testing.T) {
 	assert.True(t, foundMyDB, "expected metrics for 'mydb' database")
 }
 
+// Attributes and values of the top query events that the tests below read. Test files spell
+// semantic conventions as strings (depguard semconv-in-test).
+const (
+	attrQueryText               = "db.query.text"
+	attrQueryPlan               = "sqlserver.query_plan"
+	attrProcedureID             = "sqlserver.procedure_id"
+	attrProcedureName           = "sqlserver.procedure_name"
+	attrProcedureExecutionCount = "sqlserver.procedure_execution_count"
+	// testProcedureName is dbo.test_proc of testdata/integration/01-init.sh, as procedure_name reports it.
+	testProcedureName = "[dbo].[test_proc]"
+	// noProcedureID is the procedure_id of a statement outside a stored procedure.
+	noProcedureID = "0"
+)
+
 func TestEventsScraper(t *testing.T) {
 	ci, initErr := setupContainer()
 
@@ -283,6 +297,112 @@ func TestEventsScraper(t *testing.T) {
 					}
 
 					assert.True(tt, found, "Expected query not found in logs")
+				}, 10*time.Second, 100*time.Millisecond)
+
+				finished.Store(true)
+			},
+		},
+		{
+			// Both statements of the batch share one plan handle. Each top query record must carry the
+			// plan of its own statement, not the plan of the whole batch.
+			name:        "TopQueryStatementPlan",
+			clientQuery: "SELECT * FROM dbo.test_table; SELECT COUNT(*) FROM dbo.test_table;",
+			configModifyFunc: func(cfg *Config) *Config {
+				cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+				return cfg
+			},
+			validateFunc: func(t *testing.T, scraper *sqlServerScraperHelper, queryCount *atomic.Int32, finished *atomic.Bool) {
+				assert.Eventually(t, func() bool {
+					return queryCount.Load() > 1
+				}, 10*time.Second, 100*time.Millisecond, "Query did not start in time")
+				_, err := scraper.ScrapeLogs(t.Context())
+				assert.NoError(t, err)
+				currentQueriesCount := queryCount.Load()
+				assert.Eventually(t, func() bool {
+					return queryCount.Load() > currentQueriesCount+1
+				}, 10*time.Second, 2*time.Second, "Query did not execute enough times")
+
+				assert.EventuallyWithT(t, func(tt *assert.CollectT) {
+					actualLog, err := scraper.ScrapeLogs(t.Context())
+					assert.NoError(tt, err)
+					if actualLog.ResourceLogs().Len() == 0 {
+						assert.Fail(tt, "No resource logs found")
+						return
+					}
+
+					plans := map[string]string{}
+					logRecords := actualLog.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+					for i := 0; i < logRecords.Len(); i++ {
+						attributes := logRecords.At(i).Attributes().AsRaw()
+						query := attributes[attrQueryText].(string)
+						if strings.Contains(query, "dbo.test_table") {
+							plans[query], _ = attributes[attrQueryPlan].(string)
+						}
+					}
+
+					assert.Len(tt, plans, 2, "Expected both statements of the batch")
+					for query, plan := range plans {
+						assert.Equal(tt, 1, strings.Count(plan, "<StmtSimple "), "Expected the plan of one statement for %q", query)
+					}
+				}, 10*time.Second, 100*time.Millisecond)
+
+				finished.Store(true)
+			},
+		},
+		{
+			// dbo.test_proc runs the same statement as the ad hoc batch. The two are separate top query
+			// records: only the one from the procedure carries the procedure and its execution count.
+			name:        "TopQueryProcedure",
+			clientQuery: "EXEC dbo.test_proc; SELECT COUNT(*) FROM dbo.test_table;",
+			configModifyFunc: func(cfg *Config) *Config {
+				cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+				return cfg
+			},
+			validateFunc: func(t *testing.T, scraper *sqlServerScraperHelper, queryCount *atomic.Int32, finished *atomic.Bool) {
+				assert.Eventually(t, func() bool {
+					return queryCount.Load() > 1
+				}, 10*time.Second, 100*time.Millisecond, "Query did not start in time")
+				_, err := scraper.ScrapeLogs(t.Context())
+				assert.NoError(t, err)
+				currentQueriesCount := queryCount.Load()
+				assert.Eventually(t, func() bool {
+					return queryCount.Load() > currentQueriesCount+1
+				}, 10*time.Second, 2*time.Second, "Query did not execute enough times")
+
+				assert.EventuallyWithT(t, func(tt *assert.CollectT) {
+					actualLog, err := scraper.ScrapeLogs(t.Context())
+					assert.NoError(tt, err)
+					if actualLog.ResourceLogs().Len() == 0 {
+						assert.Fail(tt, "No resource logs found")
+						return
+					}
+
+					var fromProcedure, adHoc []map[string]any
+					logRecords := actualLog.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+					for i := 0; i < logRecords.Len(); i++ {
+						attributes := logRecords.At(i).Attributes().AsRaw()
+						query := attributes[attrQueryText].(string)
+						if !strings.Contains(query, "COUNT") || !strings.Contains(query, "dbo.test_table") {
+							continue
+						}
+						if attributes[attrProcedureName] == testProcedureName {
+							fromProcedure = append(fromProcedure, attributes)
+						} else {
+							adHoc = append(adHoc, attributes)
+						}
+					}
+
+					if assert.Len(tt, fromProcedure, 1, "Expected one record for the statement of dbo.test_proc") {
+						assert.NotEqual(tt, noProcedureID, fromProcedure[0][attrProcedureID])
+						assert.Positive(tt, fromProcedure[0][attrProcedureExecutionCount])
+					}
+					if assert.NotEmpty(tt, adHoc, "Expected a record for the ad hoc statement") {
+						for _, attributes := range adHoc {
+							assert.Equal(tt, noProcedureID, attributes[attrProcedureID])
+							assert.Empty(tt, attributes[attrProcedureName])
+							assert.EqualValues(tt, 0, attributes[attrProcedureExecutionCount])
+						}
+					}
 				}, 10*time.Second, 100*time.Millisecond)
 
 				finished.Store(true)

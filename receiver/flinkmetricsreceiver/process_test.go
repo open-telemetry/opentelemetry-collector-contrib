@@ -119,6 +119,40 @@ func TestProcessSubtaskMetricsOperatorSuffixMatch(t *testing.T) {
 	require.Equal(t, []int64{1000}, watermarks)
 }
 
+// TestProcessSubtaskMetricsUninitializedWatermark checks that the value Flink
+// reports before an operator has emitted a watermark is not recorded, and that
+// every other watermark is, including zero and negative event times.
+func TestProcessSubtaskMetricsUninitializedWatermark(t *testing.T) {
+	scraper := newflinkScraper(createDefaultConfig().(*Config), receivertest.NewNopSettings(metadata.Type))
+	scraper.processSubtaskMetrics(pcommon.NewTimestampFromTime(time.Now()), []*models.SubtaskMetrics{{
+		Metrics: models.MetricsResponse{
+			{ID: "uninitialized.currentOutputWatermark", Value: "-9223372036854775808"},
+			{ID: "before1970.currentOutputWatermark", Value: "-1000"},
+			{ID: "epoch.currentOutputWatermark", Value: "0"},
+			{ID: "current.currentOutputWatermark", Value: "1765843200000"},
+			{ID: "finished.currentOutputWatermark", Value: "9223372036854775807"},
+		},
+	}})
+
+	result := scraper.mb.Emit()
+	require.Equal(t, 1, result.MetricCount())
+	m := result.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+	require.Equal(t, "flink.operator.watermark.output", m.Name())
+
+	got := map[string]int64{}
+	for _, dp := range m.Sum().DataPoints().All() {
+		name, ok := dp.Attributes().Get("name")
+		require.True(t, ok)
+		got[name.Str()] = dp.IntValue()
+	}
+	require.Equal(t, map[string]int64{
+		"before1970": -1000,
+		"epoch":      0,
+		"current":    1765843200000,
+		"finished":   9223372036854775807,
+	}, got)
+}
+
 // TestProcessGarbageCollectorMetrics checks that JVM garbage collector metrics are
 // recorded for both the JobManager and the TaskManagers, whichever of the
 // supported collectors the JVM uses. Flink exposes the same
