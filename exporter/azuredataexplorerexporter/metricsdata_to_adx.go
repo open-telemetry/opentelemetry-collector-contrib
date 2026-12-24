@@ -59,6 +59,28 @@ type adxMetric struct {
 	// of an example request, bridging aggregate metrics to concrete traces. Omitted from
 	// the payload when empty; ignored by ADX if the table has no Exemplars column.
 	Exemplars []map[string]any `json:"Exemplars,omitempty"` // [{value, timestamp, trace_id, span_id, attributes}]
+	// ExponentialHistogram holds the bucket layout of an exponential histogram data point. It is only set on the
+	// _count row; ignored by ADX if the table has no ExponentialHistogram column.
+	ExponentialHistogram *adxExponentialHistogram `json:"ExponentialHistogram,omitempty"`
+}
+
+// adxExponentialHistogram is the bucket layout of an exponential histogram data point.
+// See https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exponentialhistogram
+type adxExponentialHistogram struct {
+	Scale         int32                          `json:"scale"`
+	ZeroCount     uint64                         `json:"zero_count"`
+	ZeroThreshold any                            `json:"zero_threshold"`
+	Positive      adxExponentialHistogramBuckets `json:"positive"`
+	Negative      adxExponentialHistogramBuckets `json:"negative"`
+	// AggregationTemporality is Delta, Cumulative or Unspecified.
+	AggregationTemporality string `json:"aggregation_temporality"`
+	// StartTimeUnixNano is 0 when the data point has no start time.
+	StartTimeUnixNano uint64 `json:"start_time_unix_nano"`
+}
+
+type adxExponentialHistogramBuckets struct {
+	Offset       int32    `json:"offset"`
+	BucketCounts []uint64 `json:"bucket_counts"`
 }
 
 /*
@@ -269,6 +291,61 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 			}
 		}
 		return adxMetrics
+	case pmetric.MetricTypeExponentialHistogram:
+		dataPoints := md.ExponentialHistogram().DataPoints()
+		var adxMetrics []*adxMetric
+		for gi := 0; gi < dataPoints.Len(); gi++ {
+			dataPoint := dataPoints.At(gi)
+			// Skip points that hold no value, such as Prometheus staleness markers. Their empty layout would
+			// otherwise lower the scale of the real points when buckets are merged in queries.
+			if dataPoint.Flags().NoRecordedValue() {
+				continue
+			}
+			timestamp := dataPoint.Timestamp().AsTime()
+			if dataPoint.HasSum() {
+				adxMetrics = append(adxMetrics,
+					createMetric(timestamp, dataPoint.Attributes(), dataPoint.Sum,
+						fmt.Sprintf("%s_%s", md.Name(), sumsuffix),
+						fmt.Sprintf("%s%s", md.Description(), sumdescription),
+						pmetric.MetricTypeExponentialHistogram))
+			}
+			adxMetrics = append(adxMetrics,
+				createMetric(timestamp, dataPoint.Attributes(), func() float64 {
+					return float64(dataPoint.Count())
+				},
+					fmt.Sprintf("%s_%s", md.Name(), countsuffix),
+					fmt.Sprintf("%s%s", md.Description(), countdescription),
+					pmetric.MetricTypeExponentialHistogram))
+			// Exemplars and the bucket layout belong to the data point as a whole, so attach them once, to the _count row.
+			adxMetrics[len(adxMetrics)-1].Exemplars = extractExemplars(dataPoint.Exemplars())
+			adxMetrics[len(adxMetrics)-1].ExponentialHistogram = &adxExponentialHistogram{
+				Scale:                  dataPoint.Scale(),
+				ZeroCount:              dataPoint.ZeroCount(),
+				ZeroThreshold:          jsonSafeFloat(dataPoint.ZeroThreshold()),
+				Positive:               newAdxExponentialHistogramBuckets(dataPoint.Positive()),
+				Negative:               newAdxExponentialHistogramBuckets(dataPoint.Negative()),
+				AggregationTemporality: md.ExponentialHistogram().AggregationTemporality().String(),
+				StartTimeUnixNano:      uint64(dataPoint.StartTimestamp()),
+			}
+			for _, stat := range []struct {
+				present     bool
+				value       func() float64
+				suffix      string
+				description string
+			}{
+				{dataPoint.HasMin(), dataPoint.Min, minsuffix, mindescription},
+				{dataPoint.HasMax(), dataPoint.Max, maxsuffix, maxdescription},
+			} {
+				if stat.present {
+					adxMetrics = append(adxMetrics,
+						createMetric(timestamp, dataPoint.Attributes(), stat.value,
+							fmt.Sprintf("%s_%s", md.Name(), stat.suffix),
+							fmt.Sprintf("%s%s", md.Description(), stat.description),
+							pmetric.MetricTypeExponentialHistogram))
+				}
+			}
+		}
+		return adxMetrics
 	case pmetric.MetricTypeSum:
 		dataPoints := md.Sum().DataPoints()
 		adxMetrics := make([]*adxMetric, dataPoints.Len())
@@ -360,6 +437,15 @@ func rawMetricsToAdxMetrics(_ context.Context, metrics pmetric.Metrics, logger *
 
 func float64ToDimValue(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+// newAdxExponentialHistogramBuckets copies a bucket range. Empty bucket counts are written as [] rather than null.
+func newAdxExponentialHistogramBuckets(buckets pmetric.ExponentialHistogramDataPointBuckets) adxExponentialHistogramBuckets {
+	counts := buckets.BucketCounts().AsRaw()
+	if counts == nil {
+		counts = []uint64{}
+	}
+	return adxExponentialHistogramBuckets{Offset: buckets.Offset(), BucketCounts: counts}
 }
 
 func sanitizeFloat(value float64) float64 {
