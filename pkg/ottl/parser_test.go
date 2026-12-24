@@ -3164,7 +3164,7 @@ func Test_parseStatement(t *testing.T) {
 		{statement: `set(attributes["test"], [1 2 3])`, wantErr: true},
 		{statement: `set(attributes["test"], [1 2, 3])`, wantErr: true},
 		{statement: `set(attributes["test"], [,1,2])`, wantErr: true},
-		{statement: `set(attributes["test"], [1, 2,])`, wantErr: true},
+		{statement: `set(attributes["test"], [1, 2,])`},
 		{statement: `set(attributes["test"], [1,,2])`, wantErr: true},
 		{statement: `set(attributes["test"], [1.5 2.5])`, wantErr: true},
 		{statement: `set(attributes["test"], ["a" "b"])`, wantErr: true},
