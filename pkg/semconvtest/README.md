@@ -12,7 +12,8 @@ Each `Test*` call performs the full cycle:
 
 1. Start a Weaver `registry live-check` container (via testcontainers-go).
 2. Send the provided telemetry to the container over OTLP gRPC.
-3. Stop the listener; Weaver returns the live-check report in the response.
+3. Stop the listener; Weaver returns the live-check report in a response
+   limited to 10 MiB.
 4. Fail the test with one error per violation-level finding.
 5. Return the violation findings for further inspection.
 
