@@ -22,6 +22,13 @@ func sysProcAttrs() *syscall.SysProcAttr {
 	return nil
 }
 
+// superviseLifetime is a no-op outside Windows, where the agent's lifetime is
+// tied to the Supervisor's with a job object. A parent-death signal could give
+// the same guarantee here, but that is a separate change.
+func superviseLifetime(*os.Process) error {
+	return nil
+}
+
 // openAgentLogFile opens the file that captures the managed agent's
 // stdout/stderr. O_APPEND makes each write land at the current end-of-file; on
 // Unix this flag lives on the kernel open file description, which the agent
