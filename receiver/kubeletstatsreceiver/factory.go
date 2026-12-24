@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	metricGroupsConfig = "metric_groups"
+	metricGroupsConfig      = "metric_groups"
+	deprecatedNodeOptionURL = "https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/kubeletstatsreceiver/README.md#deprecated-node-option"
 )
 
 var defaultMetricGroups = []kubelet.MetricGroup{
@@ -61,6 +62,9 @@ func createMetricsReceiver(
 	consumer consumer.Metrics,
 ) (receiver.Metrics, error) {
 	cfg := baseCfg.(*Config)
+	if cfg.NodeName != "" {
+		set.Logger.Warn("The `node` option is deprecated and will be removed in a future release together with the deprecated *.node.utilization metrics; see " + deprecatedNodeOptionURL)
+	}
 	rOptions, err := cfg.getReceiverOptions()
 	if err != nil {
 		return nil, err
