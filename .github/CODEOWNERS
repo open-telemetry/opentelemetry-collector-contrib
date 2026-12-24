@@ -166,6 +166,8 @@ extension/asapauthextension/                                         @open-telem
 extension/asapauthextension/go.*                                     @open-telemetry/collector-contrib-approvers
 extension/awsproxy/                                                  @open-telemetry/collector-contrib-approvers @Aneurysm9 @mxiamxia
 extension/awsproxy/go.*                                              @open-telemetry/collector-contrib-approvers
+extension/awssecretsmanagerextension/                                @open-telemetry/collector-contrib-approvers @meebok @thomasbaldwin @donny-z
+extension/awssecretsmanagerextension/go.*                            @open-telemetry/collector-contrib-approvers
 extension/azureauthextension/                                        @open-telemetry/collector-contrib-approvers @constanca-m @dyl10s
 extension/azureauthextension/go.*                                    @open-telemetry/collector-contrib-approvers
 extension/basicauthextension/                                        @open-telemetry/collector-contrib-approvers @frzifus
