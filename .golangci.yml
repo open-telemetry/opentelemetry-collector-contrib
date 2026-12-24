@@ -825,9 +825,6 @@ linters:
         path: ^exporter/stefexporter/
       - linters:
           - forcetypeassert
-        path: ^extension/bearertokenauthextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/encoding/avrologencodingextension/
       - linters:
           - forcetypeassert
