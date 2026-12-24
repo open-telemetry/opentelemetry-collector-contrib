@@ -4,13 +4,20 @@
 package githubscraper // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/githubreceiver"
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -337,4 +344,378 @@ func firstDatapointTimestamp(t *testing.T, m pmetric.Metrics, name string) time.
 	}
 	t.Fatalf("metric %q not found in scrape output", name)
 	return time.Time{}
+}
+
+func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
+	disableAllMetrics := func(t *testing.T) metadata.MetricsBuilderConfig {
+		t.Helper()
+		mbc := metadata.NewDefaultMetricsBuilderConfig()
+		v := reflect.ValueOf(&mbc.Metrics).Elem()
+		for i := range v.NumField() {
+			enabled := v.Field(i).FieldByName("Enabled")
+			require.True(t, enabled.IsValid() && enabled.Kind() == reflect.Bool && enabled.CanSet(),
+				"metadata.MetricsConfig.%s must have a settable Enabled bool field", v.Type().Field(i).Name)
+			enabled.SetBool(false)
+		}
+		return mbc
+	}
+
+	testCases := []struct {
+		name        string
+		configure   func(*testing.T) metadata.MetricsBuilderConfig
+		wantOps     map[string]int
+		wantMetrics []string
+	}{
+		{
+			name:      "default_config_skips_contributors",
+			configure: func(*testing.T) metadata.MetricsBuilderConfig { return metadata.NewDefaultMetricsBuilderConfig() },
+			wantOps: map[string]int{
+				"checkLogin":               1,
+				"getRepoDataBySearch":      1,
+				"getBranchData":            1,
+				"getCommitData":            1,
+				"getPullRequestData":       1,
+				"getMergedPullRequestData": 1,
+			},
+			wantMetrics: []string{
+				"vcs.change.count",
+				"vcs.change.duration",
+				"vcs.change.time_to_approval",
+				"vcs.change.time_to_merge",
+				"vcs.ref.count",
+				"vcs.ref.lines_delta",
+				"vcs.ref.revisions_delta",
+				"vcs.ref.time",
+				"vcs.repository.count",
+			},
+		},
+		{
+			name: "only_vcs_change_count_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsChangeCount.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":               1,
+				"getRepoDataBySearch":      1,
+				"getPullRequestData":       1,
+				"getMergedPullRequestData": 1,
+			},
+			wantMetrics: []string{"vcs.change.count"},
+		},
+		{
+			name: "only_vcs_change_duration_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsChangeDuration.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"getPullRequestData":  1,
+			},
+			wantMetrics: []string{"vcs.change.duration"},
+		},
+		{
+			name: "only_vcs_change_time_to_approval_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsChangeTimeToApproval.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"getPullRequestData":  1,
+			},
+			wantMetrics: []string{"vcs.change.time_to_approval"},
+		},
+		{
+			name: "only_vcs_change_time_to_merge_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsChangeTimeToMerge.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":               1,
+				"getRepoDataBySearch":      1,
+				"getMergedPullRequestData": 1,
+			},
+			wantMetrics: []string{"vcs.change.time_to_merge"},
+		},
+		{
+			name: "only_vcs_contributor_count_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsContributorCount.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"contributors":        1,
+			},
+			wantMetrics: []string{"vcs.contributor.count"},
+		},
+		{
+			name: "only_vcs_ref_count_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsRefCount.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"getBranchData":       1,
+			},
+			wantMetrics: []string{"vcs.ref.count"},
+		},
+		{
+			name: "only_vcs_ref_lines_delta_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsRefLinesDelta.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"getBranchData":       1,
+				"getCommitData":       1,
+			},
+			wantMetrics: []string{"vcs.ref.lines_delta"},
+		},
+		{
+			name: "only_vcs_ref_revisions_delta_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsRefRevisionsDelta.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"getBranchData":       1,
+			},
+			wantMetrics: []string{"vcs.ref.revisions_delta"},
+		},
+		{
+			name: "only_vcs_ref_time_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsRefTime.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"getBranchData":       1,
+				"getCommitData":       1,
+			},
+			wantMetrics: []string{"vcs.ref.time"},
+		},
+		{
+			name: "only_vcs_repository_count_enabled",
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
+				mbc.Metrics.VcsRepositoryCount.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+			},
+			wantMetrics: []string{"vcs.repository.count"},
+		},
+		{
+			name:        "all_metrics_disabled",
+			configure:   disableAllMetrics,
+			wantOps:     map[string]int{},
+			wantMetrics: nil,
+		},
+	}
+
+	// Ensure every metric defined in metadata.MetricsConfig has a dedicated
+	// single-metric test case so newly added metrics cannot silently bypass
+	// the needs* gating methods in github_scraper.go.
+	t.Run("all_metadata_metrics_covered", func(t *testing.T) {
+		covered := make(map[string]struct{})
+		for _, tc := range testCases {
+			if len(tc.wantMetrics) == 1 {
+				covered[tc.wantMetrics[0]] = struct{}{}
+			}
+		}
+
+		metricsType := reflect.TypeFor[metadata.MetricsConfig]()
+		for field := range metricsType.Fields() {
+			metricName := field.Tag.Get("mapstructure")
+			require.NotEmpty(t, metricName, "metadata.MetricsConfig.%s is missing a mapstructure tag", field.Name)
+			assert.Contains(t, covered, metricName,
+				"metric %q (metadata.MetricsConfig.%s) is missing a single-metric test case in TestScrapeSkipsAPICallsForDisabledMetrics; "+
+					"update the relevant needs* method(s) in github_scraper.go and add a single-metric case verifying its API calls and emitted output",
+				metricName, field.Name)
+		}
+	})
+
+	now := time.Now().UTC()
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			mockMux := MockServer(&responses{
+				scrape: true,
+				checkLoginResponse: loginResponse{
+					checkLogin: checkLoginResponse{
+						Organization: checkLoginOrganization{Login: "open-telemetry"},
+					},
+					responseCode: http.StatusOK,
+				},
+				repoResponse: repoResponse{
+					repos: []getRepoDataBySearchSearchSearchResultItemConnection{
+						{
+							RepositoryCount: 1,
+							Nodes: []SearchNode{
+								&SearchNodeRepository{
+									Name:             "repo1",
+									DefaultBranchRef: SearchNodeDefaultBranchRef{Name: "main"},
+								},
+							},
+							PageInfo: getRepoDataBySearchSearchSearchResultItemConnectionPageInfo{HasNextPage: false},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				branchResponse: branchResponse{
+					branches: []getBranchDataRepositoryRefsRefConnection{
+						{
+							TotalCount: 2,
+							Nodes: []BranchNode{
+								{
+									Name:       "feature",
+									Repository: BranchNodeRepository{Name: "repo1", DefaultBranchRef: BranchNodeRepositoryDefaultBranchRef{Name: "main"}},
+									Compare:    BranchNodeCompareComparison{AheadBy: 0, BehindBy: 1},
+								},
+							},
+							PageInfo: getBranchDataRepositoryRefsRefConnectionPageInfo{HasNextPage: false},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				commitResponse: commitResponse{
+					commits: []BranchHistoryTargetCommit{
+						{
+							History: BranchHistoryTargetCommitHistoryCommitHistoryConnection{
+								Nodes: []CommitNode{
+									{
+										CommittedDate: now.AddDate(0, 0, -1),
+										Additions:     10,
+										Deletions:     5,
+									},
+								},
+							},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				prResponse: prResponse{
+					prs: []getPullRequestDataRepositoryPullRequestsPullRequestConnection{
+						{
+							PageInfo: getPullRequestDataRepositoryPullRequestsPullRequestConnectionPageInfo{HasNextPage: false},
+							Nodes: []PullRequestNode{
+								{
+									CreatedAt:   now.Add(-2 * time.Hour),
+									Merged:      false,
+									HeadRefName: "feature",
+									Reviews: PullRequestNodeReviewsPullRequestReviewConnection{
+										TotalCount: 1,
+										Nodes: []PullRequestNodeReviewsPullRequestReviewConnectionNodesPullRequestReview{
+											{CreatedAt: now.Add(-time.Hour)},
+										},
+									},
+								},
+							},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				mergedPRResponse: mergedPRResponse{
+					prs: []getMergedPullRequestDataRepositoryPullRequestsPullRequestConnection{
+						{
+							PageInfo: getMergedPullRequestDataRepositoryPullRequestsPullRequestConnectionPageInfo{HasPreviousPage: false},
+							Nodes: []MergedPullRequestNode{
+								{
+									CreatedAt:   now.Add(-3 * time.Hour),
+									Merged:      true,
+									MergedAt:    now.Add(-time.Hour),
+									HeadRefName: "merged-feature",
+								},
+							},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				contribResponse: contribResponse{
+					contribs:     [][]*github.Contributor{{{ID: new(int64(1))}}},
+					responseCode: http.StatusOK,
+				},
+			})
+
+			var mu sync.Mutex
+			gotOps := make(map[string]int)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/graphql" {
+					body, err := io.ReadAll(r.Body)
+					if !assert.NoError(t, err) {
+						http.Error(w, err.Error(), http.StatusInternalServerError)
+						return
+					}
+					r.Body = io.NopCloser(bytes.NewReader(body))
+
+					var reqBody graphql.Request
+					if err := json.Unmarshal(body, &reqBody); err == nil && reqBody.OpName != "" {
+						mu.Lock()
+						gotOps[reqBody.OpName]++
+						mu.Unlock()
+					}
+				} else if strings.HasSuffix(r.URL.Path, "/contributors") {
+					mu.Lock()
+					gotOps["contributors"]++
+					mu.Unlock()
+				}
+				mockMux.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+
+			cfg := &Config{
+				MetricsBuilderConfig: tc.configure(t),
+				MergedPRLookbackDays: 30,
+			}
+			ghs := newGitHubScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+			ghs.cfg.GitHubOrg = "open-telemetry"
+			ghs.cfg.ClientConfig.Endpoint = server.URL
+
+			require.NoError(t, ghs.start(t.Context(), componenttest.NewNopHost()))
+
+			metrics, err := ghs.scrape(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.wantOps, gotOps)
+
+			var gotMetrics []string
+			for i := 0; i < metrics.ResourceMetrics().Len(); i++ {
+				sms := metrics.ResourceMetrics().At(i).ScopeMetrics()
+				for j := 0; j < sms.Len(); j++ {
+					ms := sms.At(j).Metrics()
+					for k := 0; k < ms.Len(); k++ {
+						gotMetrics = append(gotMetrics, ms.At(k).Name())
+					}
+				}
+			}
+			assert.ElementsMatch(t, tc.wantMetrics, gotMetrics)
+		})
+	}
 }

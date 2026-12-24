@@ -67,10 +67,41 @@ func newGitHubScraper(
 	}
 }
 
+func (ghs *githubScraper) needsCommitMetrics() bool {
+	m := ghs.cfg.MetricsBuilderConfig.Metrics
+	return m.VcsRefTime.Enabled || m.VcsRefLinesDelta.Enabled
+}
+
+func (ghs *githubScraper) needsBranchMetrics() bool {
+	m := ghs.cfg.MetricsBuilderConfig.Metrics
+	return m.VcsRefCount.Enabled || m.VcsRefRevisionsDelta.Enabled || ghs.needsCommitMetrics()
+}
+
+func (ghs *githubScraper) needsOpenPRMetrics() bool {
+	m := ghs.cfg.MetricsBuilderConfig.Metrics
+	return m.VcsChangeCount.Enabled || m.VcsChangeDuration.Enabled || m.VcsChangeTimeToApproval.Enabled
+}
+
+func (ghs *githubScraper) needsMergedPRMetrics() bool {
+	m := ghs.cfg.MetricsBuilderConfig.Metrics
+	return m.VcsChangeCount.Enabled || m.VcsChangeTimeToMerge.Enabled
+}
+
 // scrape and return github metrics
 func (ghs *githubScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	if ghs.client == nil {
 		return pmetric.NewMetrics(), errClientNotInitErr
+	}
+
+	metricsCfg := ghs.cfg.MetricsBuilderConfig.Metrics
+	needCommitMetrics := ghs.needsCommitMetrics()
+	needBranchMetrics := ghs.needsBranchMetrics()
+	needContributorMetrics := metricsCfg.VcsContributorCount.Enabled
+	needPRMetrics := ghs.needsOpenPRMetrics() || ghs.needsMergedPRMetrics()
+	needPerRepoMetrics := needBranchMetrics || needContributorMetrics || needPRMetrics
+
+	if !metricsCfg.VcsRepositoryCount.Enabled && !needPerRepoMetrics {
+		return ghs.mb.Emit(), nil
 	}
 
 	now := pcommon.NewTimestampFromTime(ghs.now())
@@ -111,156 +142,166 @@ func (ghs *githubScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 
 	ghs.mb.RecordVcsRepositoryCountDataPoint(now, int64(count))
 
-	// Create semaphore for concurrency limiting
-	var sem chan struct{}
-	if ghs.cfg.ConcurrencyLimit > 0 {
-		sem = make(chan struct{}, ghs.cfg.ConcurrencyLimit)
-	}
-
-	// Get the ref (branch) count (future branch data) for each repo and record
-	// the given metrics
-	var wg sync.WaitGroup
-	wg.Add(len(repos))
-	var mux sync.Mutex
-
-	for _, repo := range repos {
-		name := repo.Name
-		url := repo.Url
-		trunk := repo.DefaultBranchRef.Name
-
-		// Acquire semaphore slot before launching goroutine
-		if sem != nil {
-			select {
-			case sem <- struct{}{}:
-				// Acquired slot, continue
-			case <-ctx.Done():
-				// Context cancelled, skip remaining repos
-				wg.Done()
-				continue
-			}
+	if needPerRepoMetrics {
+		// Create semaphore for concurrency limiting
+		var sem chan struct{}
+		if ghs.cfg.ConcurrencyLimit > 0 {
+			sem = make(chan struct{}, ghs.cfg.ConcurrencyLimit)
 		}
 
-		go func() {
-			defer wg.Done()
-			// Release semaphore slot when done
+		// Get the ref (branch) count (future branch data) for each repo and record
+		// the given metrics
+		var wg sync.WaitGroup
+		wg.Add(len(repos))
+		var mux sync.Mutex
+
+		for _, repo := range repos {
+			name := repo.Name
+			url := repo.Url
+			trunk := repo.DefaultBranchRef.Name
+
+			// Acquire semaphore slot before launching goroutine
 			if sem != nil {
-				defer func() { <-sem }()
-			}
-
-			now := pcommon.NewTimestampFromTime(ghs.now())
-
-			branches, count, err := ghs.getBranches(ctx, genClient, name, trunk)
-			if err != nil {
-				ghs.logger.Sugar().Errorf("error getting branch count: %v", zap.Error(err))
-			}
-
-			refType := metadata.AttributeVcsRefTypeBranch
-
-			// Create a mutual exclusion lock to prevent the recordDataPoint
-			// SetStartTimestamp call from having a nil pointer panic
-			// This will be repeated before and after each metric recording.
-			mux.Lock()
-			ghs.mb.RecordVcsRefCountDataPoint(now, int64(count), url, name, refType)
-			mux.Unlock()
-
-			// Iterate through the refs (branches) populating the Branch focused
-			// metrics
-			for _, branch := range branches {
-				// See https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/githubreceiver/internal/scraper/githubscraper/README.md#github-limitations
-				// for more information as to why we do not emit metrics for
-				// the default branch (trunk) nor any branch with no changes to
-				// it.
-				if branch.Name == branch.Repository.DefaultBranchRef.Name || branch.Compare.BehindBy == 0 {
+				select {
+				case sem <- struct{}{}:
+					// Acquired slot, continue
+				case <-ctx.Done():
+					// Context cancelled, skip remaining repos
+					wg.Done()
 					continue
 				}
+			}
 
-				headRefType := metadata.AttributeVcsRefHeadTypeBranch
-
-				// See https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/githubreceiver/internal/scraper/githubscraper/README.md#github-limitations
-				// for more information as to why `BehindBy` and `AheadBy` are
-				// swapped.
-				mux.Lock()
-				ghs.mb.RecordVcsRefRevisionsDeltaDataPoint(now, int64(branch.Compare.BehindBy), url, branch.Repository.Name, branch.Name, headRefType, trunk, metadata.AttributeVcsRefBaseTypeBranch, metadata.AttributeVcsRevisionDeltaDirectionAhead)
-				ghs.mb.RecordVcsRefRevisionsDeltaDataPoint(now, int64(branch.Compare.AheadBy), url, branch.Repository.Name, branch.Name, headRefType, trunk, metadata.AttributeVcsRefBaseTypeBranch, metadata.AttributeVcsRevisionDeltaDirectionBehind)
-				mux.Unlock()
-
-				var additions int
-				var deletions int
-				var age int64
-
-				additions, deletions, age, err = ghs.evalCommits(ctx, genClient, branch.Repository.Name, branch)
-				if err != nil {
-					ghs.logger.Sugar().Errorf("error getting commit info: %v", zap.Error(err))
-					continue
+			go func() {
+				defer wg.Done()
+				// Release semaphore slot when done
+				if sem != nil {
+					defer func() { <-sem }()
 				}
 
-				mux.Lock()
-				ghs.mb.RecordVcsRefTimeDataPoint(now, age, url, branch.Repository.Name, branch.Name, headRefType)
-				ghs.mb.RecordVcsRefLinesDeltaDataPoint(now, int64(additions), url, branch.Repository.Name, branch.Name, headRefType, trunk, metadata.AttributeVcsRefBaseTypeBranch, metadata.AttributeVcsLineChangeTypeAdded)
-				ghs.mb.RecordVcsRefLinesDeltaDataPoint(now, int64(deletions), url, branch.Repository.Name, branch.Name, headRefType, trunk, metadata.AttributeVcsRefBaseTypeBranch, metadata.AttributeVcsLineChangeTypeRemoved)
-				mux.Unlock()
-			}
+				now := pcommon.NewTimestampFromTime(ghs.now())
 
-			// Get the contributor count for each of the repositories
-			contribs, err := ghs.getContributorCount(ctx, restClient, name)
-			if err != nil {
-				ghs.logger.Sugar().Errorf("error getting contributor count: %v", zap.Error(err))
-			}
-			mux.Lock()
-			ghs.mb.RecordVcsContributorCountDataPoint(now, int64(contribs), url, name)
-			mux.Unlock()
+				if needBranchMetrics {
+					branches, count, err := ghs.getBranches(ctx, genClient, name, trunk)
+					if err != nil {
+						ghs.logger.Sugar().Errorf("error getting branch count: %v", zap.Error(err))
+					}
 
-			// Get change (pull request) data
-			openPRs, mergedPRs, err := ghs.getPullRequests(ctx, genClient, name)
-			if err != nil {
-				ghs.logger.Sugar().Errorf("error getting pull requests: %v", zap.Error(err))
-			}
+					refType := metadata.AttributeVcsRefTypeBranch
 
-			// Count variables for metrics
-			var merged int
-			var open int
-
-			// Process open PRs
-			for i := range openPRs {
-				pr := &openPRs[i]
-				open++
-
-				age := getAge(pr.CreatedAt, now.AsTime())
-
-				mux.Lock()
-				ghs.mb.RecordVcsChangeDurationDataPoint(now, age, url, name, pr.HeadRefName, metadata.AttributeVcsChangeStateOpen)
-				mux.Unlock()
-
-				if pr.Reviews.TotalCount > 0 {
-					age := getAge(pr.CreatedAt, pr.Reviews.Nodes[0].CreatedAt)
-
+					// Create a mutual exclusion lock to prevent the recordDataPoint
+					// SetStartTimestamp call from having a nil pointer panic
+					// This will be repeated before and after each metric recording.
 					mux.Lock()
-					ghs.mb.RecordVcsChangeTimeToApprovalDataPoint(now, age, url, name, pr.HeadRefName)
+					ghs.mb.RecordVcsRefCountDataPoint(now, int64(count), url, name, refType)
+					mux.Unlock()
+
+					if metricsCfg.VcsRefRevisionsDelta.Enabled || needCommitMetrics {
+						// Iterate through the refs (branches) populating the Branch focused
+						// metrics
+						for _, branch := range branches {
+							// See https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/githubreceiver/internal/scraper/githubscraper/README.md#github-limitations
+							// for more information as to why we do not emit metrics for
+							// the default branch (trunk) nor any branch with no changes to
+							// it.
+							if branch.Name == branch.Repository.DefaultBranchRef.Name || branch.Compare.BehindBy == 0 {
+								continue
+							}
+
+							headRefType := metadata.AttributeVcsRefHeadTypeBranch
+
+							// See https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/githubreceiver/internal/scraper/githubscraper/README.md#github-limitations
+							// for more information as to why `BehindBy` and `AheadBy` are
+							// swapped.
+							mux.Lock()
+							ghs.mb.RecordVcsRefRevisionsDeltaDataPoint(now, int64(branch.Compare.BehindBy), url, branch.Repository.Name, branch.Name, headRefType, trunk, metadata.AttributeVcsRefBaseTypeBranch, metadata.AttributeVcsRevisionDeltaDirectionAhead)
+							ghs.mb.RecordVcsRefRevisionsDeltaDataPoint(now, int64(branch.Compare.AheadBy), url, branch.Repository.Name, branch.Name, headRefType, trunk, metadata.AttributeVcsRefBaseTypeBranch, metadata.AttributeVcsRevisionDeltaDirectionBehind)
+							mux.Unlock()
+
+							if !needCommitMetrics {
+								continue
+							}
+
+							additions, deletions, age, err := ghs.evalCommits(ctx, genClient, branch.Repository.Name, branch)
+							if err != nil {
+								ghs.logger.Sugar().Errorf("error getting commit info: %v", zap.Error(err))
+								continue
+							}
+
+							mux.Lock()
+							ghs.mb.RecordVcsRefTimeDataPoint(now, age, url, branch.Repository.Name, branch.Name, headRefType)
+							ghs.mb.RecordVcsRefLinesDeltaDataPoint(now, int64(additions), url, branch.Repository.Name, branch.Name, headRefType, trunk, metadata.AttributeVcsRefBaseTypeBranch, metadata.AttributeVcsLineChangeTypeAdded)
+							ghs.mb.RecordVcsRefLinesDeltaDataPoint(now, int64(deletions), url, branch.Repository.Name, branch.Name, headRefType, trunk, metadata.AttributeVcsRefBaseTypeBranch, metadata.AttributeVcsLineChangeTypeRemoved)
+							mux.Unlock()
+						}
+					}
+				}
+
+				if needContributorMetrics {
+					// Get the contributor count for each of the repositories
+					contribs, err := ghs.getContributorCount(ctx, restClient, name)
+					if err != nil {
+						ghs.logger.Sugar().Errorf("error getting contributor count: %v", zap.Error(err))
+					}
+					mux.Lock()
+					ghs.mb.RecordVcsContributorCountDataPoint(now, int64(contribs), url, name)
 					mux.Unlock()
 				}
-			}
 
-			// Process merged PRs
-			for i := range mergedPRs {
-				pr := &mergedPRs[i]
-				merged++
+				if needPRMetrics {
+					// Get change (pull request) data
+					openPRs, mergedPRs, err := ghs.getPullRequests(ctx, genClient, name)
+					if err != nil {
+						ghs.logger.Sugar().Errorf("error getting pull requests: %v", zap.Error(err))
+					}
 
-				age := getAge(pr.CreatedAt, pr.MergedAt)
+					// Count variables for metrics
+					var merged int
+					var open int
 
-				mux.Lock()
-				ghs.mb.RecordVcsChangeTimeToMergeDataPoint(now, age, url, name, pr.HeadRefName)
-				mux.Unlock()
-			}
+					// Process open PRs
+					for i := range openPRs {
+						pr := &openPRs[i]
+						open++
 
-			// Record aggregate metrics
-			mux.Lock()
-			ghs.mb.RecordVcsChangeCountDataPoint(now, int64(open), url, metadata.AttributeVcsChangeStateOpen, name)
-			ghs.mb.RecordVcsChangeCountDataPoint(now, int64(merged), url, metadata.AttributeVcsChangeStateMerged, name)
-			mux.Unlock()
-		}()
+						age := getAge(pr.CreatedAt, now.AsTime())
+
+						mux.Lock()
+						ghs.mb.RecordVcsChangeDurationDataPoint(now, age, url, name, pr.HeadRefName, metadata.AttributeVcsChangeStateOpen)
+						mux.Unlock()
+
+						if pr.Reviews.TotalCount > 0 {
+							age := getAge(pr.CreatedAt, pr.Reviews.Nodes[0].CreatedAt)
+
+							mux.Lock()
+							ghs.mb.RecordVcsChangeTimeToApprovalDataPoint(now, age, url, name, pr.HeadRefName)
+							mux.Unlock()
+						}
+					}
+
+					// Process merged PRs
+					for i := range mergedPRs {
+						pr := &mergedPRs[i]
+						merged++
+
+						age := getAge(pr.CreatedAt, pr.MergedAt)
+
+						mux.Lock()
+						ghs.mb.RecordVcsChangeTimeToMergeDataPoint(now, age, url, name, pr.HeadRefName)
+						mux.Unlock()
+					}
+
+					// Record aggregate metrics
+					mux.Lock()
+					ghs.mb.RecordVcsChangeCountDataPoint(now, int64(open), url, metadata.AttributeVcsChangeStateOpen, name)
+					ghs.mb.RecordVcsChangeCountDataPoint(now, int64(merged), url, metadata.AttributeVcsChangeStateMerged, name)
+					mux.Unlock()
+				}
+			}()
+		}
+
+		wg.Wait()
 	}
-
-	wg.Wait()
 
 	// Set the resource attributes and emit metrics with those resources
 	ghs.rb.SetVcsProviderName("github")

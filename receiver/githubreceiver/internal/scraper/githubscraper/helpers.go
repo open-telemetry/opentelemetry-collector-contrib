@@ -275,23 +275,32 @@ func (ghs *githubScraper) getMergedPullRequests(
 	return pullRequests, nil
 }
 
-// getPullRequests fetches both open and merged pull requests for a repository.
+// getPullRequests fetches open and/or merged pull requests for a repository
+// depending on which pull request metrics are enabled.
 // Open PRs are always fetched in full. Merged PRs respect the lookback configuration.
 func (ghs *githubScraper) getPullRequests(
 	ctx context.Context,
 	client graphql.Client,
 	repoName string,
 ) ([]PullRequestNode, []MergedPullRequestNode, error) {
-	// Fetch open PRs (always fetch all, no time filtering)
-	openPRs, err := ghs.getOpenPullRequests(ctx, client, repoName)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to fetch open PRs: %w", err)
+	var openPRs []PullRequestNode
+	var mergedPRs []MergedPullRequestNode
+	var err error
+
+	if ghs.needsOpenPRMetrics() {
+		// Fetch open PRs (always fetch all, no time filtering)
+		openPRs, err = ghs.getOpenPullRequests(ctx, client, repoName)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to fetch open PRs: %w", err)
+		}
 	}
 
-	// Fetch merged PRs (with lookback filtering)
-	mergedPRs, err := ghs.getMergedPullRequests(ctx, client, repoName, ghs.cfg.MergedPRLookbackDays)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to fetch merged PRs: %w", err)
+	if ghs.needsMergedPRMetrics() {
+		// Fetch merged PRs (with lookback filtering)
+		mergedPRs, err = ghs.getMergedPullRequests(ctx, client, repoName, ghs.cfg.MergedPRLookbackDays)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to fetch merged PRs: %w", err)
+		}
 	}
 
 	return openPRs, mergedPRs, nil
