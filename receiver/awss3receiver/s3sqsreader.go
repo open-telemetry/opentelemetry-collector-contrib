@@ -59,6 +59,21 @@ type snsMessage struct {
 	Message string `json:"Message"`
 }
 
+// eventBridgeS3Event represents an EventBridge event for S3. When an S3 bucket
+// sends events to EventBridge and a rule forwards them to SQS, the SQS message
+// body has this structure instead of the direct S3 notification structure.
+type eventBridgeS3Event struct {
+	Source     string              `json:"source"`
+	DetailType string              `json:"detail-type"`
+	Detail     eventBridgeS3Detail `json:"detail"`
+}
+
+type eventBridgeS3Detail struct {
+	Bucket s3BucketData `json:"bucket"`
+	Object s3ObjectData `json:"object"`
+	Reason string       `json:"reason"`
+}
+
 // s3SQSNotificationReader listens for SNS notifications about new S3 objects
 type s3SQSNotificationReader struct {
 	logger                     *zap.Logger
@@ -209,6 +224,41 @@ func (r *s3SQSNotificationReader) processMessages(ctx context.Context, messages 
 	}
 }
 
+// s3EventFromEventBridge converts an EventBridge S3 event into the S3 event
+// notification shape the rest of the receiver processes. Only default
+// EventBridge events from aws.s3 are supported.
+func s3EventFromEventBridge(raw []byte) (s3EventNotification, bool) {
+	var event eventBridgeS3Event
+	if err := json.Unmarshal(raw, &event); err != nil || event.Source != "aws.s3" {
+		return s3EventNotification{}, false
+	}
+
+	eventName := "EventBridge:" + event.DetailType
+	if event.DetailType == "Object Created" {
+		if event.Detail.Bucket.Name == "" || event.Detail.Object.Key == "" {
+			return s3EventNotification{}, false
+		}
+		reason := event.Detail.Reason
+		if reason == "" {
+			reason = "EventBridge"
+		}
+		eventName = "ObjectCreated:" + reason
+	}
+
+	return s3EventNotification{
+		Records: []s3EventRecord{
+			{
+				EventSource: "aws:s3",
+				EventName:   eventName,
+				S3: s3Data{
+					Bucket: event.Detail.Bucket,
+					Object: event.Detail.Object,
+				},
+			},
+		},
+	}, true
+}
+
 func (r *s3SQSNotificationReader) processMessage(ctx context.Context, message sqstypes.Message, callback s3ObjectCallback) bool {
 	if ctx.Err() != nil {
 		return false
@@ -219,8 +269,8 @@ func (r *s3SQSNotificationReader) processMessage(ctx context.Context, message sq
 
 	// First try to parse as direct S3 event notification
 	if err = json.Unmarshal([]byte(messageBody), &s3Event); err != nil || (len(s3Event.Records) == 0 && s3Event.Event != "s3:TestEvent") {
-		// If direct parsing failed, try to extract from SNS notification format
-		r.logger.Debug("Direct parsing as S3 event failed, trying SNS format", zap.Error(err))
+		// If direct parsing failed, try the SNS and EventBridge wrapper formats.
+		r.logger.Debug("Direct parsing as S3 event failed, trying SNS or EventBridge format", zap.Error(err))
 
 		var snsMsg snsMessage
 
@@ -229,13 +279,19 @@ func (r *s3SQSNotificationReader) processMessage(ctx context.Context, message sq
 			return false
 		}
 
-		if snsMsg.Type != "Notification" {
+		if snsMsg.Type == "Notification" {
+			if err = json.Unmarshal([]byte(snsMsg.Message), &s3Event); err != nil || (len(s3Event.Records) == 0 && s3Event.Event != "s3:TestEvent") {
+				event, ok := s3EventFromEventBridge([]byte(snsMsg.Message))
+				if !ok {
+					r.logger.Warn("Failed to parse S3 event from SNS message", zap.Error(err))
+					return false
+				}
+				s3Event = event
+			}
+		} else if event, ok := s3EventFromEventBridge([]byte(messageBody)); ok {
+			s3Event = event
+		} else {
 			r.logger.Warn("Message is not a valid S3 notification", zap.String("type", snsMsg.Type))
-			return false
-		}
-
-		if err = json.Unmarshal([]byte(snsMsg.Message), &s3Event); err != nil {
-			r.logger.Warn("Failed to parse S3 event from SNS message", zap.Error(err))
 			return false
 		}
 	}
