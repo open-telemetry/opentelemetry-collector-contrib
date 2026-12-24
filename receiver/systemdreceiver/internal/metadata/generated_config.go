@@ -44,7 +44,7 @@ func (ms *SystemdServiceCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case SystemdServiceCPUTimeMetricAttributeKeyCPUMode:
 		default:
-			return fmt.Errorf("metric systemd.service.cpu.time doesn't have an attribute %v, valid attributes: [cpu.mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "systemd.service.cpu.time", val, "cpu.mode")
 		}
 	}
 
@@ -152,7 +152,7 @@ func (ms *SystemdUnitStateMetricConfig) Validate() error {
 		switch val {
 		case SystemdUnitStateMetricAttributeKeySystemdUnitActiveState:
 		default:
-			return fmt.Errorf("metric systemd.unit.state doesn't have an attribute %v, valid attributes: [systemd.unit.active_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "systemd.unit.state", val, "systemd.unit.active_state")
 		}
 	}
 

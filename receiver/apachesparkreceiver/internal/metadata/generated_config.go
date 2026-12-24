@@ -65,7 +65,7 @@ func (ms *SparkDriverBlockManagerMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case SparkDriverBlockManagerMemoryUsageMetricAttributeKeyLocation, SparkDriverBlockManagerMemoryUsageMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric spark.driver.block_manager.memory.usage doesn't have an attribute %v, valid attributes: [location, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.driver.block_manager.memory.usage", val, "location, state")
 		}
 	}
 
@@ -313,7 +313,7 @@ func (ms *SparkDriverDagSchedulerStageCountMetricConfig) Validate() error {
 		switch val {
 		case SparkDriverDagSchedulerStageCountMetricAttributeKeySchedulerStatus:
 		default:
-			return fmt.Errorf("metric spark.driver.dag_scheduler.stage.count doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.driver.dag_scheduler.stage.count", val, "status")
 		}
 	}
 
@@ -381,7 +381,7 @@ func (ms *SparkDriverExecutorGcOperationsMetricConfig) Validate() error {
 		switch val {
 		case SparkDriverExecutorGcOperationsMetricAttributeKeyGcType:
 		default:
-			return fmt.Errorf("metric spark.driver.executor.gc.operations doesn't have an attribute %v, valid attributes: [gc_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.driver.executor.gc.operations", val, "gc_type")
 		}
 	}
 
@@ -429,7 +429,7 @@ func (ms *SparkDriverExecutorGcTimeMetricConfig) Validate() error {
 		switch val {
 		case SparkDriverExecutorGcTimeMetricAttributeKeyGcType:
 		default:
-			return fmt.Errorf("metric spark.driver.executor.gc.time doesn't have an attribute %v, valid attributes: [gc_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.driver.executor.gc.time", val, "gc_type")
 		}
 	}
 
@@ -477,7 +477,7 @@ func (ms *SparkDriverExecutorMemoryExecutionMetricConfig) Validate() error {
 		switch val {
 		case SparkDriverExecutorMemoryExecutionMetricAttributeKeyLocation:
 		default:
-			return fmt.Errorf("metric spark.driver.executor.memory.execution doesn't have an attribute %v, valid attributes: [location]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.driver.executor.memory.execution", val, "location")
 		}
 	}
 
@@ -525,7 +525,7 @@ func (ms *SparkDriverExecutorMemoryJvmMetricConfig) Validate() error {
 		switch val {
 		case SparkDriverExecutorMemoryJvmMetricAttributeKeyLocation:
 		default:
-			return fmt.Errorf("metric spark.driver.executor.memory.jvm doesn't have an attribute %v, valid attributes: [location]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.driver.executor.memory.jvm", val, "location")
 		}
 	}
 
@@ -573,7 +573,7 @@ func (ms *SparkDriverExecutorMemoryPoolMetricConfig) Validate() error {
 		switch val {
 		case SparkDriverExecutorMemoryPoolMetricAttributeKeyPoolMemoryType:
 		default:
-			return fmt.Errorf("metric spark.driver.executor.memory.pool doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.driver.executor.memory.pool", val, "type")
 		}
 	}
 
@@ -621,7 +621,7 @@ func (ms *SparkDriverExecutorMemoryStorageMetricConfig) Validate() error {
 		switch val {
 		case SparkDriverExecutorMemoryStorageMetricAttributeKeyLocation:
 		default:
-			return fmt.Errorf("metric spark.driver.executor.memory.storage doesn't have an attribute %v, valid attributes: [location]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.driver.executor.memory.storage", val, "location")
 		}
 	}
 
@@ -949,7 +949,7 @@ func (ms *SparkExecutorShuffleIoSizeMetricConfig) Validate() error {
 		switch val {
 		case SparkExecutorShuffleIoSizeMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric spark.executor.shuffle.io.size doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.executor.shuffle.io.size", val, "direction")
 		}
 	}
 
@@ -998,7 +998,7 @@ func (ms *SparkExecutorStorageMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case SparkExecutorStorageMemoryUsageMetricAttributeKeyLocation, SparkExecutorStorageMemoryUsageMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric spark.executor.storage_memory.usage doesn't have an attribute %v, valid attributes: [location, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.executor.storage_memory.usage", val, "location, state")
 		}
 	}
 
@@ -1086,7 +1086,7 @@ func (ms *SparkExecutorTaskResultMetricConfig) Validate() error {
 		switch val {
 		case SparkExecutorTaskResultMetricAttributeKeyExecutorTaskResult:
 		default:
-			return fmt.Errorf("metric spark.executor.task.result doesn't have an attribute %v, valid attributes: [result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.executor.task.result", val, "result")
 		}
 	}
 
@@ -1174,7 +1174,7 @@ func (ms *SparkJobStageResultMetricConfig) Validate() error {
 		switch val {
 		case SparkJobStageResultMetricAttributeKeyJobResult:
 		default:
-			return fmt.Errorf("metric spark.job.stage.result doesn't have an attribute %v, valid attributes: [result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.job.stage.result", val, "result")
 		}
 	}
 
@@ -1242,7 +1242,7 @@ func (ms *SparkJobTaskResultMetricConfig) Validate() error {
 		switch val {
 		case SparkJobTaskResultMetricAttributeKeyJobResult:
 		default:
-			return fmt.Errorf("metric spark.job.task.result doesn't have an attribute %v, valid attributes: [result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.job.task.result", val, "result")
 		}
 	}
 
@@ -1350,7 +1350,7 @@ func (ms *SparkStageIoRecordsMetricConfig) Validate() error {
 		switch val {
 		case SparkStageIoRecordsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric spark.stage.io.records doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.stage.io.records", val, "direction")
 		}
 	}
 
@@ -1398,7 +1398,7 @@ func (ms *SparkStageIoSizeMetricConfig) Validate() error {
 		switch val {
 		case SparkStageIoSizeMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric spark.stage.io.size doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.stage.io.size", val, "direction")
 		}
 	}
 
@@ -1506,7 +1506,7 @@ func (ms *SparkStageShuffleBlocksFetchedMetricConfig) Validate() error {
 		switch val {
 		case SparkStageShuffleBlocksFetchedMetricAttributeKeySource:
 		default:
-			return fmt.Errorf("metric spark.stage.shuffle.blocks_fetched doesn't have an attribute %v, valid attributes: [source]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.stage.shuffle.blocks_fetched", val, "source")
 		}
 	}
 
@@ -1594,7 +1594,7 @@ func (ms *SparkStageShuffleIoReadSizeMetricConfig) Validate() error {
 		switch val {
 		case SparkStageShuffleIoReadSizeMetricAttributeKeySource:
 		default:
-			return fmt.Errorf("metric spark.stage.shuffle.io.read.size doesn't have an attribute %v, valid attributes: [source]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.stage.shuffle.io.read.size", val, "source")
 		}
 	}
 
@@ -1642,7 +1642,7 @@ func (ms *SparkStageShuffleIoRecordsMetricConfig) Validate() error {
 		switch val {
 		case SparkStageShuffleIoRecordsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric spark.stage.shuffle.io.records doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.stage.shuffle.io.records", val, "direction")
 		}
 	}
 
@@ -1733,7 +1733,7 @@ func (ms *SparkStageStatusMetricConfig) Validate() error {
 		switch val {
 		case SparkStageStatusMetricAttributeKeyStageActive, SparkStageStatusMetricAttributeKeyStageComplete, SparkStageStatusMetricAttributeKeyStagePending, SparkStageStatusMetricAttributeKeyStageFailed:
 		default:
-			return fmt.Errorf("metric spark.stage.status doesn't have an attribute %v, valid attributes: [active, complete, pending, failed]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.stage.status", val, "active, complete, pending, failed")
 		}
 	}
 
@@ -1801,7 +1801,7 @@ func (ms *SparkStageTaskResultMetricConfig) Validate() error {
 		switch val {
 		case SparkStageTaskResultMetricAttributeKeyStageTaskResult:
 		default:
-			return fmt.Errorf("metric spark.stage.task.result doesn't have an attribute %v, valid attributes: [result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "spark.stage.task.result", val, "result")
 		}
 	}
 

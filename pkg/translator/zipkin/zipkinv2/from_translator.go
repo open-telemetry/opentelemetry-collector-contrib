@@ -18,7 +18,8 @@ import (
 	conventionsv118 "go.opentelemetry.io/otel/semconv/v1.18.0"
 	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
 	conventionsv138 "go.opentelemetry.io/otel/semconv/v1.38.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/tracetranslator"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/traceutil"
@@ -358,9 +359,9 @@ func zipkinEndpointFromTags(
 ) (endpoint *zipkinmodel.Endpoint) {
 	serviceName := localServiceName
 	if remoteEndpoint {
-		if peerSvc, ok := zTags[string(conventions.ServicePeerNameKey)]; ok {
+		if peerSvc, ok := zTags[string(conventionsv144.ServicePeerNameKey)]; ok {
 			serviceName = peerSvc
-			redundantKeys[string(conventions.ServicePeerNameKey)] = true
+			redundantKeys[string(conventionsv144.ServicePeerNameKey)] = true
 		} else if peerSvc, ok := zTags[string(conventionsv138.PeerServiceKey)]; ok {
 			serviceName = peerSvc
 			redundantKeys[string(conventionsv138.PeerServiceKey)] = true
