@@ -288,12 +288,15 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 				},
 				ResourceAttributes: ResourceAttributesConfig{
-					DbSystemVersion:   DbSystemVersionResourceAttributeConfig{Enabled: true},
-					ServerAddress:     ServerAddressResourceAttributeConfig{Enabled: true},
-					ServerPort:        ServerPortResourceAttributeConfig{Enabled: true},
-					ServiceInstanceID: ServiceInstanceIDResourceAttributeConfig{Enabled: true},
-					ServiceName:       ServiceNameResourceAttributeConfig{Enabled: true},
-					ServiceNamespace:  ServiceNamespaceResourceAttributeConfig{Enabled: true},
+					DbSystemVersion:             DbSystemVersionResourceAttributeConfig{Enabled: true},
+					MongodbReplicaSetID:         MongodbReplicaSetIDResourceAttributeConfig{Enabled: true},
+					MongodbReplicaSetMemberName: MongodbReplicaSetMemberNameResourceAttributeConfig{Enabled: true},
+					MongodbReplicaSetName:       MongodbReplicaSetNameResourceAttributeConfig{Enabled: true},
+					ServerAddress:               ServerAddressResourceAttributeConfig{Enabled: true},
+					ServerPort:                  ServerPortResourceAttributeConfig{Enabled: true},
+					ServiceInstanceID:           ServiceInstanceIDResourceAttributeConfig{Enabled: true},
+					ServiceName:                 ServiceNameResourceAttributeConfig{Enabled: true},
+					ServiceNamespace:            ServiceNamespaceResourceAttributeConfig{Enabled: true},
 				},
 			},
 		},
@@ -562,12 +565,15 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 				},
 				ResourceAttributes: ResourceAttributesConfig{
-					DbSystemVersion:   DbSystemVersionResourceAttributeConfig{Enabled: false},
-					ServerAddress:     ServerAddressResourceAttributeConfig{Enabled: false},
-					ServerPort:        ServerPortResourceAttributeConfig{Enabled: false},
-					ServiceInstanceID: ServiceInstanceIDResourceAttributeConfig{Enabled: false},
-					ServiceName:       ServiceNameResourceAttributeConfig{Enabled: false},
-					ServiceNamespace:  ServiceNamespaceResourceAttributeConfig{Enabled: false},
+					DbSystemVersion:             DbSystemVersionResourceAttributeConfig{Enabled: false},
+					MongodbReplicaSetID:         MongodbReplicaSetIDResourceAttributeConfig{Enabled: false},
+					MongodbReplicaSetMemberName: MongodbReplicaSetMemberNameResourceAttributeConfig{Enabled: false},
+					MongodbReplicaSetName:       MongodbReplicaSetNameResourceAttributeConfig{Enabled: false},
+					ServerAddress:               ServerAddressResourceAttributeConfig{Enabled: false},
+					ServerPort:                  ServerPortResourceAttributeConfig{Enabled: false},
+					ServiceInstanceID:           ServiceInstanceIDResourceAttributeConfig{Enabled: false},
+					ServiceName:                 ServiceNameResourceAttributeConfig{Enabled: false},
+					ServiceNamespace:            ServiceNamespaceResourceAttributeConfig{Enabled: false},
 				},
 			},
 		},
@@ -575,7 +581,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(MongodbActiveReadsMetricConfig{}, MongodbActiveWritesMetricConfig{}, MongodbAssertCountMetricConfig{}, MongodbCacheOperationsMetricConfig{}, MongodbCollectionCountMetricConfig{}, MongodbCommandsRateMetricConfig{}, MongodbConnectionCountMetricConfig{}, MongodbCursorCountMetricConfig{}, MongodbCursorTimeoutCountMetricConfig{}, MongodbDataSizeMetricConfig{}, MongodbDatabaseCountMetricConfig{}, MongodbDeletesRateMetricConfig{}, MongodbDocumentOperationCountMetricConfig{}, MongodbExtentCountMetricConfig{}, MongodbFlushesRateMetricConfig{}, MongodbGetmoresRateMetricConfig{}, MongodbGlobalLockQueueCountMetricConfig{}, MongodbGlobalLockTimeMetricConfig{}, MongodbHealthMetricConfig{}, MongodbIndexAccessCountMetricConfig{}, MongodbIndexCountMetricConfig{}, MongodbIndexSizeMetricConfig{}, MongodbInsertsRateMetricConfig{}, MongodbLockAcquireCountMetricConfig{}, MongodbLockAcquireTimeMetricConfig{}, MongodbLockAcquireWaitCountMetricConfig{}, MongodbLockDeadlockCountMetricConfig{}, MongodbMemoryUsageMetricConfig{}, MongodbNetworkIoReceiveMetricConfig{}, MongodbNetworkIoTransmitMetricConfig{}, MongodbNetworkRequestCountMetricConfig{}, MongodbObjectCountMetricConfig{}, MongodbOperationCountMetricConfig{}, MongodbOperationLatencyCountMetricConfig{}, MongodbOperationLatencyTimeMetricConfig{}, MongodbOperationReplCountMetricConfig{}, MongodbOperationTimeMetricConfig{}, MongodbOplogLimitMetricConfig{}, MongodbOplogUsageMetricConfig{}, MongodbOplogWindowMetricConfig{}, MongodbPageFaultsMetricConfig{}, MongodbQueriesRateMetricConfig{}, MongodbQueryExecutorCollectionScanCountMetricConfig{}, MongodbQueryExecutorCollectionScanNonTailableCountMetricConfig{}, MongodbQueryExecutorDocumentScannedCountMetricConfig{}, MongodbQueryExecutorIndexKeyScannedCountMetricConfig{}, MongodbReplCommandsPerSecMetricConfig{}, MongodbReplDeletesPerSecMetricConfig{}, MongodbReplGetmoresPerSecMetricConfig{}, MongodbReplInsertsPerSecMetricConfig{}, MongodbReplQueriesPerSecMetricConfig{}, MongodbReplUpdatesPerSecMetricConfig{}, MongodbReplicaStatusMetricConfig{}, MongodbReplicaSetHeadroomMetricConfig{}, MongodbReplicaSetLagMetricConfig{}, MongodbReplicaSetMemberCountMetricConfig{}, MongodbSessionCountMetricConfig{}, MongodbStorageSizeMetricConfig{}, MongodbUpdatesRateMetricConfig{}, MongodbUptimeMetricConfig{}, MongodbWriteConcernWaitTimeMetricConfig{}, MongodbWtConcurrentTransactionTicketInUseMetricConfig{}, MongodbWtFsyncCountMetricConfig{}, MongodbWtLogOperationCountMetricConfig{}, MongodbWtLogSyncTimeMetricConfig{}, MongodbWtLogWriteMetricConfig{}, MongodbWtcacheBytesReadMetricConfig{}, DbSystemVersionResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(MongodbActiveReadsMetricConfig{}, MongodbActiveWritesMetricConfig{}, MongodbAssertCountMetricConfig{}, MongodbCacheOperationsMetricConfig{}, MongodbCollectionCountMetricConfig{}, MongodbCommandsRateMetricConfig{}, MongodbConnectionCountMetricConfig{}, MongodbCursorCountMetricConfig{}, MongodbCursorTimeoutCountMetricConfig{}, MongodbDataSizeMetricConfig{}, MongodbDatabaseCountMetricConfig{}, MongodbDeletesRateMetricConfig{}, MongodbDocumentOperationCountMetricConfig{}, MongodbExtentCountMetricConfig{}, MongodbFlushesRateMetricConfig{}, MongodbGetmoresRateMetricConfig{}, MongodbGlobalLockQueueCountMetricConfig{}, MongodbGlobalLockTimeMetricConfig{}, MongodbHealthMetricConfig{}, MongodbIndexAccessCountMetricConfig{}, MongodbIndexCountMetricConfig{}, MongodbIndexSizeMetricConfig{}, MongodbInsertsRateMetricConfig{}, MongodbLockAcquireCountMetricConfig{}, MongodbLockAcquireTimeMetricConfig{}, MongodbLockAcquireWaitCountMetricConfig{}, MongodbLockDeadlockCountMetricConfig{}, MongodbMemoryUsageMetricConfig{}, MongodbNetworkIoReceiveMetricConfig{}, MongodbNetworkIoTransmitMetricConfig{}, MongodbNetworkRequestCountMetricConfig{}, MongodbObjectCountMetricConfig{}, MongodbOperationCountMetricConfig{}, MongodbOperationLatencyCountMetricConfig{}, MongodbOperationLatencyTimeMetricConfig{}, MongodbOperationReplCountMetricConfig{}, MongodbOperationTimeMetricConfig{}, MongodbOplogLimitMetricConfig{}, MongodbOplogUsageMetricConfig{}, MongodbOplogWindowMetricConfig{}, MongodbPageFaultsMetricConfig{}, MongodbQueriesRateMetricConfig{}, MongodbQueryExecutorCollectionScanCountMetricConfig{}, MongodbQueryExecutorCollectionScanNonTailableCountMetricConfig{}, MongodbQueryExecutorDocumentScannedCountMetricConfig{}, MongodbQueryExecutorIndexKeyScannedCountMetricConfig{}, MongodbReplCommandsPerSecMetricConfig{}, MongodbReplDeletesPerSecMetricConfig{}, MongodbReplGetmoresPerSecMetricConfig{}, MongodbReplInsertsPerSecMetricConfig{}, MongodbReplQueriesPerSecMetricConfig{}, MongodbReplUpdatesPerSecMetricConfig{}, MongodbReplicaStatusMetricConfig{}, MongodbReplicaSetHeadroomMetricConfig{}, MongodbReplicaSetLagMetricConfig{}, MongodbReplicaSetMemberCountMetricConfig{}, MongodbSessionCountMetricConfig{}, MongodbStorageSizeMetricConfig{}, MongodbUpdatesRateMetricConfig{}, MongodbUptimeMetricConfig{}, MongodbWriteConcernWaitTimeMetricConfig{}, MongodbWtConcurrentTransactionTicketInUseMetricConfig{}, MongodbWtFsyncCountMetricConfig{}, MongodbWtLogOperationCountMetricConfig{}, MongodbWtLogSyncTimeMetricConfig{}, MongodbWtLogWriteMetricConfig{}, MongodbWtcacheBytesReadMetricConfig{}, DbSystemVersionResourceAttributeConfig{}, MongodbReplicaSetIDResourceAttributeConfig{}, MongodbReplicaSetMemberNameResourceAttributeConfig{}, MongodbReplicaSetNameResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -961,30 +967,36 @@ func TestResourceAttributesConfig(t *testing.T) {
 		{
 			name: "all_set",
 			want: ResourceAttributesConfig{
-				DbSystemVersion:   DbSystemVersionResourceAttributeConfig{Enabled: true},
-				ServerAddress:     ServerAddressResourceAttributeConfig{Enabled: true},
-				ServerPort:        ServerPortResourceAttributeConfig{Enabled: true},
-				ServiceInstanceID: ServiceInstanceIDResourceAttributeConfig{Enabled: true},
-				ServiceName:       ServiceNameResourceAttributeConfig{Enabled: true},
-				ServiceNamespace:  ServiceNamespaceResourceAttributeConfig{Enabled: true},
+				DbSystemVersion:             DbSystemVersionResourceAttributeConfig{Enabled: true},
+				MongodbReplicaSetID:         MongodbReplicaSetIDResourceAttributeConfig{Enabled: true},
+				MongodbReplicaSetMemberName: MongodbReplicaSetMemberNameResourceAttributeConfig{Enabled: true},
+				MongodbReplicaSetName:       MongodbReplicaSetNameResourceAttributeConfig{Enabled: true},
+				ServerAddress:               ServerAddressResourceAttributeConfig{Enabled: true},
+				ServerPort:                  ServerPortResourceAttributeConfig{Enabled: true},
+				ServiceInstanceID:           ServiceInstanceIDResourceAttributeConfig{Enabled: true},
+				ServiceName:                 ServiceNameResourceAttributeConfig{Enabled: true},
+				ServiceNamespace:            ServiceNamespaceResourceAttributeConfig{Enabled: true},
 			},
 		},
 		{
 			name: "none_set",
 			want: ResourceAttributesConfig{
-				DbSystemVersion:   DbSystemVersionResourceAttributeConfig{Enabled: false},
-				ServerAddress:     ServerAddressResourceAttributeConfig{Enabled: false},
-				ServerPort:        ServerPortResourceAttributeConfig{Enabled: false},
-				ServiceInstanceID: ServiceInstanceIDResourceAttributeConfig{Enabled: false},
-				ServiceName:       ServiceNameResourceAttributeConfig{Enabled: false},
-				ServiceNamespace:  ServiceNamespaceResourceAttributeConfig{Enabled: false},
+				DbSystemVersion:             DbSystemVersionResourceAttributeConfig{Enabled: false},
+				MongodbReplicaSetID:         MongodbReplicaSetIDResourceAttributeConfig{Enabled: false},
+				MongodbReplicaSetMemberName: MongodbReplicaSetMemberNameResourceAttributeConfig{Enabled: false},
+				MongodbReplicaSetName:       MongodbReplicaSetNameResourceAttributeConfig{Enabled: false},
+				ServerAddress:               ServerAddressResourceAttributeConfig{Enabled: false},
+				ServerPort:                  ServerPortResourceAttributeConfig{Enabled: false},
+				ServiceInstanceID:           ServiceInstanceIDResourceAttributeConfig{Enabled: false},
+				ServiceName:                 ServiceNameResourceAttributeConfig{Enabled: false},
+				ServiceNamespace:            ServiceNamespaceResourceAttributeConfig{Enabled: false},
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadResourceAttributesConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(DbSystemVersionResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(DbSystemVersionResourceAttributeConfig{}, MongodbReplicaSetIDResourceAttributeConfig{}, MongodbReplicaSetMemberNameResourceAttributeConfig{}, MongodbReplicaSetNameResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -993,6 +1005,9 @@ func TestResourceAttributesConfig(t *testing.T) {
 func TestResourceAttributesOverrideConfig(t *testing.T) {
 	cfg := loadResourceAttributesConfig(t, "override_set")
 	assert.NotNil(t, cfg.DbSystemVersion.OverrideValue, "override_value should be set for db.system.version")
+	assert.NotNil(t, cfg.MongodbReplicaSetID.OverrideValue, "override_value should be set for mongodb.replica_set.id")
+	assert.NotNil(t, cfg.MongodbReplicaSetMemberName.OverrideValue, "override_value should be set for mongodb.replica_set.member.name")
+	assert.NotNil(t, cfg.MongodbReplicaSetName.OverrideValue, "override_value should be set for mongodb.replica_set.name")
 	assert.NotNil(t, cfg.ServerAddress.OverrideValue, "override_value should be set for server.address")
 	assert.NotNil(t, cfg.ServerPort.OverrideValue, "override_value should be set for server.port")
 	assert.NotNil(t, cfg.ServiceInstanceID.OverrideValue, "override_value should be set for service.instance.id")

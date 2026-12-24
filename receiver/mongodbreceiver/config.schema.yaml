@@ -1,4 +1,14 @@
 $defs:
+  cluster_discovery:
+    description: ClusterDiscovery configures per-member monitoring of a replica set.
+    type: object
+    properties:
+      enabled:
+        type: boolean
+      refresh_interval:
+        description: RefreshInterval is how often the member list is read again.
+        type: string
+        format: duration
   query_sample_collection:
     type: object
     properties:
@@ -37,6 +47,10 @@ properties:
       type: string
   auth_source:
     type: string
+  cluster_discovery:
+    description: ClusterDiscovery, when enabled, discovers the replica set members
+      through the configured hosts and scrapes every member over its own direct connection.
+    $ref: cluster_discovery
   direct_connection:
     type: boolean
   hosts:
