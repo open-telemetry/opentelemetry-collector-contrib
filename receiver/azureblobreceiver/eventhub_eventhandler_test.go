@@ -62,7 +62,7 @@ func TestEventHubEventHandler_ProcessBlobCreated_DoesNotDeleteOnReadError(t *tes
 	handler.setLogsDataConsumer(newMockLogsDataConsumer())
 	handler.setTracesDataConsumer(newMockTracesDataConsumer())
 
-	err := handler.processBlobCreatedEventType(t.Context(), logsContainerName, "logs-1")
+	err := handler.processBlobCreatedEventType(t.Context(), logsContainerName, "logs-1", "")
 	require.Error(t, err)
 
 	blobClient.AssertCalled(t, "readBlob", mock.Anything, logsContainerName, "logs-1")
@@ -79,7 +79,7 @@ func TestEventHubEventHandler_ProcessBlobCreated_DoesNotDeleteOnConsumeError(t *
 	handler.setLogsDataConsumer(logsConsumer)
 	handler.setTracesDataConsumer(newMockTracesDataConsumer())
 
-	err := handler.processBlobCreatedEventType(t.Context(), logsContainerName, "logs-1")
+	err := handler.processBlobCreatedEventType(t.Context(), logsContainerName, "logs-1", "")
 	require.Error(t, err)
 
 	blobClient.AssertCalled(t, "readBlob", mock.Anything, logsContainerName, "logs-1")
@@ -108,7 +108,7 @@ func TestEventHubEventHandler_ProcessBlobCreated_DeletesAfterSuccessfulConsume(t
 	handler.setLogsDataConsumer(newMockLogsDataConsumer())
 	handler.setTracesDataConsumer(newMockTracesDataConsumer())
 
-	err := handler.processBlobCreatedEventType(t.Context(), logsContainerName, "logs-1")
+	err := handler.processBlobCreatedEventType(t.Context(), logsContainerName, "logs-1", "")
 	require.NoError(t, err)
 
 	blobClient.AssertCalled(t, "readBlob", mock.Anything, logsContainerName, "logs-1")

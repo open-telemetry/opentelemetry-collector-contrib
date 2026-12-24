@@ -52,6 +52,20 @@ func TestReadBlobStreamsResponse(t *testing.T) {
 
 type blobTransport func(*http.Request) (*http.Response, error)
 
+func TestDeleteBlobVersion(t *testing.T) {
+	service, err := azblob.NewClientWithNoCredential(storageAccountURL, &azblob.ClientOptions{
+		ClientOptions: azcore.ClientOptions{Transport: blobTransport(func(req *http.Request) (*http.Response, error) {
+			assert.Equal(t, http.MethodDelete, req.Method)
+			assert.Equal(t, "/logs/blob.gz", req.URL.Path)
+			assert.Equal(t, `"downloaded-version"`, req.Header.Get("If-Match"))
+			return &http.Response{StatusCode: http.StatusAccepted, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
+		})},
+	})
+	require.NoError(t, err)
+	client := &azureBlobClient{serviceClient: service}
+	require.NoError(t, client.deleteBlobVersion(t.Context(), "logs", "blob.gz", `"downloaded-version"`))
+}
+
 func (f blobTransport) Do(req *http.Request) (*http.Response, error) { return f(req) }
 
 const (
