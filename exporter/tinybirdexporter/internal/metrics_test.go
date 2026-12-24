@@ -4,9 +4,13 @@
 package internal
 
 import (
+	"math"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 )
@@ -516,5 +520,69 @@ func TestConvertMetrics(t *testing.T) {
 				t.Errorf("ConvertMetrics() exponential histogram metrics = %v, want %v", tt.args.exponentialHistogramEncoder.(*exponentialHistogramEncoderMock).metrics, tt.wantExponentialHistogram)
 			}
 		})
+	}
+}
+
+func TestConvertMetricsSkipsUnencodableDataPoints(t *testing.T) {
+	md := pmetric.NewMetrics()
+	metrics := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
+
+	// JSON cannot represent NaN and ±Inf.
+	gauge := metrics.AppendEmpty()
+	gauge.SetName("bad.gauge")
+	gauge.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(math.NaN())
+
+	sum := metrics.AppendEmpty()
+	sum.SetName("bad.sum")
+	sum.SetEmptySum().DataPoints().AppendEmpty().SetDoubleValue(math.Inf(1))
+
+	histogram := metrics.AppendEmpty()
+	histogram.SetName("bad.histogram")
+	histogram.SetEmptyHistogram().DataPoints().AppendEmpty().SetSum(math.Inf(-1))
+
+	exponentialHistogram := metrics.AppendEmpty()
+	exponentialHistogram.SetName("bad.exponential_histogram")
+	exponentialHistogram.SetEmptyExponentialHistogram().DataPoints().AppendEmpty().SetMin(math.NaN())
+
+	exemplar := metrics.AppendEmpty()
+	exemplar.SetName("bad.exemplar")
+	exemplar.SetEmptyGauge().DataPoints().AppendEmpty().Exemplars().AppendEmpty().SetDoubleValue(math.NaN())
+
+	// The valid data points come last, they must be encoded in spite of the ones before them.
+	goodGauge := metrics.AppendEmpty()
+	goodGauge.SetName("good.gauge")
+	goodGauge.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(1)
+
+	goodSum := metrics.AppendEmpty()
+	goodSum.SetName("good.sum")
+	goodSum.SetEmptySum().DataPoints().AppendEmpty().SetIntValue(2)
+
+	goodHistogram := metrics.AppendEmpty()
+	goodHistogram.SetName("good.histogram")
+	goodHistogram.SetEmptyHistogram().DataPoints().AppendEmpty().SetSum(3)
+
+	goodExponentialHistogram := metrics.AppendEmpty()
+	goodExponentialHistogram.SetName("good.exponential_histogram")
+	goodExponentialHistogram.SetEmptyExponentialHistogram().DataPoints().AppendEmpty().SetSum(4)
+
+	sumEncoder := NewChunkedEncoder(1024 * 1024)
+	gaugeEncoder := NewChunkedEncoder(1024 * 1024)
+	histogramEncoder := NewChunkedEncoder(1024 * 1024)
+	exponentialHistogramEncoder := NewChunkedEncoder(1024 * 1024)
+
+	err := ConvertMetrics(md, sumEncoder, gaugeEncoder, histogramEncoder, exponentialHistogramEncoder)
+	require.ErrorContains(t, err, "skipped 5 data points")
+	require.ErrorContains(t, err, `metric "bad.gauge"`)
+
+	for name, encoder := range map[string]*ChunkedEncoder{
+		"good.sum":                   sumEncoder,
+		"good.gauge":                 gaugeEncoder,
+		"good.histogram":             histogramEncoder,
+		"good.exponential_histogram": exponentialHistogramEncoder,
+	} {
+		require.Len(t, encoder.Buffers(), 1, name)
+		rows := strings.Split(strings.TrimSuffix(encoder.Buffers()[0].String(), "\n"), "\n")
+		require.Len(t, rows, 1, name)
+		assert.Contains(t, rows[0], `"metric_name":"`+name+`"`)
 	}
 }

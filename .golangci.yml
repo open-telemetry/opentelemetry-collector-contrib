@@ -187,9 +187,6 @@ linters:
       # Existing violations; remove entries as fixed.
       - linters:
           - errcheck
-        path: ^cmd/golden/
-      - linters:
-          - errcheck
         path: ^cmd/opampsupervisor/
       - linters:
           - errcheck
@@ -295,12 +292,6 @@ linters:
         path: ^pkg/translator/azurelogs/
       - linters:
           - errcheck
-        path: ^pkg/translator/jaeger/
-      - linters:
-          - errcheck
-        path: ^pkg/translator/pprof/
-      - linters:
-          - errcheck
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
@@ -314,9 +305,6 @@ linters:
       - linters:
           - errcheck
         path: ^processor/probabilisticsamplerprocessor/
-      - linters:
-          - errcheck
-        path: ^processor/tailsamplingprocessor/
       - linters:
           - errcheck
         path: ^receiver/awscontainerinsightreceiver/
@@ -346,13 +334,7 @@ linters:
         path: ^receiver/flinkmetricsreceiver/
       - linters:
           - errcheck
-        path: ^receiver/fluentforwardreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/githubreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/gitlabreceiver/
       - linters:
           - errcheck
         path: ^receiver/googlecloudpubsubreceiver/
@@ -532,10 +514,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^internal/coreinternal/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^internal/kubelet/
         text: (ReadAll)
       - linters:
@@ -624,10 +602,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/flinkmetricsreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/fluentforwardreceiver/
         text: (NewReader|NewReaderSize)
       - linters:
@@ -692,10 +666,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/riakreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/skywalkingreceiver/
         text: (ReadAll)
       - linters:
@@ -745,9 +715,6 @@ linters:
         path: ^exporter/prometheusexporter/
       - linters:
           - exhaustive
-        path: ^exporter/sumologicexporter/
-      - linters:
-          - exhaustive
         path: ^internal/coreinternal/
       - linters:
           - exhaustive
@@ -779,12 +746,6 @@ linters:
       - linters:
           - exhaustive
         path: ^receiver/datadogreceiver/
-      - linters:
-          - exhaustive
-        path: ^receiver/postgresqlreceiver/
-      - linters:
-          - exhaustive
-        path: ^receiver/prometheusreceiver/
       - linters:
           - exhaustive
         path: ^receiver/prometheusremotewritereceiver/
@@ -918,9 +879,6 @@ linters:
         path: ^pkg/ottl/
       - linters:
           - forcetypeassert
-        path: ^pkg/stanza/
-      - linters:
-          - forcetypeassert
         path: ^pkg/status/
       - linters:
           - forcetypeassert
@@ -939,13 +897,7 @@ linters:
         path: ^processor/k8sattributesprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/lookupprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/remotetapprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/spanpruningprocessor/
       - linters:
           - forcetypeassert
         path: ^processor/transformprocessor/
