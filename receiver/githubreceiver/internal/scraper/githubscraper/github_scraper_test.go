@@ -551,8 +551,7 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		}
 
 		metricsType := reflect.TypeFor[metadata.MetricsConfig]()
-		for i := range metricsType.NumField() {
-			field := metricsType.Field(i)
+		for field := range metricsType.Fields() {
 			metricName := field.Tag.Get("mapstructure")
 			require.NotEmpty(t, metricName, "metadata.MetricsConfig.%s is missing a mapstructure tag", field.Name)
 			assert.Contains(t, covered, metricName,
