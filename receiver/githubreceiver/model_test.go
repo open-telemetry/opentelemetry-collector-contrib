@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestFormatString(t *testing.T) {
@@ -121,6 +124,69 @@ func TestReplaceAPIURL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := replaceAPIURL(tt.input)
 			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestGetServiceName(t *testing.T) {
+	tests := []struct {
+		name         string
+		configName   string
+		customProp   any
+		repoName     string
+		expected     string
+		expectedErr  bool
+		expectedWarn bool
+	}{
+		{
+			name:       "config takes precedence",
+			configName: "from_config",
+			customProp: []any{"a", "b"},
+			repoName:   "repo",
+			expected:   "from-config",
+		},
+		{
+			name:       "string custom property",
+			customProp: "Custom_Service",
+			repoName:   "repo",
+			expected:   "custom-service",
+		},
+		{
+			name:         "multi-select custom property falls back to repository name",
+			customProp:   []any{"a", "b"},
+			repoName:     "My_Repo",
+			expected:     "my-repo",
+			expectedWarn: true,
+		},
+		{
+			name:     "no custom property",
+			repoName: "repo",
+			expected: "repo",
+		},
+		{
+			name:         "multi-select custom property without repository name",
+			customProp:   []any{"a", "b"},
+			expected:     "unknown_service",
+			expectedErr:  true,
+			expectedWarn: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, logs := observer.New(zap.WarnLevel)
+			cfg := createDefaultConfig().(*Config)
+			cfg.WebHook.ServiceName = tt.configName
+			gtr := &githubTracesReceiver{cfg: cfg, logger: zap.New(core)}
+
+			name, err := gtr.getServiceName(tt.customProp, tt.repoName)
+			if tt.expectedErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.expected, name)
+			assert.Equal(t, tt.expectedWarn, logs.Len() == 1)
 		})
 	}
 }
