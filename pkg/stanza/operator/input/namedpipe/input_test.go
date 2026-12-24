@@ -13,6 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/sys/unix"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
@@ -206,4 +209,43 @@ func TestPipeHasDataAtStartup(t *testing.T) {
 			t.Fatal("timed-out waiting for log entry")
 		}
 	}
+}
+
+// TestStopDoesNotLogError tests that stopping the input while it is reading
+// from the pipe does not log an error.
+func TestStopDoesNotLogError(t *testing.T) {
+	fake := testutil.NewFakeOutput(t)
+
+	conf := NewConfig()
+	conf.Path = filename(t)
+	conf.Permissions = 0o666
+	conf.OutputIDs = []string{fake.ID()}
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	set := componenttest.NewNopTelemetrySettings()
+	set.Logger = zap.New(core)
+	op, err := conf.Build(set)
+	require.NoError(t, err)
+
+	p, err := pipeline.NewDirectedPipeline([]operator.Operator{op, fake})
+	require.NoError(t, err)
+	require.NoError(t, p.Start(testutil.NewUnscopedMockPersister()))
+
+	pipe, err := os.OpenFile(conf.Path, os.O_WRONLY, 0)
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, pipe.Close())
+	}()
+
+	_, err = pipe.WriteString("log1\n")
+	require.NoError(t, err)
+
+	select {
+	case <-fake.Received:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for entry")
+	}
+
+	require.NoError(t, p.Stop())
+	require.Empty(t, logs.FilterLevelExact(zapcore.ErrorLevel).All())
 }

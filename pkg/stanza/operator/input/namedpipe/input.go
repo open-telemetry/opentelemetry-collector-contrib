@@ -99,6 +99,9 @@ func (i *Input) readLoop(ctx context.Context) {
 			return
 		default:
 			if err := i.process(ctx, pipe); err != nil {
+				if ctx.Err() != nil {
+					return
+				}
 				i.Logger().Error("error processing named pipe", zap.Error(err))
 			}
 
