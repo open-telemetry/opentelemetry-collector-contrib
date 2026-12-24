@@ -249,6 +249,26 @@ func TestScrapeSelf_ShutdownWithoutScrape(t *testing.T) {
 	require.Equal(t, 10, restoredFraction, "Shutdown should restore mutex fraction even without scraping")
 }
 
+func TestScrapeSelf_NegativeMutexProfileFractionDisablesProfiling(t *testing.T) {
+	originalFraction := runtime.SetMutexProfileFraction(-1)
+	t.Cleanup(func() {
+		runtime.SetMutexProfileFraction(originalFraction)
+	})
+
+	runtime.SetMutexProfileFraction(5)
+	s := SelfScraper{
+		MutexProfileFraction: -1,
+		BuildInfo:            component.BuildInfo{Version: "1.2.3"},
+	}
+
+	require.NoError(t, s.Start(t.Context(), componenttest.NewNopHost()))
+	activeFraction := runtime.SetMutexProfileFraction(-1)
+	require.NoError(t, s.Shutdown(t.Context()))
+	require.Zero(t, activeFraction, "negative mutex fraction should disable profiling")
+	restoredFraction := runtime.SetMutexProfileFraction(-1)
+	require.Equal(t, 5, restoredFraction, "Shutdown should restore the previous mutex fraction")
+}
+
 // Test G: Repeated scrape and shutdown
 func TestScrapeSelf_RepeatedScrape(t *testing.T) {
 	s := SelfScraper{

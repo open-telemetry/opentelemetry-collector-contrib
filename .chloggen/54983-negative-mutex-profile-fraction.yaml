@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: receiver/pprof
+note: Treat negative mutex profile fractions as disabled instead of leaving the runtime's existing mutex profiling rate active.
+issues: [54983]
