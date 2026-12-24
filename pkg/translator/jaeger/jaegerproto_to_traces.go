@@ -15,7 +15,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/occonventions"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/tracetranslator"
@@ -60,7 +61,7 @@ func regroup(batches []*model.Batch) []*model.Batch {
 	// Step 3) iterate the spans for a batch: if a given span has its own process,
 	// calculate the checksum for the process and store it on the same map
 	// Step 4) each entry on the map becomes a ResourceSpan
-	registry := map[uint64]*model.Batch{}
+	registry := map[processKey]*model.Batch{}
 
 	for _, batch := range batches {
 		bb := batchForProcess(registry, batch.Process)
@@ -82,20 +83,30 @@ func regroup(batches []*model.Batch) []*model.Batch {
 	return result
 }
 
-func batchForProcess(registry map[uint64]*model.Batch, p *model.Process) *model.Batch {
-	sum := checksum(p)
-	batch := registry[sum]
+type processKey struct {
+	checksum uint64
+	fallback *model.Process
+}
+
+func batchForProcess(registry map[processKey]*model.Batch, p *model.Process) *model.Batch {
+	sum, err := checksum(p)
+	key := processKey{checksum: sum}
+	if err != nil {
+		// Keep unhashable processes separate instead of grouping by a partial checksum.
+		key = processKey{fallback: p}
+	}
+	batch := registry[key]
 	if batch == nil {
 		batch = &model.Batch{
 			Process: p,
 		}
-		registry[sum] = batch
+		registry[key] = batch
 	}
 
 	return batch
 }
 
-func checksum(process *model.Process) uint64 {
+func checksum(process *model.Process) (uint64, error) {
 	// this will get all the keys and values, plus service name, into this buffer
 	// this is potentially dangerous, as a batch/span with a big enough processes
 	// might cause the collector to allocate this extra big information
@@ -104,16 +115,14 @@ func checksum(process *model.Process) uint64 {
 	fnvHash := fnv.New64a()
 
 	if process != nil {
-		// this effectively means that all spans from batches with nil processes
-		// will be grouped together
-		// this should only ever happen in unit tests
-		// this implementation never returns an error according to the Hash interface
-		_ = process.Hash(fnvHash)
+		if err := process.Hash(fnvHash); err != nil {
+			return 0, err
+		}
 	}
 
 	out := make([]byte, 0, 16)
 	out = fnvHash.Sum(out)
-	return binary.BigEndian.Uint64(out)
+	return binary.BigEndian.Uint64(out), nil
 }
 
 func protoBatchToResourceSpans(batch model.Batch, dest ptrace.ResourceSpans) {
@@ -458,7 +467,7 @@ func jReferencesToSpanLinks(refs []model.SpanRef, excludeParentID model.SpanID, 
 		link := dest.AppendEmpty()
 		link.SetTraceID(idutils.UInt64ToTraceID(ref.TraceID.High, ref.TraceID.Low))
 		link.SetSpanID(idutils.UInt64ToSpanID(uint64(ref.SpanID)))
-		link.Attributes().PutStr(string(conventions.OpenTracingRefTypeKey), jRefTypeToAttribute(ref.RefType))
+		link.Attributes().PutStr(string(conventionsv144.OpenTracingRefTypeKey), jRefTypeToAttribute(ref.RefType))
 	}
 }
 
@@ -496,7 +505,7 @@ func getAndDeleteTag(span *model.Span, key string) (string, bool) {
 
 func jRefTypeToAttribute(ref model.SpanRefType) string {
 	if ref == model.ChildOf {
-		return conventions.OpenTracingRefTypeChildOf.Value.AsString()
+		return conventionsv144.OpenTracingRefTypeChildOf.Value.AsString()
 	}
-	return conventions.OpenTracingRefTypeFollowsFrom.Value.AsString()
+	return conventionsv144.OpenTracingRefTypeFollowsFrom.Value.AsString()
 }

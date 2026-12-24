@@ -374,6 +374,8 @@ func isEmptyAttributeValue(att pcommon.Value) bool {
 		return att.Map().Len() == 0
 	case pcommon.ValueTypeBytes:
 		return att.Bytes().Len() == 0
+	case pcommon.ValueTypeInt, pcommon.ValueTypeDouble, pcommon.ValueTypeBool:
+		return false
 	}
 
 	return false

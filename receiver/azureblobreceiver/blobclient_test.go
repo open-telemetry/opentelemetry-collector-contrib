@@ -4,12 +4,16 @@
 package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureblobreceiver"
 
 import (
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/stretchr/testify/assert"
@@ -79,4 +83,47 @@ func TestNewBlobClientFromCredentials(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, blobClient)
 	assert.NotNil(t, blobClient.serviceClient)
+}
+
+func TestBlobRequestErrors(t *testing.T) {
+	const query = "sig=synthetic"
+	cause := &url.Error{Op: "Get", URL: "https://example.com/logs/blob?" + query, Err: io.ErrUnexpectedEOF}
+	wrapped := fmt.Errorf("request failed: %w", cause)
+	service, err := azblob.NewClientWithNoCredential(storageAccountURL, &azblob.ClientOptions{
+		ClientOptions: azcore.ClientOptions{Retry: policy.RetryOptions{MaxRetries: -1}, Transport: blobTransport(func(*http.Request) (*http.Response, error) {
+			return nil, wrapped
+		})},
+	})
+	require.NoError(t, err)
+	client := &azureBlobClient{serviceClient: service}
+	ctx := t.Context()
+	etag := azcore.ETag("version")
+	download := &blobDownload{ReadCloser: io.NopCloser(iotest.ErrReader(wrapped)), etag: &etag}
+	_, listErr := client.listBlobs(ctx, "logs")
+	_, readErr := client.readBlob(ctx, "logs", "blob")
+	_, retryErr := download.Read(make([]byte, 1))
+	for op, requestErr := range map[string]error{
+		"list":     listErr,
+		"download": readErr,
+		"retry":    retryErr,
+		"metadata": client.markDecodeFailed(ctx, "logs", "blob", download),
+		"delete":   client.deleteBlob(ctx, "logs", "blob"),
+	} {
+		t.Run(op, func(t *testing.T) {
+			require.ErrorIs(t, requestErr, io.ErrUnexpectedEOF)
+			var original *url.Error
+			require.ErrorAs(t, requestErr, &original)
+			assert.Same(t, cause, original)
+			assert.Contains(t, requestErr.Error(), "request failed: Get \"https://example.com/logs/blob\"")
+			assert.NotContains(t, requestErr.Error(), query)
+		})
+	}
+	assert.Contains(t, cause.URL, query)
+}
+
+func TestSanitizeBlobErrorUnchanged(t *testing.T) {
+	require.NoError(t, sanitizeBlobError(nil))
+	assert.Same(t, io.EOF, sanitizeBlobError(io.EOF))
+	err := &url.Error{Op: "Get", URL: "https://example.com/logs/blob", Err: io.ErrUnexpectedEOF}
+	assert.Same(t, err, sanitizeBlobError(err))
 }

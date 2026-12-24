@@ -732,11 +732,17 @@ func accumulateExponentialHistogramValues(prev, current, dest pmetric.Exponentia
 		older = current
 		newer = prev
 	}
+
+	targetScale, ok := mergeScale(prev, current)
+	if !ok {
+		// The buckets cannot be merged within the limit at any scale, so restart from the newer point.
+		newer.CopyTo(dest)
+		return
+	}
+
 	dest.SetStartTimestamp(older.StartTimestamp())
 	newer.Attributes().CopyTo(dest.Attributes())
 	dest.SetTimestamp(newer.Timestamp())
-
-	targetScale := min(current.Scale(), prev.Scale())
 	dest.SetScale(targetScale)
 
 	// Determine the new zero threshold (maximum of the two)
@@ -849,6 +855,71 @@ func mergeExponentialHistogramExemplars(older, newer, dest pmetric.ExemplarSlice
 	for _, ex := range combined[total-maxExponentialHistogramExemplars:] {
 		ex.CopyTo(dest.AppendEmpty())
 	}
+}
+
+// defaultMergedBucketLimit is the number of buckets each side of a merged exponential histogram
+// may cover before it is downscaled. It matches the default maximum size of the OpenTelemetry SDKs.
+const defaultMergedBucketLimit = 160
+
+// mergeScale returns the highest scale, no higher than either input scale, at which each side of
+// the merged histogram covers at most the larger of defaultMergedBucketLimit and the bucket count
+// of any input side. It returns false if no scale is low enough, or if the chosen scale would
+// downscale a side whose bucket indexes run past the int32 range.
+func mergeScale(prev, current pmetric.ExponentialHistogramDataPoint) (int32, bool) {
+	limit := int64(defaultMergedBucketLimit)
+	for _, buckets := range []pmetric.ExponentialHistogramDataPointBuckets{prev.Positive(), prev.Negative(), current.Positive(), current.Negative()} {
+		limit = max(limit, int64(buckets.BucketCounts().Len()))
+	}
+
+	scale := min(prev.Scale(), current.Scale())
+	for {
+		if mergedBucketSpan(prev.Positive(), prev.Scale(), current.Positive(), current.Scale(), scale) <= limit &&
+			mergedBucketSpan(prev.Negative(), prev.Scale(), current.Negative(), current.Scale(), scale) <= limit {
+			return scale, !downscalesPastMaxIndex(prev, scale) && !downscalesPastMaxIndex(current, scale)
+		}
+		if scale == math.MinInt32 {
+			return scale, false
+		}
+		scale--
+	}
+}
+
+// downscalesPastMaxIndex reports whether downscaling p to targetScale would downscale a side whose
+// last bucket index does not fit in an int32.
+func downscalesPastMaxIndex(p pmetric.ExponentialHistogramDataPoint, targetScale int32) bool {
+	if p.Scale() <= targetScale {
+		return false
+	}
+	for _, buckets := range []pmetric.ExponentialHistogramDataPointBuckets{p.Positive(), p.Negative()} {
+		if n := int64(buckets.BucketCounts().Len()); n > 0 && int64(buckets.Offset())+n-1 > math.MaxInt32 {
+			return true
+		}
+	}
+	return false
+}
+
+// mergedBucketSpan returns the number of buckets that the union of a and b covers at targetScale,
+// which must not be higher than scaleA or scaleB.
+func mergedBucketSpan(a pmetric.ExponentialHistogramDataPointBuckets, scaleA int32, b pmetric.ExponentialHistogramDataPointBuckets, scaleB, targetScale int32) int64 {
+	first, last := int64(math.MaxInt64), int64(math.MinInt64)
+	for _, side := range []struct {
+		buckets pmetric.ExponentialHistogramDataPointBuckets
+		scale   int32
+	}{{a, scaleA}, {b, scaleB}} {
+		n := int64(side.buckets.BucketCounts().Len())
+		if n == 0 {
+			continue
+		}
+		// An arithmetic right shift is a floor division by 2^shift, for any shift amount.
+		shift := int64(side.scale) - int64(targetScale)
+		offset := int64(side.buckets.Offset())
+		first = min(first, offset>>shift)
+		last = max(last, (offset+n-1)>>shift)
+	}
+	if first > last {
+		return 0
+	}
+	return last - first + 1
 }
 
 func downscaleBucketSide(offset int32, counts []uint64, fromScale, targetScale int32) (int32, []uint64) {
