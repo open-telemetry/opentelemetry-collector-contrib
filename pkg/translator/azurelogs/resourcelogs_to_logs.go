@@ -350,12 +350,12 @@ func asSeverity(number json.Number) plog.SeverityNumber {
 	case "Critical":
 		return plog.SeverityNumberFatal
 	default:
-		levelNumber, _ := number.Int64()
-		if levelNumber > 0 {
-			return plog.SeverityNumber(levelNumber)
+		levelNumber, err := number.Int64()
+		if err != nil || levelNumber < int64(plog.SeverityNumberTrace) || levelNumber > int64(plog.SeverityNumberFatal4) {
+			return plog.SeverityNumberUnspecified
 		}
 
-		return plog.SeverityNumberUnspecified
+		return plog.SeverityNumber(levelNumber)
 	}
 }
 
