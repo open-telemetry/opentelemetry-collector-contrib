@@ -226,16 +226,19 @@ func TestSQSQueueURLPrefersCurrentConvention(t *testing.T) {
 
 func TestSDKConsistencyPythonBoto3SQSMessagingSpan(t *testing.T) {
 	// boto3sqs reports the queue URL only as messaging.url, in old and new mode alike.
-	in := sdkSpan{ptrace.SpanKindProducer, map[string]any{
-		"messaging.destination": "q", "messaging.destination_kind": "queue", "messaging.system": "aws.sqs",
-		"messaging.url": "https://sqs.us-west-2.amazonaws.com/1/q",
-	}}
-	for name, gates := range map[string]map[*featuregate.Gate]bool{"EmitV1": emitV1Gates(), "EmitV1+DontEmitV0": allV1Gates()} {
-		t.Run(name, func(t *testing.T) {
-			setGates(t, gates)
-			segment := makeSDKSegment(t, in)
-			assert.Equal(t, "https://sqs.us-west-2.amazonaws.com/1/q", deref(awsField(segment, func(a *awsxray.AWSData) *string { return a.QueueURL })))
-		})
+	// messaging.system.name is the semconv v1.45 name of messaging.system.
+	for _, systemKey := range []string{"messaging.system", "messaging.system.name"} {
+		in := sdkSpan{ptrace.SpanKindProducer, map[string]any{
+			"messaging.destination": "q", "messaging.destination_kind": "queue", systemKey: "aws.sqs",
+			"messaging.url": "https://sqs.us-west-2.amazonaws.com/1/q",
+		}}
+		for name, gates := range map[string]map[*featuregate.Gate]bool{"EmitV1": emitV1Gates(), "EmitV1+DontEmitV0": allV1Gates()} {
+			t.Run(systemKey+"/"+name, func(t *testing.T) {
+				setGates(t, gates)
+				segment := makeSDKSegment(t, in)
+				assert.Equal(t, "https://sqs.us-west-2.amazonaws.com/1/q", deref(awsField(segment, func(a *awsxray.AWSData) *string { return a.QueueURL })))
+			})
+		}
 	}
 }
 

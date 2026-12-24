@@ -9,7 +9,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"go.opentelemetry.io/collector/pdata/pcommon"
-	conventions "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awsxrayexporter/internal/metadata"
 	awsxray "github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray"
@@ -359,8 +359,23 @@ func parseLogGroup(arn string) string {
 	return arn
 }
 
+// messagingSystem is the attribute that semconv v1.45 renamed to messaging.system.name.
+const messagingSystem = "messaging.system"
+
 // isSQSMessaging reports whether the span describes Amazon SQS messaging.
+// messaging.system.name takes precedence; messaging.system is still sent by instrumentation
+// that predates semconv v1.45.
 func isSQSMessaging(attributes map[string]pcommon.Value) bool {
-	system, ok := attributes[string(conventions.MessagingSystemKey)]
-	return ok && (system.Str() == conventions.MessagingSystemAWSSQS.Value.AsString() || system.Str() == "aws.sqs" || system.Str() == "AmazonSQS")
+	system, ok := attributes[string(conventions.MessagingSystemNameKey)]
+	if !ok {
+		system, ok = attributes[messagingSystem]
+	}
+	if !ok {
+		return false
+	}
+	switch system.Str() {
+	case conventions.MessagingSystemNameAWSSQS.Value.AsString(), "aws_sqs", "AmazonSQS":
+		return true
+	}
+	return false
 }
