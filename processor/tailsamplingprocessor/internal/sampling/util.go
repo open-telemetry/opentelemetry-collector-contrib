@@ -134,7 +134,7 @@ func WriteEffectiveThreshold(ctx context.Context, td ptrace.Traces, th sampling.
 				var w strings.Builder
 				// Serialize writes to a strings.Builder, which never
 				// returns an error.
-				_ = ts.Serialize(&w)
+				_ = ts.Serialize(&w) //nolint:errcheck // strings.Builder writes never fail
 				span.TraceState().FromRaw(w.String())
 			}
 		}

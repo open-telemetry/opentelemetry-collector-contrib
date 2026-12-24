@@ -6,11 +6,14 @@ package riakreceiver // import "github.com/open-telemetry/opentelemetry-collecto
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,6 +21,8 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/riakreceiver/internal/model"
 )
@@ -131,6 +136,73 @@ func TestGetStatsDetails(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, expected, clusters)
 	})
+}
+
+func TestGetStatsErrorBodySizeLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		size     int
+		wantSize int
+	}{
+		{name: "at limit", size: maxErrorBodySize, wantSize: maxErrorBodySize},
+		{name: "over limit", size: maxErrorBodySize + 100, wantSize: maxErrorBodySize},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(strings.Repeat("a", tt.size)))
+			}))
+			defer ts.Close()
+
+			core, logs := observer.New(zapcore.DebugLevel)
+			cfg := createDefaultConfig().(*Config)
+			cfg.ClientConfig.Endpoint = ts.URL
+
+			tc, err := newClient(t.Context(), cfg, componenttest.NewNopHost(), componenttest.NewNopTelemetrySettings(), zap.New(core))
+			require.NoError(t, err)
+
+			stats, err := tc.GetStats(t.Context())
+			require.Nil(t, stats)
+			require.EqualError(t, err, "non 200 code returned 500")
+
+			assert.Empty(t, logs.FilterMessage("failed to read payload error message").All())
+			errLogs := logs.FilterMessage("riak API Error").All()
+			require.Len(t, errLogs, 1)
+			assert.Equal(t, strings.Repeat("a", tt.wantSize), errLogs[0].ContextMap()["api_error"])
+		})
+	}
+
+	t.Run("read error", func(t *testing.T) {
+		readErr := errors.New("read failed")
+		core, logs := observer.New(zapcore.DebugLevel)
+		tc := &riakClient{
+			client: &http.Client{
+				Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return &http.Response{
+						StatusCode: http.StatusInternalServerError,
+						Body:       io.NopCloser(iotest.ErrReader(readErr)),
+					}, nil
+				}),
+			},
+			hostEndpoint: "http://example.invalid",
+			logger:       zap.New(core),
+		}
+
+		stats, err := tc.GetStats(t.Context())
+		require.Nil(t, stats)
+		require.EqualError(t, err, "non 200 code returned 500")
+
+		assert.Empty(t, logs.FilterMessage("riak API Error").All())
+		readErrLogs := logs.FilterMessage("failed to read payload error message").All()
+		require.Len(t, readErrLogs, 1)
+		assert.Equal(t, readErr.Error(), readErrLogs[0].ContextMap()["error"])
+	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 func createTestClient(t *testing.T, baseEndpoint string) client {
