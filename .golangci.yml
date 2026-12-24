@@ -340,9 +340,6 @@ linters:
         path: ^receiver/googlecloudpubsubreceiver/
       - linters:
           - errcheck
-        path: ^receiver/hostmetricsreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/jaegerreceiver/
       - linters:
           - errcheck
