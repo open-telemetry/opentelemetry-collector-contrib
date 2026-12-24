@@ -105,7 +105,13 @@ type tailSamplingSpanProcessor struct {
 	newPolicyChan    chan newPolicyCmd
 	newTraceSizeChan chan uint64
 	workChan         chan []traceBatch
-	doneChan         chan struct{}
+	// slots bounds the number of batches that ConsumeTraces may have queued
+	// for this shard. A slot is reserved before the caller's data is split
+	// (see reserveSlot) and released when the loop dequeues the batch, so a
+	// caller whose context ends while the shard is saturated can be turned
+	// away with its data still intact.
+	slots    chan struct{}
+	doneChan chan struct{}
 
 	// tickChan triggers ticks and responds on the provided channel when the tick is complete.
 	// this is used in tests to produce deterministic ticks.
@@ -159,6 +165,7 @@ func newShardProcessor(ctx context.Context, set processor.Settings, nextConsumer
 		tracesOnMemory:     shared.tracesOnMemory,
 		// Similar to the id batcher, allow a batch per CPU to be buffered before blocking ConsumeTraces.
 		workChan: make(chan []traceBatch, runtime.NumCPU()),
+		slots:    make(chan struct{}, runtime.NumCPU()),
 		// We need to buffer one new policy command/size update so that external callers can
 		// queue up new policies without blocking on the ticker.
 		newPolicyChan:    make(chan newPolicyCmd, 1),
@@ -534,6 +541,9 @@ func (tsp *tailSamplingSpanProcessor) iter(tickChan <-chan time.Time, workChan <
 		// If the context is done then we can't send anything anymore so just exit.
 		return false
 	case batch, ok := <-workChan:
+		if ok {
+			tsp.releaseSlot()
+		}
 		// No more traces to process as we are shutting down. Clear the queue and make decisions for all batches based on the current data.
 		if !ok {
 			// Stop the batcher so that we can read all batches without creating new ones.
@@ -1353,6 +1363,28 @@ func tailStorageExtension(host component.Host, storageID component.ID) (tailstor
 		return nil, fmt.Errorf("non-tail-storage extension '%s' found", storageID)
 	}
 	return storageExtension, nil
+}
+
+// reserveSlot blocks until the shard can accept one more batch from
+// ConsumeTraces or ctx is done, in which case it returns ctx's error.
+func (tsp *tailSamplingSpanProcessor) reserveSlot(ctx context.Context) error {
+	if tsp.slots == nil {
+		return nil
+	}
+	select {
+	case tsp.slots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// releaseSlot returns a slot taken by reserveSlot. It never blocks.
+func (tsp *tailSamplingSpanProcessor) releaseSlot() {
+	select {
+	case <-tsp.slots:
+	default:
+	}
 }
 
 // Shutdown is invoked during service shutdown.
