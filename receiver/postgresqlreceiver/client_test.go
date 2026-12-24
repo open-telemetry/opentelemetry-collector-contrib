@@ -5,6 +5,8 @@ package postgresqlreceiver
 
 import (
 	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +15,18 @@ import (
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/postgresqlreceiver/internal/metadata"
 )
+
+const cutQueryValue = "john@example.com"
+
+// A query cut by track_activity_query_size: the obfuscator fails on the unterminated string.
+const cutQuery = "SELECT * FROM users WHERE email = '" + cutQueryValue
 
 func TestQuoteDatabaseList(t *testing.T) {
 	tests := []struct {
@@ -1216,4 +1229,106 @@ func TestGetStatStatementsState(t *testing.T) {
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
+}
+
+func assertNoQueryTextLogged(t *testing.T, logs *observer.ObservedLogs) {
+	t.Helper()
+	entries := logs.All()
+	for i := range entries {
+		entry := &entries[i]
+		assert.NotContains(t, entry.Message, cutQueryValue)
+		for key, value := range entry.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(value), cutQueryValue, "field %q", key)
+		}
+	}
+}
+
+func TestGetQuerySamplesObfuscationFailureLogsNoQueryText(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery("pg_stat_activity").WillReturnRows(
+		sqlmock.NewRows([]string{querySampleColumnQuery, querySampleColumnQueryID}).AddRow(cutQuery, "42"),
+	)
+	core, logs := observer.New(zapcore.DebugLevel)
+	client := &postgreSQLClient{client: db}
+
+	samples, _, err := client.getQuerySamples(t.Context(), 10, 0, nil, nil, zap.New(core))
+
+	require.NoError(t, err)
+	require.Len(t, samples, 1)
+	assert.Empty(t, samples[0]["db.query.text"])
+	failures := logs.FilterMessage("failed to obfuscate query").All()
+	require.Len(t, failures, 1)
+	assert.Equal(t, zapcore.DebugLevel, failures[0].Level)
+	assert.Equal(t, "42", failures[0].ContextMap()["queryID"])
+	assertNoQueryTextLogged(t, logs)
+}
+
+func TestGetTopQueryObfuscationFailureLogsNoQueryText(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false),
+	)
+	mock.ExpectQuery("LIMIT 10").WillReturnRows(
+		sqlmock.NewRows([]string{"query", queryidColumnName, "datname"}).AddRow(cutQuery, "42", "orders"),
+	)
+	core, logs := observer.New(zapcore.DebugLevel)
+	client := &postgreSQLClient{client: db}
+
+	queries, _, err := client.getTopQuery(t.Context(), 10, nil, nil, zap.New(core))
+
+	require.NoError(t, err)
+	require.Len(t, queries, 1)
+	assert.Empty(t, queries[0]["db.query.text"])
+	failures := logs.FilterMessage("failed to obfuscate query").All()
+	require.Len(t, failures, 1)
+	assert.Equal(t, zapcore.ErrorLevel, failures[0].Level)
+	assert.Equal(t, "42", failures[0].ContextMap()["queryID"])
+	assertNoQueryTextLogged(t, logs)
+}
+
+func TestExplainQueryPrepareFailureLogsNoQueryText(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery("PREPARE otel_42").WillReturnError(errors.New("prepare failed"))
+	mock.ExpectExec("DEALLOCATE PREPARE otel_42").WillReturnResult(sqlmock.NewResult(0, 0))
+	core, logs := observer.New(zapcore.DebugLevel)
+	client := &postgreSQLClient{client: db}
+
+	_, err = client.explainQuery(t.Context(), cutQuery+"'", "42", "", zap.New(core))
+
+	require.Error(t, err)
+	failures := logs.FilterMessage("failed to prepare statement for EXPLAIN").All()
+	require.Len(t, failures, 1)
+	assert.Equal(t, "42", failures[0].ContextMap()["queryID"])
+	assertNoQueryTextLogged(t, logs)
+}
+
+func TestScrapeTopQueryMissingQueryIDLogsNoQueryText(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false),
+	)
+	mock.ExpectQuery("LIMIT 10").WillReturnRows(
+		sqlmock.NewRows([]string{"query", queryidColumnName, "datname"}).AddRow(cutQuery+"'", nil, "orders"),
+	)
+	core, logs := observer.New(zapcore.DebugLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	cfg := createDefaultConfig().(*Config)
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+	scraper, err := newTopQueryScraper(settings, cfg, mockSimpleClientFactory{db: db})
+	require.NoError(t, err)
+
+	_, err = scraper.scrapeTopQuery(t.Context(), 10, 10, 0, 0)
+
+	require.NoError(t, err)
+	require.Len(t, logs.FilterMessage("queryid is nil").All(), 1)
+	assertNoQueryTextLogged(t, logs)
 }

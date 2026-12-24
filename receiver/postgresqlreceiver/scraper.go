@@ -513,7 +513,7 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 
 		if queryID == nil {
 			// this should not happen, but in case
-			logger.Error("queryid is nil", zap.Any("atts", row))
+			logger.Error("queryid is nil")
 			mux.addPartial(errors.New("queryid is nil"))
 			continue
 		}
@@ -614,7 +614,7 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 				explainFunction := p.explainFunction(ctx, database, dbClient)
 				plan, err = dbClient.explainQuery(ctx, rawQuery, queryID, explainFunction, logger)
 				if err != nil {
-					logger.Error("failed to explain query", zap.String("query", rawQuery), zap.Error(err))
+					logger.Error("failed to explain query", zap.Error(err), zap.String("queryID", queryID))
 				}
 				// to avoid flood the error message. there are some internal queries meant to not be
 				// explained. we wait for the cache to expire and report the error again.
