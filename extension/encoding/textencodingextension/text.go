@@ -52,7 +52,7 @@ func (r *textLogCodec) NewLogsDecoder(reader io.Reader, options ...encoding.Deco
 		}
 	}
 
-	s := bufio.NewScanner(reader)
+	s := bufio.NewScanner(reader) //nolint:forbidigo // Buffer below caps lines and s.Err() is returned
 
 	const maxLogMessageSize = 10 * 1024 * 1024
 	s.Buffer(make([]byte, 0, 64*1024), maxLogMessageSize+1)
