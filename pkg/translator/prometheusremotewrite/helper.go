@@ -76,12 +76,12 @@ func timeSeriesSignature(labels []prompb.Label) uint64 {
 		if len(b)+len(v.Name)+len(v.Value)+2 >= cap(b) {
 			// If labels entry is 1KB+ do not allocate whole entry.
 			h := xxhash.New()
-			_, _ = h.Write(b)
+			h.Write(b) //nolint:errcheck // xxhash writes always return nil.
 			for _, v := range labels[i:] {
-				_, _ = h.WriteString(v.Name)
-				_, _ = h.Write(seps)
-				_, _ = h.WriteString(v.Value)
-				_, _ = h.Write(seps)
+				h.WriteString(v.Name)  //nolint:errcheck // xxhash writes always return nil.
+				h.Write(seps)          //nolint:errcheck // xxhash writes always return nil.
+				h.WriteString(v.Value) //nolint:errcheck // xxhash writes always return nil.
+				h.Write(seps)          //nolint:errcheck // xxhash writes always return nil.
 			}
 			return h.Sum64()
 		}
