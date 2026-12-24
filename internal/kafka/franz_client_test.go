@@ -52,7 +52,7 @@ func TestNewFranzSyncProducer_SASL(t *testing.T) {
 		clientConfig.Authentication.SASL = &configkafka.SASLConfig{
 			Mechanism: mechanism,
 			Username:  username,
-			Password:  password,
+			Password:  configopaque.String(password),
 		}
 		tl := zaptest.NewLogger(t, zaptest.Level(zap.WarnLevel))
 		client, err := NewFranzSyncProducer(
