@@ -316,9 +316,6 @@ linters:
         path: ^receiver/awsfirehosereceiver/
       - linters:
           - errcheck
-        path: ^receiver/awss3receiver/
-      - linters:
-          - errcheck
         path: ^receiver/awsxrayreceiver/
       - linters:
           - errcheck
