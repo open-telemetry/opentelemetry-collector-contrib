@@ -12,7 +12,7 @@ Number of dropped egress spans
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {span} | Sum | Int | true | Development |
 
 ### otelcol_solacereceiver_dropped_span_messages
 
@@ -20,7 +20,7 @@ Number of dropped span messages
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {message} | Sum | Int | true | Development |
 
 ### otelcol_solacereceiver_failed_reconnections
 
@@ -28,7 +28,7 @@ Number of failed broker reconnections
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {reconnection} | Sum | Int | true | Development |
 
 ### otelcol_solacereceiver_fatal_unmarshalling_errors
 
@@ -36,7 +36,7 @@ Number of fatal message unmarshalling errors
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {error} | Sum | Int | true | Development |
 
 ### otelcol_solacereceiver_need_upgrade
 
@@ -52,7 +52,7 @@ Number of received span messages
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {message} | Sum | Int | true | Development |
 
 ### otelcol_solacereceiver_receiver_flow_control_recent_retries
 
@@ -60,7 +60,7 @@ Most recent/current retry count when flow controlled
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {retry} | Gauge | Int | Development |
 
 ### otelcol_solacereceiver_receiver_flow_control_status
 
@@ -76,7 +76,7 @@ Number of times the receiver instance became flow controlled
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_solacereceiver_receiver_flow_control_with_single_successful_retry
 
@@ -84,7 +84,7 @@ Number of times the receiver instance became flow controlled and resolved situat
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_solacereceiver_receiver_status
 
@@ -100,7 +100,7 @@ Number of recoverable message unmarshalling errors
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {error} | Sum | Int | true | Development |
 
 ### otelcol_solacereceiver_reported_spans
 
@@ -108,4 +108,4 @@ Number of reported spans
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {span} | Sum | Int | true | Development |
