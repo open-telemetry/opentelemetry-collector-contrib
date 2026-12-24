@@ -129,3 +129,55 @@ func TestUnmarshalHTTPToLogProtoEntry_Invalid(t *testing.T) {
 		t.Error("expected error for wrong types")
 	}
 }
+
+func TestUnmarshalHTTPToLogProtoEntry_StructuredMetadata(t *testing.T) {
+	jsonData := []byte(`["1680000000000000000","log line",{"quote":"hello \"world\"","path":"C:\\temp","multiline":"line1\nline2","tab":"a\tb","unicode":"a\u003db","slash":"a\/b","key\\with\"escapes":"val\\1"}]`)
+	entry, err := unmarshalHTTPToLogProtoEntry(jsonData)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expected := []push.LabelAdapter{
+		{Name: "quote", Value: `hello "world"`},
+		{Name: "path", Value: `C:\temp`},
+		{Name: "multiline", Value: "line1\nline2"},
+		{Name: "tab", Value: "a\tb"},
+		{Name: "unicode", Value: "a=b"},
+		{Name: "slash", Value: "a/b"},
+		{Name: `key\with"escapes`, Value: `val\1`},
+	}
+
+	if len(entry.StructuredMetadata) != len(expected) {
+		t.Fatalf("expected %d structured metadata entries, got %d", len(expected), len(entry.StructuredMetadata))
+	}
+	for i, want := range expected {
+		got := entry.StructuredMetadata[i]
+		if got.Name != want.Name || got.Value != want.Value {
+			t.Errorf("entry[%d]: expected %+v, got %+v", i, want, got)
+		}
+	}
+}
+
+func TestUnmarshalHTTPToLogProtoEntry_StructuredMetadata_Invalid(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{
+			name:  "Non-string value",
+			input: `["1680000000000000000","log line",{"count":123}]`,
+		},
+		{
+			name:  "Malformed escape sequence in value",
+			input: `["1680000000000000000","log line",{"bad":"\q"}]`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := unmarshalHTTPToLogProtoEntry([]byte(tc.input)); err == nil {
+				t.Errorf("expected error for %s, got nil", tc.name)
+			}
+		})
+	}
+}
