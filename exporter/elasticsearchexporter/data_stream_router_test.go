@@ -6,6 +6,7 @@ package elasticsearchexporter
 import (
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -402,4 +403,63 @@ func TestApplyRouting(t *testing.T) {
 			assert.Equal(t, tc.wantFound, found)
 		})
 	}
+}
+
+func referenceSanitizeDataStreamField(field, disallowed, appendSuffix string) string {
+	field = strings.Map(func(r rune) rune {
+		if strings.ContainsRune(disallowed, r) {
+			return '_'
+		}
+		return unicode.ToLower(r)
+	}, field)
+	if len(field) > maxDataStreamBytes-len(appendSuffix) {
+		field = field[:maxDataStreamBytes-len(appendSuffix)]
+	}
+	return field + appendSuffix
+}
+
+// FuzzSanitizeDataStreamField checks the allocation-free fast path against the
+// plain strings.Map implementation. In CI only the seed corpus runs.
+func FuzzSanitizeDataStreamField(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"app",
+		"My.App",
+		"a-b",
+		"a\\/*?\"<>| ,#:b",
+		"caf\u00e9",
+		"\u00c9COLE",
+		"a\u2028b",
+		"\xff\xfe",
+		strings.Repeat("a", maxDataStreamBytes-1),
+		strings.Repeat("a", maxDataStreamBytes),
+		strings.Repeat("a", maxDataStreamBytes+1),
+		strings.Repeat("A", maxDataStreamBytes+10),
+		strings.Repeat("a", maxDataStreamBytes-len(".otel")) + "b",
+		strings.Repeat("a", maxDataStreamBytes-len(".otel")-1) + "\u00e9",
+		strings.Repeat("\u00e9", maxDataStreamBytes),
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, in string) {
+		for _, disallowed := range []string{disallowedDatasetRunes, disallowedNamespaceRunes, disallowedIndexRunes} {
+			for _, suffix := range []string{"", ".otel"} {
+				require.Equal(t,
+					referenceSanitizeDataStreamField(in, disallowed, suffix),
+					sanitizeDataStreamField(in, disallowed, suffix),
+					"input %q disallowed %q suffix %q", in, disallowed, suffix)
+			}
+		}
+	})
+}
+
+func TestRouteRecordAllocs(t *testing.T) {
+	res := pcommon.NewResource()
+	scope := pcommon.NewInstrumentationScope()
+	attrs := pcommon.NewMap()
+	attrs.PutStr("data_stream.dataset", "my.app")
+	allocs := testing.AllocsPerRun(100, func() {
+		_, _ = routeRecord(res, scope, attrs, MappingOTel, defaultDataStreamTypeLogs)
+	})
+	assert.LessOrEqual(t, allocs, float64(1))
 }

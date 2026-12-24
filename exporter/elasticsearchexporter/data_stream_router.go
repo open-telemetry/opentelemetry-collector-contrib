@@ -53,35 +53,31 @@ func isAllowedDataStreamType(dsType string) bool {
 	}
 }
 
-// Sanitize the datastream fields (dataset, namespace) to apply restrictions
-// as outlined in https://www.elastic.co/guide/en/ecs/current/ecs-data_stream.html
-// The suffix will be appended after truncation of max bytes.
-func sanitizeDataStreamField(field, disallowed, appendSuffix string) string {
-	return sanitizeDataStreamFieldBase(field, disallowed, len(appendSuffix)) + appendSuffix
-}
-
-// sanitizeDataStreamFieldBase is sanitizeDataStreamField without appending the
-// suffix; suffixLen is only used to compute the truncation limit. Fields that
-// are already lowercase ASCII without disallowed runes are returned as is,
-// without allocating.
-func sanitizeDataStreamFieldBase(field, disallowed string, suffixLen int) string {
-	if !needsSanitize(field, disallowedTable(disallowed)) {
-		return truncateField(field, maxDataStreamBytes-suffixLen)
-	}
-	field = strings.Map(func(r rune) rune {
-		if strings.ContainsRune(disallowed, r) {
-			return '_'
+// needsSanitizeTables hold, per disallowed rune set, which bytes force the
+// general strings.Map path: uppercase ASCII, disallowed runes, and every
+// non-ASCII byte. Sets without a dedicated table always take the general path.
+var (
+	datasetNeedsSanitize   = newNeedsSanitizeTable(disallowedDatasetRunes)
+	namespaceNeedsSanitize = newNeedsSanitizeTable(disallowedNamespaceRunes)
+	otherNeedsSanitize     = func() (t [256]bool) {
+		for i := range t {
+			t[i] = true
 		}
-		return unicode.ToLower(r)
-	}, field)
-	return truncateField(field, maxDataStreamBytes-suffixLen)
-}
+		return t
+	}()
+)
 
-func truncateField(field string, limit int) string {
-	if len(field) > limit {
-		return field[:limit]
+func newNeedsSanitizeTable(disallowed string) (t [256]bool) {
+	for i := 0x80; i < len(t); i++ {
+		t[i] = true
 	}
-	return field
+	for c := 'A'; c <= 'Z'; c++ {
+		t[c] = true
+	}
+	for _, c := range disallowed {
+		t[c] = true
+	}
+	return t
 }
 
 // disallowedTable returns the lookup table for one of the known disallowed rune sets.
@@ -107,30 +103,34 @@ func needsSanitize(s string, table *[256]bool) bool {
 	return false
 }
 
-var (
-	datasetNeedsSanitize   = newNeedsSanitizeTable(disallowedDatasetRunes)
-	namespaceNeedsSanitize = newNeedsSanitizeTable(disallowedNamespaceRunes)
-	// otherNeedsSanitize marks every byte, forcing the general path for
-	// disallowed sets without a dedicated table.
-	otherNeedsSanitize = func() (t [256]bool) {
-		for i := range t {
-			t[i] = true
-		}
-		return t
-	}()
-)
+func truncateField(field string, limit int) string {
+	if len(field) > limit {
+		return field[:limit]
+	}
+	return field
+}
 
-func newNeedsSanitizeTable(disallowed string) (t [256]bool) {
-	for i := 0x80; i < len(t); i++ {
-		t[i] = true
+// Sanitize the datastream fields (dataset, namespace) to apply restrictions
+// as outlined in https://www.elastic.co/guide/en/ecs/current/ecs-data_stream.html
+// The suffix will be appended after truncation of max bytes.
+func sanitizeDataStreamField(field, disallowed, appendSuffix string) string {
+	return sanitizeDataStreamFieldBase(field, disallowed, len(appendSuffix)) + appendSuffix
+}
+
+// sanitizeDataStreamFieldBase is sanitizeDataStreamField without appending the
+// suffix; suffixLen is only used to compute the truncation limit. Fields that
+// are already lowercase ASCII without disallowed runes are returned as is,
+// without allocating.
+func sanitizeDataStreamFieldBase(field, disallowed string, suffixLen int) string {
+	if needsSanitize(field, disallowedTable(disallowed)) {
+		field = strings.Map(func(r rune) rune {
+			if strings.ContainsRune(disallowed, r) {
+				return '_'
+			}
+			return unicode.ToLower(r)
+		}, field)
 	}
-	for c := 'A'; c <= 'Z'; c++ {
-		t[c] = true
-	}
-	for _, c := range disallowed {
-		t[c] = true
-	}
-	return t
+	return truncateField(field, maxDataStreamBytes-suffixLen)
 }
 
 // Sanitize the index name to apply restrictions
