@@ -5,6 +5,7 @@ package aggregateutil // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -82,6 +83,8 @@ func GroupDataPoints(metric pmetric.Metric, ag *AggGroups) {
 		}
 		groupByStartTime := metric.ExponentialHistogram().AggregationTemporality() == pmetric.AggregationTemporalityDelta
 		groupExponentialHistogramDataPoints(metric.ExponentialHistogram().DataPoints(), groupByStartTime, ag.expHistogram)
+	case pmetric.MetricTypeSummary:
+		// Summary data points can't be aggregated.
 	}
 }
 
@@ -95,6 +98,8 @@ func MergeDataPoints(to pmetric.Metric, aggType AggregationType, ag AggGroups) {
 		mergeHistogramDataPoints(ag.histogram, to.Histogram().DataPoints())
 	case pmetric.MetricTypeExponentialHistogram:
 		mergeExponentialHistogramDataPoints(ag.expHistogram, to.ExponentialHistogram().DataPoints())
+	case pmetric.MetricTypeSummary:
+		// Summary data points can't be aggregated.
 	}
 }
 
@@ -456,7 +461,11 @@ func groupExponentialHistogramDataPoints(dps pmetric.ExponentialHistogramDataPoi
 }
 
 func dataPointHashKey(atts pcommon.Map, ts pcommon.Timestamp, other ...any) string {
-	hashParts := []any{atts.AsRaw(), ts.String()}
-	jsonStr, _ := json.Marshal(append(hashParts, other...))
+	hashParts := append([]any{atts.AsRaw(), ts.String()}, other...)
+	jsonStr, err := json.Marshal(hashParts)
+	if err != nil {
+		// JSON can't encode NaN and infinity.
+		return fmt.Sprintf("%#v", hashParts)
+	}
 	return string(jsonStr)
 }
