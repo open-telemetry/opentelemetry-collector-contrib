@@ -88,6 +88,13 @@ func splitHostPort(dbURL string) (string, int, bool) {
 	if err != nil || u.Hostname() == "" {
 		return "", 0, false
 	}
-	port, _ := strconv.Atoi(u.Port())
+	portString := u.Port()
+	if portString == "" {
+		return u.Hostname(), 0, true
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil {
+		return "", 0, false
+	}
 	return u.Hostname(), port, true
 }

@@ -319,9 +319,6 @@ linters:
         path: ^receiver/awss3receiver/
       - linters:
           - errcheck
-        path: ^receiver/awsxrayreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/azurefunctionsreceiver/
       - linters:
           - errcheck
