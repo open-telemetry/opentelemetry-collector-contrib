@@ -108,7 +108,7 @@ func createDefaultConfig() component.Config {
 func (cfg *Config) Validate() error {
 	var errs error
 
-	maxReadWriteTimeout, _ := time.ParseDuration("10s")
+	const maxReadWriteTimeout = 10 * time.Second
 
 	if cfg.WebHook.ServerConfig.ReadTimeout > maxReadWriteTimeout {
 		errs = multierr.Append(errs, errReadTimeoutExceedsMaxValue)

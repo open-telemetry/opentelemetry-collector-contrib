@@ -130,7 +130,11 @@ func (c *Cache) set(key string, value any, found bool) {
 	// Evict oldest entry if at capacity
 	for len(c.entries) >= c.config.Size && c.order.Len() > 0 {
 		oldest := c.order.Front()
-		c.removeEntryLocked(oldest.Value.(*cacheEntry))
+		if entry, ok := oldest.Value.(*cacheEntry); ok {
+			c.removeEntryLocked(entry)
+		} else {
+			c.order.Remove(oldest)
+		}
 	}
 
 	entry := &cacheEntry{

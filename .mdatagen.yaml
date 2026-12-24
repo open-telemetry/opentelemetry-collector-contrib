@@ -414,9 +414,6 @@ exclusions:
       - name: pkg.translator.prometheus.CorrectUCUMUnits
         validation:
           enabled: false
-      - name: pkg.translator.prometheus.PermissiveLabelSanitization
-        validation:
-          enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/skywalking
     feature_gates:
       - name: translator.skywalking.useStableSemconv
@@ -430,9 +427,6 @@ exclusions:
       - name: pkg.translator.zipkin.DontEmitV0HttpConventions
         validation:
           enabled: false
-      - name: pkg.translator.zipkin.DontEmitV0NetworkConventions
-        validation:
-          enabled: false
       - name: pkg.translator.zipkin.DontEmitV0ScopeConventions
         validation:
           enabled: false
@@ -440,9 +434,6 @@ exclusions:
         validation:
           enabled: false
       - name: pkg.translator.zipkin.EmitV1HttpConventions
-        validation:
-          enabled: false
-      - name: pkg.translator.zipkin.EmitV1NetworkConventions
         validation:
           enabled: false
       - name: pkg.translator.zipkin.EmitV1ScopeConventions

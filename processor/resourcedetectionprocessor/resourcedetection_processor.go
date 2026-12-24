@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confighttp"
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
@@ -50,9 +51,15 @@ func (rdp *resourceDetectionProcessor) Shutdown(_ context.Context) error {
 	return nil
 }
 
+// detectedResource returns the last detected resource, which may be partial if a refresh failed.
+func (rdp *resourceDetectionProcessor) detectedResource(ctx context.Context) (pcommon.Resource, string) {
+	res, schemaURL, _ := rdp.provider.Get(ctx, nil) //nolint:errcheck // refresh errors are logged when they happen
+	return res, schemaURL
+}
+
 // processTraces implements the ProcessTracesFunc type.
 func (rdp *resourceDetectionProcessor) processTraces(ctx context.Context, td ptrace.Traces) (ptrace.Traces, error) {
-	res, schemaURL, _ := rdp.provider.Get(ctx, nil)
+	res, schemaURL := rdp.detectedResource(ctx)
 	rs := td.ResourceSpans()
 	for i := 0; i < rs.Len(); i++ {
 		rss := rs.At(i)
@@ -64,7 +71,7 @@ func (rdp *resourceDetectionProcessor) processTraces(ctx context.Context, td ptr
 
 // processMetrics implements the ProcessMetricsFunc type.
 func (rdp *resourceDetectionProcessor) processMetrics(ctx context.Context, md pmetric.Metrics) (pmetric.Metrics, error) {
-	res, schemaURL, _ := rdp.provider.Get(ctx, nil)
+	res, schemaURL := rdp.detectedResource(ctx)
 	rm := md.ResourceMetrics()
 	for i := 0; i < rm.Len(); i++ {
 		rss := rm.At(i)
@@ -76,7 +83,7 @@ func (rdp *resourceDetectionProcessor) processMetrics(ctx context.Context, md pm
 
 // processLogs implements the ProcessLogsFunc type.
 func (rdp *resourceDetectionProcessor) processLogs(ctx context.Context, ld plog.Logs) (plog.Logs, error) {
-	res, schemaURL, _ := rdp.provider.Get(ctx, nil)
+	res, schemaURL := rdp.detectedResource(ctx)
 	rl := ld.ResourceLogs()
 	for i := 0; i < rl.Len(); i++ {
 		rss := rl.At(i)
@@ -88,7 +95,7 @@ func (rdp *resourceDetectionProcessor) processLogs(ctx context.Context, ld plog.
 
 // processProfiles implements the ProcessProfilesFunc type.
 func (rdp *resourceDetectionProcessor) processProfiles(ctx context.Context, ld pprofile.Profiles) (pprofile.Profiles, error) {
-	res, schemaURL, _ := rdp.provider.Get(ctx, nil)
+	res, schemaURL := rdp.detectedResource(ctx)
 	rl := ld.ResourceProfiles()
 	for i := 0; i < rl.Len(); i++ {
 		rss := rl.At(i)
