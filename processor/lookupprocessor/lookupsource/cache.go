@@ -133,6 +133,7 @@ func (c *Cache) set(key string, value any, found bool) {
 		if entry, ok := oldest.Value.(*cacheEntry); ok {
 			c.removeEntryLocked(entry)
 		} else {
+			// TODO: unlikely to happen; add a logger and warn the user about the type mismatch.
 			c.order.Remove(oldest)
 		}
 	}
