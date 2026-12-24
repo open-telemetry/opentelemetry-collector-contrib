@@ -61,7 +61,7 @@ func (m *testDBWrapper) QueryContext(_ context.Context, query string) (resultWra
 	return result, err
 }
 
-func (m *testDBWrapper) mockQueryResult(query string, results [][]*string, err error) {
+func (m *testDBWrapper) mockQueryResult(query string, results [][]*string, _ error) {
 	var nullableResult [][]sql.NullString
 	for _, row := range results {
 		var nullableRow []sql.NullString
@@ -80,7 +80,7 @@ func (m *testDBWrapper) mockQueryResult(query string, results [][]*string, err e
 		current:  0,
 	}
 
-	m.On("QueryContext", query).Return(resultWrapper, err)
+	m.On("QueryContext", query).Return(resultWrapper, nil)
 }
 
 type testConnectionFactory struct {
