@@ -922,6 +922,46 @@ func (ms *PostgresqlQueryExecutionTimeMetricConfig) Validate() error {
 	return nil
 }
 
+// PostgresqlReplicaReplayDelayMetricConfig provides config for the postgresql.replica.replay.delay metric.
+type PostgresqlReplicaReplayDelayMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *PostgresqlReplicaReplayDelayMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// PostgresqlReplicaReplayPendingMetricConfig provides config for the postgresql.replica.replay.pending metric.
+type PostgresqlReplicaReplayPendingMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *PostgresqlReplicaReplayPendingMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // PostgresqlReplicationDataDelayMetricAttributeKey specifies the key of an attribute for the postgresql.replication.data_delay metric.
 type PostgresqlReplicationDataDelayMetricAttributeKey string
 
@@ -1983,6 +2023,8 @@ type MetricsConfig struct {
 	PostgresqlOperations               PostgresqlOperationsMetricConfig               `mapstructure:"postgresql.operations"`
 	PostgresqlQueryConflicts           PostgresqlQueryConflictsMetricConfig           `mapstructure:"postgresql.query.conflicts"`
 	PostgresqlQueryExecutionTime       PostgresqlQueryExecutionTimeMetricConfig       `mapstructure:"postgresql.query.execution.time"`
+	PostgresqlReplicaReplayDelay       PostgresqlReplicaReplayDelayMetricConfig       `mapstructure:"postgresql.replica.replay.delay"`
+	PostgresqlReplicaReplayPending     PostgresqlReplicaReplayPendingMetricConfig     `mapstructure:"postgresql.replica.replay.pending"`
 	PostgresqlReplicationDataDelay     PostgresqlReplicationDataDelayMetricConfig     `mapstructure:"postgresql.replication.data_delay"`
 	PostgresqlRollbacks                PostgresqlRollbacksMetricConfig                `mapstructure:"postgresql.rollbacks"`
 	PostgresqlRows                     PostgresqlRowsMetricConfig                     `mapstructure:"postgresql.rows"`
@@ -2105,6 +2147,12 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []PostgresqlQueryExecutionTimeMetricAttributeKey{PostgresqlQueryExecutionTimeMetricAttributeKeyDbNamespace},
+		},
+		PostgresqlReplicaReplayDelay: PostgresqlReplicaReplayDelayMetricConfig{
+			Enabled: false,
+		},
+		PostgresqlReplicaReplayPending: PostgresqlReplicaReplayPendingMetricConfig{
+			Enabled: false,
 		},
 		PostgresqlReplicationDataDelay: PostgresqlReplicationDataDelayMetricConfig{
 			Enabled:             true,

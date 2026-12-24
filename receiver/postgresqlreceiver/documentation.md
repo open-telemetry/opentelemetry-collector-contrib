@@ -429,6 +429,26 @@ The total execution time of SQL statements currently tracked by pg_stat_statemen
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
 
+### postgresql.replica.replay.delay
+
+The time since the last transaction replayed on the standby, or 0 when the standby has replayed all the WAL it received.
+
+Only reported on a standby. While the standby is behind and has not replayed any transaction yet, no value is reported.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| s | Gauge | Double | Development |
+
+### postgresql.replica.replay.pending
+
+The amount of WAL received from the primary that the standby has not yet replayed.
+
+Only reported on a standby that has received WAL from a primary.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By | Gauge | Int | Development |
+
 ### postgresql.sequential_scans
 
 The number of sequential scans.

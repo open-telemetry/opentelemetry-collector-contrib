@@ -60,6 +60,10 @@ all_set:
     postgresql.query.execution.time:
       enabled: true
       attributes: ["db.namespace"]
+    postgresql.replica.replay.delay:
+      enabled: true
+    postgresql.replica.replay.pending:
+      enabled: true
     postgresql.replication.data_delay:
       enabled: true
       attributes: ["replication_client"]
@@ -214,6 +218,10 @@ reaggregate_set:
     postgresql.query.execution.time:
       enabled: true
       attributes: []
+    postgresql.replica.replay.delay:
+      enabled: true
+    postgresql.replica.replay.pending:
+      enabled: true
     postgresql.replication.data_delay:
       enabled: true
       attributes: []
@@ -368,6 +376,10 @@ none_set:
     postgresql.query.execution.time:
       enabled: false
       attributes: ["db.namespace"]
+    postgresql.replica.replay.delay:
+      enabled: false
+    postgresql.replica.replay.pending:
+      enabled: false
     postgresql.replication.data_delay:
       enabled: false
       attributes: ["replication_client"]

@@ -2854,6 +2854,12 @@ func (m *mockClient) getMaxConnections(ctx context.Context) (int64, error) {
 	return args.Get(0).(int64), args.Error(1)
 }
 
+func (m *mockClient) getReplicaReplayStats(ctx context.Context) (*replicaReplayStats, error) {
+	args := m.Called(ctx)
+	s, _ := args.Get(0).(*replicaReplayStats)
+	return s, args.Error(1)
+}
+
 func (m *mockClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) {
 	args := m.Called(ctx)
 	return args.Get(0).(int64), args.Error(1)
@@ -3283,6 +3289,14 @@ func TestScraperSkipsServerWideQueriesForDisabledMetrics(t *testing.T) {
 			mockMethod:     "getMaxConnections",
 		},
 		{
+			name: "getReplicaReplayStats skipped when both replica replay metrics are disabled",
+			disableMetrics: func(cfg *Config) {
+				cfg.MetricsBuilderConfig.Metrics.PostgresqlReplicaReplayDelay.Enabled = false
+				cfg.MetricsBuilderConfig.Metrics.PostgresqlReplicaReplayPending.Enabled = false
+			},
+			mockMethod: "getReplicaReplayStats",
+		},
+		{
 			name: "getReplicationStats skipped when data_delay and both wal lag metrics are disabled",
 			disableMetrics: func(cfg *Config) {
 				cfg.MetricsBuilderConfig.Metrics.PostgresqlReplicationDataDelay.Enabled = false
@@ -3456,6 +3470,9 @@ var queryGuards = []queryGuard{
 	{"functionCallsMetricsEnabled", (*postgreSQLScraper).functionCallsMetricsEnabled, []string{"PostgresqlFunctionCalls"}},
 	{"databaseLocksMetricsEnabled", (*postgreSQLScraper).databaseLocksMetricsEnabled, []string{"PostgresqlDatabaseLocks"}},
 	{"maxConnectionsMetricsEnabled", (*postgreSQLScraper).maxConnectionsMetricsEnabled, []string{"PostgresqlConnectionMax"}},
+	{"replicaReplayMetricsEnabled", (*postgreSQLScraper).replicaReplayMetricsEnabled, []string{
+		"PostgresqlReplicaReplayDelay", "PostgresqlReplicaReplayPending",
+	}},
 	{"walAgeMetricsEnabled", (*postgreSQLScraper).walAgeMetricsEnabled, []string{"PostgresqlWalAge"}},
 	{"databaseStatsMetricsEnabled", (*postgreSQLScraper).databaseStatsMetricsEnabled, []string{
 		"PostgresqlCommits", "PostgresqlRollbacks", "PostgresqlDeadlocks",
@@ -3973,4 +3990,179 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+func newReplicaReplayTestScraper(t *testing.T, enable func(*metadata.MetricsConfig)) *postgreSQLScraper {
+	t.Helper()
+	cfg := createDefaultConfig().(*Config)
+	enable(&cfg.MetricsBuilderConfig.Metrics)
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+	return scraper
+}
+
+func TestCollectReplicaReplayStats(t *testing.T) {
+	tests := []struct {
+		name     string
+		stats    *replicaReplayStats
+		expected map[string]float64
+	}{
+		{
+			name: "both values valid",
+			stats: &replicaReplayStats{
+				delaySeconds: sql.NullFloat64{Float64: 4.5, Valid: true},
+				pendingBytes: sql.NullInt64{Int64: 2048, Valid: true},
+			},
+			expected: map[string]float64{"postgresql.replica.replay.delay": 4.5, "postgresql.replica.replay.pending": 2048},
+		},
+		{
+			name: "caught up reports zero",
+			stats: &replicaReplayStats{
+				delaySeconds: sql.NullFloat64{Valid: true},
+				pendingBytes: sql.NullInt64{Valid: true},
+			},
+			expected: map[string]float64{"postgresql.replica.replay.delay": 0, "postgresql.replica.replay.pending": 0},
+		},
+		{
+			name: "null values are not reported",
+			stats: &replicaReplayStats{
+				pendingBytes: sql.NullInt64{Int64: 10, Valid: true},
+			},
+			expected: map[string]float64{"postgresql.replica.replay.pending": 10},
+		},
+		{
+			name:     "not a standby",
+			stats:    nil,
+			expected: map[string]float64{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := new(mockClient)
+			c.On("getReplicaReplayStats", mock.Anything).Return(tc.stats, nil)
+			scraper := newReplicaReplayTestScraper(t, func(m *metadata.MetricsConfig) {
+				m.PostgresqlReplicaReplayDelay.Enabled = true
+				m.PostgresqlReplicaReplayPending.Enabled = true
+			})
+
+			var errs errsMux
+			scraper.collectReplicaReplayStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+			require.NoError(t, errs.combine())
+
+			got := map[string]float64{}
+			if rms := scraper.mb.Emit().ResourceMetrics(); rms.Len() > 0 {
+				sms := rms.At(0).ScopeMetrics().At(0).Metrics()
+				for i := range sms.Len() {
+					dp := sms.At(i).Gauge().DataPoints().At(0)
+					got[sms.At(i).Name()] = max(dp.DoubleValue(), float64(dp.IntValue()))
+				}
+			}
+			assert.Equal(t, tc.expected, got)
+		})
+	}
+}
+
+func TestCollectReplicaReplayStatsOnlyEnabledMetricEmitted(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicaReplayStats", mock.Anything).Return(&replicaReplayStats{
+		delaySeconds: sql.NullFloat64{Float64: 3, Valid: true},
+		pendingBytes: sql.NullInt64{Int64: 7, Valid: true},
+	}, nil)
+	scraper := newReplicaReplayTestScraper(t, func(m *metadata.MetricsConfig) { m.PostgresqlReplicaReplayPending.Enabled = true })
+
+	var errs errsMux
+	scraper.collectReplicaReplayStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+
+	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	require.Equal(t, 1, sms.Len())
+	assert.Equal(t, "postgresql.replica.replay.pending", sms.At(0).Name())
+}
+
+func TestCollectReplicaReplayStatsError(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicaReplayStats", mock.Anything).Return(nil, errors.New("some error"))
+	scraper := newReplicaReplayTestScraper(t, func(m *metadata.MetricsConfig) { m.PostgresqlReplicaReplayDelay.Enabled = true })
+
+	var errs errsMux
+	scraper.collectReplicaReplayStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.True(t, scrapererror.IsPartialScrapeError(errs.combine()))
+	assert.Equal(t, 0, scraper.mb.Emit().ResourceMetrics().Len())
+}
+
+func TestGetReplicaReplayStats(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("pg_is_in_recovery").WillReturnRows(
+		sqlmock.NewRows([]string{"delay", "pending"}).AddRow(1.5, 4096),
+	)
+	stats, err := c.getReplicaReplayStats(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, &replicaReplayStats{
+		delaySeconds: sql.NullFloat64{Float64: 1.5, Valid: true},
+		pendingBytes: sql.NullInt64{Int64: 4096, Valid: true},
+	}, stats)
+
+	mockDB.ExpectQuery("pg_is_in_recovery").WillReturnRows(
+		sqlmock.NewRows([]string{"delay", "pending"}).AddRow(nil, nil),
+	)
+	stats, err = c.getReplicaReplayStats(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, &replicaReplayStats{}, stats)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetReplicaReplayStatsNotStandby(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("pg_is_in_recovery").WillReturnRows(sqlmock.NewRows([]string{"delay", "pending"}))
+	stats, err := c.getReplicaReplayStats(t.Context())
+	require.NoError(t, err)
+	assert.Nil(t, stats)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetReplicaReplayStatsQuery(t *testing.T) {
+	db, mockDB, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery(`(?s)pg_last_wal_receive_lsn\(\) = pg_last_wal_replay_lsn\(\).*pg_last_xact_replay_timestamp\(\) IS NULL THEN NULL.*pg_wal_lsn_diff\(pg_last_wal_receive_lsn\(\), pg_last_wal_replay_lsn\(\)\).*WHERE pg_is_in_recovery\(\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"delay", "pending"}).AddRow(0, 0))
+	_, err = c.getReplicaReplayStats(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetReplicaReplayStatsError(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("pg_is_in_recovery").WillReturnError(errors.New("connection refused"))
+	stats, err := c.getReplicaReplayStats(t.Context())
+	require.ErrorContains(t, err, "unable to query the replica replay state")
+	assert.Nil(t, stats)
+}
+
+func TestGetReplicaReplayStatsScanError(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("pg_is_in_recovery").WillReturnRows(
+		sqlmock.NewRows([]string{"delay", "pending"}).AddRow("not-a-number", 1),
+	)
+	stats, err := c.getReplicaReplayStats(t.Context())
+	require.ErrorContains(t, err, "unable to query the replica replay state")
+	assert.Nil(t, stats)
 }
