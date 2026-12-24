@@ -807,9 +807,6 @@ linters:
         path: ^exporter/prometheusexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/prometheusremotewriteexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/sematextexporter/
       - linters:
           - forcetypeassert
