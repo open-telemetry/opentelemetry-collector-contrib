@@ -37,6 +37,8 @@ supports both live system logs and archived log files (`.logarchive`).
 | `max_poll_interval` | duration | 30s | Maximum interval between polling for new logs (live mode only). Uses exponential backoff starting at 100ms |
 | `max_log_age` | duration | 24h | Maximum age of logs to read on startup (live mode only). Later polls resume from the last emitted record |
 | `format` | string | "default" | Output format: `default`, `ndjson`, `json`, `syslog`, or `compact` |
+| `include_info` | bool | false | Pass `--info` to `log show` to include Info-level log messages (omitted by `log show` by default) |
+| `include_debug` | bool | false | Pass `--debug` to `log show` to include Debug-level log messages (omitted by `log show` by default; independent of `include_info`) |
 
 ### Exponential Backoff Behavior
 
@@ -97,6 +99,7 @@ receivers:
 receivers:
   macos_unified_logging:
     format: ndjson             # Use structured JSON output
+    include_info: true         # Include Info-level messages (--info)
     max_poll_interval: 30s
     max_log_age: 24h
 ```

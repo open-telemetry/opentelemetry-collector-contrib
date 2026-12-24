@@ -45,6 +45,12 @@ type Config struct {
 	// Default: "default"
 	Format string `mapstructure:"format"`
 
+	// IncludeInfo controls whether Info-level log messages are included by passing --info to log show.
+	IncludeInfo bool `mapstructure:"include_info"`
+
+	// IncludeDebug controls whether Debug-level log messages are included by passing --debug to log show.
+	IncludeDebug bool `mapstructure:"include_debug"`
+
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
