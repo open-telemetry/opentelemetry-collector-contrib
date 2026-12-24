@@ -186,7 +186,7 @@ func mergeNumberDataPoints(dpsMap map[string]pmetric.NumberDataPointSlice, agg A
 			for i := 1; i < dps.Len(); i++ {
 				switch agg {
 				case Sum, Mean:
-					dp.SetIntValue(dp.IntValue() + dps.At(i).IntValue())
+					dp.SetIntValue(dp.IntValue() + intVal(dps.At(i)))
 				case Max:
 					if dp.IntValue() < intVal(dps.At(i)) {
 						dp.SetIntValue(intVal(dps.At(i)))

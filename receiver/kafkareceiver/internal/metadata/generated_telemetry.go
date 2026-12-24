@@ -40,11 +40,13 @@ type TelemetryBuilder struct {
 	KafkaReceiverPartitionClose              metric.Int64Counter
 	KafkaReceiverPartitionDataWait           metric.Float64Counter
 	KafkaReceiverPartitionInFlightRecords    metric.Int64UpDownCounter
+	KafkaReceiverPartitionPaused             metric.Int64ObservableGauge
 	KafkaReceiverPartitionStart              metric.Int64Counter
 	KafkaReceiverReadLatency                 metric.Float64Histogram
 	KafkaReceiverRecordProcessingDuration    metric.Float64Histogram
 	KafkaReceiverRecords                     metric.Int64Counter
 	KafkaReceiverRecordsDelay                metric.Float64Histogram
+	KafkaReceiverRecordsDropped              metric.Int64Counter
 	KafkaReceiverUnmarshalFailedLogRecords   metric.Int64Counter
 	KafkaReceiverUnmarshalFailedMetricPoints metric.Int64Counter
 	KafkaReceiverUnmarshalFailedProfiles     metric.Int64Counter
@@ -92,6 +94,21 @@ func (builder *TelemetryBuilder) RegisterKafkaReceiverOffsetLagCallback(cb metri
 	return nil
 }
 
+// RegisterKafkaReceiverPartitionPausedCallback sets callback for observable KafkaReceiverPartitionPaused metric.
+func (builder *TelemetryBuilder) RegisterKafkaReceiverPartitionPausedCallback(cb metric.Int64Callback) error {
+	reg, err := builder.meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		cb(ctx, &observerInt64{inst: builder.KafkaReceiverPartitionPaused, obs: o})
+		return nil
+	}, builder.KafkaReceiverPartitionPaused)
+	if err != nil {
+		return err
+	}
+	builder.mu.Lock()
+	defer builder.mu.Unlock()
+	builder.registrations = append(builder.registrations, reg)
+	return nil
+}
+
 type observerInt64 struct {
 	embedded.Int64Observer
 	inst metric.Int64Observable
@@ -123,13 +140,13 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaBrokerClosed, err = builder.meter.Int64Counter(
 		"otelcol_kafka_broker_closed",
 		metric.WithDescription("The total number of connections closed. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{connection}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaBrokerConnects, err = builder.meter.Int64Counter(
 		"otelcol_kafka_broker_connects",
 		metric.WithDescription("The total number of connections opened. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{connection}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaBrokerThrottlingDuration, err = builder.meter.Int64Histogram(
@@ -172,19 +189,19 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaReceiverMessages, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_messages",
 		metric.WithDescription("The number of received messages. [Deprecated]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{message}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverOffsetLag, err = builder.meter.Int64ObservableGauge(
 		"otelcol_kafka_receiver_offset_lag",
 		metric.WithDescription("Current offset lag [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverPartitionClose, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_partition_close",
 		metric.WithDescription("Number of finished partitions [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{partition}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverPartitionDataWait, err = builder.meter.Float64Counter(
@@ -196,13 +213,19 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaReceiverPartitionInFlightRecords, err = builder.meter.Int64UpDownCounter(
 		"otelcol_kafka_receiver_partition_in_flight_records",
 		metric.WithDescription("The number of active record-processing calls, including decoding, Consume, and retry backoff. [Development]"),
+		metric.WithUnit("{record}"),
+	)
+	errs = errors.Join(errs, err)
+	builder.KafkaReceiverPartitionPaused, err = builder.meter.Int64ObservableGauge(
+		"otelcol_kafka_receiver_partition_paused",
+		metric.WithDescription("Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise. [Development]"),
 		metric.WithUnit("1"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverPartitionStart, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_partition_start",
 		metric.WithDescription("Number of started partitions [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{partition}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverReadLatency, err = builder.meter.Float64Histogram(
@@ -222,7 +245,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaReceiverRecords, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_records",
 		metric.WithDescription("The number of received records. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverRecordsDelay, err = builder.meter.Float64Histogram(
@@ -232,28 +255,34 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		metric.WithExplicitBucketBoundaries([]float64{0, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000}...),
 	)
 	errs = errors.Join(errs, err)
+	builder.KafkaReceiverRecordsDropped, err = builder.meter.Int64Counter(
+		"otelcol_kafka_receiver_records_dropped",
+		metric.WithDescription("Number of records skipped because message marking advanced the offset past a record the pipeline did not accept. [Development]"),
+		metric.WithUnit("{record}"),
+	)
+	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedLogRecords, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_unmarshal_failed_log_records",
-		metric.WithDescription("Number of log records failed to be unmarshaled [Development]"),
-		metric.WithUnit("1"),
+		metric.WithDescription("Number of Kafka records that failed to decode as logs [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedMetricPoints, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_unmarshal_failed_metric_points",
-		metric.WithDescription("Number of metric points failed to be unmarshaled [Development]"),
-		metric.WithUnit("1"),
+		metric.WithDescription("Number of Kafka records that failed to decode as metrics [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedProfiles, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_unmarshal_failed_profiles",
-		metric.WithDescription("Number of profiles failed to be unmarshaled [Development]"),
-		metric.WithUnit("1"),
+		metric.WithDescription("Number of Kafka records that failed to decode as profiles [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedSpans, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_unmarshal_failed_spans",
-		metric.WithDescription("Number of spans failed to be unmarshaled [Development]"),
-		metric.WithUnit("1"),
+		metric.WithDescription("Number of Kafka records that failed to decode as traces [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs

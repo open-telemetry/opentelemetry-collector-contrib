@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: exporter/azure_blob
+note: Preserve template action output when formatting dates in blob names.
+issues: [42643]

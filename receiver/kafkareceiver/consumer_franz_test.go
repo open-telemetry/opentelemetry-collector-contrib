@@ -26,6 +26,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configretry"
+	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/testdata"
@@ -1294,12 +1295,128 @@ func queuedRecords(logs *observer.ObservedLogs) []int64 {
 	return counts
 }
 
+// TestHandleMessageRecordsDropped counts a record only when message marking
+// commits past a record the pipeline did not accept.
+func TestHandleMessageRecordsDropped(t *testing.T) {
+	attrs := attribute.NewSet(
+		attribute.String("topic", "test"),
+		attribute.Int64("partition", 0),
+	)
+	permanent := consumererror.NewPermanent(errors.New("refused"))
+	transient := errors.New("unavailable")
+	mixed := consumererror.NewDownstream(errors.Join(permanent, transient))
+
+	cases := []struct {
+		name      string
+		marking   MessageMarking
+		err       error
+		cancelled bool
+		dropped   int64
+	}{
+		{name: "default skips a failed record", err: transient, dropped: 1},
+		{name: "mark after keeps a failed record", marking: MessageMarking{After: true}, err: transient},
+		{name: "on_error skips a failed record", marking: MessageMarking{After: true, OnError: true}, err: transient, dropped: 1},
+		{name: "permanent error stays unmarked", marking: MessageMarking{After: true}, err: permanent},
+		{
+			name:    "on_permanent_error skips a permanent failure",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     permanent,
+			dropped: 1,
+		},
+		{
+			name:    "joined permanent errors count as dropped",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     errors.Join(permanent, fmt.Errorf("destination: %w", permanent)),
+			dropped: 1,
+		},
+		{
+			name:    "permanent wrapper applies to the whole error",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     fmt.Errorf("destination: %w", consumererror.NewPermanent(errors.Join(transient, errors.New("timeout")))),
+			dropped: 1,
+		},
+		{
+			name:    "mixed errors stay unmarked when no setting allows marking",
+			marking: MessageMarking{After: true},
+			err:     mixed,
+		},
+		{
+			name:    "mixed errors stay unmarked when only permanent errors can mark",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     fmt.Errorf("destinations: %w", errors.Join(permanent, mixed)),
+		},
+		{
+			name:    "mixed errors stay unmarked when only retryable errors can mark",
+			marking: MessageMarking{After: true, OnError: true},
+			err:     mixed,
+		},
+		{
+			name:    "mixed errors count as dropped when both settings allow marking",
+			marking: MessageMarking{After: true, OnError: true, OnPermanentError: true},
+			err:     mixed,
+			dropped: 1,
+		},
+		{
+			name:      "cancelled partition does not skip mixed errors",
+			marking:   MessageMarking{After: true, OnError: true, OnPermanentError: true},
+			err:       mixed,
+			cancelled: true,
+		},
+		{name: "success is not dropped"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			set, tel, _ := mustNewSettings(t)
+			cfg := createDefaultConfig().(*Config)
+			cfg.MessageMarking = tc.marking
+			cfg.ErrorBackOff.Enabled = false
+			c, err := newFranzKafkaConsumer(cfg, set, nil, nil, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { c.telemetryBuilder.Shutdown() })
+
+			ctx, cancel := context.WithCancelCause(t.Context())
+			t.Cleanup(func() { cancel(nil) })
+			if tc.cancelled {
+				cancel(errors.New("stopping processing"))
+			}
+			partition := &pc{
+				ctx:       ctx,
+				cancel:    cancel,
+				attrs:     attrs,
+				logger:    zap.NewNop(),
+				telemetry: newPartitionTelemetry(c.telemetryBuilder, attrs),
+			}
+			c.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
+				return tc.err
+			}
+
+			got := c.handleMessage(partition, &kgo.Record{Topic: "test"})
+			if tc.dropped > 0 || tc.err == nil {
+				require.NoError(t, got)
+			} else {
+				require.ErrorIs(t, got, tc.err)
+			}
+			if tc.dropped == 0 {
+				_, getErr := tel.GetMetric("otelcol_kafka_receiver_records_dropped")
+				require.Error(t, getErr)
+				return
+			}
+			metadatatest.AssertEqualKafkaReceiverRecordsDropped(t, tel, []metricdata.DataPoint[int64]{{
+				Attributes: attrs,
+				Value:      tc.dropped,
+			}}, metricdatatest.IgnoreTimestamp())
+		})
+	}
+}
+
 // TestShouldMarkOnError proves a cancelled partition consumer marks nothing,
 // whatever on_error and on_permanent_error allow. The record stays unmarked and
 // is redelivered, and the next try marks it because the context is live again.
 func TestShouldMarkOnError(t *testing.T) {
 	permanent := consumererror.NewPermanent(errors.New("refused"))
 	transient := errors.New("refused")
+	mixed := errors.Join(permanent, transient)
 
 	cases := []struct {
 		name      string
@@ -1335,6 +1452,27 @@ func TestShouldMarkOnError(t *testing.T) {
 			err:       transient,
 			cancelled: true,
 		},
+		{
+			name:    "permanent error does not mark with only on_error",
+			marking: MessageMarking{OnError: true},
+			err:     permanent,
+		},
+		{
+			name:    "mixed error does not mark with only on_permanent_error",
+			marking: MessageMarking{OnPermanentError: true},
+			err:     mixed,
+		},
+		{
+			name:    "mixed error does not mark with only on_error",
+			marking: MessageMarking{OnError: true},
+			err:     mixed,
+		},
+		{
+			name:    "mixed error marks with on_error and on_permanent_error",
+			marking: MessageMarking{OnError: true, OnPermanentError: true},
+			err:     mixed,
+			want:    true,
+		},
 	}
 
 	for _, tc := range cases {
@@ -1350,6 +1488,44 @@ func TestShouldMarkOnError(t *testing.T) {
 		})
 	}
 }
+
+func TestIsEntirelyPermanent(t *testing.T) {
+	permanent := consumererror.NewPermanent(errors.New("refused"))
+	transient := errors.New("refused")
+
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil", err: nil},
+		{name: "transient", err: transient},
+		{name: "permanent", err: permanent, want: true},
+		{name: "wrapped permanent", err: fmt.Errorf("wrap: %w", permanent), want: true},
+		{name: "empty join", err: emptyJoinError{}},
+		{name: "permanent wrapper around empty join", err: consumererror.NewPermanent(emptyJoinError{}), want: true},
+		{name: "all-permanent join", err: errors.Join(permanent, permanent), want: true},
+		{name: "permanent wrapper around all-permanent join", err: consumererror.NewPermanent(errors.Join(permanent, permanent)), want: true},
+		{name: "permanent wrapper around joined plain errors", err: consumererror.NewPermanent(errors.Join(transient, errors.New("timeout"))), want: true},
+		{name: "wrapped permanent wrapper around joined plain errors", err: fmt.Errorf("wrap: %w", consumererror.NewPermanent(errors.Join(transient, errors.New("timeout")))), want: true},
+		{name: "mixed join", err: errors.Join(permanent, transient)},
+		{name: "wrapped mixed join", err: fmt.Errorf("wrap: %w", errors.Join(permanent, transient))},
+		// Without reflect, a permanent wrapper around a mixed join cannot be told
+		// from a permanent leaf inside the join, so it falls back to retryable.
+		{name: "permanent wrapper around mixed join", err: consumererror.NewPermanent(errors.Join(permanent, transient))},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, isEntirelyPermanent(tc.err))
+		})
+	}
+}
+
+type emptyJoinError struct{}
+
+func (emptyJoinError) Error() string   { return "empty join" }
+func (emptyJoinError) Unwrap() []error { return nil }
 
 // TestOffsetLagMetricSuppressedOnForcedRebalance verifies real consumer-group callbacks suppress lag while replacing an assignment.
 func TestOffsetLagMetricSuppressedOnForcedRebalance(t *testing.T) {
@@ -1603,7 +1779,7 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 	)
 	shouldError.Store(true)
 
-	settings, _, _ := mustNewSettings(t)
+	settings, tel, _ := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
 		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			if shouldError.Load() {
@@ -1616,6 +1792,15 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 			consumeCount.Add(1)
 			return nil
 		}, nil
+	}
+	pausedPoint := func(value int64) []metricdata.DataPoint[int64] {
+		return []metricdata.DataPoint[int64]{{
+			Value: value,
+			Attributes: attribute.NewSet(
+				attribute.String("topic", topic),
+				attribute.Int64("partition", 0),
+			),
+		}}
 	}
 
 	c, err := newFranzKafkaConsumer(cfg, settings, []string{topic}, nil, consumeFn)
@@ -1645,12 +1830,21 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 		assert.NotEmpty(ct, paused, "expected partition to be paused")
 	}, 5*time.Second, 10*time.Millisecond)
 
+	// The worker sets the flag observed by the gauge after pausing client fetches.
+	requireGaugeSamples(t, tel, "otelcol_kafka_receiver_partition_paused", "after pause", gaugeSample{Partition: 0, Value: 1})
+
 	// Switch to success mode and simulate a cooperative-sticky rebalance:
 	// the partition is lost (revoked) and then reassigned to the same consumer.
 	shouldError.Store(false)
 	partitions := map[string][]int32{topic: {0}}
 	c.lost(t.Context(), nil, partitions, false)
+	// Revocation ends the pause and the series with it: the gauge reports only
+	// assigned partitions.
+	_, err = tel.GetMetric("otelcol_kafka_receiver_partition_paused")
+	require.Error(t, err)
 	c.assigned(t.Context(), c.client, partitions)
+	// The reassignment starts unpaused.
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(0), metricdatatest.IgnoreTimestamp())
 
 	// Produce new records after the resume. The client's internal fetch offset
 	// has already advanced past the error record (offset 0), so we need fresh
@@ -1664,6 +1858,7 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 		return consumeCount.Load() == 1
 	}, 5*time.Second, 50*time.Millisecond,
 		"expected partition to resume consuming after rebalance, but it stayed paused")
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(0), metricdatatest.IgnoreTimestamp())
 }
 
 // TestResumePartitionsAfterBackoff verifies that when a non-permanent error
@@ -1695,7 +1890,7 @@ func TestResumePartitionsAfterBackoff(t *testing.T) {
 	)
 	shouldError.Store(true)
 
-	settings, _, _ := mustNewSettings(t)
+	settings, tel, logs := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
 		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			if shouldError.Load() {
@@ -1730,15 +1925,29 @@ func TestResumePartitionsAfterBackoff(t *testing.T) {
 		t.Fatal("timed out waiting for consume error")
 	}
 
-	// Switch to success mode. After inner retries exhaust (MaxElapsedTime),
-	// SetOffsets rewinds the cursor to the failed record. The next
-	// PollRecords call retries it successfully.
+	// Keep failing until inner retries exhaust (MaxElapsedTime) and SetOffsets
+	// rewinds the cursor to the failed record. Flipping earlier would let an
+	// inner retry succeed and never exercise the rewind.
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage("rewinding partition to retry failed record on next poll").Len() > 0
+	}, 5*time.Second, 10*time.Millisecond, "expected a rewind after backoff exhaustion")
+
+	// Switch to success mode. The next PollRecords call retries the record.
 	shouldError.Store(false)
 
 	assert.Eventually(t, func() bool {
 		return consumeCount.Load() == 1
 	}, 5*time.Second, 50*time.Millisecond,
 		"expected the failed record to be retried after SetOffsets rewind, but it was not")
+
+	// A rewind is not a pause. The assigned partition still reports 0.
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, []metricdata.DataPoint[int64]{{
+		Value: 0,
+		Attributes: attribute.NewSet(
+			attribute.String("topic", topic),
+			attribute.Int64("partition", 0),
+		),
+	}}, metricdatatest.IgnoreTimestamp())
 }
 
 // TestNoResumePartitionsAfterPermanentError verifies that when a permanent
@@ -1776,9 +1985,10 @@ func TestNoResumePartitionsAfterPermanentError(t *testing.T) {
 			case errored <- struct{}{}:
 			default:
 			}
-			// Always return a permanent error. handleMessage won't retry it,
-			// and the outer layer should NOT resume the partition.
-			return consumererror.NewPermanent(errors.New("simulated permanent error"))
+			return errors.Join(
+				consumererror.NewPermanent(errors.New("first destination rejected the record")),
+				consumererror.NewPermanent(errors.New("second destination rejected the record")),
+			)
 		}, nil
 	}
 
@@ -1975,6 +2185,72 @@ func TestFranzConsumerBrokerCacheEvictOnDisconnect(t *testing.T) {
 	// Disconnect should evict both entries.
 	c.OnBrokerDisconnect(meta, nil)
 	require.Empty(t, c.brokerReadOpts)
+}
+
+func TestStartFailureShutdownDoesNotBlock(t *testing.T) {
+	// Reproduces issue #50631: Shutdown() must not block when Start() fails.
+	// Two failure modes are covered:
+	//   1. Client creation fails (bad TLS) — c.started is never closed; triggerShutdown returns early.
+	//   2. Client created but newConsumeFn fails — triggerShutdown closes the client on the not-started path.
+	const topic = "otlp_spans"
+
+	noopConsumeFn := func(_ component.Host, _ *receiverhelper.ObsReport, _ *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error { return nil }, nil
+	}
+
+	// Case 1: client creation fails (bad TLS config).
+	// The cluster is created but never contacted because TLS loading fails first.
+	_, cfg := mustNewFakeCluster(t, kfake.SeedTopics(1, topic))
+	cfg.ConsumerConfig.GroupID = t.Name()
+	cfg.ClientConfig.TLS = &configtls.ClientConfig{
+		Config: configtls.Config{
+			CAFile:   "/this/goes/nowhere.cert",
+			CertFile: "/this/goes/nowhere.cert",
+			KeyFile:  "bunk",
+		},
+	}
+
+	settings, _, _ := mustNewSettings(t)
+	consumer, err := newFranzKafkaConsumer(cfg, settings, []string{topic}, nil, noopConsumeFn)
+	require.NoError(t, err)
+
+	// Start should fail due to bad TLS config. Assert on the stable wrapper
+	// message produced by NewFranzConsumerGroup, not the OS-specific syscall text.
+	err = consumer.Start(t.Context(), componenttest.NewNopHost())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "failed to load TLS config")
+
+	// Shutdown should not block, even though Start failed.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	err = consumer.Shutdown(ctx)
+	require.NoError(t, err)
+	require.NoError(t, ctx.Err(), "Shutdown should not timeout")
+
+	// Case 2: client created successfully but newConsumeFn fails.
+	// triggerShutdown closes the leaked client on the not-started path.
+	t.Run("newConsumeFn failure closes client", func(t *testing.T) {
+		failConsumeFn := func(_ component.Host, _ *receiverhelper.ObsReport, _ *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
+			return nil, errors.New("newConsumeFn failed")
+		}
+		_, cfg2 := mustNewFakeCluster(t, kfake.SeedTopics(1, topic))
+		cfg2.ConsumerConfig.GroupID = t.Name()
+
+		settings2, _, _ := mustNewSettings(t)
+		consumer2, err2 := newFranzKafkaConsumer(cfg2, settings2, []string{topic}, nil, failConsumeFn)
+		require.NoError(t, err2)
+
+		err2 = consumer2.Start(t.Context(), componenttest.NewNopHost())
+		require.ErrorContains(t, err2, "newConsumeFn failed")
+
+		ctx2, cancel2 := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel2()
+		err2 = consumer2.Shutdown(ctx2)
+		require.NoError(t, err2)
+		require.NoError(t, ctx2.Err(), "Shutdown should not timeout")
+		// Verify triggerShutdown closed the client on the not-started path.
+		require.Error(t, consumer2.client.Ping(ctx2))
+	})
 }
 
 // TestFetchErrorDoesNotDropOtherPartitions verifies that a fetch error on one

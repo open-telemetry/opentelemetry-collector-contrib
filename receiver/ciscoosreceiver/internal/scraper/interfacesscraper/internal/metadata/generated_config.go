@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // SystemNetworkErrorsMetricAttributeKey specifies the key of an attribute for the system.network.errors metric.
@@ -48,7 +48,7 @@ func (ms *SystemNetworkErrorsMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkErrorsMetricAttributeKeyNetworkIoDirection, SystemNetworkErrorsMetricAttributeKeyNetworkInterfaceDescription, SystemNetworkErrorsMetricAttributeKeyNetworkInterfaceMac, SystemNetworkErrorsMetricAttributeKeyNetworkInterfaceName, SystemNetworkErrorsMetricAttributeKeyNetworkInterfaceSpeed:
 		default:
-			return fmt.Errorf("metric system.network.errors doesn't have an attribute %v, valid attributes: [network.io.direction, network.interface.description, network.interface.mac, network.interface.name, network.interface.speed]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.errors", val, "network.io.direction, network.interface.description, network.interface.mac, network.interface.name, network.interface.speed")
 		}
 	}
 
@@ -99,7 +99,7 @@ func (ms *SystemNetworkInterfaceStatusMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkInterfaceStatusMetricAttributeKeyNetworkInterfaceDescription, SystemNetworkInterfaceStatusMetricAttributeKeyNetworkInterfaceMac, SystemNetworkInterfaceStatusMetricAttributeKeyNetworkInterfaceName, SystemNetworkInterfaceStatusMetricAttributeKeyNetworkInterfaceSpeed:
 		default:
-			return fmt.Errorf("metric system.network.interface.status doesn't have an attribute %v, valid attributes: [network.interface.description, network.interface.mac, network.interface.name, network.interface.speed]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.interface.status", val, "network.interface.description, network.interface.mac, network.interface.name, network.interface.speed")
 		}
 	}
 
@@ -151,7 +151,7 @@ func (ms *SystemNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkIoMetricAttributeKeyNetworkIoDirection, SystemNetworkIoMetricAttributeKeyNetworkInterfaceDescription, SystemNetworkIoMetricAttributeKeyNetworkInterfaceMac, SystemNetworkIoMetricAttributeKeyNetworkInterfaceName, SystemNetworkIoMetricAttributeKeyNetworkInterfaceSpeed:
 		default:
-			return fmt.Errorf("metric system.network.io doesn't have an attribute %v, valid attributes: [network.io.direction, network.interface.description, network.interface.mac, network.interface.name, network.interface.speed]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.io", val, "network.io.direction, network.interface.description, network.interface.mac, network.interface.name, network.interface.speed")
 		}
 	}
 
@@ -203,7 +203,7 @@ func (ms *SystemNetworkPacketCountMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkPacketCountMetricAttributeKeyNetworkPacketType, SystemNetworkPacketCountMetricAttributeKeyNetworkInterfaceDescription, SystemNetworkPacketCountMetricAttributeKeyNetworkInterfaceMac, SystemNetworkPacketCountMetricAttributeKeyNetworkInterfaceName, SystemNetworkPacketCountMetricAttributeKeyNetworkInterfaceSpeed:
 		default:
-			return fmt.Errorf("metric system.network.packet.count doesn't have an attribute %v, valid attributes: [network.packet.type, network.interface.description, network.interface.mac, network.interface.name, network.interface.speed]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.packet.count", val, "network.packet.type, network.interface.description, network.interface.mac, network.interface.name, network.interface.speed")
 		}
 	}
 
@@ -255,7 +255,7 @@ func (ms *SystemNetworkPacketDroppedMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkPacketDroppedMetricAttributeKeyNetworkIoDirection, SystemNetworkPacketDroppedMetricAttributeKeyNetworkInterfaceDescription, SystemNetworkPacketDroppedMetricAttributeKeyNetworkInterfaceMac, SystemNetworkPacketDroppedMetricAttributeKeyNetworkInterfaceName, SystemNetworkPacketDroppedMetricAttributeKeyNetworkInterfaceSpeed:
 		default:
-			return fmt.Errorf("metric system.network.packet.dropped doesn't have an attribute %v, valid attributes: [network.io.direction, network.interface.description, network.interface.mac, network.interface.name, network.interface.speed]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.packet.dropped", val, "network.io.direction, network.interface.description, network.interface.mac, network.interface.name, network.interface.speed")
 		}
 	}
 
@@ -312,11 +312,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

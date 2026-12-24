@@ -29,7 +29,7 @@ type DbWrapper struct {
 	Db *sql.DB
 }
 
-func (d DbWrapper) QueryContext(ctx context.Context, query string, args ...any) (rows, error) {
+func (d DbWrapper) QueryContext(ctx context.Context, query string, args ...any) (rows, error) { //revive:disable-line:unexported-return
 	rows, err := d.Db.QueryContext(ctx, query, args...)
 	return rowsWrapper{rows}, err
 }
@@ -39,7 +39,7 @@ type ConnWrapper struct {
 	Conn *sql.Conn
 }
 
-func (c ConnWrapper) QueryContext(ctx context.Context, query string, args ...any) (rows, error) {
+func (c ConnWrapper) QueryContext(ctx context.Context, query string, args ...any) (rows, error) { //revive:disable-line:unexported-return
 	r, err := c.Conn.QueryContext(ctx, query, args...)
 	return rowsWrapper{r}, err
 }

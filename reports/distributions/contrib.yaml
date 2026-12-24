@@ -103,6 +103,7 @@ components:
     processor:
         - adaptive_tail_sampling
         - attributes
+        - aws_ecs_attributes
         - cardinality_guardian
         - cumulative_to_delta
         - delta_to_cumulative
@@ -114,7 +115,7 @@ components:
         - groupbyattrs
         - groupbytrace
         - interval
-        - isolationforest
+        - isolation_forest
         - k8s_attributes
         - log_dedup
         - metric_start_time
