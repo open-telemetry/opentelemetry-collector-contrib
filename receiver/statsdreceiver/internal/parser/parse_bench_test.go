@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 var benchTags = []string{
@@ -41,7 +43,16 @@ func BenchmarkParseMessageToMetric(b *testing.B) {
 		b.Run("tags"+strconv.Itoa(n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := parseMessageToMetric(line, true, false); err != nil {
+				if _, err := parseMessageToMetric(line, true, false, nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run("tags"+strconv.Itoa(n)+"/cached", func(b *testing.B) {
+			cache := make(map[string]attribute.Set)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := parseMessageToMetric(line, true, false, cache); err != nil {
 					b.Fatal(err)
 				}
 			}
