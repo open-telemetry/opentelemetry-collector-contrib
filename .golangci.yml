@@ -736,9 +736,6 @@ linters:
         path: ^processor/filterprocessor/
       - linters:
           - exhaustive
-        path: ^processor/genainormalizerprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
