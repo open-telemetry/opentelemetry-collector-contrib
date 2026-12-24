@@ -1,78 +1,74 @@
 azure_monitor/valid_subscription_ids:
   subscription_ids:
     - test
-  credentials: default_credentials
+  auth:
+    authenticator: azure_auth
 
 azure_monitor/valid_time_grain_overrides:
   subscription_ids:
     - test
-  credentials: default_credentials
+  auth:
+    authenticator: azure_auth
   time_grain_overrides:
     "Microsoft.ElasticSan/elasticSans":
       ElasticSanProvisionedBase: PT30M
 
 azure_monitor/valid_discover_subscription:
   discover_subscriptions: true
-  credentials: default_credentials
+  auth:
+    authenticator: azure_auth
 
 azure_monitor/missing_subscriptions:
   subscription_ids: []
   discover_subscriptions: false
-  credentials: default_credentials
+  auth:
+    authenticator: azure_auth
 
 azure_monitor/invalid_cloud:
   discover_subscriptions: true
   cloud: invalid
-  credentials: default_credentials
+  auth:
+    authenticator: azure_auth
 
-azure_monitor/missing_service_principal:
+azure_monitor/missing_auth:
   discover_subscriptions: true
-  credentials: service_principal
 
-azure_monitor/missing_workload_identity:
+azure_monitor/missing_authenticator:
   discover_subscriptions: true
-  credentials: workload_identity
-
-azure_monitor/invalid_credentials:
-  discover_subscriptions: true
-  credentials: invalid
+  auth: {}
 
 azure_monitor/valid_authenticator:
   discover_subscriptions: true
+  tenant_id: fake-tenant-id
   auth:
-    authenticator: azureauth/monitor
-  credentials: does-not-matter
-
-azure_monitor/valid_authenticator_2:
-  discover_subscriptions: true
-  auth:
-    authenticator: azureauth
-  credentials: does-not-matter
+    authenticator: azure_auth/monitor
 
 azure_monitor/max_resources_per_batch_negative_value:
   discover_subscriptions: true
   auth:
-    authenticator: azureauth
-  credentials: does-not-matter
+    authenticator: azure_auth
   use_batch_api: true
   maximum_resources_per_batch: -1
 
 azure_monitor/append_tags_all:
   subscription_ids:
     - test
-  credentials: default_credentials
+  auth:
+    authenticator: azure_auth
   append_tags_as_attributes: ["*"]
 
 azure_monitor/append_tags_specific:
   subscription_ids:
     - test
-  credentials: default_credentials
+  auth:
+    authenticator: azure_auth
   append_tags_as_attributes: ["service", "environment"]
 
 azure_monitor/resource_tags:
   subscription_ids:
     - test
-  credentials: default_credentials
+  auth:
+    authenticator: azure_auth
   resource_tags:
     - name: environment
       value: production
