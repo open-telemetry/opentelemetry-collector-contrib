@@ -23,6 +23,10 @@ $defs:
           client-side throttling warnings.
         type: number
         x-customType: float32
+      kubeconfig_path:
+        description: When using auth_type `kubeConfig`, override the current path
+          to the kubeconfig file.
+        type: string
   auth_type:
     description: AuthType describes the type of authentication to use for the K8s
       API.
