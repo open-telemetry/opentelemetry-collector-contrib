@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -1173,6 +1174,16 @@ func TestValidateFilepath(t *testing.T) {
 			filePath:    tmpDir,
 			expectedErr: "path is a directory, not a file",
 		},
+	}
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		unreadable := filepath.Join(t.TempDir(), "unreadable.pem")
+		require.NoError(t, os.WriteFile(unreadable, []byte("cert"), 0o000))
+		testCases = append(testCases, struct {
+			desc        string
+			filePath    string
+			expectedErr string
+		}{desc: "unreadable file", filePath: unreadable, expectedErr: "certificate file is not readable"})
 	}
 
 	for _, tc := range testCases {

@@ -79,10 +79,11 @@ func validateFilepath(filePath string) error {
 	if !fileInfo.Mode().IsRegular() {
 		return fmt.Errorf("certificate path is not a regular file: %s", filePath)
 	}
-	if _, err := os.ReadFile(cleanPath); err != nil {
+	file, err := os.Open(cleanPath)
+	if err != nil {
 		return fmt.Errorf("certificate file is not readable: %s", filePath)
 	}
-	return nil
+	return file.Close()
 }
 
 // resolveFileFormat returns the effective FileFormat for a target.
