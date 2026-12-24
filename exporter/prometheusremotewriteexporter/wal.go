@@ -109,6 +109,13 @@ type prweWAL struct {
 
 	exportSink func(ctx context.Context, reqL []*prompb.WriteRequest) error
 
+	// The reader and concurrent send workers can both expire requests. Publish
+	// their counts only after truncation, since a failed batch is read again.
+	sampleAgeLimit time.Duration
+	expiredBatches atomic.Int64
+	expiredSamples atomic.Int64
+	recordExpired  func(context.Context, int64, int64)
+
 	stopOnce  sync.Once
 	stopChan  chan struct{}
 	rNotify   chan struct{}
@@ -333,13 +340,17 @@ func (prweWAL *prweWAL) recordLagLoop(ctx context.Context) {
 // it last read from.
 func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalStart func()) (err error) {
 	var reqL []*prompb.WriteRequest
+	prweWAL.expiredBatches.Store(0)
+	prweWAL.expiredSamples.Store(0)
+	// Expired entries still count toward the truncation threshold.
+	buffered := 0
 	defer func() {
 		// Keeping it within a closure to ensure that the later
 		// updated value of reqL is always flushed to disk.
 		// Skip the export when the loop returned with an error, as the export of these requests
 		// is what failed, or once the context is done, like exportThenFrontTruncateWAL does. The
 		// requests were not truncated, so they are read again when the loop restarts.
-		if err != nil || ctx.Err() != nil {
+		if err != nil || ctx.Err() != nil || len(reqL) == 0 {
 			return
 		}
 		if errL := prweWAL.exportSink(ctx, reqL); errL != nil {
@@ -376,14 +387,16 @@ func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalS
 			// Read timed out waiting for new data. Flush any buffered entries
 			// if the truncation timer has fired.
 			err = nil
-			if len(reqL) > 0 {
+			if buffered > 0 {
 				select {
 				case <-timer.C:
 					timer = freshTimer()
 					if errT := prweWAL.exportThenFrontTruncateWAL(ctx, reqL); errT != nil {
 						return errT
 					}
+					clear(reqL)
 					reqL = reqL[:0]
+					buffered = 0
 				default:
 				}
 			}
@@ -392,14 +405,23 @@ func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalS
 		if err != nil {
 			return err
 		}
-		reqL = append(reqL, req)
+		buffered++
+		var samples requestSamples
+		if prweWAL.sampleAgeLimit > 0 {
+			samples = samplesV1(req)
+		}
+		if samples.expired(prweWAL.sampleAgeLimit) {
+			prweWAL.addExpired(samples.count)
+		} else {
+			reqL = append(reqL, req)
+		}
 
 		var shouldExport bool
 		select {
 		case <-timer.C:
 			shouldExport = true
 		default:
-			shouldExport = len(reqL) >= maxCountPerUpload
+			shouldExport = buffered >= maxCountPerUpload
 		}
 
 		if !shouldExport {
@@ -415,7 +437,9 @@ func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalS
 			return err
 		}
 		// Reset but reuse the write requests slice.
+		clear(reqL)
 		reqL = reqL[:0]
+		buffered = 0
 	}
 }
 
@@ -489,15 +513,21 @@ func walkRejections(err error) (rejected, samples, others int) {
 	return 0, 0, 1
 }
 
+func (prweWAL *prweWAL) addExpired(samples int) {
+	prweWAL.expiredBatches.Add(1)
+	prweWAL.expiredSamples.Add(int64(samples))
+}
+
 func (prweWAL *prweWAL) exportThenFrontTruncateWAL(ctx context.Context, reqL []*prompb.WriteRequest) error {
-	if len(reqL) == 0 {
-		return nil
-	}
 	if cErr := ctx.Err(); cErr != nil {
 		return nil
 	}
 
-	if errL := prweWAL.exportSink(ctx, reqL); errL != nil {
+	var errL error
+	if len(reqL) > 0 {
+		errL = prweWAL.exportSink(ctx, reqL)
+	}
+	if errL != nil {
 		if !allPayloadRejections(errL) {
 			// Keep the batch so a recovered endpoint can still receive it.
 			return errL
@@ -522,6 +552,9 @@ func (prweWAL *prweWAL) exportThenFrontTruncateWAL(ctx context.Context, reqL []*
 	}
 	if err := prweWAL.syncAndTruncateFront(); err != nil {
 		return err
+	}
+	if batches := prweWAL.expiredBatches.Swap(0); batches > 0 {
+		prweWAL.recordExpired(ctx, batches, prweWAL.expiredSamples.Swap(0))
 	}
 	// Reset by retrieving the respective read and write WAL indices.
 	return prweWAL.retrieveWALIndices()

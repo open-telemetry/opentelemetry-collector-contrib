@@ -62,6 +62,22 @@ telemetry:
       sum:
         value_type: int
         monotonic: false
+    exporter_prometheusremotewrite_expired_batches:
+      enabled: true
+      stability: development
+      description: Number of remote write requests dropped because all samples and native histograms exceeded sample_age_limit.
+      unit: "{batch}"
+      sum:
+        value_type: int
+        monotonic: true
+    exporter_prometheusremotewrite_expired_samples:
+      enabled: true
+      stability: development
+      description: Number of samples and native histograms dropped in expired remote write requests.
+      unit: "{sample}"
+      sum:
+        value_type: int
+        monotonic: true
     exporter_prometheusremotewrite_failed_translations:
       enabled: true
       stability: development

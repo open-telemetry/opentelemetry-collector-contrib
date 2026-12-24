@@ -20,6 +20,22 @@ Number of configured workers to use to fan out the outgoing requests
 | ---- | ----------- | ---------- | --------- | --------- |
 | {consumer} | Sum | Int | false | Development |
 
+### otelcol_exporter_prometheusremotewrite_expired_batches
+
+Number of remote write requests dropped because all samples and native histograms exceeded sample_age_limit.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {batch} | Sum | Int | true | Development |
+
+### otelcol_exporter_prometheusremotewrite_expired_samples
+
+Number of samples and native histograms dropped in expired remote write requests.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {sample} | Sum | Int | true | Development |
+
 ### otelcol_exporter_prometheusremotewrite_failed_translations
 
 Number of translation operations that failed to translate metrics from Otel to Prometheus
