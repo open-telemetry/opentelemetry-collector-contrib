@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: receiver/flink_metrics
+
+note: Stop reporting `flink.operator.watermark.output` for operators that have not emitted a watermark yet, instead of reporting -9223372036854775808.
+
+issues: [52405]
+
+subtext:
+
+change_logs: [user]

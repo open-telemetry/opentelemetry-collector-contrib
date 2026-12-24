@@ -6,20 +6,27 @@ package oidcauthextension
 import (
 	"bytes"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -143,6 +150,65 @@ func createCertificate(privateKey *rsa.PrivateKey) ([]byte, error) {
 	}
 
 	return x509Cert, nil
+}
+
+// signerNotInBundle makes newCABundle sign the server certificate with a CA
+// that is left out of the CA file.
+const signerNotInBundle = -1
+
+// newTestCA returns a self-signed CA certificate and its key.
+func newTestCA(t *testing.T, name string) (*x509.Certificate, *ecdsa.PrivateKey) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: name},
+		NotBefore:             time.Now().Add(-time.Minute),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	return cert, key
+}
+
+// newCABundle writes a PEM file with numCAs self-signed CA certificates and
+// returns its path and a TLS server certificate for 127.0.0.1 signed by the CA
+// at index signer, or by a CA outside the file for signerNotInBundle.
+func newCABundle(t *testing.T, numCAs, signer int) (string, tls.Certificate) {
+	t.Helper()
+	signerCert, signerKey := newTestCA(t, "CA outside the bundle")
+	var bundle []byte
+	for i := range numCAs {
+		cert, key := newTestCA(t, fmt.Sprintf("CA %d", i))
+		bundle = append(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})...)
+		if i == signer {
+			signerCert, signerKey = cert, key
+		}
+	}
+	caPath := filepath.Join(t.TempDir(), "ca-bundle.pem")
+	require.NoError(t, os.WriteFile(caPath, bundle, 0o600))
+
+	serverKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	serverTemplate := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "127.0.0.1"},
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
+		NotBefore:    time.Now().Add(-time.Minute),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, signerCert, &serverKey.PublicKey, signerKey)
+	require.NoError(t, err)
+
+	return caPath, tls.Certificate{Certificate: [][]byte{serverDER}, PrivateKey: serverKey}
 }
 
 func createPrivateKey() (*rsa.PrivateKey, error) {

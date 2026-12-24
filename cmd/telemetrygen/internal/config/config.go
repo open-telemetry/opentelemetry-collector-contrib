@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/pflag"
 	"go.opentelemetry.io/otel/attribute"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	types "github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/pkg"
 )
@@ -134,6 +134,9 @@ func splitItems(content string) ([]string, error) {
 
 // sliceFrom converts items into a slice of a single type
 func sliceFrom(items []string) (any, error) {
+	if len(items) == 0 {
+		return nil, errEmptySlice
+	}
 	firstItem, err := parseValue(items[0])
 	if err != nil {
 		return nil, err

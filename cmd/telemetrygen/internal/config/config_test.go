@@ -106,6 +106,10 @@ func TestKeyValueSet(t *testing.T) {
 			err:  errEmptySlice,
 		},
 		{
+			flag: "key=[,]",
+			err:  errEmptySlice,
+		},
+		{
 			flag:     "key=[\"\"]",
 			expected: KeyValue(map[string]any{"key": []string{""}}),
 		},

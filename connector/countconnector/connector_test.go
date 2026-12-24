@@ -19,6 +19,15 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetrictest"
 )
 
+func TestCreateTracesToMetricsRejectsInvalidCondition(t *testing.T) {
+	cfg := &Config{Spans: map[string]MetricInfo{
+		"custom.count": {Conditions: []string{"invalid condition"}},
+	}}
+	conn, err := NewFactory().CreateTracesToMetrics(t.Context(), connectortest.NewNopSettings(metadata.Type), cfg, &consumertest.MetricsSink{})
+	require.ErrorContains(t, err, `spans condition: metric "custom.count"`)
+	require.Nil(t, conn)
+}
+
 // The test input file has a repetitive structure:
 // - There are four resources, each with four spans, each with four span events.
 // - The four resources have the following sets of attributes:

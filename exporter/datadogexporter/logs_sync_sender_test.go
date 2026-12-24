@@ -251,7 +251,9 @@ func TestLogsExporter_SyncSender_KeepsAQueueWithoutBatching(t *testing.T) {
 	setSyncSenderGate(t, true)
 	intake := newFakeLogsIntake(t, alwaysStatus(http.StatusOK))
 	exp, _ := buildLogsExporter(t, intake.URL, configretry.BackOffConfig{}, func(cfg *datadogconfig.Config) {
-		cfg.QueueSettings = configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+		queueWithoutBatching := exporterhelper.NewDefaultQueueConfig()
+		queueWithoutBatching.Batch = configoptional.Default(exporterhelper.NewDefaultBatchConfig())
+		cfg.QueueSettings = configoptional.Some(queueWithoutBatching)
 	})
 
 	for range 5 {
