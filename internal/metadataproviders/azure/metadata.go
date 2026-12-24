@@ -10,8 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const (
@@ -23,6 +24,9 @@ const (
 type Provider interface {
 	Metadata(context.Context) (*ComputeMetadata, error)
 }
+
+// maxResponseSize is far above the size of an IMDS compute metadata reply.
+const maxResponseSize = 1 << 20
 
 type azureProviderImpl struct {
 	endpoint string
@@ -94,7 +98,7 @@ func (p *azureProviderImpl) Metadata(ctx context.Context) (*ComputeMetadata, err
 		return nil, fmt.Errorf("Azure IMDS replied with status code: %s", resp.Status)
 	}
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read Azure IMDS reply: %w", err)
 	}

@@ -146,6 +146,7 @@ body:
       - extension/tailstorage/pebbletailstorage
       - internal/aws
       - internal/canonicaljson
+      - internal/clusterscraper
       - internal/collectd
       - internal/common
       - internal/core

@@ -62,6 +62,14 @@ var (
 	}
 )
 
+func getMap(pool *sync.Pool, size int) map[string]any {
+	m, _ := pool.Get().(map[string]any)
+	if m == nil {
+		m = make(map[string]any, size)
+	}
+	return m
+}
+
 func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error {
 	processedEntries := make([]*entry.Entry, 0, len(entries))
 	write := func(_ context.Context, ent *entry.Entry) error {
@@ -122,7 +130,7 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 			})
 
 			if format == containerdFormat {
-				m := mapPool.Get().(map[string]any)
+				m := getMap(&mapPool, 4)
 				for k := range m {
 					delete(m, k)
 				}
@@ -138,7 +146,7 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 				mapPool.Put(m)
 				p.timeLayout = criTimeLayout
 			} else {
-				m := mapPool.Get().(map[string]any)
+				m := getMap(&mapPool, 4)
 				for k := range m {
 					delete(m, k)
 				}
@@ -223,7 +231,7 @@ func (p *Parser) Process(ctx context.Context, entry *entry.Entry) (err error) {
 		})
 
 		if format == containerdFormat {
-			m := mapPool.Get().(map[string]any)
+			m := getMap(&mapPool, 4)
 			for k := range m {
 				delete(m, k)
 			}
@@ -239,7 +247,7 @@ func (p *Parser) Process(ctx context.Context, entry *entry.Entry) (err error) {
 			mapPool.Put(m)
 			p.timeLayout = criTimeLayout
 		} else {
-			m := mapPool.Get().(map[string]any)
+			m := getMap(&mapPool, 4)
 			for k := range m {
 				delete(m, k)
 			}
@@ -497,7 +505,7 @@ func (p *Parser) extractk8sMetaFromFilePath(e *entry.Entry) error {
 		}
 	}
 
-	m := pathMapPool.Get().(map[string]any)
+	m := getMap(&pathMapPool, 5)
 	for k := range m {
 		delete(m, k)
 	}
