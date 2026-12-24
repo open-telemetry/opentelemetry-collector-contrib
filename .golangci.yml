@@ -662,10 +662,6 @@ linters:
         text: (ReadAll|ReadFrom)
       - linters:
           - forbidigo
-        path: ^receiver/rabbitmqreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/skywalkingreceiver/
         text: (ReadAll)
       - linters:

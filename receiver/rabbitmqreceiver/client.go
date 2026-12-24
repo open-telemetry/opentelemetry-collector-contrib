@@ -6,13 +6,14 @@ package rabbitmqreceiver // import "github.com/open-telemetry/opentelemetry-coll
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"go.opentelemetry.io/collector/component"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/rabbitmqreceiver/internal/models"
 )
 
@@ -28,6 +29,9 @@ const (
 
 	// clusterNamePath is the endpoint for the RabbitMQ cluster name.
 	clusterNamePath = "/api/cluster-name"
+
+	// maxErrorBodySize limits how much of a non-200 response body is read for debug logging.
+	maxErrorBodySize = 4 << 10
 )
 
 type client interface {
@@ -145,8 +149,8 @@ func (c *rabbitmqClient) get(ctx context.Context, path string, respObj any) erro
 		c.logger.Debug("rabbitMQ API non-200", zap.Error(err), zap.Int("status_code", resp.StatusCode))
 
 		// Attempt to extract the error payload
-		payloadData, err := io.ReadAll(resp.Body)
-		if err != nil {
+		payloadData, err := boundedio.ReadAll(resp.Body, maxErrorBodySize)
+		if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 			c.logger.Debug("failed to read payload error message", zap.Error(err))
 		} else {
 			c.logger.Debug("rabbitMQ API Error", zap.ByteString("api_error", payloadData))
