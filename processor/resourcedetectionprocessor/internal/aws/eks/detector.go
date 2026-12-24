@@ -108,7 +108,7 @@ func (d *detector) initProviders(ctx context.Context) error {
 	}
 
 	// With only part of the in-cluster environment, an in-cluster client cannot be built.
-	if err := internal.CheckInClusterEnv(d.cfg.APIConfig); err != nil {
+	if err := internal.CheckInCluster(d.cfg.APIConfig); err != nil {
 		return err
 	}
 

@@ -10,6 +10,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -799,6 +801,7 @@ func TestDetectInitProviders(t *testing.T) {
 func TestDetectAWSConfigError(t *testing.T) {
 	t.Setenv(kubernetesServiceHostEnvVar, "1")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "443")
+	mountServiceAccountToken(t)
 	stubAPIProvider(t, func(aws.Config, string, k8sconfig.APIConfig) (apiprovider.Provider, error) {
 		t.Fatal("the EKS API provider must not be created without an AWS config")
 		return nil, nil
@@ -935,4 +938,13 @@ func isolateAWSConfig(t *testing.T) {
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", dir+"/credentials")
 	t.Setenv("AWS_PROFILE", "")
 	t.Setenv("AWS_REGION", "us-east-1")
+}
+
+// mountServiceAccountToken mounts a service account token for the in-cluster check.
+func mountServiceAccountToken(t *testing.T) {
+	t.Helper()
+	original := internal.ServiceAccountTokenPath
+	internal.ServiceAccountTokenPath = filepath.Join(t.TempDir(), "token")
+	t.Cleanup(func() { internal.ServiceAccountTokenPath = original })
+	require.NoError(t, os.WriteFile(internal.ServiceAccountTokenPath, []byte("token"), 0o600))
 }
