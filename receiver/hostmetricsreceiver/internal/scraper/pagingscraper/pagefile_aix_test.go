@@ -22,7 +22,6 @@ func TestPageFileStatsFromSwap(t *testing.T) {
 			freeBytes:  250,
 			totalBytes: 1000,
 		}, stats[0])
-		assert.Nil(t, stats[0].cachedBytes)
 	})
 
 	t.Run("no paging space", func(t *testing.T) {
