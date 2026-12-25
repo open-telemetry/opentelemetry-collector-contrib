@@ -193,9 +193,6 @@ linters:
         path: ^connector/signaltometricsconnector/
       - linters:
           - errcheck
-        path: ^exporter/alibabacloudlogserviceexporter/
-      - linters:
-          - errcheck
         path: ^exporter/awsemfexporter/
       - linters:
           - errcheck

@@ -89,7 +89,10 @@ func resourceToLogContents(resource pcommon.Resource) []*sls.LogContent {
 		}
 		fields[k] = v.AsString()
 	}
-	attributeBuffer, _ := json.Marshal(fields)
+	attributeBuffer, err := json.Marshal(fields)
+	if err != nil {
+		attributeBuffer = nil
+	}
 	logContents[2] = &sls.LogContent{
 		Key:   new(slsLogResource),
 		Value: new(string(attributeBuffer)),
@@ -146,7 +149,10 @@ func mapLogRecordToLogService(lr plog.LogRecord,
 	for k, v := range lr.Attributes().All() {
 		fields[k] = v.AsString()
 	}
-	attributeBuffer, _ := json.Marshal(fields)
+	attributeBuffer, err := json.Marshal(fields)
+	if err != nil {
+		attributeBuffer = nil
+	}
 	contentsBuffer = append(contentsBuffer,
 		sls.LogContent{
 			Key:   new(slsLogAttribute),
