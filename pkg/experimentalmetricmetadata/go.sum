@@ -16,12 +16,12 @@ github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+
 github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UVUgZn+9EI=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48 h1:EMkllPp008hIsA92i7nHQ4irRRtMgQN1x78OnTH/7u8=
-go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:dRYifiJa2vQ6LWpPwHny4mL82mnGWsWEVeVWw+DhYJw=
+go.opentelemetry.io/collector/featuregate v1.73.0 h1:bWcLFafHukeQREP8pxl7vYyC/SdbVmfEfo5d3Y9VS1k=
+go.opentelemetry.io/collector/featuregate v1.73.0/go.mod h1:dRYifiJa2vQ6LWpPwHny4mL82mnGWsWEVeVWw+DhYJw=
 go.opentelemetry.io/collector/internal/testutil v0.167.0 h1:64YIo3L4DoSIWWlQ29z0GZlfeyMGUImSRHyVZ4solrc=
 go.opentelemetry.io/collector/internal/testutil v0.167.0/go.mod h1:zfT9/ePD6eZupKT8wl7btv87rCkmmIAcbtmNfnEohJM=
-go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48 h1:EIs/ASGNgTNnkkH52Nm0bSqrnLFUmdzPr4kBCaG9xQ4=
-go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:2mjFtICOujIPcqCnhePMxUMDq/+hN8yNji5d2790k0c=
+go.opentelemetry.io/collector/pdata v0.0.0-20261223105556-b9b1982ddf5d h1:tRRY8QEJswoPyaLwsIsDMYXY6Eo2GBoCHQpP9m1nqPA=
+go.opentelemetry.io/collector/pdata v0.0.0-20261223105556-b9b1982ddf5d/go.mod h1:2mjFtICOujIPcqCnhePMxUMDq/+hN8yNji5d2790k0c=
 go.opentelemetry.io/proto/slim/otlp v1.12.0 h1:x+MkCnDZG0KYEA/RHtPUH8IizN9E/7OVN6ueFiOnYqU=
 go.opentelemetry.io/proto/slim/otlp v1.12.0/go.mod h1:15pWfj6/rYjQzyrC3ZGQoZ0rNgLqI/Lk+jFgYgV4UIE=
 go.opentelemetry.io/proto/slim/otlp/collector/profiles/v1development v0.5.0 h1:vB0HS3ZcyHqt5zm3ggVcKW2w0MHrpGd8a7mVfCmFa9I=
