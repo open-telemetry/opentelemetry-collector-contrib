@@ -45,6 +45,11 @@ type Config struct {
 	Merge                        bool          `mapstructure:"merge,omitempty"`
 	IncludeLogRecordOriginal     bool          `mapstructure:"include_log_record_original,omitempty"`
 	ConvertToSemanticConventions bool          `mapstructure:"convert_to_semantic_conventions,omitempty"`
+
+	// ExportParser makes the operator read the journal using the
+	// journal export format instead of JSON. It is meant for development and
+	// testing and will be removed once the JSON parser has been replaced.
+	ExportParser bool `mapstructure:"export_parser,omitempty"`
 }
 
 type MatchConfig map[string]string

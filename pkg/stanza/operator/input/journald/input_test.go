@@ -300,6 +300,28 @@ func TestBuildConfigArgs(t *testing.T) {
 			},
 			Expected: []string{"--utc", "--output=json", "--follow", "--no-tail", "--priority", "info"},
 		},
+		{
+			Name: "all",
+			Config: func(cfg *Config) {
+				cfg.All = true
+			},
+			Expected: []string{"--utc", "--output=json", "--follow", "--lines=0", "--priority", "info", "--all"},
+		},
+		{
+			Name: "export parser",
+			Config: func(cfg *Config) {
+				cfg.ExportParser = true
+			},
+			Expected: []string{"--utc", "--output=export", "--follow", "--lines=0", "--priority", "info"},
+		},
+		{
+			Name: "export parser does not use all",
+			Config: func(cfg *Config) {
+				cfg.ExportParser = true
+				cfg.All = true
+			},
+			Expected: []string{"--utc", "--output=export", "--follow", "--lines=0", "--priority", "info"},
+		},
 	}
 
 	for _, tt := range testCases {
@@ -850,4 +872,140 @@ func TestInputJournaldStopLogsAtInfo(t *testing.T) {
 
 	assert.Equal(t, 1, logs.FilterMessage("journalctl command stopped").FilterLevelExact(zapcore.InfoLevel).Len())
 	assert.Zero(t, logs.FilterLevelExact(zapcore.ErrorLevel).Len(), "a normal Stop must not log errors")
+}
+
+// readOneEntry starts an operator that reads response from a fake journalctl
+// and returns the first entry it emits.
+func readOneEntry(t *testing.T, cfg *Config, response string) *entry.Entry {
+	t.Helper()
+	received, stop := newTestOperator(t, cfg, func(_ context.Context, _ []byte) cmd {
+		return &fakeJournaldCmdCustom{response: response}
+	})
+	defer stop()
+
+	select {
+	case e := <-received:
+		return e
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for entry")
+	}
+	return nil
+}
+
+// TestExportParserMatchesJSONParser feeds the same journal entries, once in the
+// JSON format and once in the export format, and checks that both parsers
+// produce the same entry.
+func TestExportParserMatchesJSONParser(t *testing.T) {
+	testCases := []struct {
+		name   string
+		json   string
+		export string
+		config func(cfg *Config)
+	}{
+		{
+			name: "text fields",
+			json: `{"MESSAGE":"hello","PRIORITY":"6","_HOSTNAME":"box","_PID":"42","__REALTIME_TIMESTAMP":"1587047866229555","__CURSOR":"s=1;i=2"}`,
+			export: "__CURSOR=s=1;i=2\n__REALTIME_TIMESTAMP=1587047866229555\nPRIORITY=6\n_HOSTNAME=box\n_PID=42\n" +
+				"MESSAGE=hello\n\n",
+		},
+		{
+			name: "message with a new line",
+			json: `{"MESSAGE":"line1\nline2","__REALTIME_TIMESTAMP":"1587047866229555","__CURSOR":"s=1"}`,
+			export: "__CURSOR=s=1\n__REALTIME_TIMESTAMP=1587047866229555\n" +
+				exportBinaryField("MESSAGE", []byte("line1\nline2")) + "\n",
+		},
+		{
+			name: "message that is not UTF-8 is converted to a string",
+			json: `{"MESSAGE":[104,105,255],"__REALTIME_TIMESTAMP":"1587047866229555","__CURSOR":"s=1"}`,
+			export: "__CURSOR=s=1\n__REALTIME_TIMESTAMP=1587047866229555\n" +
+				exportBinaryField("MESSAGE", []byte{104, 105, 255}) + "\n",
+			config: func(cfg *Config) { cfg.ConvertMessageBytes = true },
+		},
+		{
+			name: "repeated field",
+			json: `{"MESSAGE":"x","TAG":["a","b"],"__REALTIME_TIMESTAMP":"1587047866229555","__CURSOR":"s=1"}`,
+			export: "__CURSOR=s=1\n__REALTIME_TIMESTAMP=1587047866229555\nTAG=a\nTAG=b\n" +
+				"MESSAGE=x\n\n",
+		},
+		{
+			name: "semantic conventions",
+			json: `{"MESSAGE":"system crash","PRIORITY":"0","_HOSTNAME":"box","_PID":"1","_EXE":"/sbin/init","CODE_LINE":"12","__REALTIME_TIMESTAMP":"1587047866229555","__CURSOR":"s=1"}`,
+			export: "__CURSOR=s=1\n__REALTIME_TIMESTAMP=1587047866229555\nPRIORITY=0\n_HOSTNAME=box\n_PID=1\n" +
+				"_EXE=/sbin/init\nCODE_LINE=12\nMESSAGE=system crash\n\n",
+			config: func(cfg *Config) { cfg.ConvertToSemanticConventions = true },
+		},
+	}
+
+	for _, tt := range testCases {
+		t.Run(tt.name, func(t *testing.T) {
+			jsonCfg := NewConfigWithID("my_journald_input")
+			exportCfg := NewConfigWithID("my_journald_input")
+			exportCfg.ExportParser = true
+			if tt.config != nil {
+				tt.config(jsonCfg)
+				tt.config(exportCfg)
+			}
+
+			fromJSON := readOneEntry(t, jsonCfg, tt.json+"\n")
+			fromExport := readOneEntry(t, exportCfg, tt.export)
+
+			assert.Equal(t, fromJSON.Body, fromExport.Body)
+			assert.Equal(t, fromJSON.Attributes, fromExport.Attributes)
+			assert.Equal(t, fromJSON.Resource, fromExport.Resource)
+			assert.Equal(t, fromJSON.Severity, fromExport.Severity)
+			assert.Equal(t, fromJSON.SeverityText, fromExport.SeverityText)
+			assert.True(t, fromJSON.Timestamp.Equal(fromExport.Timestamp))
+		})
+	}
+}
+
+func TestExportParserIncludeLogRecordOriginal(t *testing.T) {
+	cfg := NewConfigWithID("my_journald_input")
+	cfg.ExportParser = true
+	cfg.IncludeLogRecordOriginal = true
+
+	// The original record is the entry as JSON, binary data included.
+	response := "__CURSOR=s=1\n__REALTIME_TIMESTAMP=1587047866229555\n" +
+		exportBinaryField("MESSAGE", []byte{104, 105, 255}) + "\n"
+	e := readOneEntry(t, cfg, response)
+
+	original, ok := e.Attributes["log.record.original"].(string)
+	require.True(t, ok, "'log.record.original' must be a string")
+	assert.JSONEq(t, `{"MESSAGE":[104,105,255],"__CURSOR":"s=1","__REALTIME_TIMESTAMP":"1587047866229555"}`, original)
+}
+
+func TestExportParserSavesCursorAndSkipsInvalidEntries(t *testing.T) {
+	cfg := NewConfigWithID("my_journald_input")
+	cfg.ExportParser = true
+	cfg.OutputIDs = []string{"output"}
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	received := make(chan *entry.Entry, 2)
+	mockOutput := testutil.NewMockOperator("output")
+	mockOutput.On("Process", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		received <- args.Get(1).(*entry.Entry)
+	}).Return(nil)
+	require.NoError(t, op.SetOutputs([]operator.Operator{mockOutput}))
+
+	// The first entry has no cursor, so it is skipped.
+	response := "MESSAGE=no cursor\n__REALTIME_TIMESTAMP=1587047866229555\n\n" +
+		"MESSAGE=ok\n__REALTIME_TIMESTAMP=1587047866229555\n__CURSOR=s=7\n\n"
+	op.(*Input).newCmd = func(context.Context, []byte) cmd {
+		return &fakeJournaldCmdCustom{response: response}
+	}
+	persister := testutil.NewUnscopedMockPersister()
+	require.NoError(t, op.Start(persister))
+	defer func() { require.NoError(t, op.Stop()) }()
+
+	select {
+	case e := <-received:
+		assert.Equal(t, "ok", e.Body.(map[string]any)["MESSAGE"])
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for entry")
+	}
+	require.Eventually(t, func() bool {
+		saved, getErr := persister.Get(t.Context(), lastReadCursorKey)
+		return getErr == nil && string(saved) == "s=7"
+	}, 5*time.Second, 10*time.Millisecond)
 }

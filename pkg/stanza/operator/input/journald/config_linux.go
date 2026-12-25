@@ -53,6 +53,7 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 		convertMessageBytes:          c.ConvertMessageBytes,
 		includeLogRecordOriginal:     c.IncludeLogRecordOriginal,
 		convertToSemanticConventions: c.ConvertToSemanticConventions,
+		exportParser:                 c.ExportParser,
 	}, nil
 }
 
@@ -90,10 +91,15 @@ func (c Config) validate() error {
 func (c Config) buildArgs() ([]string, error) {
 	args := make([]string, 0, 10)
 
+	output := "--output=json" // Export logs as JSON
+	if c.ExportParser {
+		output = "--output=export" // Export logs in the journal export format
+	}
+
 	args = append(args,
-		"--utc",         // Export logs in UTC time
-		"--output=json", // Export logs as JSON
-		"--follow",      // Continue watching logs until cancelled
+		"--utc", // Export logs in UTC time
+		output,
+		"--follow", // Continue watching logs until cancelled
 	)
 
 	if c.StartAt == "beginning" {
@@ -141,7 +147,9 @@ func (c Config) buildArgs() ([]string, error) {
 		args = append(args, matches...)
 	}
 
-	if c.All {
+	// The export format always contains the complete fields, so --all would
+	// not change anything.
+	if c.All && !c.ExportParser {
 		args = append(args, "--all")
 	}
 
