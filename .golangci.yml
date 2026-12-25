@@ -205,9 +205,6 @@ linters:
         path: ^exporter/azuremonitorexporter/
       - linters:
           - errcheck
-        path: ^exporter/clickhouseexporter/
-      - linters:
-          - errcheck
         path: ^exporter/datasetexporter/
       - linters:
           - errcheck
