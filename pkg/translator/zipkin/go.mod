@@ -11,8 +11,8 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/core/xidutils v0.167.0
 	github.com/openzipkin/zipkin-go v0.4.3
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48
-	go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/featuregate v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/pdata v0.0.0-20261223105556-b9b1982ddf5d
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.uber.org/goleak v1.3.0

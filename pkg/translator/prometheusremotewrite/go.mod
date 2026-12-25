@@ -11,8 +11,8 @@ require (
 	github.com/prometheus/otlptranslator v1.0.0
 	github.com/prometheus/prometheus v0.316.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48
-	go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/featuregate v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/pdata v0.0.0-20261223105556-b9b1982ddf5d
 	go.opentelemetry.io/otel v1.48.0
 	go.uber.org/goleak v1.3.0
 	go.uber.org/multierr v1.11.0

@@ -6,7 +6,7 @@ require (
 	cloud.google.com/go/secretmanager v1.26.0
 	github.com/googleapis/gax-go/v2 v2.27.1
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/confmap v0.0.0-20261223105556-b9b1982ddf5d
 	go.uber.org/goleak v1.3.0
 	google.golang.org/grpc v1.86.0
 )
@@ -33,7 +33,7 @@ require (
 	github.com/mitchellh/copystructure v1.2.0 // indirect
 	github.com/mitchellh/reflectwalk v1.0.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/featuregate v0.0.0-20261223105556-b9b1982ddf5d // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
