@@ -264,3 +264,16 @@ func TestResourceMetricsUnmarshaler_MissingAggregates(t *testing.T) {
 	}, names)
 	require.Equal(t, 0.0, values["withzeros_minimum"])
 }
+
+func TestUnmarshalMetricsNDJSONLongLine(t *testing.T) {
+	u := NewAzureResourceMetricsUnmarshaler(component.BuildInfo{Version: "test-version"}, zap.NewNop(), MetricsConfig{})
+	record := `{"count":2,"total":0.217,"minimum":0.042,"maximum":0.175,"average":0.1085,"resourceId":"/SUBSCRIPTIONS/S/RESOURCEGROUPS/RG/PROVIDERS/MICROSOFT.WEB/SITES/APP","time":"2023-04-18T09:03:00.0000000Z","metricName":"CpuTime","timeGrain":"PT1M"}`
+	padded := `{"pad":"` + strings.Repeat("a", 100<<10) + `",` + record[1:]
+
+	plain, err := u.UnmarshalMetrics([]byte(record + "\n" + record + "\r\n" + record))
+	require.NoError(t, err)
+	require.Positive(t, plain.DataPointCount())
+	withLongLine, err := u.UnmarshalMetrics([]byte(record + "\n" + padded + "\r\n" + record))
+	require.NoError(t, err)
+	require.Equal(t, plain.DataPointCount(), withLongLine.DataPointCount())
+}

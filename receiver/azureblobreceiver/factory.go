@@ -67,7 +67,11 @@ func (f *blobReceiverFactory) createLogsReceiver(
 		return nil, err
 	}
 
-	receiver.(logsDataConsumer).setNextLogsConsumer(nextConsumer)
+	logsReceiver, ok := receiver.(logsDataConsumer)
+	if !ok {
+		return nil, fmt.Errorf("unexpected receiver type %T", receiver)
+	}
+	logsReceiver.setNextLogsConsumer(nextConsumer)
 
 	return receiver, nil
 }
@@ -84,7 +88,11 @@ func (f *blobReceiverFactory) createTracesReceiver(
 		return nil, err
 	}
 
-	receiver.(tracesDataConsumer).setNextTracesConsumer(nextConsumer)
+	tracesReceiver, ok := receiver.(tracesDataConsumer)
+	if !ok {
+		return nil, fmt.Errorf("unexpected receiver type %T", receiver)
+	}
+	tracesReceiver.setNextTracesConsumer(nextConsumer)
 	return receiver, nil
 }
 
@@ -125,7 +133,7 @@ func (*blobReceiverFactory) getEventHandler(cfg *Config, logger *zap.Logger) (ev
 
 	switch cfg.Authentication {
 	case ConnectionStringAuth:
-		bc, err = newBlobClientFromConnectionString(cfg.ConnectionString, logger)
+		bc, err = newBlobClientFromConnectionString(string(cfg.ConnectionString), logger)
 		if err != nil {
 			return nil, err
 		}
@@ -155,6 +163,6 @@ func (*blobReceiverFactory) getEventHandler(cfg *Config, logger *zap.Logger) (ev
 	if cfg.EventHub.EndPoint == "" {
 		return newBlobEventHandler(cfg.Logs.ContainerName, cfg.Traces.ContainerName, bc, logger), nil
 	}
-	return newEventHubEventHandler(cfg.EventHub.EndPoint, cfg.Logs.ContainerName, cfg.Traces.ContainerName, bc, logger),
+	return newEventHubEventHandler(string(cfg.EventHub.EndPoint), cfg.Logs.ContainerName, cfg.Traces.ContainerName, bc, logger),
 		nil
 }

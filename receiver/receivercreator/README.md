@@ -301,6 +301,30 @@ targeting it will have different variables available.
 | labels                | A key-value map of user-specified node metadata                      | Map with String key and value |
 | kubelet_endpoint_port | The node Status object's DaemonEndpoints.KubeletEndpoint.Port value  | Integer                       |
 
+## Security considerations
+
+The receiver creator starts receivers using endpoints reported by [observers](../../extension/observer/README.md).
+Endpoint variables, such as labels, annotations, names, hosts, and ports, come from the observer's discovery source and
+can be used in rules and in the receiver configuration through backtick expressions. The receivers started this way
+run with the same permissions as the Collector, so it is recommended to make sure that the discovery sources are
+only writable by trusted users.
+
+Steps to consider when configuring the receiver creator:
+
+- Restrict who can create or modify the resources that the observers watch (for example, using Kubernetes RBAC or
+  access control on the Docker daemon), and use the observer settings to limit what is observed. See the security
+  considerations in the documentation of each observer.
+- Write rules that select endpoints narrowly, for example by also matching on namespace, image, or a label that is
+  managed by a trusted party.
+- Prefer fixed values in the receiver configuration. When a value from an endpoint variable is used in a setting such
+  as a URL, host, path, file name, or credential, keep in mind that the value is defined by whoever manages the
+  discovered resource. Values assigned by the platform, such as the `endpoint` of a pod or container port, are
+  preferred. Not every `endpoint` is platform assigned: for the `k8s_observer` ingress endpoints, for example, it is
+  built from the host and path defined by the ingress author.
+- Run the Collector with the least privileges needed. Dynamically created receivers can access the files, network
+  locations, and environment variables that are available to the Collector.
+- Include in the Collector build only the receivers that are expected to be created dynamically.
+
 ## Examples
 
 ```yaml
@@ -469,6 +493,29 @@ with detailed sample configurations in [testdata/config.yaml](./testdata/config.
 Note: When hints feature is enabled if hints are present for an endpoint no receiver templates will be evaluated.
 
 Currently this feature is only supported for K8s environments and the `k8sobserver`.
+
+### Security considerations for hints
+
+With hints, the receiver and part of its configuration are selected by the annotations of the discovered Pods.
+Whoever can create or edit Pods (or the workload resources that define them) in the observed namespaces can
+choose, through annotations, which receiver is started and set its configuration options. The `endpoint` setting is
+restricted to the Pod's own endpoint, while other settings are taken as provided. For logs, the `include` setting is
+fixed to the container's log files and other `file_log` settings can be provided.
+
+Steps to consider when enabling this feature:
+
+- Enable `discovery` only on receiver creator instances observing namespaces where the users that manage Pods are
+  trusted to configure telemetry collection, which can be controlled with the `namespaces` setting of the `k8sobserver`.
+- Use Kubernetes RBAC to restrict who can create and update Pods and their workload resources in those namespaces.
+  An [admission policy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/) can be
+  used to limit which Pods or users are allowed to set annotations with the `io.opentelemetry.discovery` prefix.
+- Use `ignore_receivers` to list the receivers that should not be created through annotations.
+- Use `default_annotations` and `default_file_log_config` to define the behavior that should apply to all Pods. This
+  is the recommended approach when annotations from Pod authors are not expected.
+- When Pod authors are not meant to configure collection, use [rule based templates](#configuration) instead of
+  hints.
+- Run the Collector with the least privileges needed, since the receivers created from hints have access to the same
+  files, network locations, and environment variables as the Collector.
 
 The discovery feature for K8s is enabled with the following setting:
 

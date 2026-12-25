@@ -326,10 +326,25 @@ func (s *mongodbScraper) recordReplOperationPerSecond(now pcommon.Timestamp, ope
 	}
 }
 
+// checkpointCountPaths lists where serverStatus reports a WiredTiger
+// checkpoint counter, newest layout first.
+var checkpointCountPaths = [][]string{
+	// MongoDB 8.0 and later.
+	{"wiredTiger", "checkpoint", "total succeed number of checkpoints"},
+	// MongoDB 7.0 and earlier. Counts checkpoint requests, not only successful ones.
+	{"wiredTiger", "transaction", "transaction checkpoints"},
+}
+
 func (s *mongodbScraper) recordFlushesPerSecond(now pcommon.Timestamp, doc bson.M, errs *scrapererror.ScrapeErrors) {
-	metricPath := []string{"wiredTiger", "checkpoint", "total succeed number of checkpoints"}
 	metricName := "mongodb.flushes.rate"
-	currentFlushes, err := collectMetric(doc, metricPath)
+	var currentFlushes int64
+	var err error
+	for _, metricPath := range checkpointCountPaths {
+		currentFlushes, err = collectMetric(doc, metricPath)
+		if err == nil {
+			break
+		}
+	}
 	if err != nil {
 		errs.AddPartial(1, fmt.Errorf(collectMetricError, metricName, err))
 		return
@@ -1141,7 +1156,7 @@ func dig(document bson.M, path []string) (any, error) {
 	if len(path) == 0 {
 		return nil, errKeyNotFound
 	}
-	curItem, remainingPath := path[0], path[1:]
+	curItem, remainingPath := path[0], path[1:] // #nosec G602 -- len==0 is returned above
 	value := document[curItem]
 	if value == nil {
 		return 0, errKeyNotFound
@@ -1162,7 +1177,7 @@ func digBsonD(value bson.D, remainingPath []string) (any, error) {
 	if len(remainingPath) == 0 {
 		return value, nil
 	}
-	curItem, remainingPath := remainingPath[0], remainingPath[1:]
+	curItem, remainingPath := remainingPath[0], remainingPath[1:] // #nosec G602 -- len==0 is returned above
 	for _, v := range value {
 		if v.Key == curItem {
 			if len(remainingPath) == 0 {

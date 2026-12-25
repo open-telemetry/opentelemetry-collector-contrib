@@ -8,4 +8,4 @@ status:
     alpha: [extension]
   codeowners:
     active: [crobert-1, jriguera]
-    emeritus: [m1rp, cemdk]
+    emeritus: [cemdk]

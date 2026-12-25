@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/open-telemetry/opamp-go/client"
 	clientTypes "github.com/open-telemetry/opamp-go/client/types"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
@@ -90,9 +91,6 @@ var _ clientTypes.Logger = testLogger{}
 // It ensures that logs are not written after the test has completed by using a mutex and a closed flag.
 // This also protects against races of the test runner trying to close to test while lingering Go routines
 // could still be trying to log.
-// The code that makes this necessary is https://github.com/open-telemetry/opamp-go/blob/e10249844dcd7a56f3ff4a536a73cffca9c90af5/server/serverimpl.go#L185-L186.
-// When the opamp-go starts closing existing connections when stopping the server, we shouldn't need the
-// mutex and closed flag anymore.
 type testLogger struct {
 	t      *testing.T
 	mu     *sync.Mutex
@@ -163,11 +161,55 @@ func newOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, ca
 	return s
 }
 
+func TestOpAMPServerCleanupWithConnectedAgent(t *testing.T) {
+	agent := client.NewWebSocket(newTestLogger(t))
+	capabilities := protobufs.AgentCapabilities_AgentCapabilities_ReportsStatus
+	require.NoError(t, agent.SetCapabilities(&capabilities))
+	require.NoError(t, agent.SetAgentDescription(&protobufs.AgentDescription{
+		IdentifyingAttributes: []*protobufs.KeyValue{{
+			Key:   "service.name",
+			Value: &protobufs.AnyValue{Value: &protobufs.AnyValue_StringValue{StringValue: "test-agent"}},
+		}},
+	}))
+	// Register first so the server shuts down while the agent is still running.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, agent.Stop(ctx))
+	})
+	connected := make(chan struct{})
+	signalConnected := sync.OnceFunc(func() { close(connected) })
+	server := newOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
+		OnConnected: func(context.Context, types.Connection) {
+			signalConnected()
+		},
+	})
+	require.NoError(t, agent.Start(t.Context(), clientTypes.StartSettings{
+		OpAMPServerURL: "ws://" + server.addr + "/v1/opamp",
+		InstanceUid:    clientTypes.InstanceUid(uuid.New()),
+	}))
+	select {
+	case <-connected:
+		// Leave supervisorConnected unread so shutdown must release the callback.
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent did not connect")
+	}
+}
+
 func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks) *testingOpAMPServer {
 	var agentConn atomic.Value
 	var isAgentConnected atomic.Bool
 	var didShutdown atomic.Bool
 	connectedChan := make(chan bool)
+	// done is closed on shutdown. connectedChan is never closed, because a connection
+	// callback can still be sending on it while the server shuts down.
+	done := make(chan struct{})
+	notifyConnected := func(connected bool) {
+		select {
+		case connectedChan <- connected:
+		case <-done:
+		}
+	}
 	s := server.New(newTestLogger(t))
 	onConnectedFunc := callbacks.OnConnected
 	callbacks.OnConnected = func(ctx context.Context, conn types.Connection) {
@@ -179,7 +221,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 		}
 		agentConn.Store(conn)
 		isAgentConnected.Store(true)
-		connectedChan <- true
+		notifyConnected(true)
 	}
 	onConnectionCloseFunc := callbacks.OnConnectionClose
 	callbacks.OnConnectionClose = func(conn types.Connection) {
@@ -187,7 +229,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 			return
 		}
 		isAgentConnected.Store(false)
-		connectedChan <- false
+		notifyConnected(false)
 		if onConnectionCloseFunc != nil {
 			onConnectionCloseFunc(conn)
 		}
@@ -204,20 +246,19 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 	httpSrv.Config.ConnContext = connContext
 
 	shutdown := func() {
-		if !didShutdown.Load() {
-			waitForSupervisorConnection(connectedChan, false)
-			t.Log("Shutting down")
-			err := s.Stop(t.Context())
-			assert.NoError(t, err)
-			httpSrv.Close()
-			// Ensure that the connectedChan is drained and closed.
-			select {
-			case <-connectedChan:
-			default:
-			}
-			close(connectedChan)
+		if !didShutdown.CompareAndSwap(false, true) {
+			return
 		}
-		didShutdown.Store(true)
+
+		// Stop waits for WebSocket handlers, including callbacks that may be
+		// waiting to report a connection event.
+		close(done)
+		t.Log("Shutting down")
+		// Test cleanup runs after t.Context() has been canceled.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, s.Stop(ctx))
+		httpSrv.Close()
 	}
 
 	send := func(msg *protobufs.ServerToAgent) {
@@ -3464,6 +3505,125 @@ func TestSupervisorEmitBootstrapTelemetry(t *testing.T) {
 	}
 }
 
+func TestSupervisorIncludesSupervisorInstanceIDInCollectorTelemetry(t *testing.T) {
+	sink := testutil.StartOTLPSink(t, "127.0.0.1:4318")
+
+	var agentID atomic.Value
+	var remoteStatus atomic.Value
+	server := newOpAMPServer(
+		t,
+		defaultConnectingHandler,
+		types.ConnectionCallbacks{
+			OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+				if id, err := uuid.FromBytes(message.InstanceUid); err == nil {
+					agentID.Store(id.String())
+				}
+				if message.RemoteConfigStatus != nil {
+					remoteStatus.Store(message.RemoteConfigStatus)
+				}
+				return &protobufs.ServerToAgent{}
+			},
+		},
+	)
+
+	cfgFile := getSupervisorConfig(t, "emit_telemetry", map[string]string{
+		"url":          server.addr,
+		"telemetryUrl": fmt.Sprintf("localhost:%d", 4318),
+	})
+	cfg, err := config.Load(cfgFile.Name())
+	require.NoError(t, err)
+	cfg.Agent.Description.IncludeSupervisorInstanceID = true
+	logger, err := zap.NewDevelopment()
+	require.NoError(t, err)
+	s, err := supervisor.NewSupervisor(t.Context(), logger, cfg)
+	require.NoError(t, err)
+
+	require.NoError(t, s.Start(t.Context()))
+	defer s.Shutdown()
+
+	waitForSupervisorConnection(server.supervisorConnected, true)
+
+	// The Supervisor exports its own logs, so its service.instance.id can be
+	// read from the resource attributes of the logs it sends to the backend.
+	var supervisorID string
+	require.Eventually(t, func() bool {
+		for _, logs := range sink.Logs.AllLogs() {
+			for i := 0; i < logs.ResourceLogs().Len(); i++ {
+				attrs := logs.ResourceLogs().At(i).Resource().Attributes()
+				name, _ := attrs.Get("service.name")
+				if name.Str() != "opamp-supervisor" {
+					continue
+				}
+				id, _ := attrs.Get("service.instance.id")
+				supervisorID = id.Str()
+				return supervisorID != ""
+			}
+		}
+		return false
+	}, 10*time.Second, 250*time.Millisecond, "Supervisor did not export its own logs")
+
+	remoteConfig := `
+receivers:
+  nop:
+exporters:
+  nop:
+service:
+  pipelines:
+    logs:
+      receivers: [nop]
+      exporters: [nop]
+  telemetry:
+    resource:
+      attributes:
+        - name: service.name
+          value: linked-collector
+    logs:
+      processors:
+        - simple:
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: http://localhost:4318
+`
+	hash := sha256.Sum256([]byte(remoteConfig))
+	server.sendToSupervisor(&protobufs.ServerToAgent{
+		RemoteConfig: &protobufs.AgentRemoteConfig{
+			Config: &protobufs.AgentConfigMap{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
+					"": {Body: []byte(remoteConfig)},
+				},
+			},
+			ConfigHash: hash[:],
+		},
+	})
+	require.Eventually(t, func() bool {
+		status, ok := remoteStatus.Load().(*protobufs.RemoteConfigStatus)
+		return ok && status.Status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED && bytes.Equal(status.LastRemoteConfigHash, hash[:])
+	}, 15*time.Second, 250*time.Millisecond, "Collector did not apply the remote config")
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		found := false
+		for _, logs := range sink.Logs.AllLogs() {
+			for i := 0; i < logs.ResourceLogs().Len(); i++ {
+				attrs := logs.ResourceLogs().At(i).Resource().Attributes()
+				name, _ := attrs.Get("service.name")
+				if name.Str() != "linked-collector" {
+					continue
+				}
+				found = true
+				id, ok := attrs.Get("service.instance.id")
+				assert.True(c, ok)
+				assert.Equal(c, agentID.Load(), id.Str())
+				link, ok := attrs.Get("supervisor.service.instance.id")
+				assert.True(c, ok)
+				assert.Equal(c, supervisorID, link.Str())
+				assert.NotEqual(c, supervisorID, id.Str())
+			}
+		}
+		assert.True(c, found, "Collector did not export its own logs")
+	}, 15*time.Second, 250*time.Millisecond)
+}
+
 func TestSupervisorReportsHeartbeat(t *testing.T) {
 	var heartbeatReport atomic.Bool
 	server := newOpAMPServer(
@@ -3689,7 +3849,6 @@ func TestSupervisorFallbackDisablesAfterFirstConnect(t *testing.T) {
 
 	// Simulate the backend going down. Fallback should not be reapplied.
 	server.shutdown()
-	waitForSupervisorConnection(server.supervisorConnected, false)
 
 	require.Eventually(t, func() bool {
 		return healthCheckOK(localPort)

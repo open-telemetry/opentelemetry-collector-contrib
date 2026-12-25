@@ -9,7 +9,7 @@ resource usage of cpu, memory, network, and the
 | Status        |           |
 | ------------- |-----------|
 | Stability     | [alpha]: metrics   |
-| Semantic Conventions Version | 1.43.0 |
+| Semantic Conventions Version | 1.45.0 |
 | Unsupported Platforms | darwin |
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Areceiver%2Fdockerstats%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Areceiver%2Fdockerstats) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Areceiver%2Fdockerstats%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Areceiver%2Fdockerstats) |
@@ -41,7 +41,7 @@ The following settings are optional:
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
 - `container_labels_to_resource_attributes` (no default): A list of filters selecting container
 labels to record as resource attributes. A label is recorded if its key matches any filter. Each
-filter sets either `strict` (exact match) or `regexp` (a [Go regular expression](https://golang.org/pkg/regexp/)).
+filter sets either `strict` (exact match) or `regexp` (a [Go regular expression](https://pkg.go.dev/regexp)).
 Matching labels are recorded as `container.label.<key>`, following the
 [container resource semantic conventions](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/resource/container.md).
 Each matching label adds a resource attribute, so broad patterns such as `.*` can significantly increase
@@ -63,6 +63,7 @@ only unmatched container image names should be excluded.
 - `timeout` (default = `5s`): The request timeout for any docker daemon query.
 - `api_version` (default = auto-negotiate): The Docker client API version (must be 1.25+). When not specified, the client automatically negotiates the highest mutually supported API version with the Docker daemon. To pin a specific version, set it as a string, not a float (e.g. `"1.44"` instead of `1.44`). [Docker API versions](https://docs.docker.com/engine/api/).
 - `metrics` (defaults at [./documentation.md](./documentation.md)): Enables/disables individual metrics. See [./documentation.md](./documentation.md) for full detail.
+  - Note on `container.state.status`: Enabling this metric adds a full `ContainerList(All: true)` call per scrape to count containers across all states (including paused and non-running). On hosts with very high container counts, this may have a non-trivial performance cost.
 
 Example:
 

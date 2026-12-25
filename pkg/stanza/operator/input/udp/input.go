@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"sync"
 
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 	"golang.org/x/text/encoding"
 
@@ -139,7 +139,12 @@ func (i *Input) readMessagesAsync(ctx context.Context) {
 	defer i.wgReader.Done()
 
 	for {
-		readBuffer := i.readBufferPool.Get().(*[]byte) // Can't reuse the same buffer since same references would be written multiple times to the messageQueue (and cause data override of previous entries)
+		// Each queued message needs its own buffer.
+		readBuffer, _ := i.readBufferPool.Get().(*[]byte)
+		if readBuffer == nil {
+			buffer := make([]byte, MaxUDPSize)
+			readBuffer = &buffer
+		}
 		message, remoteAddr, bufferLength, err := i.readMessage(*readBuffer)
 		if err != nil {
 			i.readBufferPool.Put(readBuffer)

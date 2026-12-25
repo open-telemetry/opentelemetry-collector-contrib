@@ -26,7 +26,7 @@ type Config struct {
 	Authentication AuthType `mapstructure:"auth"`
 	// Azure Blob Storage connection key,
 	// which can be found in the Azure Blob Storage resource on the Azure Portal. (no default)
-	ConnectionString string `mapstructure:"connection_string"`
+	ConnectionString configopaque.String `mapstructure:"connection_string"`
 	// Storage Account URL, used with Service Principal authentication
 	StorageAccountURL string `mapstructure:"storage_account_url"`
 	// Configuration for the Service Principal credentials
@@ -48,7 +48,7 @@ type Config struct {
 
 type EventHubConfig struct {
 	// Azure Event Hub endpoint triggering on the `Blob Create` event
-	EndPoint string `mapstructure:"endpoint"`
+	EndPoint configopaque.String `mapstructure:"endpoint"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
@@ -58,7 +58,7 @@ type LogsConfig struct {
 	ContainerName string `mapstructure:"container_name"`
 	// Encoding of log blobs in this container (default = "otlp_json").
 	// Either one of the built-in values "otlp_json" or "otlp_proto", or the
-	// ID of an encoding extension that implements plog.Unmarshaler.
+	// ID of an encoding extension that implements encoding.LogsDecoderExtension or plog.Unmarshaler.
 	Encoding string `mapstructure:"encoding"`
 	// prevent unkeyed literal initialization
 	_ struct{}

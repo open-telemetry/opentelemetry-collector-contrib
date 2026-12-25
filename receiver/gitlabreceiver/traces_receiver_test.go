@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/require"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
@@ -21,6 +22,7 @@ import (
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/gitlabreceiver/internal/metadata"
 )
@@ -258,6 +260,38 @@ func TestHealthCheck(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode)
 }
 
+type failingHealthResponseWriter struct {
+	*httptest.ResponseRecorder
+}
+
+func (*failingHealthResponseWriter) Write([]byte) (int, error) {
+	return 0, io.ErrClosedPipe
+}
+
+func TestHealthCheckLogsWriteError(t *testing.T) {
+	r := setupGitlabTracesReceiver(t)
+	core, logs := observer.New(zap.DebugLevel)
+	r.logger = zap.New(core)
+	w := &failingHealthResponseWriter{ResponseRecorder: httptest.NewRecorder()}
+
+	r.handleHealthCheck(w, httptest.NewRequest(http.MethodGet, "/health", http.NoBody))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	entries := logs.FilterMessage("Failed to write health check response").All()
+	require.Len(t, entries, 1)
+	require.Equal(t, io.ErrClosedPipe.Error(), entries[0].ContextMap()["error"])
+}
+
+func TestHealthCheckDoesNotReadBody(t *testing.T) {
+	r := setupGitlabTracesReceiver(t)
+
+	body := iotest.ErrReader(errors.New("request body must not be read"))
+	w := httptest.NewRecorder()
+	r.handleHealthCheck(w, httptest.NewRequest(http.MethodPost, "http://localhost/health", body))
+
+	require.Equal(t, http.StatusOK, w.Result().StatusCode)
+}
+
 func TestValidateReq(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -351,7 +385,7 @@ func TestValidateReq(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)
-			cfg.WebHook.Secret = tt.secret
+			cfg.WebHook.Secret = configopaque.String(tt.secret)
 			if tt.requiredHeaders != nil {
 				cfg.WebHook.RequiredHeaders = tt.requiredHeaders
 			}

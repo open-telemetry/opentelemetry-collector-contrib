@@ -1,7 +1,7 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !aix && !freebsd && !solaris
+//go:build !freebsd && !solaris
 
 package datadogextension // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension"
 
@@ -27,6 +27,8 @@ type Config struct {
 	API datadogconfig.APIConfig `mapstructure:"api"`
 	// If Hostname is empty extension will use available system APIs and cloud provider endpoints.
 	Hostname string `mapstructure:"hostname"`
+	// HostnameDetection defines the hostname detection configuration.
+	HostnameDetection datadogconfig.HostnameDetectionConfig `mapstructure:"hostname_detection"`
 	// HTTPConfig is v2 config for the http metadata service.
 	HTTPConfig *httpserver.Config `mapstructure:"http"`
 	// DeploymentType indicates the type of deployment (gateway, daemonset, or unknown).

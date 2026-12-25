@@ -102,6 +102,40 @@ func orderByLabelValue(wreq *prompb.WriteRequest) {
 	})
 }
 
+func TestWALSegmentCacheSize(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   WALConfig
+		expected int
+	}{
+		{
+			name:     "default",
+			config:   WALConfig{},
+			expected: defaultWALSegmentCacheSize,
+		},
+		{
+			name:     "not tied to buffer_size",
+			config:   WALConfig{BufferSize: 300},
+			expected: defaultWALSegmentCacheSize,
+		},
+		{
+			name:     "configured",
+			config:   WALConfig{SegmentCacheSize: 10},
+			expected: 10,
+		},
+		{
+			name:     "negative uses default",
+			config:   WALConfig{SegmentCacheSize: -1},
+			expected: defaultWALSegmentCacheSize,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.config.walOptions().SegmentCacheSize)
+		})
+	}
+}
+
 func TestWALStopManyTimes(t *testing.T) {
 	tempDir := t.TempDir()
 	config := &WALConfig{
@@ -559,6 +593,29 @@ func decodeWriteRequest(tb testing.TB, body []byte) *prompb.WriteRequest {
 // that record forever, so every later record was resent alongside it and nothing
 // was ever accepted again.
 func TestWALUnblocksAfterPayloadRejection(t *testing.T) {
+	// With retries enabled, execute() goes through backoff.Retry, which wraps a
+	// permanent failure in a *backoff.RetryError. The rejection must still be
+	// recognized, otherwise the batch stays at the head of the WAL forever.
+	for _, tt := range []struct {
+		name  string
+		retry configretry.BackOffConfig
+	}{
+		{name: "retry_disabled"},
+		{name: "retry_enabled", retry: configretry.BackOffConfig{
+			Enabled:         true,
+			InitialInterval: 10 * time.Millisecond,
+			MaxInterval:     10 * time.Millisecond,
+			MaxElapsedTime:  time.Second,
+			Multiplier:      1.5,
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testWALUnblocksAfterPayloadRejection(t, tt.retry)
+		})
+	}
+}
+
+func testWALUnblocksAfterPayloadRejection(t *testing.T, retry configretry.BackOffConfig) {
 	const staleTimestamp, freshTimestamp = int64(100), int64(200)
 
 	accepted := &sync.Map{}
@@ -570,8 +627,8 @@ func TestWALUnblocksAfterPayloadRejection(t *testing.T) {
 		req := decodeWriteRequest(t, body)
 
 		var timestamps []int64
-		for _, ts := range req.Timeseries {
-			for _, s := range ts.Samples {
+		for i := range req.Timeseries {
+			for _, s := range req.Timeseries[i].Samples {
 				timestamps = append(timestamps, s.Timestamp)
 			}
 		}
@@ -592,6 +649,7 @@ func TestWALUnblocksAfterPayloadRejection(t *testing.T) {
 			TruncateFrequency: 100 * time.Millisecond,
 		}),
 		RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+		BackOffConfig:       retry,
 	}
 	clientConfig := confighttp.NewDefaultClientConfig()
 	clientConfig.Endpoint = server.URL
@@ -1084,4 +1142,93 @@ func TestWALCountsOnlyRejectedRequests(t *testing.T) {
 
 	require.NoError(t, pwal.exportThenFrontTruncateWAL(ctx, reqL))
 	assertSendFailed(t, tel, 1, 3)
+}
+
+func TestWAL_PersistAfterStop(t *testing.T) {
+	pwal, err := newWAL(&WALConfig{Directory: t.TempDir()}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+	require.NoError(t, pwal.stop())
+
+	err = pwal.persistToWAL(t.Context(), []*prompb.WriteRequest{{}})
+	require.ErrorIs(t, err, errNilWAL)
+	assert.Zero(t, pwal.wWALIndex.Load())
+}
+
+func TestWAL_PersistAfterReopenFails(t *testing.T) {
+	dir := t.TempDir()
+	pwal, err := newWAL(&WALConfig{Directory: dir}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+	t.Cleanup(func() { _ = pwal.stop() })
+	reqL := []*prompb.WriteRequest{{Timeseries: []prompb.TimeSeries{{Labels: []prompb.Label{{Name: "a", Value: "b"}}}}}}
+	require.NoError(t, pwal.persistToWAL(t.Context(), reqL))
+
+	// The reader reopens the WAL after a failed export. Make the reopen fail by pointing
+	// the directory at a regular file, so wal.Open fails before it opens any segment.
+	notADir := filepath.Join(dir, "not-a-dir")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
+	pwal.walConfig.Directory = notADir
+	require.Error(t, pwal.retrieveWALIndices())
+
+	err = pwal.persistToWAL(t.Context(), reqL)
+	require.ErrorIs(t, err, errNilWAL)
+	assert.Equal(t, uint64(1), pwal.wWALIndex.Load())
+}
+
+func TestWAL_StopDuringPersist(t *testing.T) {
+	pwal, err := newWAL(&WALConfig{Directory: t.TempDir()}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			err := pwal.persistToWAL(t.Context(), []*prompb.WriteRequest{{}})
+			if errors.Is(err, errNilWAL) {
+				return
+			}
+			if !assert.NoError(t, err) {
+				return
+			}
+		}
+	})
+	require.NoError(t, pwal.stop())
+	wg.Wait()
+}
+
+func TestShutdownWaitsForInFlightPushBeforeClosingWAL(t *testing.T) {
+	pwal, err := newWAL(&WALConfig{Directory: t.TempDir()}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+	prwe := &prwExporter{
+		wg:        new(sync.WaitGroup),
+		closeChan: make(chan struct{}),
+		wal:       pwal,
+	}
+	walClosed := func() bool {
+		pwal.mu.Lock()
+		defer pwal.mu.Unlock()
+		return pwal.wal == nil
+	}
+
+	// Stands for a PushMetrics call that is still running.
+	prwe.wg.Add(1)
+	done := make(chan error, 1)
+	go func() { done <- prwe.Shutdown(t.Context()) }()
+	require.Eventually(t, func() bool {
+		select {
+		case <-prwe.closeChan:
+			return true
+		default:
+			return false
+		}
+	}, 5*time.Second, time.Millisecond)
+
+	require.Never(t, walClosed, 100*time.Millisecond, 5*time.Millisecond, "the WAL was closed during a PushMetrics call")
+	require.NoError(t, pwal.persistToWAL(t.Context(), []*prompb.WriteRequest{{}}))
+
+	prwe.wg.Done()
+	require.NoError(t, <-done)
+	assert.True(t, walClosed())
 }
