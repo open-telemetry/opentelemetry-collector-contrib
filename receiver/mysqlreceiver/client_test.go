@@ -808,16 +808,18 @@ func TestGetReplicaStatusStatsNormalizesColumnSpellings(t *testing.T) {
 		wantReplicaIORunning  string
 		wantReplicaSQLRunning string
 		wantChannelName       string
+		wantConnectsTried     int64
 	}{
 		{
 			name:                  "replica column spellings",
 			supportsReplicaStatus: true,
 			query:                 "SHOW REPLICA STATUS",
-			columns:               []string{"Replica_IO_Running", "Replica_SQL_Running", "Channel_Name"},
-			values:                []driver.Value{"Yes", "No", "source_a"},
+			columns:               []string{"Replica_IO_Running", "Replica_SQL_Running", "Channel_Name", "Connects_Tried"},
+			values:                []driver.Value{"Yes", "No", "source_a", 42},
 			wantReplicaIORunning:  "Yes",
 			wantReplicaSQLRunning: "No",
 			wantChannelName:       "source_a",
+			wantConnectsTried:     42,
 		},
 		{
 			name:                  "slave column spellings",
@@ -849,6 +851,7 @@ func TestGetReplicaStatusStatsNormalizesColumnSpellings(t *testing.T) {
 			assert.Equal(t, tt.wantReplicaIORunning, got[0].replicaIORunning)
 			assert.Equal(t, tt.wantReplicaSQLRunning, got[0].replicaSQLRunning)
 			assert.Equal(t, tt.wantChannelName, got[0].channelName)
+			assert.Equal(t, tt.wantConnectsTried, got[0].connectsTried)
 		})
 	}
 }
