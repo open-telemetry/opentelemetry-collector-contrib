@@ -7,11 +7,11 @@ extension/internal/credentialsfile
 extension/internal/secretprovider
 extension/basicauthextension
 extension/bearertokenauthextension
+internal/common
 extension/oauth2clientauthextension
 cmd/opampsupervisor
 pkg/expohisto
 cmd/telemetrygen
-internal/common
 cmd/telemetrygen/internal/e2etest
 extension/dbauth
 config/configdbauth
