@@ -76,8 +76,8 @@ github.com/DataDog/datadog-agent/pkg/util/winutil v0.82.0 h1:GNkQKDB74AVn6Lx2RMA
 github.com/DataDog/datadog-agent/pkg/util/winutil v0.82.0/go.mod h1:CsvyEUaUYCTsOfwwvKEgUoO5AJTtP1NkhI4mbVExoPQ=
 github.com/DataDog/datadog-agent/pkg/version v0.85.0 h1:U4h48fJHaZkuZiXk7/58NYsH2fbuQL4JjRul9j/pCHI=
 github.com/DataDog/datadog-agent/pkg/version v0.85.0/go.mod h1:bdY1K5gZA0j5xIkSxdS2/led4O77BmlKXO/7hTa1pN0=
-github.com/DataDog/datadog-api-client-go/v2 v2.68.0 h1:YehO/rP7SyrHn4SMKk3JbV9ao+EGH+VWdJzfnqgMiq0=
-github.com/DataDog/datadog-api-client-go/v2 v2.68.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
+github.com/DataDog/datadog-api-client-go/v2 v2.69.0 h1:SK3PzSae63Bc6npKGoB5mHmfwnwV1xZp8H8y8NJmwT0=
+github.com/DataDog/datadog-api-client-go/v2 v2.69.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
 github.com/DataDog/go-acl v1.0.1 h1:uRbp98YmlVZYqNNyTBFNI3Y6bnziBLyCIR4nRu0bIpU=
 github.com/DataDog/go-acl v1.0.1/go.mod h1:YJx333qSb3GUqCLIbqKeGaZS2pUYh2IYGI7+FsX18CU=
 github.com/DataDog/gohai v0.0.0-20230524154621-4316413895ee h1:tXibLZk3G6HncIFJKaNItsdzcrk4YqILNDZlXPTNt4k=

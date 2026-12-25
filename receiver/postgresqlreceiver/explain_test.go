@@ -138,6 +138,10 @@ func TestScrapeTopQueriesViaFunction(t *testing.T) {
 			p, err := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg, mockSimpleClientFactory{db: db})
 			require.NoError(t, err)
 			query := "SELECT $1"
+			p.cache.Add("postgres\x0010\x001", statementSnapshot{counters: statementCounters{
+				callsColumnName: 0, totalExecTimeColumnName: 0, totalPlanTimeColumnName: 0,
+			}})
+			mock.ExpectQuery(statStatementsCapabilitiesQuery).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
 			mock.ExpectQuery(expectedScrapeTopQuery).WillReturnRows(newSQLMockRows(topQueryColumns, map[string]any{
 				callsColumnName: "1", "datname": "postgres", "query": query, queryidColumnName: "1",
 				"userid": "10", "rolname": "app", rowsColumnName: "1",

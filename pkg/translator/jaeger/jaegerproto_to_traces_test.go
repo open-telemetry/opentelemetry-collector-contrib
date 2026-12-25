@@ -640,6 +640,29 @@ func TestRegroup(t *testing.T) {
 	assert.ElementsMatch(t, expected, result)
 }
 
+func TestRegroupKeepsUnhashableProcessesSeparate(t *testing.T) {
+	process := &model.Process{
+		ServiceName: "service",
+		Tags:        []model.KeyValue{{Key: "unsupported", VType: model.ValueType(99)}},
+	}
+	otherProcess := &model.Process{
+		ServiceName: process.ServiceName,
+		Tags:        process.Tags,
+	}
+
+	result := regroup([]*model.Batch{{
+		Process: process,
+		Spans: []*model.Span{
+			{OperationName: "batch process"},
+			{OperationName: "span process", Process: otherProcess},
+		},
+	}})
+	require.Len(t, result, 2)
+	for _, batch := range result {
+		require.Len(t, batch.Spans, 1)
+	}
+}
+
 func TestChecksum(t *testing.T) {
 	testCases := []struct {
 		desc     string
@@ -661,7 +684,8 @@ func TestChecksum(t *testing.T) {
 	}
 	for _, tC := range testCases {
 		t.Run(tC.desc, func(t *testing.T) {
-			out := checksum(tC.input)
+			out, err := checksum(tC.input)
+			require.NoError(t, err)
 			assert.Equal(t, tC.expected, out)
 		})
 	}
