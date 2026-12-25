@@ -114,7 +114,7 @@ func TestCollectEndpointsDefaultConfig(t *testing.T) {
 
 	want := []observer.Endpoint{
 		{
-			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080",
+			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080/tcp",
 			Target: "172.17.0.2:80",
 			Details: &observer.Container{
 				Name:        "agitated_wu",
@@ -151,7 +151,7 @@ func TestCollectEndpointsAllConfigSettings(t *testing.T) {
 
 	want := []observer.Endpoint{
 		{
-			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080",
+			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080/tcp",
 			Target: "127.0.0.1:8080",
 			Details: &observer.Container{
 				Name:        "agitated_wu",
@@ -206,7 +206,7 @@ func TestCollectEndpointsUseHostnameIfPresent(t *testing.T) {
 
 	want := []observer.Endpoint{
 		{
-			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080",
+			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080/tcp",
 			Target: "babc5a6d7af2:80",
 			Details: &observer.Container{
 				Name:        "agitated_wu",
@@ -243,7 +243,7 @@ func TestCollectEndpointsUseHostBindings(t *testing.T) {
 
 	want := []observer.Endpoint{
 		{
-			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080",
+			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080/tcp",
 			Target: "127.0.0.1:8080",
 			Details: &observer.Container{
 				Name:        "agitated_wu",
@@ -280,7 +280,7 @@ func TestCollectEndpointsIncludeAllContainers(t *testing.T) {
 
 	want := []observer.Endpoint{
 		{
-			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080",
+			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080/tcp",
 			Target: "172.17.0.2:80",
 			Details: &observer.Container{
 				Name:        "agitated_wu",
@@ -442,7 +442,7 @@ func TestCollectEndpointsIgnoreNonHostBindings(t *testing.T) {
 
 	want := []observer.Endpoint{
 		{
-			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080",
+			ID:     "babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:8080/tcp",
 			Target: "172.17.0.2:80",
 			Details: &observer.Container{
 				Name:        "agitated_wu",
@@ -464,6 +464,33 @@ func TestCollectEndpointsIgnoreNonHostBindings(t *testing.T) {
 	}
 
 	require.Equal(t, want, cEndpoints)
+}
+
+func TestCollectEndpointsSamePortTCPAndUDP(t *testing.T) {
+	obvs, err := newObserver(zap.NewNop(), NewFactory().CreateDefaultConfig().(*Config))
+	require.NoError(t, err)
+
+	c := containerJSON(t)
+	c.Config.ExposedPorts = network.PortSet{
+		network.MustParsePort("53/tcp"): {},
+		network.MustParsePort("53/udp"): {},
+	}
+	c.NetworkSettings.Ports = network.PortMap{}
+
+	endpoints := obvs.(*dockerObserver).containerEndpoints(&c)
+	require.Len(t, endpoints, 2)
+
+	ids := map[observer.EndpointID]observer.Transport{}
+	for _, endpoint := range endpoints {
+		details, ok := endpoint.Details.(*observer.Container)
+		require.True(t, ok)
+		ids[endpoint.ID] = details.Transport
+	}
+
+	require.Equal(t, map[observer.EndpointID]observer.Transport{
+		"babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:53/tcp": observer.ProtocolTCP,
+		"babc5a6d7af2a48e7f52e1da26047024dcf98b737e754c9c3459bb84d1e4f80c:53/udp": observer.ProtocolUDP,
+	}, ids)
 }
 
 func TestContainerNetworkAddress_Sorting(t *testing.T) {
