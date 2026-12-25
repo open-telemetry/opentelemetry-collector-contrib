@@ -255,7 +255,7 @@ The number of records an operator has.
 
 ### flink.operator.watermark.output
 
-The last watermark this operator has emitted.
+The last watermark this operator has emitted. Not reported until the operator has emitted a watermark.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
