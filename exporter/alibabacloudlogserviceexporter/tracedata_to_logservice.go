@@ -124,7 +124,10 @@ func spanToLogServiceData(span ptrace.Span, resourceContents, instrumentationLib
 			Value: new(strconv.FormatUint(uint64((span.EndTimestamp()-span.StartTimestamp())/1000), 10)),
 		})
 	attributeMap := span.Attributes().AsRaw()
-	attributeJSONBytes, _ := json.Marshal(attributeMap)
+	attributeJSONBytes, err := json.Marshal(attributeMap)
+	if err != nil {
+		attributeJSONBytes = nil
+	}
 	contentsBuffer = append(contentsBuffer,
 		sls.LogContent{
 			Key:   new(attributeField),
@@ -183,7 +186,10 @@ func eventsToString(events ptrace.SpanEventSlice) string {
 		event[attributeField] = spanEvent.Attributes().AsRaw()
 		eventArray = append(eventArray, event)
 	}
-	eventArrayBytes, _ := json.Marshal(&eventArray)
+	eventArrayBytes, err := json.Marshal(&eventArray)
+	if err != nil {
+		eventArrayBytes = []byte("[]")
+	}
 	return string(eventArrayBytes)
 }
 
@@ -197,6 +203,9 @@ func spanLinksToString(spanLinkSlice ptrace.SpanLinkSlice) string {
 		link[attributeField] = spanLink.Attributes().AsRaw()
 		linkArray = append(linkArray, link)
 	}
-	linkArrayBytes, _ := json.Marshal(&linkArray)
+	linkArrayBytes, err := json.Marshal(&linkArray)
+	if err != nil {
+		linkArrayBytes = []byte("[]")
+	}
 	return string(linkArrayBytes)
 }
