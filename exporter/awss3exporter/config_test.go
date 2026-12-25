@@ -832,3 +832,66 @@ func TestConfigS3BasePrefixWithResourceAttrs(t *testing.T) {
 	}, e,
 	)
 }
+
+func TestConfig_ValidateRoutingKeys(t *testing.T) {
+	newCfg := func(bucketKey, prefixKey string, batch bool, metadataKeys ...string) *Config {
+		c := createDefaultConfig().(*Config)
+		c.S3Uploader.S3Bucket = "bar"
+		c.S3Uploader.Region = "foo"
+		c.ResourceAttrsToS3.S3Bucket = bucketKey
+		c.ResourceAttrsToS3.S3Prefix = prefixKey
+		if batch {
+			enableQueueBatching(c)
+			c.QueueSettings.Get().Batch.Get().Partition.MetadataKeys = metadataKeys
+		}
+		return c
+	}
+
+	tests := []struct {
+		name   string
+		config *Config
+		errMsg string
+	}{
+		{
+			name:   "no routing keys",
+			config: newCfg("", "", true, "tenant"),
+		},
+		{
+			name:   "distinct keys",
+			config: newCfg("bucket_attr", "prefix_attr", true, "tenant"),
+		},
+		{
+			name:   "same key for bucket and prefix",
+			config: newCfg("attr", "attr", true),
+		},
+		{
+			name:   "routing key equals metadata key exactly",
+			config: newCfg("attr", "", true, "attr"),
+		},
+		{
+			name:   "bucket and prefix differ only in case",
+			config: newCfg("Attr", "attr", false),
+			errMsg: "must not differ only in case",
+		},
+		{
+			name:   "routing key differs from metadata key only in case",
+			config: newCfg("Tenant", "", true, "tenant"),
+			errMsg: "differ only in case",
+		},
+		{
+			name:   "case-only difference with metadata keys is ignored without batching",
+			config: newCfg("Tenant", "", false),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.config.Validate()
+			if tt.errMsg == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.errMsg)
+		})
+	}
+}

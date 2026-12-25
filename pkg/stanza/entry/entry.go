@@ -36,7 +36,10 @@ var zeroE = &Entry{}
 
 // New will create a new log entry with current timestamp and an empty body.
 func New() *Entry {
-	e := entriesPool.Get().(*Entry)
+	e, _ := entriesPool.Get().(*Entry)
+	if e == nil {
+		e = &Entry{}
+	}
 	*e = *zeroE
 	e.ObservedTimestamp = timeNow()
 	return e
