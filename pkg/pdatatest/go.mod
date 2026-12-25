@@ -6,9 +6,9 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/pdata v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261218190251-85ffb9cdea48
-	go.opentelemetry.io/collector/pdata/testdata v0.167.1-0.20261218190251-85ffb9cdea48
-	go.opentelemetry.io/collector/pdata/xpdata v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/pdata/pprofile v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/pdata/testdata v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/pdata/xpdata v0.0.0-20261223105556-b9b1982ddf5d
 	go.uber.org/goleak v1.3.0
 	go.uber.org/multierr v1.11.0
 	go.yaml.in/yaml/v4 v4.0.0

@@ -20,8 +20,8 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	go.opentelemetry.io/collector/component v0.0.0-20261223105556-b9b1982ddf5d // indirect
 	go.opentelemetry.io/collector/featuregate v0.0.0-20261223105556-b9b1982ddf5d // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
-	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.0.0-20261223105556-b9b1982ddf5d // indirect
+	go.opentelemetry.io/collector/pdata/pprofile v0.0.0-20261223105556-b9b1982ddf5d // indirect
 	go.opentelemetry.io/collector/pipeline v0.0.0-20261223105556-b9b1982ddf5d // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
