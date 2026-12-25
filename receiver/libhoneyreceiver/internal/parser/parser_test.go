@@ -155,6 +155,69 @@ func TestToPdata(t *testing.T) {
 	}
 }
 
+// A span ID that is not 8 bytes of hex is converted to a span ID, so the trace.parent_id of a child span, span event
+// or span link that holds the same value must be converted the same way to point to that span.
+func TestToPdataParentIDMatchesSpanID(t *testing.T) {
+	logger := zap.NewNop()
+	now := time.Now()
+	cfg := libhoneyevent.FieldMapConfig{
+		Attributes: libhoneyevent.AttributesConfig{
+			Name:           "name",
+			TraceID:        "trace.trace_id",
+			SpanID:         "trace.span_id",
+			ParentID:       "trace.parent_id",
+			Error:          "error",
+			SpanKind:       "kind",
+			DurationFields: []string{"duration_ms"},
+		},
+		Resources: libhoneyevent.ResourcesConfig{ServiceName: "service.name"},
+		Scopes:    libhoneyevent.ScopesConfig{LibraryName: "library.name", LibraryVersion: "library.version"},
+	}
+	const traceID = "854b46f148a643a2ed4075f240556292"
+
+	for name, parentSpanID := range map[string]string{
+		"8 bytes of hex":          "b8d1d0affba3d6c2",
+		"UUID":                    "5e1c4a1f-3d2b-4c8a-9e7f-0a1b2c3d4e5f",
+		"12 bytes of hex":         "0123456789abcdef01234567",
+		"not hex, with a dash":    "parent-span",
+		"not hex, without a dash": "parentspan",
+	} {
+		t.Run(name, func(t *testing.T) {
+			event := func(data map[string]any) libhoneyevent.LibhoneyEvent {
+				data["service.name"] = "svc"
+				data["trace.trace_id"] = traceID
+				return libhoneyevent.LibhoneyEvent{Data: data, MsgPackTimestamp: &now, Samplerate: 1}
+			}
+			events := []libhoneyevent.LibhoneyEvent{
+				event(map[string]any{"meta.signal_type": "trace", "name": "parent", "trace.span_id": parentSpanID}),
+				event(map[string]any{"meta.signal_type": "trace", "name": "child", "trace.span_id": "cccccccccccccccc", "trace.parent_id": parentSpanID}),
+				event(map[string]any{"meta.signal_type": "trace", "meta.annotation_type": "span_event", "name": "event", "trace.parent_id": parentSpanID}),
+				event(map[string]any{
+					"meta.signal_type": "trace", "meta.annotation_type": "link", "trace.parent_id": parentSpanID,
+					"trace.link.trace_id": traceID, "trace.link.span_id": "dddddddddddddddd",
+				}),
+			}
+
+			_, traces, _, _ := ToPdata("dataset", events, cfg, *logger)
+
+			spans := map[string]ptrace.Span{}
+			for _, rs := range traces.ResourceSpans().All() {
+				for _, ss := range rs.ScopeSpans().All() {
+					for _, sp := range ss.Spans().All() {
+						spans[sp.Name()] = sp
+					}
+				}
+			}
+			require.Contains(t, spans, "parent")
+			require.Contains(t, spans, "child")
+			parent, child := spans["parent"], spans["child"]
+			assert.Equal(t, parent.SpanID(), child.ParentSpanID(), "the child points to its parent")
+			assert.Equal(t, 1, parent.Events().Len(), "the span event is attached to its span")
+			assert.Equal(t, 1, parent.Links().Len(), "the span link is attached to its span")
+		})
+	}
+}
+
 // Helper function to verify attributes
 func verifyAttributes(t *testing.T, expected, actual pcommon.Map) {
 	for k, v := range expected.All() {

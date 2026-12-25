@@ -365,23 +365,47 @@ func (l *LibhoneyEvent) GetParentID(fieldName string) (trc.SpanID, error) {
 		if !isStr {
 			return trc.SpanID{}, errors.New("parent id is not a string")
 		}
-		pid := strings.ReplaceAll(pidStr, "-", "")
-		pidByteArray, err := hex.DecodeString(pid)
-		if err == nil && len(pidByteArray) >= 8 {
-			// Extract 8 bytes for SpanID
-			var spanIDArray [8]byte
-			if len(pidByteArray) >= 16 {
-				// If it's a TraceID (16+ bytes), take the last 8 bytes as SpanID
-				copy(spanIDArray[:], pidByteArray[len(pidByteArray)-8:])
-			} else {
-				// If it's already 8 bytes, use as-is
-				copy(spanIDArray[:], pidByteArray[:8])
-			}
-			return trc.SpanID(spanIDArray), nil
+		if sid, ok := decodeSpanID(pidStr); ok {
+			return sid, nil
 		}
 		return trc.SpanID{}, errors.New("parent id is not a valid span id")
 	}
 	return trc.SpanID{}, errors.New("parent id not found")
+}
+
+// ParentSpanID returns the span ID that the parent id field of the event refers to, converted like the span ID of
+// the parent span, so it matches that span. It returns false if the field is missing or not a string.
+func (l *LibhoneyEvent) ParentSpanID(fieldName string) (trc.SpanID, bool) {
+	pidStr, ok := l.Data[fieldName].(string)
+	if !ok {
+		return trc.SpanID{}, false
+	}
+	return SpanIDFromString(pidStr), true
+}
+
+// decodeSpanID decodes a hex span ID, ignoring dashes. It returns false if the value is not at least 8 bytes of hex.
+// Of a longer value, such as a UUID, the last 8 bytes are used if it has 16 bytes or more, else the first 8 bytes.
+func decodeSpanID(s string) (trc.SpanID, bool) {
+	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
+	if err != nil || len(b) < 8 {
+		return trc.SpanID{}, false
+	}
+	var sid trc.SpanID
+	if len(b) >= 16 {
+		copy(sid[:], b[len(b)-8:])
+	} else {
+		copy(sid[:], b[:8])
+	}
+	return sid, true
+}
+
+// SpanIDFromString converts the value of a span ID or parent ID field to a span ID. A value that decodeSpanID cannot
+// decode is hashed. Span IDs and the parent IDs that refer to them must both be converted with it, so they match.
+func SpanIDFromString(s string) trc.SpanID {
+	if sid, ok := decodeSpanID(s); ok {
+		return sid
+	}
+	return spanIDFrom(strings.ReplaceAll(s, "-", ""))
 }
 
 // ToPTraceSpan converts a LibhoneyEvent to a Pdata Span
@@ -405,13 +429,7 @@ func (l *LibhoneyEvent) ToPTraceSpan(newSpan *ptrace.Span, alreadyUsedFields *[]
 	}
 	logger.Debug("processing trace with", zap.Int64("timestamp", timeNs))
 
-	if pid, ok := l.Data[cfg.Attributes.ParentID]; ok {
-		parentID, err := l.GetParentID(cfg.Attributes.ParentID)
-		if err != nil {
-			if pidStr, isStr := pid.(string); isStr {
-				parentID = spanIDFrom(pidStr)
-			}
-		}
+	if parentID, ok := l.ParentSpanID(cfg.Attributes.ParentID); ok {
 		newSpan.SetParentSpanID(pcommon.SpanID(parentID))
 	}
 
@@ -440,16 +458,7 @@ func (l *LibhoneyEvent) ToPTraceSpan(newSpan *ptrace.Span, alreadyUsedFields *[]
 	}
 
 	if sidStr, ok := l.Data[cfg.Attributes.SpanID].(string); ok {
-		sid := strings.ReplaceAll(sidStr, "-", "")
-		sidByteArray, err := hex.DecodeString(sid)
-		if err == nil && len(sidByteArray) == 8 {
-			// Convert slice to [8]byte array
-			var spanIDArray [8]byte
-			copy(spanIDArray[:], sidByteArray)
-			newSpan.SetSpanID(pcommon.SpanID(spanIDArray))
-		} else {
-			newSpan.SetSpanID(pcommon.SpanID(spanIDFrom(sid)))
-		}
+		newSpan.SetSpanID(pcommon.SpanID(SpanIDFromString(sidStr)))
 	} else {
 		newSpan.SetSpanID(pcommon.SpanID(generateAnID(8)))
 	}

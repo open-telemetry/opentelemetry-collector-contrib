@@ -506,9 +506,8 @@ func TestParentIDHandlingDifference(t *testing.T) {
 	assert.Equal(t, trc.SpanID(expectedBytes), newApproachResult,
 		"New approach should correctly decode hex parent ID")
 
-	// For invalid hex, both approaches should produce the same result (hash)
+	// For invalid hex, the parent ID falls back to a hash
 	invalidParentID := "invalid-hex-string"
-	oldInvalidResult := spanIDFrom(invalidParentID)
 
 	eventInvalid := LibhoneyEvent{
 		Data: map[string]any{
@@ -530,9 +529,15 @@ func TestParentIDHandlingDifference(t *testing.T) {
 	err = eventInvalid.ToPTraceSpan(&span, &[]string{}, cfg, *zap.NewNop())
 	require.NoError(t, err)
 
-	// Should fall back to hash for invalid hex
-	assert.Equal(t, pcommon.SpanID(oldInvalidResult), span.ParentSpanID(),
-		"Invalid hex should fall back to hash in new approach")
+	// The hash is the same as for a span with that span ID, so the parent ID refers to that span
+	parent := ptrace.NewSpan()
+	parentEvent := LibhoneyEvent{
+		Data:             map[string]any{"trace.span_id": invalidParentID},
+		MsgPackTimestamp: &time.Time{},
+	}
+	require.NoError(t, parentEvent.ToPTraceSpan(&parent, &[]string{}, FieldMapConfig{Attributes: AttributesConfig{SpanID: "trace.span_id"}}, *zap.NewNop()))
+	assert.Equal(t, parent.SpanID(), span.ParentSpanID(),
+		"Invalid hex should fall back to the same hash as the span ID")
 }
 
 func TestGetParentID(t *testing.T) {
