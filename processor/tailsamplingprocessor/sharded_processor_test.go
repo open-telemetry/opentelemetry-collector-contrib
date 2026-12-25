@@ -133,6 +133,19 @@ func TestDividePolicyRates(t *testing.T) {
 			},
 		},
 		{
+			// A drop policy with not(rate_limiting) drops the traces over the limit.
+			sharedPolicyCfg: sharedPolicyCfg{Name: "drop", Type: Drop},
+			DropCfg: DropCfg{SubPolicyCfg: []AndSubPolicyCfg{{
+				sharedPolicyCfg: sharedPolicyCfg{Name: "drop-not", Type: Not},
+				NotCfg: NotCfg{SubPolicy: NotSubPolicyCfg{
+					sharedPolicyCfg: sharedPolicyCfg{
+						Name: "drop-not-rate", Type: RateLimiting,
+						RateLimitingCfg: RateLimitingCfg{SpansPerSecond: 400},
+					},
+				}},
+			}}},
+		},
+		{
 			// Limit smaller than the shard count must not round down to 0,
 			// which would sample nothing.
 			sharedPolicyCfg: sharedPolicyCfg{
@@ -154,7 +167,8 @@ func TestDividePolicyRates(t *testing.T) {
 	assert.Equal(t, int64(200), divided[3].CompositeCfg.MaxTotalSpansPerSecond)
 	assert.Equal(t, int64(10), divided[3].CompositeCfg.SubPolicyCfg[0].RateLimitingCfg.SpansPerSecond)
 	assert.Equal(t, int64(50), divided[3].CompositeCfg.RateAllocation[0].Percent, "percentage allocations must not be divided")
-	assert.Equal(t, int64(1), divided[4].RateLimitingCfg.SpansPerSecond)
+	assert.Equal(t, int64(100), divided[4].DropCfg.SubPolicyCfg[0].NotCfg.SubPolicy.RateLimitingCfg.SpansPerSecond)
+	assert.Equal(t, int64(1), divided[5].RateLimitingCfg.SpansPerSecond)
 
 	// The input must not be mutated: SetSamplingPolicy callers and the parent
 	// config retain the undivided values.
@@ -163,6 +177,7 @@ func TestDividePolicyRates(t *testing.T) {
 	assert.Equal(t, int64(400), cfgs[2].AndCfg.SubPolicyCfg[0].RateLimitingCfg.SpansPerSecond)
 	assert.Equal(t, int64(800), cfgs[3].CompositeCfg.MaxTotalSpansPerSecond)
 	assert.Equal(t, int64(40), cfgs[3].CompositeCfg.SubPolicyCfg[0].RateLimitingCfg.SpansPerSecond)
+	assert.Equal(t, int64(400), cfgs[4].DropCfg.SubPolicyCfg[0].NotCfg.SubPolicy.RateLimitingCfg.SpansPerSecond)
 
 	// A single shard needs no division and returns the input unchanged.
 	assert.Equal(t, cfgs, dividePolicyRates(cfgs, 1))
