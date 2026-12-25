@@ -6,8 +6,8 @@ package xk8stest // import "github.com/open-telemetry/opentelemetry-collector-co
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -23,6 +23,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 func CreateCollectorObjects(t *testing.T, client *K8sClient, testID, manifestsDir string, templateValues map[string]string, host string) []*unstructured.Unstructured {
@@ -52,8 +54,10 @@ func CreateCollectorObjects(t *testing.T, client *K8sClient, testID, manifestsDi
 		objKind := obj.GetKind()
 		if objKind == "Deployment" || objKind == "DaemonSet" {
 			podNamespace = obj.GetNamespace()
-			selector := obj.Object["spec"].(map[string]any)["selector"]
-			podLabels = selector.(map[string]any)["matchLabels"].(map[string]any)
+			var found bool
+			podLabels, found, err = unstructured.NestedMap(obj.Object, "spec", "selector", "matchLabels")
+			require.NoErrorf(t, err, "invalid spec.selector.matchLabels in manifest %s", manifestFile.Name())
+			require.Truef(t, found, "missing spec.selector.matchLabels in manifest %s", manifestFile.Name())
 		}
 		createdObjs = append(createdObjs, obj)
 	}
@@ -203,7 +207,7 @@ func logContainerLogs(t *testing.T, client *K8sClient, namespace, podName, conta
 	tailLines := int64(25)
 	for _, previous := range []bool{false, true} {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		logStr := fetchContainerLogs(ctx, coreClient, namespace, podName, containerName, previous, &tailLines)
+		logStr := fetchContainerLogs(ctx, coreClient, namespace, podName, containerName, previous, &tailLines, maxPodLogSize)
 		cancel()
 		if logStr != "" {
 			for line := range strings.SplitSeq(logStr, "\n") {
@@ -215,7 +219,10 @@ func logContainerLogs(t *testing.T, client *K8sClient, namespace, podName, conta
 	t.Logf("  no logs available")
 }
 
-func fetchContainerLogs(ctx context.Context, coreClient corev1client.CoreV1Interface, namespace, podName, containerName string, previous bool, tailLines *int64) string {
+// maxPodLogSize bounds how much of a pod's log is read.
+const maxPodLogSize = 16 << 20
+
+func fetchContainerLogs(ctx context.Context, coreClient corev1client.CoreV1Interface, namespace, podName, containerName string, previous bool, tailLines *int64, maxSize int64) string {
 	stream, err := coreClient.Pods(namespace).GetLogs(podName, &v1.PodLogOptions{
 		Container: containerName,
 		Previous:  previous,
@@ -226,8 +233,9 @@ func fetchContainerLogs(ctx context.Context, coreClient corev1client.CoreV1Inter
 	}
 	defer stream.Close()
 
-	logs, err := io.ReadAll(stream)
-	if err != nil {
+	// Keep the start of an oversized log; FetchPodLogs callers check lines written at startup.
+	logs, err := boundedio.ReadAll(stream, maxSize)
+	if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 		return ""
 	}
 	return strings.TrimRight(string(logs), "\n")
@@ -251,5 +259,5 @@ func FetchPodLogs(t *testing.T, client *K8sClient, namespace string, podLabels m
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	return fetchContainerLogs(ctx, coreClient, namespace, podName, "", false, nil)
+	return fetchContainerLogs(ctx, coreClient, namespace, podName, "", false, nil, maxPodLogSize)
 }

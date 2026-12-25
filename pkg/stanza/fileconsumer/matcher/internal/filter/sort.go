@@ -16,28 +16,24 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/timeutils"
 )
 
-type parseFunc func(string) (any, error)
-
-type compareFunc func(a, b any) bool
-
-type regexSortOption struct {
-	regexKey string
-	parseFunc
-	compareFunc
+type regexSortOption[T any] struct {
+	regexKey    string
+	parseFunc   func(string) (T, error)
+	compareFunc func(a, b T) bool
 }
 
-func newRegexSortOption(regexKey string, parseFunc parseFunc, compareFunc compareFunc) (Option, error) {
+func newRegexSortOption[T any](regexKey string, parseFunc func(string) (T, error), compareFunc func(a, b T) bool) (Option, error) {
 	if regexKey == "" {
 		return nil, errors.New("regex key must be specified")
 	}
-	return regexSortOption{
+	return regexSortOption[T]{
 		regexKey:    regexKey,
 		parseFunc:   parseFunc,
 		compareFunc: compareFunc,
 	}, nil
 }
 
-func (o regexSortOption) apply(items []*item) ([]*item, error) {
+func (o regexSortOption[T]) apply(items []*item) ([]*item, error) {
 	// Special case where sort.Slice will not run the 'less' func.
 	// We still need to ensure it parses in order to ensure the file should be included.
 	if len(items) == 1 {
@@ -83,28 +79,26 @@ func (o regexSortOption) apply(items []*item) ([]*item, error) {
 
 func SortNumeric(regexKey string, ascending bool) (Option, error) {
 	return newRegexSortOption(regexKey,
-		func(s string) (any, error) {
-			return strconv.Atoi(s)
-		},
-		func(a, b any) bool {
+		strconv.Atoi,
+		func(a, b int) bool {
 			if ascending {
-				return a.(int) < b.(int)
+				return a < b
 			}
-			return a.(int) > b.(int)
+			return a > b
 		},
 	)
 }
 
 func SortAlphabetical(regexKey string, ascending bool) (Option, error) {
 	return newRegexSortOption(regexKey,
-		func(s string) (any, error) {
+		func(s string) (string, error) {
 			return s, nil
 		},
-		func(a, b any) bool {
+		func(a, b string) bool {
 			if ascending {
-				return a.(string) < b.(string)
+				return a < b
 			}
-			return a.(string) > b.(string)
+			return a > b
 		},
 	)
 }
@@ -125,14 +119,14 @@ func SortTemporal(regexKey string, ascending bool, layout, location string) (Opt
 		return nil, fmt.Errorf("load location %s: %w", loc, err)
 	}
 	return newRegexSortOption(regexKey,
-		func(s string) (any, error) {
+		func(s string) (time.Time, error) {
 			return parser.Parse(s, loc)
 		},
-		func(a, b any) bool {
+		func(a, b time.Time) bool {
 			if ascending {
-				return a.(time.Time).Before(b.(time.Time))
+				return a.Before(b)
 			}
-			return a.(time.Time).After(b.(time.Time))
+			return a.After(b)
 		},
 	)
 }

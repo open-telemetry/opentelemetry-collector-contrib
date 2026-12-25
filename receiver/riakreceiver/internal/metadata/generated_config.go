@@ -64,7 +64,7 @@ func (ms *RiakNodeOperationCountMetricConfig) Validate() error {
 		switch val {
 		case RiakNodeOperationCountMetricAttributeKeyRequest:
 		default:
-			return fmt.Errorf("metric riak.node.operation.count doesn't have an attribute %v, valid attributes: [request]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "riak.node.operation.count", val, "request")
 		}
 	}
 
@@ -112,7 +112,7 @@ func (ms *RiakNodeOperationTimeMeanMetricConfig) Validate() error {
 		switch val {
 		case RiakNodeOperationTimeMeanMetricAttributeKeyRequest:
 		default:
-			return fmt.Errorf("metric riak.node.operation.time.mean doesn't have an attribute %v, valid attributes: [request]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "riak.node.operation.time.mean", val, "request")
 		}
 	}
 
@@ -180,7 +180,7 @@ func (ms *RiakVnodeIndexOperationCountMetricConfig) Validate() error {
 		switch val {
 		case RiakVnodeIndexOperationCountMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric riak.vnode.index.operation.count doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "riak.vnode.index.operation.count", val, "operation")
 		}
 	}
 
@@ -228,7 +228,7 @@ func (ms *RiakVnodeOperationCountMetricConfig) Validate() error {
 		switch val {
 		case RiakVnodeOperationCountMetricAttributeKeyRequest:
 		default:
-			return fmt.Errorf("metric riak.vnode.operation.count doesn't have an attribute %v, valid attributes: [request]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "riak.vnode.operation.count", val, "request")
 		}
 	}
 
