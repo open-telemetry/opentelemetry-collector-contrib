@@ -146,23 +146,28 @@ type attribute struct {
 }
 
 // scopeCacheKey uniquely identifies an instrumentation scope within a request.
+// ResourceHash (the immutable job/instance hash from getOrCreateRM) is used instead of
+// identity.OfResource(rm.Resource()) so that a target_info series mutating resource
+// attributes mid-request does not change subsequent scope or metric cache keys.
 type scopeCacheKey struct {
-	Scope     identity.Scope
-	SchemaURL string
+	ResourceHash uint64
+	Scope        identity.Scope
+	SchemaURL    string
 }
 
 // metricIdentity contains all the components that uniquely identify a metric.
 // Ref: https://opentelemetry.io/docs/specs/otel/metrics/data-model/#opentelemetry-protocol-data-model
 type metricIdentity struct {
-	Scope      identity.Scope
-	SchemaURL  string // not covered by identity.Scope
-	MetricName string
-	Unit       string
-	Type       writev2.Metadata_MetricType
+	ResourceHash uint64
+	Scope        identity.Scope
+	SchemaURL    string // not covered by identity.Scope
+	MetricName   string
+	Unit         string
+	Type         writev2.Metadata_MetricType
 }
 
 // createMetricIdentity creates a metricIdentity struct from the required components
-func createMetricIdentity(res identity.Resource, metricName, unit string, si scopeInfo, metricType writev2.Metadata_MetricType) metricIdentity {
+func createMetricIdentity(resourceHash uint64, metricName, unit string, si scopeInfo, metricType writev2.Metadata_MetricType) metricIdentity {
 	is := pcommon.NewInstrumentationScope()
 	is.SetName(si.Name)
 	is.SetVersion(si.Version)
@@ -170,11 +175,12 @@ func createMetricIdentity(res identity.Resource, metricName, unit string, si sco
 		is.Attributes().PutStr(kv.Key, kv.Value)
 	}
 	return metricIdentity{
-		Scope:      identity.OfScope(res, is),
-		SchemaURL:  si.SchemaURL,
-		MetricName: metricName,
-		Unit:       unit,
-		Type:       metricType,
+		ResourceHash: resourceHash,
+		Scope:        identity.OfScope(identity.Resource{}, is),
+		SchemaURL:    si.SchemaURL,
+		MetricName:   metricName,
+		Unit:         unit,
+		Type:         metricType,
 	}
 }
 
@@ -183,9 +189,13 @@ func createMetricIdentity(res identity.Resource, metricName, unit string, si sco
 var sep = []byte{0xff}
 
 // Hash generates a unique hash for the metric identity using the identity library's hasher
-// as a foundation, extended with scope and metric fields.
+// as a foundation, extended with resource hash, scope, and metric fields.
 func (mi metricIdentity) Hash() uint64 {
 	h := mi.Scope.Hash()
+	var resBuf [8]byte
+	binary.LittleEndian.PutUint64(resBuf[:], mi.ResourceHash)
+	h.Write(resBuf[:])
+	h.Write(sep)
 	h.Write([]byte(mi.SchemaURL))
 	h.Write(sep)
 	h.Write([]byte(mi.MetricName))
@@ -780,11 +790,10 @@ func (prw *prometheusRemoteWriteReceiver) translateV2WithStagedCache(ctx context
 
 		// Handle regular metrics (gauge, counter, summary)
 		si := prw.extractScopeInfo(ls)
-		rm, _ := prw.getOrCreateRM(ls, otelMetrics, modifiedResourceMetric)
+		rm, hashedLabels := prw.getOrCreateRM(ls, otelMetrics, modifiedResourceMetric)
 
-		resourceID := identity.OfResource(rm.Resource())
 		metricID := createMetricIdentity(
-			resourceID,       // Resource identity
+			hashedLabels,     // Immutable job/instance resource hash
 			metricName,       // Metric name
 			unit,             // Unit
 			si,               // Scope info
@@ -794,7 +803,7 @@ func (prw *prometheusRemoteWriteReceiver) translateV2WithStagedCache(ctx context
 		metricKey := metricID.Hash()
 
 		// Find or create scope
-		cacheKey := scopeCacheKey{Scope: metricID.Scope, SchemaURL: si.SchemaURL}
+		cacheKey := scopeCacheKey{ResourceHash: hashedLabels, Scope: metricID.Scope, SchemaURL: si.SchemaURL}
 		scope, ok := scopeCache[cacheKey]
 		if !ok {
 			scope = rm.ScopeMetrics().AppendEmpty()
@@ -1205,18 +1214,17 @@ func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 		if hashedLabels == 0 {
 			attrs = extractAttributes(ls)
 			rm, hashedLabels = prw.getOrCreateRM(ls, otelMetrics, modifiedRM)
-			resourceID := identity.OfResource(rm.Resource())
 			is := pcommon.NewInstrumentationScope()
 			is.SetName(si.Name)
 			is.SetVersion(si.Version)
 			for _, kv := range si.scopeAttrs {
 				is.Attributes().PutStr(kv.Key, kv.Value)
 			}
-			scopeID = identity.OfScope(resourceID, is)
+			scopeID = identity.OfScope(identity.Resource{}, is)
 		}
 
 		// Find or create scope
-		histScopeKey := scopeCacheKey{Scope: scopeID, SchemaURL: si.SchemaURL}
+		histScopeKey := scopeCacheKey{ResourceHash: hashedLabels, Scope: scopeID, SchemaURL: si.SchemaURL}
 		if s, ok := scopeCache[histScopeKey]; ok {
 			scope = s
 		} else {
@@ -1226,6 +1234,10 @@ func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 		}
 
 		h := scopeID.Hash()
+		var resBuf [8]byte
+		binary.LittleEndian.PutUint64(resBuf[:], hashedLabels)
+		h.Write(resBuf[:])
+		h.Write(sep)
 		h.Write([]byte(si.SchemaURL))
 		h.Write(sep)
 		h.Write([]byte(metricName))
