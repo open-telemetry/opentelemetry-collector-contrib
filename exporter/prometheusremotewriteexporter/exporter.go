@@ -325,8 +325,9 @@ func (prwe *prwExporter) Shutdown(ctx context.Context) error {
 	default:
 		close(prwe.closeChan)
 	}
-	err := prwe.shutdownWALIfEnabled()
+	// Wait for in-flight PushMetrics calls before closing the WAL they write to.
 	prwe.wg.Wait()
+	err := prwe.shutdownWALIfEnabled()
 	if prwe.cancelShutdownCtx != nil {
 		prwe.cancelShutdownCtx()
 	}
