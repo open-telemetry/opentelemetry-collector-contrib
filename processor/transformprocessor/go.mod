@@ -11,12 +11,12 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v1.6.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/component v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/confmap v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/consumer v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/featuregate v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/pdata v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/processor v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/consumer v1.73.0
+	go.opentelemetry.io/collector/featuregate v1.73.0
+	go.opentelemetry.io/collector/pdata v1.73.0
+	go.opentelemetry.io/collector/processor v1.73.0
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.uber.org/goleak v1.3.0
@@ -27,19 +27,19 @@ require (
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile v0.167.0
-	go.opentelemetry.io/collector/component/componenttest v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/consumer/consumertest v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/consumer/xconsumer v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/pdata/pprofile v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/processor/processorhelper v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/component/componenttest v0.167.0
+	go.opentelemetry.io/collector/consumer/consumertest v0.167.0
+	go.opentelemetry.io/collector/consumer/xconsumer v0.167.0
+	go.opentelemetry.io/collector/pdata/pprofile v0.167.0
+	go.opentelemetry.io/collector/processor/processorhelper v0.167.0
 	go.opentelemetry.io/collector/processor/processorhelper/xprocessorhelper v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/processor/processortest v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/processor/xprocessor v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/processor/processortest v0.167.0
+	go.opentelemetry.io/collector/processor/xprocessor v0.167.0
 	go.opentelemetry.io/otel v1.48.0
 )
 
 require (
-	go.opentelemetry.io/collector/pipeline/xpipeline v0.0.0-20261223105556-b9b1982ddf5d // indirect
+	go.opentelemetry.io/collector/pipeline/xpipeline v0.167.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 )
@@ -53,7 +53,7 @@ require (
 	github.com/elastic/lunes v0.2.2 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
-	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
+	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
 	github.com/gobwas/glob v1.1.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
@@ -76,12 +76,12 @@ require (
 	github.com/ua-parser/uap-go v0.0.0-20251207011819-db9adb27a0b8 // indirect
 	github.com/zeebo/xxh3 v1.2.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector/client v0.0.0-20261223105556-b9b1982ddf5d // indirect
-	go.opentelemetry.io/collector/component/componentstatus v0.0.0-20261223105556-b9b1982ddf5d // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.0.0-20261223105556-b9b1982ddf5d // indirect
-	go.opentelemetry.io/collector/pdata/testdata v0.0.0-20261223105556-b9b1982ddf5d // indirect
+	go.opentelemetry.io/collector/client v1.73.0 // indirect
+	go.opentelemetry.io/collector/component/componentstatus v0.167.0 // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.167.0 // indirect
+	go.opentelemetry.io/collector/pdata/testdata v0.167.0 // indirect
 	go.opentelemetry.io/collector/pdata/xpdata v0.0.0-20261223105556-b9b1982ddf5d // indirect
-	go.opentelemetry.io/collector/pipeline v0.0.0-20261223105556-b9b1982ddf5d // indirect
+	go.opentelemetry.io/collector/pipeline v1.73.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect

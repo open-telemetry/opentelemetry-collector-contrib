@@ -8,12 +8,12 @@ require (
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth v0.167.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/component v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/component/componenttest v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/component v1.73.0
+	go.opentelemetry.io/collector/component/componenttest v0.167.0
 	go.opentelemetry.io/collector/config/configopaque v0.0.0-20261223105556-b9b1982ddf5d
 	go.opentelemetry.io/collector/config/configoptional v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/confmap v0.0.0-20261223105556-b9b1982ddf5d
-	go.opentelemetry.io/collector/extension v0.0.0-20261223105556-b9b1982ddf5d
+	go.opentelemetry.io/collector/confmap v1.73.0
+	go.opentelemetry.io/collector/extension v1.73.0
 	go.opentelemetry.io/collector/extension/extensionauth v0.0.0-20261223105556-b9b1982ddf5d
 	go.opentelemetry.io/collector/extension/extensiontest v0.0.0-20261223105556-b9b1982ddf5d
 	go.opentelemetry.io/collector/extension/xextension v0.0.0-20261223105556-b9b1982ddf5d
@@ -29,7 +29,7 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.8 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
-	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
+	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
 	github.com/gobwas/glob v1.1.0 // indirect
 	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
@@ -46,9 +46,9 @@ require (
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector/featuregate v0.0.0-20261223105556-b9b1982ddf5d // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.0.0-20261223105556-b9b1982ddf5d // indirect
-	go.opentelemetry.io/collector/pdata v0.0.0-20261223105556-b9b1982ddf5d // indirect
+	go.opentelemetry.io/collector/featuregate v1.73.0 // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.167.0 // indirect
+	go.opentelemetry.io/collector/pdata v1.73.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
