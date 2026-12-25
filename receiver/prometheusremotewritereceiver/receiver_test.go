@@ -10424,3 +10424,179 @@ func TestHistogramExemplarSuppressionAcrossMixedSeries(t *testing.T) {
 		})
 	}
 }
+
+func TestTranslateV2TargetInfoOrdering(t *testing.T) {
+	symbols := []string{
+		"",            // 0
+		"__name__",    // 1
+		"foo",         // 2
+		"target_info", // 3
+		"job",         // 4
+		"j",           // 5
+		"instance",    // 6
+		"i",           // 7
+		"k",           // 8
+		"a",           // 9
+		"b",           // 10
+		"region",      // 11
+		"eu",          // 12
+		"bar_hist",    // 13
+		"j2",          // 14
+		"i2",          // 15
+	}
+
+	targetInfoTS := writev2.TimeSeries{
+		LabelsRefs: []uint32{1, 3, 4, 5, 6, 7, 11, 12},
+		Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_INFO},
+		Samples:    []writev2.Sample{{Value: 1, Timestamp: 1000}},
+	}
+	fooSeriesA := writev2.TimeSeries{
+		LabelsRefs: []uint32{1, 2, 4, 5, 6, 7, 8, 9},
+		Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_GAUGE},
+		Samples:    []writev2.Sample{{Value: 1, Timestamp: 1000}},
+	}
+	fooSeriesB := writev2.TimeSeries{
+		LabelsRefs: []uint32{1, 2, 4, 5, 6, 7, 8, 10},
+		Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_GAUGE},
+		Samples:    []writev2.Sample{{Value: 2, Timestamp: 1000}},
+	}
+	fooOtherTarget := writev2.TimeSeries{
+		LabelsRefs: []uint32{1, 2, 4, 14, 6, 15, 8, 9},
+		Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_GAUGE},
+		Samples:    []writev2.Sample{{Value: 3, Timestamp: 1000}},
+	}
+	histSeriesA := writev2.TimeSeries{
+		LabelsRefs: []uint32{1, 13, 4, 5, 6, 7, 8, 9},
+		Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_HISTOGRAM},
+		Histograms: []writev2.Histogram{{
+			Count:          &writev2.Histogram_CountInt{CountInt: 1},
+			Sum:            1.5,
+			Schema:         0,
+			ZeroThreshold:  0.001,
+			ZeroCount:      &writev2.Histogram_ZeroCountInt{ZeroCountInt: 0},
+			PositiveSpans:  []writev2.BucketSpan{{Offset: 0, Length: 1}},
+			PositiveDeltas: []int64{1},
+			Timestamp:      1000,
+		}},
+	}
+	histSeriesB := writev2.TimeSeries{
+		LabelsRefs: []uint32{1, 13, 4, 5, 6, 7, 8, 10},
+		Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_HISTOGRAM},
+		Histograms: []writev2.Histogram{{
+			Count:          &writev2.Histogram_CountInt{CountInt: 2},
+			Sum:            3.5,
+			Schema:         0,
+			ZeroThreshold:  0.001,
+			ZeroCount:      &writev2.Histogram_ZeroCountInt{ZeroCountInt: 0},
+			PositiveSpans:  []writev2.BucketSpan{{Offset: 0, Length: 1}},
+			PositiveDeltas: []int64{2},
+			Timestamp:      1000,
+		}},
+	}
+
+	t.Run("regular metric not duplicated regardless of target_info position", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			series []writev2.TimeSeries
+		}{
+			{name: "target_info first", series: []writev2.TimeSeries{targetInfoTS, fooSeriesA, fooSeriesB}},
+			{name: "target_info between", series: []writev2.TimeSeries{fooSeriesA, targetInfoTS, fooSeriesB}},
+			{name: "target_info last", series: []writev2.TimeSeries{fooSeriesA, fooSeriesB, targetInfoTS}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				prw := setupMetricsReceiver(t)
+				got, stats, err := prw.translateV2(t.Context(), &writev2.Request{
+					Symbols:    symbols,
+					Timeseries: tc.series,
+				})
+				require.NoError(t, err)
+				assert.Equal(t, 3, stats.Samples)
+
+				require.Equal(t, 1, got.ResourceMetrics().Len())
+				rm := got.ResourceMetrics().At(0)
+				region, ok := rm.Resource().Attributes().Get("region")
+				require.True(t, ok)
+				assert.Equal(t, "eu", region.Str())
+
+				require.Equal(t, 1, rm.ScopeMetrics().Len())
+				sm := rm.ScopeMetrics().At(0)
+				require.Equal(t, 1, sm.Metrics().Len())
+				m := sm.Metrics().At(0)
+				assert.Equal(t, "foo", m.Name())
+				require.Equal(t, pmetric.MetricTypeGauge, m.Type())
+				assert.Equal(t, 2, m.Gauge().DataPoints().Len())
+			})
+		}
+	})
+
+	t.Run("native histogram not duplicated regardless of target_info position", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			series []writev2.TimeSeries
+		}{
+			{name: "target_info first", series: []writev2.TimeSeries{targetInfoTS, histSeriesA, histSeriesB}},
+			{name: "target_info between", series: []writev2.TimeSeries{histSeriesA, targetInfoTS, histSeriesB}},
+			{name: "target_info last", series: []writev2.TimeSeries{histSeriesA, histSeriesB, targetInfoTS}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				prw := setupMetricsReceiver(t)
+				got, stats, err := prw.translateV2(t.Context(), &writev2.Request{
+					Symbols:    symbols,
+					Timeseries: tc.series,
+				})
+				require.NoError(t, err)
+				assert.Equal(t, 1, stats.Samples)
+				assert.Equal(t, 2, stats.Histograms)
+
+				require.Equal(t, 1, got.ResourceMetrics().Len())
+				rm := got.ResourceMetrics().At(0)
+				region, ok := rm.Resource().Attributes().Get("region")
+				require.True(t, ok)
+				assert.Equal(t, "eu", region.Str())
+
+				require.Equal(t, 1, rm.ScopeMetrics().Len())
+				sm := rm.ScopeMetrics().At(0)
+				require.Equal(t, 1, sm.Metrics().Len())
+				m := sm.Metrics().At(0)
+				assert.Equal(t, "bar_hist", m.Name())
+				require.Equal(t, pmetric.MetricTypeExponentialHistogram, m.Type())
+				assert.Equal(t, 2, m.ExponentialHistogram().DataPoints().Len())
+			})
+		}
+	})
+
+	t.Run("regular metric and native histogram share single scope when target_info is between them", func(t *testing.T) {
+		prw := setupMetricsReceiver(t)
+		got, _, err := prw.translateV2(t.Context(), &writev2.Request{
+			Symbols:    symbols,
+			Timeseries: []writev2.TimeSeries{fooSeriesA, targetInfoTS, histSeriesA},
+		})
+		require.NoError(t, err)
+		require.Equal(t, 1, got.ResourceMetrics().Len())
+		rm := got.ResourceMetrics().At(0)
+		require.Equal(t, 1, rm.ScopeMetrics().Len())
+		assert.Equal(t, 2, rm.ScopeMetrics().At(0).Metrics().Len())
+	})
+
+	t.Run("distinct job and instance resources remain isolated with target_info between series", func(t *testing.T) {
+		prw := setupMetricsReceiver(t)
+		got, _, err := prw.translateV2(t.Context(), &writev2.Request{
+			Symbols:    symbols,
+			Timeseries: []writev2.TimeSeries{fooSeriesA, targetInfoTS, fooOtherTarget, fooSeriesB},
+		})
+		require.NoError(t, err)
+		require.Equal(t, 2, got.ResourceMetrics().Len())
+
+		rm0 := got.ResourceMetrics().At(0)
+		require.Equal(t, 1, rm0.ScopeMetrics().Len())
+		require.Equal(t, 1, rm0.ScopeMetrics().At(0).Metrics().Len())
+		assert.Equal(t, 2, rm0.ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().Len())
+
+		rm1 := got.ResourceMetrics().At(1)
+		require.Equal(t, 1, rm1.ScopeMetrics().Len())
+		require.Equal(t, 1, rm1.ScopeMetrics().At(0).Metrics().Len())
+		assert.Equal(t, 1, rm1.ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().Len())
+	})
+}
