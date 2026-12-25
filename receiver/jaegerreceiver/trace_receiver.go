@@ -203,7 +203,7 @@ func (jr *jReceiver) startAgent() error {
 			obsrecv:      obsrecv,
 		}
 		binaryUDPConfig := jr.config.ThriftBinaryUDP.Get()
-		processor, err := jr.buildProcessor(binaryUDPConfig.Endpoint, binaryUDPConfig.ServerConfigUDP, apacheThrift.NewTBinaryProtocolFactoryConf(nil), h)
+		processor, err := jr.buildProcessor(binaryUDPConfig.Endpoint, binaryUDPConfig.ServerConfigUDP, apacheThrift.NewTBinaryProtocolFactoryConf(udpThriftConfig(binaryUDPConfig.ServerConfigUDP.MaxPacketSize)), h)
 		if err != nil {
 			return err
 		}
@@ -226,7 +226,7 @@ func (jr *jReceiver) startAgent() error {
 			obsrecv:      obsrecv,
 		}
 		compactUDPConfig := jr.config.ThriftCompactUDP.Get()
-		processor, err := jr.buildProcessor(compactUDPConfig.Endpoint, compactUDPConfig.ServerConfigUDP, apacheThrift.NewTCompactProtocolFactoryConf(nil), h)
+		processor, err := jr.buildProcessor(compactUDPConfig.Endpoint, compactUDPConfig.ServerConfigUDP, apacheThrift.NewTCompactProtocolFactoryConf(udpThriftConfig(compactUDPConfig.ServerConfigUDP.MaxPacketSize)), h)
 		if err != nil {
 			return err
 		}
@@ -321,6 +321,18 @@ func deserializeThriftBatch(ctx context.Context, body []byte, batch *jaeger.Batc
 	protocol := apacheThrift.NewTBinaryProtocolConf(transport, cfg)
 	tdes := &apacheThrift.TDeserializer{Transport: transport, Protocol: protocol}
 	return tdes.Read(ctx, batch, body)
+}
+
+// udpThriftConfig builds a Thrift TConfiguration whose MaxMessageSize is bounded
+// to the UDP server's MaxPacketSize (falling back to defaultMaxPacketSize when
+// unset/non-positive) instead of Apache Thrift's 100 MB default.
+func udpThriftConfig(maxPacketSize int) *apacheThrift.TConfiguration {
+	if maxPacketSize <= 0 {
+		maxPacketSize = defaultMaxPacketSize
+	}
+	return &apacheThrift.TConfiguration{
+		MaxMessageSize: boundedThriftMessageSize(maxPacketSize),
+	}
 }
 
 // boundedThriftMessageSize clamps a payload length into the int32 range expected
