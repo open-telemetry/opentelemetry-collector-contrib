@@ -12,6 +12,7 @@ Available Converters:
 
 - [All](#all)
 - [Any](#any)
+- [Error](#error)
 - [Filter](#filter)
 - [Find](#find)
 - [MapEach](#mapeach)
@@ -87,6 +88,30 @@ Check whether any map key matches:
 Use in a condition:
 
 - `set(log.attributes["has_prod"], true) where Any(log.attributes["tags"], (_, v) => v == "prod")`
+
+### Error
+
+> [!IMPORTANT]
+> This function is experimental and may change in future releases. It requires the [`pkg.ottl.functions.enableExperimental`](../../documentation.md#feature-gates) feature gate to be enabled.
+
+`Error(format, args)`
+
+The `Error` converter returns an evaluation error with a formatted message.
+Like [`Format`](../../ottlfuncs/README.md#format), it uses Go's `fmt.Sprintf`.
+
+`format` is a string literal. `args` is a list literal of values or OTTL expressions.
+Use `[]` when the message takes no arguments. If evaluating an argument fails, `Error` returns that error immediately.
+
+In a statement sequence, `error_mode` determines how the error is handled. `propagate` stops the sequence and
+returns the error, `ignore` logs it and continues, and `silent` continues without logging it.
+
+Examples
+
+- `Error("invalid path %s", [log.attributes["http.path"]])`
+- `set(log.body, When(() => log.attributes["region"] != nil, log.attributes["region"], Error("missing region", [])))`
+
+In the second example, [`When`](#when) evaluates `Error` only if `log.attributes["region"]` is `nil`.
+`When` also requires the `ottl.functions.enableLambda` feature gate.
 
 ### Filter
 

@@ -1,0 +1,5 @@
+change_type: enhancement
+component: pkg/ottl/xottl
+note: Add the experimental `Error` converter to return an evaluation error with a formatted message.
+issues: [54578]
+change_logs: [user]
