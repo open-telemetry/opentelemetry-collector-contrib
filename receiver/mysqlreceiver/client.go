@@ -344,6 +344,7 @@ type replicaStatusStats struct {
 	sourceUser                  string
 	sourcePort                  int64
 	connectRetry                int64
+	connectsTried               int64
 	sourceLogFile               string
 	readSourceLogPos            int64
 	relayLogFile                string
@@ -957,6 +958,8 @@ func (c *mySQLClient) getReplicaStatusStats(supportsReplicaStatus bool) ([]repli
 				dest = append(dest, &s.sourcePort)
 			case "connect_retry":
 				dest = append(dest, &s.connectRetry)
+			case "connects_tried":
+				dest = append(dest, &s.connectsTried)
 			case "source_log_file":
 				dest = append(dest, &s.sourceLogFile)
 			case "master_log_file":
