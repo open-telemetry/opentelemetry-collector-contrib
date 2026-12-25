@@ -6,6 +6,7 @@
 package processscraper
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,13 +16,20 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/processscraper/internal/metadata"
 )
 
+// newOthersTestConfig returns the default config with process.disk.io off, since FreeBSD disables it with a warning.
+func newOthersTestConfig() *Config {
+	cfg := &Config{
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+	cfg.MetricsBuilderConfig.Metrics.ProcessDiskIo.Enabled = false
+	return cfg
+}
+
 func TestValidatePlatformEnabledMetrics_Others_DisablesContextSwitches(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
 	logger := zap.New(core)
 
-	cfg := &Config{
-		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
-	}
+	cfg := newOthersTestConfig()
 	cfg.MetricsBuilderConfig.Metrics.ProcessContextSwitches.Enabled = true
 
 	validatePlatformEnabledMetrics(cfg, logger)
@@ -35,9 +43,7 @@ func TestValidatePlatformEnabledMetrics_Others_DisablesPagingFaults(t *testing.T
 	core, logs := observer.New(zap.WarnLevel)
 	logger := zap.New(core)
 
-	cfg := &Config{
-		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
-	}
+	cfg := newOthersTestConfig()
 	cfg.MetricsBuilderConfig.Metrics.ProcessPagingFaults.Enabled = true
 
 	validatePlatformEnabledMetrics(cfg, logger)
@@ -51,9 +57,7 @@ func TestValidatePlatformEnabledMetrics_Others_DisablesSignalsPending(t *testing
 	core, logs := observer.New(zap.WarnLevel)
 	logger := zap.New(core)
 
-	cfg := &Config{
-		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
-	}
+	cfg := newOthersTestConfig()
 	cfg.MetricsBuilderConfig.Metrics.ProcessSignalsPending.Enabled = true
 
 	validatePlatformEnabledMetrics(cfg, logger)
@@ -67,9 +71,7 @@ func TestValidatePlatformEnabledMetrics_Others_DisablesHandles(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
 	logger := zap.New(core)
 
-	cfg := &Config{
-		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
-	}
+	cfg := newOthersTestConfig()
 	cfg.MetricsBuilderConfig.Metrics.ProcessHandles.Enabled = true
 
 	validatePlatformEnabledMetrics(cfg, logger)
@@ -83,11 +85,31 @@ func TestValidatePlatformEnabledMetrics_Others_NoopWhenDisabled(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
 	logger := zap.New(core)
 
-	cfg := &Config{
-		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
-	}
+	cfg := newOthersTestConfig()
 
 	validatePlatformEnabledMetrics(cfg, logger)
 
 	assert.Equal(t, 0, logs.Len(), "no log when metrics are not enabled")
+}
+
+func TestValidatePlatformEnabledMetrics_Others_DisablesUnsupportedDiskMetrics(t *testing.T) {
+	newCfg := func() *Config {
+		cfg := &Config{
+			MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+		}
+		cfg.MetricsBuilderConfig.Metrics.ProcessDiskIo.Enabled = true
+		cfg.MetricsBuilderConfig.Metrics.ProcessDiskIoV1.Enabled = true
+		cfg.MetricsBuilderConfig.Metrics.ProcessDiskOperations.Enabled = true
+		return cfg
+	}
+
+	cfg := newCfg()
+	validatePlatformEnabledMetrics(cfg, zap.NewNop())
+
+	want := newCfg()
+	disableUnsupportedDiskMetrics(runtime.GOOS, want, zap.NewNop())
+
+	assert.Equal(t, want.MetricsBuilderConfig.Metrics.ProcessDiskIo.Enabled, cfg.MetricsBuilderConfig.Metrics.ProcessDiskIo.Enabled)
+	assert.Equal(t, want.MetricsBuilderConfig.Metrics.ProcessDiskIoV1.Enabled, cfg.MetricsBuilderConfig.Metrics.ProcessDiskIoV1.Enabled)
+	assert.Equal(t, want.MetricsBuilderConfig.Metrics.ProcessDiskOperations.Enabled, cfg.MetricsBuilderConfig.Metrics.ProcessDiskOperations.Enabled)
 }
