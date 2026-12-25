@@ -494,10 +494,6 @@ linters:
         text: (ReadFrom)
       - linters:
           - forbidigo
-        path: ^extension/oauth2clientauthextension/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^extension/solarwindsapmsettingsextension/
         text: (ReadAll)
       - linters:

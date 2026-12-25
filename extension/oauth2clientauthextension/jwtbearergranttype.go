@@ -6,8 +6,8 @@ package oauth2clientauthextension // import "github.com/open-telemetry/opentelem
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/url"
 	"strings"
@@ -17,10 +17,15 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/multierr"
 	"golang.org/x/oauth2"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const (
 	grantTypeJWTBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer" //nolint:gosec // false positive, this is the grant-type name
+
+	// maxTokenResponseSize caps the OAuth2 token response body size.
+	maxTokenResponseSize = 1 << 20
 )
 
 func newJwtGrantTypeConfig(cfg *Config) (*jwtGrantTypeConfig, error) {
@@ -196,8 +201,8 @@ func (js jwtSource) Token() (*oauth2.Token, error) {
 		return nil, fmt.Errorf("oauth2: cannot fetch token: %w", err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
+	body, err := boundedio.ReadAll(resp.Body, maxTokenResponseSize)
+	if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 		return nil, fmt.Errorf("oauth2: cannot fetch token: %w", err)
 	}
 	if c := resp.StatusCode; c < 200 || c > 299 {
@@ -205,6 +210,9 @@ func (js jwtSource) Token() (*oauth2.Token, error) {
 			Response: resp,
 			Body:     body,
 		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("oauth2: cannot fetch token: %w", err)
 	}
 	// tokenRes is the JSON response body.
 	var tokenRes struct {

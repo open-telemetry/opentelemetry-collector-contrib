@@ -7,20 +7,26 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.uber.org/zap"
+	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 	"google.golang.org/grpc/credentials"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 func TestOAuthClientCredentialsSettingsConfig(t *testing.T) {
@@ -814,4 +820,93 @@ func TestJwtOAuth(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.Do(req)
 	assert.NoError(t, err)
+}
+
+func TestJWTSourceTokenResponseBodyLimit(t *testing.T) {
+	newSource := func(t *testing.T, ctx context.Context, tokenURL string) oauth2.TokenSource {
+		t.Helper()
+		cfg, err := newJwtGrantTypeConfig(&Config{
+			ClientID:                 "testclient",
+			ClientCertificateKeyFile: "testdata/client.key",
+			GrantType:                grantTypeJWTBearer,
+			TokenURL:                 tokenURL,
+		})
+		require.NoError(t, err)
+		return cfg.TokenSource(ctx)
+	}
+
+	makeTokenJSON := func(totalSize int) (string, string) {
+		const prefix = `{"access_token":"`
+		const suffix = `","token_type":"Bearer"}`
+		tokenVal := strings.Repeat("a", totalSize-len(prefix)-len(suffix))
+		return prefix + tokenVal + suffix, tokenVal
+	}
+
+	t.Run("200 at limit", func(t *testing.T) {
+		payload, wantToken := makeTokenJSON(maxTokenResponseSize)
+		require.Len(t, payload, maxTokenResponseSize)
+
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(payload))
+		}))
+		defer ts.Close()
+
+		tok, err := newSource(t, t.Context(), ts.URL).Token()
+		require.NoError(t, err)
+		assert.Equal(t, wantToken, tok.AccessToken)
+		assert.Equal(t, "Bearer", tok.TokenType)
+	})
+
+	t.Run("200 over limit", func(t *testing.T) {
+		payload, _ := makeTokenJSON(maxTokenResponseSize + 1)
+
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(payload))
+		}))
+		defer ts.Close()
+
+		tok, err := newSource(t, t.Context(), ts.URL).Token()
+		require.Nil(t, tok)
+		require.ErrorIs(t, err, boundedio.ErrTooLarge)
+	})
+
+	t.Run("non-2xx over limit", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(strings.Repeat("e", maxTokenResponseSize+100)))
+		}))
+		defer ts.Close()
+
+		tok, err := newSource(t, t.Context(), ts.URL).Token()
+		require.Nil(t, tok)
+
+		var retrieveErr *oauth2.RetrieveError
+		require.ErrorAs(t, err, &retrieveErr)
+		assert.Equal(t, http.StatusInternalServerError, retrieveErr.Response.StatusCode)
+		assert.Equal(t, strings.Repeat("e", maxTokenResponseSize), string(retrieveErr.Body))
+	})
+
+	t.Run("read error", func(t *testing.T) {
+		readErr := errors.New("read failed")
+		ctx := context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{
+			Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusInternalServerError,
+					Body:       io.NopCloser(iotest.ErrReader(readErr)),
+				}, nil
+			}),
+		})
+
+		tok, err := newSource(t, ctx, "http://example.invalid/token").Token()
+		require.Nil(t, tok)
+		require.ErrorIs(t, err, readErr)
+	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
