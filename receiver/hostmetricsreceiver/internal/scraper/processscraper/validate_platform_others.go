@@ -6,6 +6,8 @@
 package processscraper // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/processscraper"
 
 import (
+	"runtime"
+
 	"go.uber.org/zap"
 )
 
@@ -32,4 +34,5 @@ func validatePlatformEnabledMetrics(cfg *Config, logger *zap.Logger) {
 		logger.Warn("process.handles is only supported on Windows; disabling metric on this platform")
 		cfg.MetricsBuilderConfig.Metrics.ProcessHandles.Enabled = false
 	}
+	disableUnsupportedDiskMetrics(runtime.GOOS, cfg, logger)
 }

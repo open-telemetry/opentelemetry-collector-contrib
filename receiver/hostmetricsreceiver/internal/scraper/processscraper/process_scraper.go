@@ -344,7 +344,7 @@ func (s *processScraper) scrapeAndAppendMemoryUtilizationMetric(ctx context.Cont
 }
 
 func (s *processScraper) scrapeAndAppendDiskMetrics(ctx context.Context, now pcommon.Timestamp, handle processHandle) error {
-	if (!s.config.MetricsBuilderConfig.Metrics.ProcessDiskIo.Enabled && !s.config.MetricsBuilderConfig.Metrics.ProcessDiskOperations.Enabled) || runtime.GOOS == "darwin" {
+	if !s.config.MetricsBuilderConfig.Metrics.ProcessDiskIo.Enabled && !s.config.MetricsBuilderConfig.Metrics.ProcessDiskOperations.Enabled {
 		return nil
 	}
 
@@ -356,8 +356,9 @@ func (s *processScraper) scrapeAndAppendDiskMetrics(ctx context.Context, now pco
 		return err
 	}
 
-	s.mb.RecordProcessDiskIoDataPoint(now, int64(io.ReadBytes), metadata.AttributeDirectionRead, metadata.AttributeDiskIoDirectionRead)
-	s.mb.RecordProcessDiskIoDataPoint(now, int64(io.WriteBytes), metadata.AttributeDirectionWrite, metadata.AttributeDiskIoDirectionWrite)
+	readBytes, writeBytes := diskIOBytes(runtime.GOOS, io)
+	s.mb.RecordProcessDiskIoDataPoint(now, int64(readBytes), metadata.AttributeDirectionRead, metadata.AttributeDiskIoDirectionRead)
+	s.mb.RecordProcessDiskIoDataPoint(now, int64(writeBytes), metadata.AttributeDirectionWrite, metadata.AttributeDiskIoDirectionWrite)
 	s.mb.RecordProcessDiskOperationsDataPoint(now, int64(io.ReadCount), metadata.AttributeDirectionRead)
 	s.mb.RecordProcessDiskOperationsDataPoint(now, int64(io.WriteCount), metadata.AttributeDirectionWrite)
 
@@ -521,4 +522,13 @@ func (s *processScraper) scrapeAndAppendUptimeMetric(ctx context.Context, now pc
 	s.mb.RecordProcessUptimeDataPoint(now, uptime.Seconds())
 
 	return nil
+}
+
+// diskIOBytes returns the read and write byte counts that process.disk.io records on the given OS.
+func diskIOBytes(goos string, io *process.IOCountersStat) (read, write uint64) {
+	if goos == "darwin" {
+		// gopsutil leaves ReadBytes and WriteBytes at 0 on darwin and reports disk bytes instead.
+		return io.DiskReadBytes, io.DiskWriteBytes
+	}
+	return io.ReadBytes, io.WriteBytes
 }
