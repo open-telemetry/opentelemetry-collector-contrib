@@ -281,6 +281,9 @@ See: https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/appm
 | Min                        | mapped to datapoint metricName + "_MINIMUM" |
 | Max                        | mapped to datapoint metricName + "_MAXIMUM" |
 
+A `Properties` key named `azure.resource.id` is ignored: the `azure.resource.id`
+resource attribute is only ever set from `resourceId`.
+
 #### Traces
 
 Traces based on Azure Application Insights array of records from `AppRequests` & `AppDependencies` with the following fields.

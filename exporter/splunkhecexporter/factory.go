@@ -110,7 +110,7 @@ func createDefaultConfig() component.Config {
 		ClientConfig:            clientConfig,
 		SplunkAppName:           defaultSplunkAppName,
 		BackOffConfig:           configretry.NewDefaultBackOffConfig(),
-		QueueSettings:           configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings:           metadata.NewDefaultSendingQueueConfig(),
 		DisableCompression:      false,
 		MaxContentLengthLogs:    defaultContentLengthLogsLimit,
 		MaxContentLengthMetrics: defaultContentLengthMetricsLimit,

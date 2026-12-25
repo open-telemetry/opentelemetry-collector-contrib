@@ -52,9 +52,8 @@ func TestLoadConfig(t *testing.T) {
 					Timeout:            5 * time.Second,
 				},
 				Config: docker.Config{
-					Endpoint:         "https://example.com/",
-					DockerAPIVersion: "1.44",
-					Timeout:          5 * time.Second,
+					Endpoint: "https://example.com/",
+					Timeout:  5 * time.Second,
 					TLS: configoptional.Some(configtls.ClientConfig{
 						InsecureSkipVerify: true,
 					}),

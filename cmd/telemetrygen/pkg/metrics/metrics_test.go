@@ -296,7 +296,9 @@ func Test_exemplarsFromConfig(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.validateFunc(t, exemplarsFromConfig(tt.c))
+			got, err := exemplarsFromConfig(tt.c)
+			require.NoError(t, err)
+			tt.validateFunc(t, got)
 		})
 	}
 }
@@ -324,4 +326,11 @@ func TestNewMetricTypes(t *testing.T) {
 			tt.validateFunc(t, config)
 		})
 	}
+}
+
+func Test_exemplarsFromConfigInvalidIDs(t *testing.T) {
+	_, err := exemplarsFromConfig(&Config{TraceID: "not hex"})
+	require.ErrorContains(t, err, "invalid trace ID")
+	_, err = exemplarsFromConfig(&Config{SpanID: "not hex"})
+	require.ErrorContains(t, err, "invalid span ID")
 }

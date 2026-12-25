@@ -937,61 +937,46 @@ func TestPrometheusExporterResourceConstantLabelsCollisions(t *testing.T) {
 }
 
 func TestPrometheusExporterDisableResourceToTelemetryConversion(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		gateEnabled bool
-		wantAttr    bool
-	}{
-		{name: "enabled_by_default", gateEnabled: true, wantAttr: false},
-		{name: "disabled", gateEnabled: false, wantAttr: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate, tc.gateEnabled)()
+	addr := testutil.GetAvailableLocalAddress(t)
+	serverConfig := confighttp.NewDefaultServerConfig()
+	serverConfig.NetAddr.Endpoint = addr
 
-			addr := testutil.GetAvailableLocalAddress(t)
-			serverConfig := confighttp.NewDefaultServerConfig()
-			serverConfig.NetAddr.Endpoint = addr
-
-			cfg := &Config{
-				ServerConfig:     serverConfig,
-				SendTimestamps:   true,
-				MetricExpiration: 120 * time.Minute,
-				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Config{
-					Enabled: true,
-				},
-			}
-
-			factory := NewFactory()
-			set := exportertest.NewNopSettings(metadata.Type)
-			exp, err := factory.CreateMetrics(t.Context(), set, cfg)
-			require.NoError(t, err)
-
-			defer func() {
-				require.NoError(t, exp.Shutdown(t.Context()))
-			}()
-
-			require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
-
-			md := testdata.GenerateMetricsOneMetric()
-			require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
-
-			rsp, err := http.Get("http://" + addr + "/metrics")
-			require.NoError(t, err)
-			defer rsp.Body.Close()
-			assert.Equal(t, http.StatusOK, rsp.StatusCode)
-
-			blob, err := io.ReadAll(rsp.Body)
-			require.NoError(t, err)
-
-			body := string(blob)
-			if tc.wantAttr {
-				assert.Contains(t, body, `resource_attr="resource-attr-val-1"`)
-			} else {
-				assert.NotContains(t, body, `resource_attr="resource-attr-val-1"`)
-			}
-		})
+	cfg := &Config{
+		ServerConfig:     serverConfig,
+		SendTimestamps:   true,
+		MetricExpiration: 120 * time.Minute,
+		//nolint:staticcheck // test deprecated field
+		ResourceToTelemetrySettings: resourcetotelemetry.Config{
+			Enabled: true,
+		},
 	}
+
+	factory := NewFactory()
+	set := exportertest.NewNopSettings(metadata.Type)
+	exp, err := factory.CreateMetrics(t.Context(), set, cfg)
+	require.NoError(t, err)
+
+	defer func() {
+		require.NoError(t, exp.Shutdown(t.Context()))
+	}()
+
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+
+	md := testdata.GenerateMetricsOneMetric()
+	require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
+
+	rsp, err := http.Get("http://" + addr + "/metrics")
+	require.NoError(t, err)
+	defer rsp.Body.Close()
+	assert.Equal(t, http.StatusOK, rsp.StatusCode)
+
+	blob, err := io.ReadAll(rsp.Body)
+	require.NoError(t, err)
+
+	body := string(blob)
+	// ResourceToTelemetrySettings is disabled unconditionally, so the metric is exported without resource_attr.
+	assert.Contains(t, body, "counter_int_total")
+	assert.NotContains(t, body, `resource_attr="resource-attr-val-1"`)
 }
 
 func TestPrometheusExporter_OpenMetricsExemplarFilteredAttributes(t *testing.T) {

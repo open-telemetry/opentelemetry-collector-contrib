@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 /*
@@ -109,4 +112,32 @@ func TestQueryEndpointCorrect(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, *sentMetadata, *recvMetadata)
+}
+
+func TestQueryEndpointSizeLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		size    int
+		wantErr bool
+	}{
+		{name: "at limit", size: maxResponseSize},
+		{name: "over limit", size: maxResponseSize + 1, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			value := strings.Repeat("a", tt.size-len(`{"displayName":""}`))
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"displayName":"%s"}`, value)
+			}))
+			defer ts.Close()
+			provider := &oraclecloudProviderImpl{endpoint: ts.URL, client: &http.Client{}}
+
+			metadata, err := provider.Metadata(t.Context())
+			if tt.wantErr {
+				require.ErrorIs(t, err, boundedio.ErrTooLarge)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, value, metadata.HostDisplayName)
+		})
+	}
 }

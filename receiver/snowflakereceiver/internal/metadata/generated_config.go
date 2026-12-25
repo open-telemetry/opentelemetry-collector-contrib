@@ -44,7 +44,7 @@ func (ms *SnowflakeBillingCloudServiceTotalMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeBillingCloudServiceTotalMetricAttributeKeyServiceType:
 		default:
-			return fmt.Errorf("metric snowflake.billing.cloud_service.total doesn't have an attribute %v, valid attributes: [service_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.billing.cloud_service.total", val, "service_type")
 		}
 	}
 
@@ -92,7 +92,7 @@ func (ms *SnowflakeBillingTotalCreditTotalMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeBillingTotalCreditTotalMetricAttributeKeyServiceType:
 		default:
-			return fmt.Errorf("metric snowflake.billing.total_credit.total doesn't have an attribute %v, valid attributes: [service_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.billing.total_credit.total", val, "service_type")
 		}
 	}
 
@@ -140,7 +140,7 @@ func (ms *SnowflakeBillingVirtualWarehouseTotalMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeBillingVirtualWarehouseTotalMetricAttributeKeyServiceType:
 		default:
-			return fmt.Errorf("metric snowflake.billing.virtual_warehouse.total doesn't have an attribute %v, valid attributes: [service_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.billing.virtual_warehouse.total", val, "service_type")
 		}
 	}
 
@@ -188,7 +188,7 @@ func (ms *SnowflakeBillingWarehouseCloudServiceTotalMetricConfig) Validate() err
 		switch val {
 		case SnowflakeBillingWarehouseCloudServiceTotalMetricAttributeKeyWarehouseName:
 		default:
-			return fmt.Errorf("metric snowflake.billing.warehouse.cloud_service.total doesn't have an attribute %v, valid attributes: [warehouse_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.billing.warehouse.cloud_service.total", val, "warehouse_name")
 		}
 	}
 
@@ -236,7 +236,7 @@ func (ms *SnowflakeBillingWarehouseTotalCreditTotalMetricConfig) Validate() erro
 		switch val {
 		case SnowflakeBillingWarehouseTotalCreditTotalMetricAttributeKeyWarehouseName:
 		default:
-			return fmt.Errorf("metric snowflake.billing.warehouse.total_credit.total doesn't have an attribute %v, valid attributes: [warehouse_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.billing.warehouse.total_credit.total", val, "warehouse_name")
 		}
 	}
 
@@ -284,7 +284,7 @@ func (ms *SnowflakeBillingWarehouseVirtualWarehouseTotalMetricConfig) Validate()
 		switch val {
 		case SnowflakeBillingWarehouseVirtualWarehouseTotalMetricAttributeKeyWarehouseName:
 		default:
-			return fmt.Errorf("metric snowflake.billing.warehouse.virtual_warehouse.total doesn't have an attribute %v, valid attributes: [warehouse_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.billing.warehouse.virtual_warehouse.total", val, "warehouse_name")
 		}
 	}
 
@@ -338,7 +338,7 @@ func (ms *SnowflakeDatabaseBytesScannedAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeDatabaseBytesScannedAvgMetricAttributeKeySchemaName, SnowflakeDatabaseBytesScannedAvgMetricAttributeKeyExecutionStatus, SnowflakeDatabaseBytesScannedAvgMetricAttributeKeyErrorMessage, SnowflakeDatabaseBytesScannedAvgMetricAttributeKeyQueryType, SnowflakeDatabaseBytesScannedAvgMetricAttributeKeyWarehouseName, SnowflakeDatabaseBytesScannedAvgMetricAttributeKeyDatabaseName, SnowflakeDatabaseBytesScannedAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.database.bytes_scanned.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.database.bytes_scanned.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -392,7 +392,7 @@ func (ms *SnowflakeDatabaseQueryCountMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeDatabaseQueryCountMetricAttributeKeySchemaName, SnowflakeDatabaseQueryCountMetricAttributeKeyExecutionStatus, SnowflakeDatabaseQueryCountMetricAttributeKeyErrorMessage, SnowflakeDatabaseQueryCountMetricAttributeKeyQueryType, SnowflakeDatabaseQueryCountMetricAttributeKeyWarehouseName, SnowflakeDatabaseQueryCountMetricAttributeKeyDatabaseName, SnowflakeDatabaseQueryCountMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.database.query.count doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.database.query.count", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -442,7 +442,7 @@ func (ms *SnowflakeLoginsTotalMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeLoginsTotalMetricAttributeKeyErrorMessage, SnowflakeLoginsTotalMetricAttributeKeyReportedClientType, SnowflakeLoginsTotalMetricAttributeKeyIsSuccess:
 		default:
-			return fmt.Errorf("metric snowflake.logins.total doesn't have an attribute %v, valid attributes: [error_message, reported_client_type, is_success]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.logins.total", val, "error_message, reported_client_type, is_success")
 		}
 	}
 
@@ -490,7 +490,7 @@ func (ms *SnowflakePipeCreditsUsedTotalMetricConfig) Validate() error {
 		switch val {
 		case SnowflakePipeCreditsUsedTotalMetricAttributeKeyPipeName:
 		default:
-			return fmt.Errorf("metric snowflake.pipe.credits_used.total doesn't have an attribute %v, valid attributes: [pipe_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.pipe.credits_used.total", val, "pipe_name")
 		}
 	}
 
@@ -538,7 +538,7 @@ func (ms *SnowflakeQueryBlockedMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryBlockedMetricAttributeKeyWarehouseName:
 		default:
-			return fmt.Errorf("metric snowflake.query.blocked doesn't have an attribute %v, valid attributes: [warehouse_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.blocked", val, "warehouse_name")
 		}
 	}
 
@@ -592,7 +592,7 @@ func (ms *SnowflakeQueryBytesDeletedAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryBytesDeletedAvgMetricAttributeKeySchemaName, SnowflakeQueryBytesDeletedAvgMetricAttributeKeyExecutionStatus, SnowflakeQueryBytesDeletedAvgMetricAttributeKeyErrorMessage, SnowflakeQueryBytesDeletedAvgMetricAttributeKeyQueryType, SnowflakeQueryBytesDeletedAvgMetricAttributeKeyWarehouseName, SnowflakeQueryBytesDeletedAvgMetricAttributeKeyDatabaseName, SnowflakeQueryBytesDeletedAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.query.bytes_deleted.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.bytes_deleted.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -646,7 +646,7 @@ func (ms *SnowflakeQueryBytesSpilledLocalAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryBytesSpilledLocalAvgMetricAttributeKeySchemaName, SnowflakeQueryBytesSpilledLocalAvgMetricAttributeKeyExecutionStatus, SnowflakeQueryBytesSpilledLocalAvgMetricAttributeKeyErrorMessage, SnowflakeQueryBytesSpilledLocalAvgMetricAttributeKeyQueryType, SnowflakeQueryBytesSpilledLocalAvgMetricAttributeKeyWarehouseName, SnowflakeQueryBytesSpilledLocalAvgMetricAttributeKeyDatabaseName, SnowflakeQueryBytesSpilledLocalAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.query.bytes_spilled.local.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.bytes_spilled.local.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -700,7 +700,7 @@ func (ms *SnowflakeQueryBytesSpilledRemoteAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryBytesSpilledRemoteAvgMetricAttributeKeySchemaName, SnowflakeQueryBytesSpilledRemoteAvgMetricAttributeKeyExecutionStatus, SnowflakeQueryBytesSpilledRemoteAvgMetricAttributeKeyErrorMessage, SnowflakeQueryBytesSpilledRemoteAvgMetricAttributeKeyQueryType, SnowflakeQueryBytesSpilledRemoteAvgMetricAttributeKeyWarehouseName, SnowflakeQueryBytesSpilledRemoteAvgMetricAttributeKeyDatabaseName, SnowflakeQueryBytesSpilledRemoteAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.query.bytes_spilled.remote.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.bytes_spilled.remote.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -754,7 +754,7 @@ func (ms *SnowflakeQueryBytesWrittenAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryBytesWrittenAvgMetricAttributeKeySchemaName, SnowflakeQueryBytesWrittenAvgMetricAttributeKeyExecutionStatus, SnowflakeQueryBytesWrittenAvgMetricAttributeKeyErrorMessage, SnowflakeQueryBytesWrittenAvgMetricAttributeKeyQueryType, SnowflakeQueryBytesWrittenAvgMetricAttributeKeyWarehouseName, SnowflakeQueryBytesWrittenAvgMetricAttributeKeyDatabaseName, SnowflakeQueryBytesWrittenAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.query.bytes_written.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.bytes_written.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -808,7 +808,7 @@ func (ms *SnowflakeQueryCompilationTimeAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryCompilationTimeAvgMetricAttributeKeySchemaName, SnowflakeQueryCompilationTimeAvgMetricAttributeKeyExecutionStatus, SnowflakeQueryCompilationTimeAvgMetricAttributeKeyErrorMessage, SnowflakeQueryCompilationTimeAvgMetricAttributeKeyQueryType, SnowflakeQueryCompilationTimeAvgMetricAttributeKeyWarehouseName, SnowflakeQueryCompilationTimeAvgMetricAttributeKeyDatabaseName, SnowflakeQueryCompilationTimeAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.query.compilation_time.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.compilation_time.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -862,7 +862,7 @@ func (ms *SnowflakeQueryDataScannedCacheAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryDataScannedCacheAvgMetricAttributeKeySchemaName, SnowflakeQueryDataScannedCacheAvgMetricAttributeKeyExecutionStatus, SnowflakeQueryDataScannedCacheAvgMetricAttributeKeyErrorMessage, SnowflakeQueryDataScannedCacheAvgMetricAttributeKeyQueryType, SnowflakeQueryDataScannedCacheAvgMetricAttributeKeyWarehouseName, SnowflakeQueryDataScannedCacheAvgMetricAttributeKeyDatabaseName, SnowflakeQueryDataScannedCacheAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.query.data_scanned_cache.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.data_scanned_cache.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -910,7 +910,7 @@ func (ms *SnowflakeQueryExecutedMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryExecutedMetricAttributeKeyWarehouseName:
 		default:
-			return fmt.Errorf("metric snowflake.query.executed doesn't have an attribute %v, valid attributes: [warehouse_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.executed", val, "warehouse_name")
 		}
 	}
 
@@ -964,7 +964,7 @@ func (ms *SnowflakeQueryExecutionTimeAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryExecutionTimeAvgMetricAttributeKeySchemaName, SnowflakeQueryExecutionTimeAvgMetricAttributeKeyExecutionStatus, SnowflakeQueryExecutionTimeAvgMetricAttributeKeyErrorMessage, SnowflakeQueryExecutionTimeAvgMetricAttributeKeyQueryType, SnowflakeQueryExecutionTimeAvgMetricAttributeKeyWarehouseName, SnowflakeQueryExecutionTimeAvgMetricAttributeKeyDatabaseName, SnowflakeQueryExecutionTimeAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.query.execution_time.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.execution_time.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1018,7 +1018,7 @@ func (ms *SnowflakeQueryPartitionsScannedAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryPartitionsScannedAvgMetricAttributeKeySchemaName, SnowflakeQueryPartitionsScannedAvgMetricAttributeKeyExecutionStatus, SnowflakeQueryPartitionsScannedAvgMetricAttributeKeyErrorMessage, SnowflakeQueryPartitionsScannedAvgMetricAttributeKeyQueryType, SnowflakeQueryPartitionsScannedAvgMetricAttributeKeyWarehouseName, SnowflakeQueryPartitionsScannedAvgMetricAttributeKeyDatabaseName, SnowflakeQueryPartitionsScannedAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.query.partitions_scanned.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.partitions_scanned.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1066,7 +1066,7 @@ func (ms *SnowflakeQueryQueuedOverloadMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryQueuedOverloadMetricAttributeKeyWarehouseName:
 		default:
-			return fmt.Errorf("metric snowflake.query.queued_overload doesn't have an attribute %v, valid attributes: [warehouse_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.queued_overload", val, "warehouse_name")
 		}
 	}
 
@@ -1114,7 +1114,7 @@ func (ms *SnowflakeQueryQueuedProvisionMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueryQueuedProvisionMetricAttributeKeyWarehouseName:
 		default:
-			return fmt.Errorf("metric snowflake.query.queued_provision doesn't have an attribute %v, valid attributes: [warehouse_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.query.queued_provision", val, "warehouse_name")
 		}
 	}
 
@@ -1168,7 +1168,7 @@ func (ms *SnowflakeQueuedOverloadTimeAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueuedOverloadTimeAvgMetricAttributeKeySchemaName, SnowflakeQueuedOverloadTimeAvgMetricAttributeKeyExecutionStatus, SnowflakeQueuedOverloadTimeAvgMetricAttributeKeyErrorMessage, SnowflakeQueuedOverloadTimeAvgMetricAttributeKeyQueryType, SnowflakeQueuedOverloadTimeAvgMetricAttributeKeyWarehouseName, SnowflakeQueuedOverloadTimeAvgMetricAttributeKeyDatabaseName, SnowflakeQueuedOverloadTimeAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.queued_overload_time.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.queued_overload_time.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1222,7 +1222,7 @@ func (ms *SnowflakeQueuedProvisioningTimeAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueuedProvisioningTimeAvgMetricAttributeKeySchemaName, SnowflakeQueuedProvisioningTimeAvgMetricAttributeKeyExecutionStatus, SnowflakeQueuedProvisioningTimeAvgMetricAttributeKeyErrorMessage, SnowflakeQueuedProvisioningTimeAvgMetricAttributeKeyQueryType, SnowflakeQueuedProvisioningTimeAvgMetricAttributeKeyWarehouseName, SnowflakeQueuedProvisioningTimeAvgMetricAttributeKeyDatabaseName, SnowflakeQueuedProvisioningTimeAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.queued_provisioning_time.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.queued_provisioning_time.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1276,7 +1276,7 @@ func (ms *SnowflakeQueuedRepairTimeAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeQueuedRepairTimeAvgMetricAttributeKeySchemaName, SnowflakeQueuedRepairTimeAvgMetricAttributeKeyExecutionStatus, SnowflakeQueuedRepairTimeAvgMetricAttributeKeyErrorMessage, SnowflakeQueuedRepairTimeAvgMetricAttributeKeyQueryType, SnowflakeQueuedRepairTimeAvgMetricAttributeKeyWarehouseName, SnowflakeQueuedRepairTimeAvgMetricAttributeKeyDatabaseName, SnowflakeQueuedRepairTimeAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.queued_repair_time.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.queued_repair_time.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1330,7 +1330,7 @@ func (ms *SnowflakeRowsDeletedAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeRowsDeletedAvgMetricAttributeKeySchemaName, SnowflakeRowsDeletedAvgMetricAttributeKeyExecutionStatus, SnowflakeRowsDeletedAvgMetricAttributeKeyErrorMessage, SnowflakeRowsDeletedAvgMetricAttributeKeyQueryType, SnowflakeRowsDeletedAvgMetricAttributeKeyWarehouseName, SnowflakeRowsDeletedAvgMetricAttributeKeyDatabaseName, SnowflakeRowsDeletedAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.rows_deleted.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.rows_deleted.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1384,7 +1384,7 @@ func (ms *SnowflakeRowsInsertedAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeRowsInsertedAvgMetricAttributeKeySchemaName, SnowflakeRowsInsertedAvgMetricAttributeKeyExecutionStatus, SnowflakeRowsInsertedAvgMetricAttributeKeyErrorMessage, SnowflakeRowsInsertedAvgMetricAttributeKeyQueryType, SnowflakeRowsInsertedAvgMetricAttributeKeyWarehouseName, SnowflakeRowsInsertedAvgMetricAttributeKeyDatabaseName, SnowflakeRowsInsertedAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.rows_inserted.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.rows_inserted.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1438,7 +1438,7 @@ func (ms *SnowflakeRowsProducedAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeRowsProducedAvgMetricAttributeKeySchemaName, SnowflakeRowsProducedAvgMetricAttributeKeyExecutionStatus, SnowflakeRowsProducedAvgMetricAttributeKeyErrorMessage, SnowflakeRowsProducedAvgMetricAttributeKeyQueryType, SnowflakeRowsProducedAvgMetricAttributeKeyWarehouseName, SnowflakeRowsProducedAvgMetricAttributeKeyDatabaseName, SnowflakeRowsProducedAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.rows_produced.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.rows_produced.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1492,7 +1492,7 @@ func (ms *SnowflakeRowsUnloadedAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeRowsUnloadedAvgMetricAttributeKeySchemaName, SnowflakeRowsUnloadedAvgMetricAttributeKeyExecutionStatus, SnowflakeRowsUnloadedAvgMetricAttributeKeyErrorMessage, SnowflakeRowsUnloadedAvgMetricAttributeKeyQueryType, SnowflakeRowsUnloadedAvgMetricAttributeKeyWarehouseName, SnowflakeRowsUnloadedAvgMetricAttributeKeyDatabaseName, SnowflakeRowsUnloadedAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.rows_unloaded.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.rows_unloaded.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1546,7 +1546,7 @@ func (ms *SnowflakeRowsUpdatedAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeRowsUpdatedAvgMetricAttributeKeySchemaName, SnowflakeRowsUpdatedAvgMetricAttributeKeyExecutionStatus, SnowflakeRowsUpdatedAvgMetricAttributeKeyErrorMessage, SnowflakeRowsUpdatedAvgMetricAttributeKeyQueryType, SnowflakeRowsUpdatedAvgMetricAttributeKeyWarehouseName, SnowflakeRowsUpdatedAvgMetricAttributeKeyDatabaseName, SnowflakeRowsUpdatedAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.rows_updated.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.rows_updated.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 
@@ -1594,7 +1594,7 @@ func (ms *SnowflakeSessionIDCountMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeSessionIDCountMetricAttributeKeyUserName:
 		default:
-			return fmt.Errorf("metric snowflake.session_id.count doesn't have an attribute %v, valid attributes: [user_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.session_id.count", val, "user_name")
 		}
 	}
 
@@ -1708,7 +1708,7 @@ func (ms *SnowflakeTotalElapsedTimeAvgMetricConfig) Validate() error {
 		switch val {
 		case SnowflakeTotalElapsedTimeAvgMetricAttributeKeySchemaName, SnowflakeTotalElapsedTimeAvgMetricAttributeKeyExecutionStatus, SnowflakeTotalElapsedTimeAvgMetricAttributeKeyErrorMessage, SnowflakeTotalElapsedTimeAvgMetricAttributeKeyQueryType, SnowflakeTotalElapsedTimeAvgMetricAttributeKeyWarehouseName, SnowflakeTotalElapsedTimeAvgMetricAttributeKeyDatabaseName, SnowflakeTotalElapsedTimeAvgMetricAttributeKeyWarehouseSize:
 		default:
-			return fmt.Errorf("metric snowflake.total_elapsed_time.avg doesn't have an attribute %v, valid attributes: [schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "snowflake.total_elapsed_time.avg", val, "schema_name, execution_status, error_message, query_type, warehouse_name, database_name, warehouse_size")
 		}
 	}
 

@@ -37,10 +37,10 @@ The following settings are optional:
 - `namespace` (no default): Prefix prepended to exported metric names (including `target_info`, as `<namespace>_target_info`).
 - `send_timestamps` (default = `false`): If `true`, includes the underlying datapoint timestamp in the scrape response (does not apply to `target_info`).
 - `metric_expiration` (default = `5m`): How long metrics and metric family metadata remain exposed without updates before expiring from memory. Must be greater than `0`.
-- `resource_constant_labels`: Copies matching resource attributes onto exported metrics as constant labels. Takes precedence over `resource_to_telemetry_conversion` and cannot be configured alongside it. Does not support `enabled` or `exclude_service_attributes`.
+- `resource_constant_labels`: Copies matching resource attributes onto exported metrics as constant labels. Does not support `enabled` or `exclude_service_attributes`.
   - `included`: Wildcard patterns (`*`, `?`, such as `service*` or `k8s.pod.*`) of resource attribute keys to include. When empty and `excluded` is set, all non-excluded resource attributes are included.
   - `excluded`: Wildcard patterns (`*`, `?`) of resource attribute keys to exclude, overriding `included`.
-- `resource_to_telemetry_conversion` **[Deprecated: use `resource_constant_labels` instead]**: Disabled by default via `exporter.prometheus.DisableResourceToTelemetryConversion`.
+- `resource_to_telemetry_conversion` **[Deprecated and disabled]**: The `exporter.prometheus.DisableResourceToTelemetryConversion` feature gate is now stable, so `resource_to_telemetry_conversion` is rejected during validation and `resource_constant_labels` must be used instead.
   - `enabled` (default = `false`): Converts all resource attributes to metric labels. Equivalent to `resource_constant_labels.included: ["*"]`.
   - `exclude_service_attributes` (default = `false`): Excludes `service.name`, `service.instance.id`, and `service.namespace`. Equivalent to listing them in `resource_constant_labels.excluded`.
 - `enable_open_metrics` (default = `false`): If `true`, allows `/metrics` scrapes to negotiate [OpenMetrics](https://prometheus.io/docs/specs/om/open_metrics_spec/) text (`0.0.1`, `1.0.0`) in addition to Prometheus protobuf and text formats.

@@ -44,7 +44,7 @@ func (ms *ProcessContextSwitchesMetricConfig) Validate() error {
 		switch val {
 		case ProcessContextSwitchesMetricAttributeKeyContextSwitchType:
 		default:
-			return fmt.Errorf("metric process.context_switches doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "process.context_switches", val, "type")
 		}
 	}
 
@@ -112,7 +112,7 @@ func (ms *ProcessCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case ProcessCPUTimeMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric process.cpu.time doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "process.cpu.time", val, "state")
 		}
 	}
 
@@ -180,7 +180,7 @@ func (ms *ProcessCPUUtilizationMetricConfig) Validate() error {
 		switch val {
 		case ProcessCPUUtilizationMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric process.cpu.utilization doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "process.cpu.utilization", val, "state")
 		}
 	}
 
@@ -248,7 +248,7 @@ func (ms *ProcessDiskIoMetricConfig) Validate() error {
 		switch val {
 		case ProcessDiskIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric process.disk.io doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "process.disk.io", val, "direction")
 		}
 	}
 
@@ -316,7 +316,7 @@ func (ms *ProcessDiskOperationsMetricConfig) Validate() error {
 		switch val {
 		case ProcessDiskOperationsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric process.disk.operations doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "process.disk.operations", val, "direction")
 		}
 	}
 
@@ -464,7 +464,7 @@ func (ms *ProcessPagingFaultsMetricConfig) Validate() error {
 		switch val {
 		case ProcessPagingFaultsMetricAttributeKeyPagingFaultType:
 		default:
-			return fmt.Errorf("metric process.paging.faults doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "process.paging.faults", val, "type")
 		}
 	}
 
@@ -512,7 +512,7 @@ func (ms *ProcessPagingFaultsV1MetricConfig) Validate() error {
 		switch val {
 		case ProcessPagingFaultsV1MetricAttributeKeySystemPagingFaultType:
 		default:
-			return fmt.Errorf("metric process.paging.faults@v1 doesn't have an attribute %v, valid attributes: [system.paging.fault.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "process.paging.faults@v1", val, "system.paging.fault.type")
 		}
 	}
 

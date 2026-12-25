@@ -64,7 +64,7 @@ func (ms *FileCountMetricConfig) Validate() error {
 		switch val {
 		case FileCountMetricAttributeKeyFileInclude:
 		default:
-			return fmt.Errorf("metric file.count doesn't have an attribute %v, valid attributes: [file.include]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "file.count", val, "file.include")
 		}
 	}
 
@@ -112,7 +112,7 @@ func (ms *FileCtimeMetricConfig) Validate() error {
 		switch val {
 		case FileCtimeMetricAttributeKeyFilePermissions:
 		default:
-			return fmt.Errorf("metric file.ctime doesn't have an attribute %v, valid attributes: [file.permissions]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "file.ctime", val, "file.permissions")
 		}
 	}
 
