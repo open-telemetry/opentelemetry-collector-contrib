@@ -32,6 +32,7 @@ func createMetricsScraper(
 	config component.Config,
 ) (scraper.Metrics, error) {
 	cfg := config.(*Config)
+	validatePlatformEnabledMetrics(cfg, settings.Logger, inodesSupported)
 
 	if cfg.rootPath == "" {
 		inContainer := os.Getpid() == 1
