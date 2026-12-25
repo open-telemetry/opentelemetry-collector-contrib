@@ -1457,7 +1457,7 @@ func TestAccumulateSeparatorInMetricName(t *testing.T) {
 			a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
 			require.Equal(t, 2, a.Accumulate(rm))
 
-			metrics, _, _, _, _, _ := a.Collect()
+			metrics, _, _, _, _, _, _ := a.Collect()
 			require.Len(t, metrics, 2)
 		})
 	}
@@ -1484,7 +1484,7 @@ func TestAccumulateSeparatorInAttributeValue(t *testing.T) {
 	a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
 	require.Equal(t, 2, a.Accumulate(rm))
 
-	metrics, _, _, _, _, _ := a.Collect()
+	metrics, _, _, _, _, _, _ := a.Collect()
 	require.Len(t, metrics, 2)
 }
 
