@@ -60,6 +60,11 @@ type Config struct {
 	// default for this reason.
 	ReportsRawConfig bool `mapstructure:"reports_raw_config"`
 
+	// ReportsRecoverableErrorsAsHealthy reports the Collector as healthy when
+	// its aggregate status is StatusRecoverableError. Pipeline and component
+	// health and error details are preserved. (default: false)
+	ReportsRecoverableErrorsAsHealthy bool `mapstructure:"reports_recoverable_errors_as_healthy"`
+
 	// Agent descriptions contains options to modify the AgentDescription message
 	AgentDescription AgentDescription `mapstructure:"agent_description"`
 
