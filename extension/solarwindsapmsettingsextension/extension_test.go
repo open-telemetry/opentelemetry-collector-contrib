@@ -137,6 +137,19 @@ func TestRefresh(t *testing.T) {
 			fileExist: false,
 		},
 		{
+			name: "reply too large",
+			response: &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(bytes.NewReader(make([]byte, maxResponseSize+1))),
+			},
+			networkError: nil,
+			expectedLogMessages: []string{
+				"time to refresh",
+				"unable to read response body",
+			},
+			fileExist: false,
+		},
+		{
 			name: "404 Not Found",
 			response: &http.Response{
 				StatusCode: http.StatusNotFound,

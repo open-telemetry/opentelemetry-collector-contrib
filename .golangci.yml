@@ -498,10 +498,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^extension/solarwindsapmsettingsextension/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^extension/sumologicextension/
         text: (ReadAll)
       - linters:
