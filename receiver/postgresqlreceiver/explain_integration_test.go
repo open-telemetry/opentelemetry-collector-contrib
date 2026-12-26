@@ -245,7 +245,15 @@ CREATE FUNCTION pg_temp.example() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$
 						p, err := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg, newClientFactory(cfg))
 						require.NoError(t, err)
 						t.Cleanup(func() { assert.NoError(t, p.shutdown(t.Context())) })
-						logs, err := p.scrapeTopQuery(t.Context(), 100, 100, 100, time.Minute)
+
+						// The first scrape only records a baseline, so the statement has to run again after it.
+						baseline, err := p.scrapeTopQuery(t.Context(), 100, 100, 100, 0)
+						require.NoError(t, err)
+						require.Zero(t, baseline.LogRecordCount())
+						_, err = admin.ExecContext(t.Context(), "UPDATE public.explain_items SET value = 'unchanged' WHERE id = 1")
+						require.NoError(t, err)
+
+						logs, err := p.scrapeTopQuery(t.Context(), 100, 100, 100, 0)
 						require.NoError(t, err)
 						require.Equal(t, 1, logs.ResourceLogs().Len())
 						scopes := logs.ResourceLogs().At(0).ScopeLogs()
