@@ -67,7 +67,7 @@ func WithProfileParser(functions map[string]ottl.Factory[*ottlprofile.TransformC
 		if err != nil {
 			return err
 		}
-		return ottl.WithParserCollectionContext(ottlprofile.ContextName, &profileParser, ottl.WithStatementConverter(convertProfileStatements))(pc)
+		return ottl.WithParserCollectionContext(ottlprofile.ContextName, &profileParser, ottl.WithStatementConverter(withFunctions(convertProfileStatements, functions)))(pc)
 	}
 }
 
@@ -99,7 +99,7 @@ func NewProfileParserCollection(settings component.TelemetrySettings, options ..
 	return &ppc, nil
 }
 
-func convertProfileStatements(pc *ottl.ParserCollection[ProfilesConsumer], statements ottl.StatementsGetter, parsedStatements []*ottl.Statement[*ottlprofile.TransformContext]) (ProfilesConsumer, error) {
+func convertProfileStatements(pc *ottl.ParserCollection[ProfilesConsumer], statements ottl.StatementsGetter, parsedStatements []*ottl.Statement[*ottlprofile.TransformContext], functions map[string]ottl.Factory[*ottlprofile.TransformContext]) (ProfilesConsumer, error) {
 	contextStatements, err := toContextStatements(statements)
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func convertProfileStatements(pc *ottl.ParserCollection[ProfilesConsumer], state
 	if contextStatements.Context == "" {
 		parserOptions = append(parserOptions, ottlprofile.EnablePathContextNames())
 	}
-	globalExpr, errGlobalBoolExpr := parseGlobalExpr(filterottl.NewBoolExprForProfileWithOptions, contextStatements.Conditions, errorMode, pc.Settings(), filterottl.StandardProfileFuncs(), parserOptions)
+	globalExpr, errGlobalBoolExpr := parseGlobalExpr(filterottl.NewBoolExprForProfileWithOptions, contextStatements.Conditions, errorMode, pc.Settings(), filterottl.StandardProfileFuncs(), functions, parserOptions)
 	if errGlobalBoolExpr != nil {
 		return nil, errGlobalBoolExpr
 	}

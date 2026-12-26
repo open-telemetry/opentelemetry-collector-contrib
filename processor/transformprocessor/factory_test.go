@@ -28,6 +28,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlmetric"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/ottlfuncs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pprofiletest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
 )
@@ -1166,6 +1167,62 @@ func Test_FactoryWithFunctions_CreateTraces(t *testing.T) {
 				WithSpanEventFunctions([]ottl.Factory[*ottlspanevent.TransformContext]{createTestFuncFactory[*ottlspanevent.TransformContext]("TestSpanEventFunc")}),
 			},
 		},
+		{
+			name: "with span functions : global condition with added span func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("span"),
+					Conditions: []string{`TestSpanFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []FactoryOption{
+				WithSpanFunctions(DefaultSpanFunctions()),
+				WithSpanFunctions([]ottl.Factory[*ottlspan.TransformContext]{createTestFuncFactory[*ottlspan.TransformContext]("TestSpanFunc")}),
+			},
+		},
+		{
+			name: "with span functions : global condition with missing span func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("span"),
+					Conditions: []string{`TestSpanFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestSpanFunc"`,
+			factoryOptions: []FactoryOption{
+				WithSpanFunctions(DefaultSpanFunctions()),
+			},
+		},
+		{
+			name: "with span event functions : global condition with added span event func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("spanevent"),
+					Conditions: []string{`TestSpanEventFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []FactoryOption{
+				WithSpanEventFunctions(DefaultSpanEventFunctions()),
+				WithSpanEventFunctions([]ottl.Factory[*ottlspanevent.TransformContext]{createTestFuncFactory[*ottlspanevent.TransformContext]("TestSpanEventFunc")}),
+			},
+		},
+		{
+			name: "with span event functions : global condition with missing span event func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("spanevent"),
+					Conditions: []string{`TestSpanEventFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestSpanEventFunc"`,
+			factoryOptions: []FactoryOption{
+				WithSpanEventFunctions(DefaultSpanEventFunctions()),
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1248,6 +1305,34 @@ func Test_FactoryWithFunctions_CreateLogs(t *testing.T) {
 				WithLogFunctions([]ottl.Factory[*ottllog.TransformContext]{createTestFuncFactory[*ottllog.TransformContext]("TestLogFunc")}),
 			},
 		},
+		{
+			name: "with log functions : global condition with added log func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("log"),
+					Conditions: []string{`TestLogFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []FactoryOption{
+				WithLogFunctions(DefaultLogFunctions()),
+				WithLogFunctions([]ottl.Factory[*ottllog.TransformContext]{createTestFuncFactory[*ottllog.TransformContext]("TestLogFunc")}),
+			},
+		},
+		{
+			name: "with log functions : global condition with missing log func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("log"),
+					Conditions: []string{`TestLogFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestLogFunc"`,
+			factoryOptions: []FactoryOption{
+				WithLogFunctions(DefaultLogFunctions()),
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1267,6 +1352,88 @@ func Test_FactoryWithFunctions_CreateLogs(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+func Test_FactoryWithFunctions_GlobalConditions(t *testing.T) {
+	newStringFunc := func(name, value string) ottl.Factory[*ottllog.TransformContext] {
+		return ottl.NewFactory(name, nil, func(ottl.FunctionContext, ottl.Arguments) (ottl.ExprFunc[*ottllog.TransformContext], error) {
+			return func(context.Context, *ottllog.TransformContext) (any, error) {
+				return value, nil
+			}, nil
+		})
+	}
+
+	tests := []struct {
+		name           string
+		context        ContextID
+		condition      string
+		factoryOptions []FactoryOption
+		want           bool
+	}{
+		{
+			name:      "custom function matches",
+			condition: `Foo() == "foo"`,
+			factoryOptions: []FactoryOption{
+				WithLogFunctions(DefaultLogFunctions()),
+				WithLogFunctions([]ottl.Factory[*ottllog.TransformContext]{newStringFunc("Foo", "foo")}),
+			},
+			want: true,
+		},
+		{
+			name:      "custom function does not match",
+			condition: `Foo() != "foo"`,
+			factoryOptions: []FactoryOption{
+				WithLogFunctions(DefaultLogFunctions()),
+				WithLogFunctions([]ottl.Factory[*ottllog.TransformContext]{newStringFunc("Foo", "foo")}),
+			},
+			want: false,
+		},
+		{
+			name:      "custom function replaces the standard function with the same name",
+			condition: `Concat() == "custom"`,
+			factoryOptions: []FactoryOption{
+				WithLogFunctions(DefaultLogFunctions()),
+				WithLogFunctions([]ottl.Factory[*ottllog.TransformContext]{newStringFunc("Concat", "custom")}),
+			},
+			want: true,
+		},
+		{
+			name:      "standard functions are available when not registered",
+			context:   ContextID("log"),
+			condition: `Concat(["a", "b"], "") == "ab"`,
+			factoryOptions: []FactoryOption{
+				WithLogFunctions([]ottl.Factory[*ottllog.TransformContext]{ottlfuncs.NewSetFactory[*ottllog.TransformContext]()}),
+			},
+			want: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			factory := NewFactoryWithOptions(tt.factoryOptions...)
+			cfg := factory.CreateDefaultConfig()
+			oCfg := cfg.(*Config)
+			oCfg.ErrorMode = ottl.PropagateError
+			oCfg.LogStatements = []ContextStatements{
+				{
+					Context:    tt.context,
+					Conditions: []string{tt.condition},
+					Statements: []string{`set(log.attributes["test"], "pass")`},
+				},
+			}
+			require.NoError(t, oCfg.Validate())
+
+			p, err := factory.CreateLogs(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
+			require.NoError(t, err)
+
+			ld := plog.NewLogs()
+			log := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+			require.NoError(t, p.ConsumeLogs(t.Context(), ld))
+
+			_, ok := log.Attributes().Get("test")
+			assert.Equal(t, tt.want, ok)
 		})
 	}
 }
@@ -1435,6 +1602,90 @@ func Test_FactoryWithFunctions_CreateMetrics(t *testing.T) {
 			wantErrorWith: `undefined function "set"`,
 			factoryOptions: []FactoryOption{
 				WithExemplarFunctions([]ottl.Factory[*ottlexemplar.TransformContext]{createTestFuncFactory[*ottlexemplar.TransformContext]("TestExemplarFunc")}),
+			},
+		},
+		{
+			name: "with metric functions : global condition with added metric func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("metric"),
+					Conditions: []string{`TestMetricFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []FactoryOption{
+				WithMetricFunctions(DefaultMetricFunctions()),
+				WithMetricFunctions([]ottl.Factory[*ottlmetric.TransformContext]{createTestFuncFactory[*ottlmetric.TransformContext]("TestMetricFunc")}),
+			},
+		},
+		{
+			name: "with metric functions : global condition with missing metric func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("metric"),
+					Conditions: []string{`TestMetricFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestMetricFunc"`,
+			factoryOptions: []FactoryOption{
+				WithMetricFunctions(DefaultMetricFunctions()),
+			},
+		},
+		{
+			name: "with datapoint functions : global condition with added datapoint func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("datapoint"),
+					Conditions: []string{`TestDataPointFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []FactoryOption{
+				WithDataPointFunctions(DefaultDataPointFunctions()),
+				WithDataPointFunctions([]ottl.Factory[*ottldatapoint.TransformContext]{createTestFuncFactory[*ottldatapoint.TransformContext]("TestDataPointFunc")}),
+			},
+		},
+		{
+			name: "with datapoint functions : global condition with missing datapoint func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("datapoint"),
+					Conditions: []string{`TestDataPointFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestDataPointFunc"`,
+			factoryOptions: []FactoryOption{
+				WithDataPointFunctions(DefaultDataPointFunctions()),
+			},
+		},
+		{
+			name: "with exemplar functions : global condition with added exemplar func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("exemplar"),
+					Conditions: []string{`TestExemplarFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []FactoryOption{
+				WithExemplarFunctions(DefaultExemplarFunctions()),
+				WithExemplarFunctions([]ottl.Factory[*ottlexemplar.TransformContext]{createTestFuncFactory[*ottlexemplar.TransformContext]("TestExemplarFunc")}),
+			},
+		},
+		{
+			name: "with exemplar functions : global condition with missing exemplar func",
+			statements: []ContextStatements{
+				{
+					Context:    ContextID("exemplar"),
+					Conditions: []string{`TestExemplarFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestExemplarFunc"`,
+			factoryOptions: []FactoryOption{
+				WithExemplarFunctions(DefaultExemplarFunctions()),
 			},
 		},
 	}
