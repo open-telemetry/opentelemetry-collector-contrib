@@ -66,6 +66,10 @@ The following settings are optional for both transports:
 
   > [!WARNING]
   > The raw configuration may expose secrets that are written directly in the configuration files. Values sourced from provider references (for example `${env:TOKEN}`) retain their unexpanded form in the raw configuration, so they are not exposed. Configuration fields using types meant for opaque information (such as `configopaque.String`, commonly used for password fields) are redacted; consult your components' documentation or source to verify which fields are automatically redacted. This setting is disabled by default for this reason; only enable it if you trust the OpAMP server with the full contents of your configuration files.
+- `reports_recoverable_errors_as_healthy` (default `false`): When `capabilities.reports_health` is enabled,
+  set this to `true` to report the Collector as healthy when its aggregate status is `StatusRecoverableError`.
+  Only the top-level `healthy` flag changes. Timestamps, pipeline and component health, status,
+  and error details are preserved. Permanent and fatal errors still make the Collector unhealthy.
 - `agent_description`: Setting that modifies the agent description reported to the OpAMP server.
   - `include_resource_attributes`: Copy the Collector's resource attributes into the set of non-identifying attributes in the agent description.
   - `non_identifying_attributes`: A map of key value pairs that will be added to the [non-identifying attributes](https://github.com/open-telemetry/opamp-spec/blob/main/specification.md#agentdescriptionnon_identifying_attributes) reported to the OpAMP server. If an attribute collides with the default non-identifying attributes that are automatically added, the ones specified here take precedence.
@@ -81,6 +85,22 @@ extensions:
       ws:
         endpoint: wss://127.0.0.1:4320/v1/opamp
 ```
+
+### Recoverable errors with the OpAMP Supervisor
+
+The Supervisor checks the Collector's top-level health at the configuration apply deadline.
+To prevent a recoverable error alone from triggering a rollback, add this fragment to the
+remote Collector configuration or to a file listed in the Supervisor's `agent.config_files`.
+The Supervisor supplies the connection settings for the same `opamp` extension.
+
+```yaml
+extensions:
+  opamp:
+    reports_recoverable_errors_as_healthy: true
+```
+
+This setting applies to all recoverable errors, including those introduced by the new
+configuration. It also affects monitoring that relies on the Collector's top-level health.
 
 ## Custom Messages
 
