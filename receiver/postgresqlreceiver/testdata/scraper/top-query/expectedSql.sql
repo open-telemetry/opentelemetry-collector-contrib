@@ -22,6 +22,7 @@ WHERE
   datname IS NOT NULL
   AND query != '<insufficient privilege>'
   AND query NOT LIKE '/* otel-collector-ignore */%'
+  AND datname NOT IN ('rdsadmin','azure_maintenance','cloudsqladmin','alloydbadmin','alloydbmetadata')
 GROUP BY pg_stat_statements.dbid, datname, userid, queryid, rolname
 ORDER BY calls DESC
 LIMIT 31;

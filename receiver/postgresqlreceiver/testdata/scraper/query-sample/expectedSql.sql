@@ -57,6 +57,7 @@ WHERE
     AND sa.pid != pg_backend_pid()
 
     AND sa.query_start IS NOT NULL
+    AND COALESCE(sa.datname, '') NOT IN ('rdsadmin','azure_maintenance','cloudsqladmin','alloydbadmin','alloydbmetadata')
     AND NOT (
 
       sa.query_start < TO_TIMESTAMP(123440.111)

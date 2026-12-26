@@ -24,6 +24,7 @@ postgresql/all:
     - template0
   exclude_users:
     - otel_monitor
+  exclude_system_databases: false
   connect_database: monitoring
   collection_interval: 10s
   tls:

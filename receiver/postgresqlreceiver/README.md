@@ -112,6 +112,8 @@ The following settings are optional:
 
 - `exclude_users` (default = `[]`): List of database users excluded from query samples and top queries. Sessions and statements belonging to these users are filtered out in the collection queries, so they do not consume the `max_rows_per_query` / `top_n_query` limits or EXPLAIN slots. Use it to keep the receiver's own monitoring user (or other noisy service users) out of the collected queries. Does not apply to metrics.
 
+- `exclude_system_databases` (default = `true`): Excludes the internal databases that managed PostgreSQL services create (listed below) in the same way as `exclude_databases`. The two settings are combined, and this exclusion applies even if one of these databases is listed in `databases`. Set to `false` to treat these databases like any other.
+
 - `connect_database` (default = `postgres`): The database the receiver connects to for discovery and server-level queries, including `pg_stat_statements`. Independent of `databases` — `pg_stat_statements` is tracked cluster-wide, so any database with the extension installed works as the connection target, regardless of which databases are being monitored. Use this if `pg_stat_statements` lives outside `postgres`, or if you connect through a dedicated monitoring-only database:
   ```yaml
   connect_database: "monitoring"   # extension lives here
@@ -120,16 +122,16 @@ The following settings are optional:
   ```
 
 > [!NOTE]
-> Managed PostgreSQL services create internal databases that no customer credential can connect to. The receiver discovers them like any other database and logs a connection error on every scrape. If you use one of these services, add its internal databases to `exclude_databases`:
+> Managed PostgreSQL services create internal databases that no customer credential can connect to. With `exclude_system_databases` enabled (the default), the receiver skips the following databases:
 >
-> | Service | Databases to exclude |
+> | Service | Excluded databases |
 > |---|---|
 > | Amazon RDS / Aurora PostgreSQL | `rdsadmin` |
 > | Azure Database for PostgreSQL | `azure_maintenance` |
 > | Google Cloud SQL | `cloudsqladmin` |
 > | Google AlloyDB | `alloydbadmin`, `alloydbmetadata` |
 >
-> Example: `exclude_databases: [rdsadmin]`
+> If your provider creates an internal database not listed here, add it to `exclude_databases`.
 
 The following settings are also optional and nested under `tls` to help configure client transport security
 
