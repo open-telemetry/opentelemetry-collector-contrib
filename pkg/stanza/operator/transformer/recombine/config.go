@@ -4,7 +4,6 @@
 package recombine // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/transformer/recombine"
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"sync"
@@ -123,9 +122,7 @@ func (c *Config) Build(set component.TelemetrySettings) (operator.Operator, erro
 		batchMap:              make(map[string]*sourceBatch),
 		batchPool: sync.Pool{
 			New: func() any {
-				return &sourceBatch{
-					recombined: &bytes.Buffer{},
-				}
+				return &sourceBatch{}
 			},
 		},
 		combineField:      c.CombineField,

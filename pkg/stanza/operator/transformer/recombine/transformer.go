@@ -49,7 +49,7 @@ type Transformer struct {
 type sourceBatch struct {
 	baseEntry              *entry.Entry
 	numEntries             int
-	recombined             *bytes.Buffer
+	recombined             bytes.Buffer
 	firstEntryObservedTime time.Time
 	matchDetected          bool
 }
@@ -323,11 +323,10 @@ func (t *Transformer) flushSource(ctx context.Context, source string, write help
 func (t *Transformer) addNewBatch(source string, e *entry.Entry) *sourceBatch {
 	batch, _ := t.batchPool.Get().(*sourceBatch)
 	if batch == nil {
-		batch = &sourceBatch{recombined: &bytes.Buffer{}}
+		batch = &sourceBatch{}
 	}
 	batch.baseEntry = e
 	batch.numEntries = 1
-	batch.recombined.Reset()
 	batch.firstEntryObservedTime = e.ObservedTimestamp
 	batch.matchDetected = false
 	t.batchMap[source] = batch
@@ -338,5 +337,9 @@ func (t *Transformer) addNewBatch(source string, e *entry.Entry) *sourceBatch {
 func (t *Transformer) removeBatch(source string) {
 	batch := t.batchMap[source]
 	delete(t.batchMap, source)
+	// Drop the flushed entry and the buffer so the pooled batch does not keep
+	// them alive or reuse a large buffer for the next record.
+	batch.baseEntry = nil
+	batch.recombined = bytes.Buffer{}
 	t.batchPool.Put(batch)
 }
