@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: connector/service_graph
+note: Flush the metrics aggregated since the last `metrics_flush_interval` tick on shutdown instead of dropping them.
+issues: [0]

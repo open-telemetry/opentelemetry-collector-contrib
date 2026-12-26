@@ -55,6 +55,8 @@ func TestConnectorShutdown(t *testing.T) {
 	// Prepare
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*Config)
+	// Exponential histogram metrics are built even without data.
+	cfg.ExponentialHistogramMaxSize = 160
 
 	// Test
 	next := new(consumertest.MetricsSink)
@@ -63,6 +65,54 @@ func TestConnectorShutdown(t *testing.T) {
 	p, err := newConnector(set, cfg, next)
 	require.NoError(t, err)
 	assert.NoError(t, p.Shutdown(t.Context()))
+	assert.Empty(t, next.AllMetrics(), "nothing may be exported when Start was never called")
+}
+
+func TestShutdownFlushesMetrics(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.Dimensions = []string{"some-attribute", "non-existing-attribute"}
+	cfg.MetricsFlushInterval = ptr(time.Hour)
+
+	sink := new(consumertest.MetricsSink)
+	p, err := newConnector(componenttest.NewNopTelemetrySettings(), cfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, p.ConsumeTraces(t.Context(), buildSampleTrace(t, "val")))
+	require.Empty(t, sink.AllMetrics())
+
+	require.NoError(t, p.Shutdown(t.Context()))
+
+	require.Len(t, sink.AllMetrics(), 1)
+	verifyHappyCaseMetricsWithDuration(2, 1)(t, sink.AllMetrics()[0])
+}
+
+func TestShutdownCancelsInFlightFlush(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.MetricsFlushInterval = ptr(time.Millisecond)
+
+	inFlight := make(chan struct{})
+	var once sync.Once
+	sink := new(consumertest.MetricsSink)
+	next, err := consumer.NewMetrics(func(ctx context.Context, md pmetric.Metrics) error {
+		once.Do(func() {
+			close(inFlight)
+			<-ctx.Done()
+		})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return sink.ConsumeMetrics(ctx, md)
+	})
+	require.NoError(t, err)
+
+	p, err := newConnector(componenttest.NewNopTelemetrySettings(), cfg, next)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, p.ConsumeTraces(t.Context(), buildSampleTrace(t, "val")))
+	<-inFlight
+
+	require.NoError(t, p.Shutdown(t.Context()))
+	require.Len(t, sink.AllMetrics(), 1)
 }
 
 func TestConnectorConsume(t *testing.T) {
