@@ -155,7 +155,7 @@ main () {
     fi
 
     if [[ -n "${NEEDS_AIX}" ]]; then
-        LABELS+=",Run AIX"
+        LABELS+="${LABELS:+,}Run AIX"
     fi
 
     if [[ -n "${LABELS}" ]]; then

@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   aix-cross-compile:
-    if: ${{ github.actor != 'dependabot[bot]' && contains(github.event.pull_request.labels.*.name, 'Run AIX') }}
+    if: ${{ contains(github.event.pull_request.labels.*.name, 'Run AIX') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
