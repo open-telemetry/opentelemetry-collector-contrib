@@ -7,7 +7,7 @@ on:
         type: string
     outputs:
       unit-tests-passed:
-        value: ${{ jobs.setup-environment.result == 'success' && jobs.windows-unittest-matrix.result == (inputs.matrix == '[]' && 'skipped' || 'success') && 'true' || 'false' }}
+        value: ${{ jobs.windows-unittest-matrix.result == (inputs.matrix == '[]' && 'skipped' || 'success') && 'true' || 'false' }}
 env:
   TEST_RESULTS: testbed/tests/results/junit/results.xml
   # Make sure to exit early if cache segment download times out after 2 minutes.
@@ -17,26 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  setup-environment:
-    strategy:
-      fail-fast: true
-      matrix:
-        os: [ windows-latest, windows-11-vs2026-arm ]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: $/.github/actions/setup-go-tools
-        with:
-          go-version: oldstable
-      - run: ./.github/workflows/scripts/check-disk-space.sh
-
   windows-smoke-build:
-    needs: [setup-environment]
     strategy:
       fail-fast: true
       matrix:
@@ -52,6 +33,9 @@ jobs:
       - uses: $/.github/actions/setup-go-tools
         with:
           go-version: oldstable
+          gomoddownload: "false"
+          # Restoring the 2.7 GB module cache takes 5-16 min on Windows.
+          module-cache: "false"
           # x64 runners are short on disk.
           build-cache: ${{ matrix.os == 'windows-11-vs2026-arm' }}
       - name: Generate otelcontribcol files
@@ -61,7 +45,6 @@ jobs:
       - run: ./.github/workflows/scripts/check-disk-space.sh
 
   windows-unittest-matrix:
-    needs: [setup-environment]
     if: ${{ inputs.matrix != '[]' }}
     strategy:
       fail-fast: false
@@ -87,6 +70,9 @@ jobs:
       - uses: $/.github/actions/setup-go-tools
         with:
           go-version: oldstable
+          gomoddownload: "false"
+          # Restoring the 2.7 GB module cache takes 5-16 min on Windows.
+          module-cache: "false"
       - name: Ensure required ports in the dynamic range are available
         run: |
           & ${{ github.workspace }}\.github\workflows\scripts\win-required-ports.ps1

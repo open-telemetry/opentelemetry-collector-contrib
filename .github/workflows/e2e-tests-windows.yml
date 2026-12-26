@@ -46,6 +46,9 @@ jobs:
       - uses: $/.github/actions/setup-go-tools
         with:
           go-version: oldstable
+          gomoddownload: "false"
+          # Restoring the 2.7 GB module cache takes 5-16 min on Windows.
+          module-cache: "false"
           # x64 runners are short on disk.
           build-cache: ${{ matrix.os == 'windows-11-vs2026-arm' }}
       - name: Generate otelcontribcol files
@@ -80,6 +83,9 @@ jobs:
       - uses: $/.github/actions/setup-go-tools
         with:
           go-version: oldstable
+          gomoddownload: "false"
+          # Restoring the 2.7 GB module cache takes 5-16 min on Windows.
+          module-cache: "false"
           # x64 runners are short on disk.
           build-cache: ${{ matrix.os == 'windows-11-vs2026-arm' }}
       - name: Download Collector Binary
@@ -112,6 +118,9 @@ jobs:
       - uses: $/.github/actions/setup-go-tools
         with:
           go-version: oldstable
+          gomoddownload: "false"
+          # Restoring the 2.7 GB module cache takes 5-16 min on Windows.
+          module-cache: "false"
       - name: Ensure required ports in the dynamic range are available
         run: |
           & ${{ github.workspace }}\.github\workflows\scripts\win-required-ports.ps1
