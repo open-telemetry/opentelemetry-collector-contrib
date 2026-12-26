@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/consumer/consumertest"
 )
 
 type closeTrackingConn struct {
@@ -62,6 +63,34 @@ func Test_handleTCPConn_ClosesConnectionOnClientDisconnect(t *testing.T) {
 
 	require.Equal(t, int32(1), tracked.closed.Load(),
 		"handleTCPConn must close the server-side connection once the client disconnects")
+}
+
+func Test_tcpServer_CloseWithConnectedClient(t *testing.T) {
+	srv, err := NewTCPServer(TCP, "127.0.0.1:0")
+	require.NoError(t, err)
+
+	transferChan := make(chan Metric, 1)
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- srv.ListenAndServe(consumertest.NewNop(), NewMockReporter(0), transferChan)
+	}()
+
+	client, err := net.Dial("tcp", srv.(*tcpServer).listener.Addr().String())
+	require.NoError(t, err)
+	defer client.Close()
+	_, err = client.Write([]byte("test.metric:1|c\n"))
+	require.NoError(t, err)
+	<-transferChan // the connection's handler is running
+
+	closeErr := make(chan error, 1)
+	go func() { closeErr <- srv.Close() }()
+	select {
+	case err := <-closeErr:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return while a client was connected")
+	}
+	require.ErrorIs(t, <-serveErr, net.ErrClosed)
 }
 
 // Test_handleTCPConn_NoStaleRemainderAtReadBoundary is a regression test for

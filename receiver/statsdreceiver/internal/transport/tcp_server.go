@@ -26,6 +26,10 @@ type tcpServer struct {
 	listener  net.Listener
 	wg        sync.WaitGroup
 	transport Transport
+
+	mu     sync.Mutex // guards conns and closed
+	conns  map[net.Conn]struct{}
+	closed bool
 }
 
 // Ensure that Server is implemented on TCP Server.
@@ -41,6 +45,7 @@ func NewTCPServer(transport Transport, address string) (Server, error) {
 	}
 
 	tsrv.transport = transport
+	tsrv.conns = make(map[net.Conn]struct{})
 	tsrv.listener, err = net.Listen(transport.String(), address)
 	if err != nil {
 		return nil, fmt.Errorf("starting to listen %s socket: %w", transport.String(), err)
@@ -65,9 +70,20 @@ func (t *tcpServer) ListenAndServe(nextConsumer consumer.Metrics, reporter Repor
 			continue
 		}
 
+		t.mu.Lock()
+		if t.closed {
+			t.mu.Unlock()
+			conn.Close()
+			continue
+		}
+		t.conns[conn] = struct{}{}
 		t.wg.Go(func() {
 			handleTCPConn(conn, reporter, transferChan)
+			t.mu.Lock()
+			delete(t.conns, conn)
+			t.mu.Unlock()
 		})
+		t.mu.Unlock()
 	}
 }
 
@@ -109,9 +125,15 @@ func handleTCPConn(c net.Conn, reporter Reporter, transferChan chan<- Metric) {
 	}
 }
 
-// Close closes the server.
+// Close closes the listener and any open connections, then waits for their handlers to return.
 func (t *tcpServer) Close() error {
 	err := t.listener.Close()
+	t.mu.Lock()
+	t.closed = true
+	for conn := range t.conns {
+		conn.Close()
+	}
+	t.mu.Unlock()
 	t.wg.Wait()
 	return err
 }
