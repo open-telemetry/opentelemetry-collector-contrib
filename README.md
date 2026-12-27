@@ -113,7 +113,6 @@ For more information about the approver role, see the [community repository](htt
 - [Khushi Jain](https://github.com/khushijain21), Elastic
 - [Murphy Chen](https://github.com/Frapschen), DaoCloud
 - [Ondrej Dubaj](https://github.com/odubajDT), Dynatrace
-- [Roger Coll](https://github.com/rogercoll), Elastic
 - [Satoshi Kamiyama](https://github.com/SatoshiKamiyama), MagicPod
 - [Vibhanshu Singh](https://github.com/singhvibhanshu)
 - Actively seeking contributors to triage issues
@@ -133,6 +132,7 @@ For more information about the triager role, see the [community repository](http
 - [Juraci Paixão Kröhling](https://github.com/jpkrohling), Maintainer
 - [Przemek Maciolek](https://github.com/pmm-sumo), Approver
 - [Punya Biswal](https://github.com/punya), Triager
+- [Roger Coll](https://github.com/rogercoll), Triager
 - [Ruslan Kovalov](https://github.com/kovrus), Approver
 - [Steve Flanders](https://github.com/flands), Triager
 - [Tigran Najaryan](https://github.com/tigrannajaryan), Maintainer

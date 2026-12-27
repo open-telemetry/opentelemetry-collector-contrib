@@ -14,8 +14,9 @@ status:
 feature_gates:
   - id: exporter.prometheus.DisableResourceToTelemetryConversion
     description: When enabled, the deprecated resource_to_telemetry_conversion section and legacy conversion fields are disabled, and resource_constant_labels must be used instead
-    stage: beta
+    stage: stable
     from_version: "v0.160.0"
+    to_version: "v0.169.0"
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48861
   - id: exporter.prometheus.DisableSendingQueue
     description: When enabled, the deprecated sending_queue configuration option is disabled and rejected, as the Prometheus exporter is pull-based.

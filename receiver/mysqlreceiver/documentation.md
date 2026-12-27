@@ -18,7 +18,7 @@ The number of data pages in the InnoDB buffer pool.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {page} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -40,7 +40,7 @@ The number of operations on the InnoDB buffer pool.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {operation} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -54,7 +54,7 @@ The number of requests to flush pages from the InnoDB buffer pool.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {request} | Sum | Int | Cumulative | true | Development |
 
 ### mysql.buffer_pool.pages
 
@@ -62,7 +62,7 @@ The number of pages in the InnoDB buffer pool.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {page} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -104,7 +104,7 @@ The number of requests to various MySQL handlers.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {request} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -118,7 +118,7 @@ The total count of I/O wait events for an index.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {event} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -152,7 +152,7 @@ The number of MySQL locks.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {lock} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -166,7 +166,7 @@ The number of InnoDB log operations.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {operation} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -182,7 +182,7 @@ This metric is specific for MySQL working as Document Store (X-Plugin). [more do
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {connection} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -196,7 +196,7 @@ The number of opened resources.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {resource} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -210,7 +210,7 @@ The number of InnoDB operations.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {operation} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -224,7 +224,7 @@ The number of InnoDB page operations.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {operation} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -238,7 +238,7 @@ The number of times each type of prepared statement command has been issued.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {command} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -266,7 +266,7 @@ The number of InnoDB row operations.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {operation} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -294,7 +294,7 @@ The total count of I/O wait events for a table.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {event} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -326,7 +326,7 @@ The state of MySQL threads.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {thread} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -340,7 +340,7 @@ The number of created temporary resources.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {resource} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -386,7 +386,7 @@ The number of times each type of command has been executed.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {command} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -400,7 +400,7 @@ The number of connection attempts (successful or not) to the MySQL server.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {connection} | Sum | Int | Cumulative | true | Development |
 
 ### mysql.connection.errors
 
@@ -408,7 +408,7 @@ Errors that occur during the client connection process.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {error} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -422,7 +422,7 @@ The number of currently open files.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {file} | Gauge | Int | Development |
 
 ### mysql.innodb.data_file.io
 
@@ -452,7 +452,7 @@ The number of pending InnoDB data file operations.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {operation} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -536,7 +536,7 @@ The number of joins that perform table scans.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {join} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -550,7 +550,7 @@ Maximum number of connections used simultaneously since the server started.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {connection} | Sum | Int | Cumulative | false | Development |
 
 ### mysql.myisam.key_cache.block.unused
 
@@ -604,7 +604,7 @@ This metric is specific for MySQL working as Document Store (X-Plugin). [more do
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {thread} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -626,7 +626,7 @@ The number of statements executed by the server. This includes only statements s
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {statement} | Sum | Int | Cumulative | true | Development |
 
 ### mysql.query.count
 
@@ -634,7 +634,7 @@ The number of statements executed by the server.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {statement} | Sum | Int | Cumulative | true | Development |
 
 ### mysql.query.execution.time
 
@@ -652,7 +652,7 @@ The number of slow queries.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {statement} | Sum | Int | Cumulative | true | Development |
 
 ### mysql.replica.sql_delay
 
@@ -817,7 +817,7 @@ The total table lock wait read events.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {event} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -849,7 +849,7 @@ The total table lock wait write events.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {event} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -881,7 +881,7 @@ The number of currently open tables.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {table} | Gauge | Int | Development |
 
 ### mysql.table.rows
 
@@ -889,7 +889,7 @@ The number of rows for a given table.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {row} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -920,7 +920,7 @@ The number of hits, misses or overflows for open tables cache lookups.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {event} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -934,7 +934,7 @@ The number of threads that have taken more than slow_launch_time seconds to crea
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {thread} | Sum | Int | Cumulative | true | Development |
 
 ## Default Events
 

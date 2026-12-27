@@ -23,7 +23,7 @@ import (
 	prom "github.com/prometheus/prometheus/storage/remote/otlptranslator/prometheusremotewrite"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
 
@@ -846,6 +846,17 @@ func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prom
 	return metrics, dropped, lastErr
 }
 
+func sanitizeConversionError(err error) string {
+	msg := err.Error()
+	if strings.Contains(msg, "is not valid UTF-8") {
+		return "invalid UTF-8 label value"
+	}
+	if strings.Contains(msg, "inconsistent label cardinality") {
+		return "inconsistent label cardinality"
+	}
+	return msg
+}
+
 /*
 Reporting
 */
@@ -858,11 +869,18 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	targetMetrics, targetDropped, err := c.createTargetInfoMetrics(resourceAttrs)
 	droppedSeries += int64(targetDropped)
 	if err != nil {
-		c.logger.Error(fmt.Sprintf("failed to convert metric %s: %s", otlptranslator.TargetInfoMetricName, err.Error()))
+		if ce := c.logger.Check(zap.DebugLevel, "failed to convert metric"); ce != nil {
+			ce.Write(
+				zap.String("metric_name", otlptranslator.TargetInfoMetricName),
+				zap.String("error", sanitizeConversionError(err)),
+			)
+		}
 	}
 	for _, m := range targetMetrics {
 		ch <- m
-		c.logger.Debug(fmt.Sprintf("metric served: %s", m.Desc().String()))
+		if ce := c.logger.Check(zap.DebugLevel, "metric served"); ce != nil {
+			ce.Write(zap.String("desc", m.Desc().String()))
+		}
 	}
 
 	for i := range inMetrics {
@@ -872,12 +890,19 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 		m, err := c.convertMetric(pMetric, rAttr, scopeNames[i], scopeVersions[i], scopeSchemaURLs[i], scopeAttributes[i])
 		if err != nil {
 			droppedSeries++
-			c.logger.Error(fmt.Sprintf("failed to convert metric %s: %s", pMetric.Name(), err.Error()))
+			if ce := c.logger.Check(zap.DebugLevel, "failed to convert metric"); ce != nil {
+				ce.Write(
+					zap.String("metric_name", pMetric.Name()),
+					zap.String("error", sanitizeConversionError(err)),
+				)
+			}
 			continue
 		}
 
 		ch <- m
-		c.logger.Debug(fmt.Sprintf("metric served: %s", m.Desc().String()))
+		if ce := c.logger.Check(zap.DebugLevel, "metric served"); ce != nil {
+			ce.Write(zap.String("desc", m.Desc().String()))
+		}
 	}
 	if droppedSeries > 0 && c.telemetry != nil {
 		c.telemetry.ExporterPrometheusScrapeDroppedSeries.Add(context.Background(), droppedSeries, conversionDropAttrOpt)

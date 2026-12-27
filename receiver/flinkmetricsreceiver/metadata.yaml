@@ -379,7 +379,7 @@ metrics:
   flink.operator.watermark.output:
     enabled: true
     stability: development
-    description: The last watermark this operator has emitted.
+    description: The last watermark this operator has emitted. Not reported until the operator has emitted a watermark.
     unit: ms
     sum:
       monotonic: false

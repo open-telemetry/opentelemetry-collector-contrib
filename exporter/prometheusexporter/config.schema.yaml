@@ -16,7 +16,8 @@ properties:
       for the prometheus exporter.
     type: boolean
   metric_expiration:
-    description: MetricExpiration defines how long metrics are kept without updates
+    description: MetricExpiration defines how long metrics are kept without updates.
+      Must be greater than 0.
     type: string
     format: duration
   namespace:
@@ -28,8 +29,8 @@ properties:
     $ref: /pkg/resourcetotelemetry.config
   resource_to_telemetry_conversion:
     description: 'ResourceToTelemetrySettings defines configuration for converting
-      resource attributes to metric labels. Deprecated: Use ResourceConstantLabels
-      instead.'
+      resource attributes to metric labels. Deprecated: [v0.160.0] Use ResourceConstantLabels
+      instead. This option is disabled and rejected during validation.'
     $ref: /pkg/resourcetotelemetry.config
   send_timestamps:
     description: SendTimestamps will send the underlying scrape timestamp with the

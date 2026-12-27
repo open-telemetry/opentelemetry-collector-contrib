@@ -129,15 +129,17 @@ var (
 // prngPool is used to give each Goroutine its own PRNG state.
 // This avoids global locks and cache-line bouncing.
 var prngPool = sync.Pool{
-	New: func() any {
-		// Use a non-zero seed (crucial for xorshift) that is unique per RNG.
-		s := seedSource() ^ seedCounter.Add(1)
-		if s == 0 {
-			s = 1
-		}
-		seed := xorshift64star(s)
-		return &seed
-	},
+	New: func() any { return newPRNG() },
+}
+
+func newPRNG() *xorshift64star {
+	// Use a non-zero seed (crucial for xorshift) that is unique per RNG.
+	s := seedSource() ^ seedCounter.Add(1)
+	if s == 0 {
+		s = 1
+	}
+	seed := xorshift64star(s)
+	return &seed
 }
 
 // stochasticDiv computes numerator/denominator with stochastic rounding.
@@ -153,7 +155,10 @@ func stochasticDiv(numerator, denominator uint64) uint64 {
 	if remainder == 0 {
 		return quotient
 	}
-	rng := prngPool.Get().(*xorshift64star)
+	rng, ok := prngPool.Get().(*xorshift64star)
+	if !ok {
+		rng = newPRNG()
+	}
 	defer prngPool.Put(rng)
 
 	// Round up with probability remainder/denominator

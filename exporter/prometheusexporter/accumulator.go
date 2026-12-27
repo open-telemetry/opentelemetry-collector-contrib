@@ -5,10 +5,10 @@ package prometheusexporter // import "github.com/open-telemetry/opentelemetry-co
 
 import (
 	"cmp"
-	"fmt"
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,10 +101,12 @@ func (a *lastValueAccumulator) deleteSeries(key any) {
 	}
 }
 
-func (a *lastValueAccumulator) deleteExpiredSeries(key, val any) {
+func (a *lastValueAccumulator) deleteExpiredSeries(key, val any) bool {
 	if a.registeredMetrics.CompareAndDelete(key, val) {
 		a.seriesCount.Add(-1)
+		return true
 	}
+	return false
 }
 
 func (a *lastValueAccumulator) activeSeries() int64 {
@@ -138,7 +140,9 @@ func (a *lastValueAccumulator) Accumulate(rm pmetric.ResourceMetrics) (n int) {
 }
 
 func (a *lastValueAccumulator) addMetric(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time) int {
-	a.logger.Debug(fmt.Sprintf("accumulating metric: %s", metric.Name()))
+	if ce := a.logger.Check(zap.DebugLevel, "accumulating metric"); ce != nil {
+		ce.Write(zap.String("metric_name", metric.Name()))
+	}
 
 	switch metric.Type() {
 	case pmetric.MetricTypeGauge:
@@ -152,10 +156,12 @@ func (a *lastValueAccumulator) addMetric(metric pmetric.Metric, scopeName, scope
 	case pmetric.MetricTypeExponentialHistogram:
 		return a.accumulateExponentialHistogram(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now)
 	default:
-		a.logger.With(
-			zap.String("data_type", metric.Type().String()),
-			zap.String("metric_name", metric.Name()),
-		).Error("failed to translate metric")
+		if ce := a.logger.Check(zap.DebugLevel, "failed to translate metric"); ce != nil {
+			ce.Write(
+				zap.String("data_type", metric.Type().String()),
+				zap.String("metric_name", metric.Name()),
+			)
+		}
 	}
 
 	return 0
@@ -229,6 +235,12 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 
 	// Drop metrics with unspecified aggregations
 	if doubleSum.AggregationTemporality() == pmetric.AggregationTemporalityUnspecified {
+		if ce := a.logger.Check(zap.DebugLevel, "dropping sum metric with unspecified aggregation temporality"); ce != nil {
+			ce.Write(
+				zap.String("metric_name", metric.Name()),
+				zap.Int("data_points_dropped", doubleSum.DataPoints().Len()),
+			)
+		}
 		return n
 	}
 
@@ -323,16 +335,19 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			pp := mv.value.Histogram().DataPoints().At(0) // previous aggregated value for time range
 			if ip.StartTimestamp().AsTime() != pp.Timestamp().AsTime() {
 				// treat misalignment as restart and reset, or violation of single-writer principle and drop
-				a.logger.With(
-					zap.String("ip_start_time", ip.StartTimestamp().String()),
-					zap.String("pp_start_time", pp.StartTimestamp().String()),
-					zap.String("pp_timestamp", pp.Timestamp().String()),
-					zap.String("ip_timestamp", ip.Timestamp().String()),
-				).Warn("Misaligned starting timestamps")
-				if !ip.StartTimestamp().AsTime().After(pp.Timestamp().AsTime()) {
-					a.logger.With(
+				if ce := a.logger.Check(zap.DebugLevel, "Misaligned starting timestamps"); ce != nil {
+					ce.Write(
 						zap.String("metric_name", metric.Name()),
-					).Warn("Dropped misaligned histogram datapoint")
+						zap.String("ip_start_time", ip.StartTimestamp().String()),
+						zap.String("pp_start_time", pp.StartTimestamp().String()),
+						zap.String("pp_timestamp", pp.Timestamp().String()),
+						zap.String("ip_timestamp", ip.Timestamp().String()),
+					)
+				}
+				if !ip.StartTimestamp().AsTime().After(pp.Timestamp().AsTime()) {
+					if ce := a.logger.Check(zap.DebugLevel, "Dropped misaligned histogram datapoint"); ce != nil {
+						ce.Write(zap.String("metric_name", metric.Name()))
+					}
 					continue
 				}
 				a.logger.Debug("treating it like reset")
@@ -350,6 +365,12 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			ip.CopyTo(m.Histogram().DataPoints().AppendEmpty())
 		default:
 			// unsupported temporality
+			if ce := a.logger.Check(zap.DebugLevel, "dropping histogram datapoint with unsupported aggregation temporality"); ce != nil {
+				ce.Write(
+					zap.String("metric_name", metric.Name()),
+					zap.String("aggregation_temporality", histogram.AggregationTemporality().String()),
+				)
+			}
 			continue
 		}
 		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
@@ -391,16 +412,19 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			pp := mv.value.ExponentialHistogram().DataPoints().At(0) // previous aggregated value for time range
 			if ip.StartTimestamp().AsTime() != pp.Timestamp().AsTime() {
 				// treat misalignment as restart and reset, or violation of single-writer principle and drop
-				a.logger.With(
-					zap.String("ip_start_time", ip.StartTimestamp().String()),
-					zap.String("pp_start_time", pp.StartTimestamp().String()),
-					zap.String("pp_timestamp", pp.Timestamp().String()),
-					zap.String("ip_timestamp", ip.Timestamp().String()),
-				).Warn("Misaligned starting timestamps")
-				if !ip.StartTimestamp().AsTime().After(pp.Timestamp().AsTime()) {
-					a.logger.With(
+				if ce := a.logger.Check(zap.DebugLevel, "Misaligned starting timestamps"); ce != nil {
+					ce.Write(
 						zap.String("metric_name", metric.Name()),
-					).Warn("Dropped misaligned histogram datapoint")
+						zap.String("ip_start_time", ip.StartTimestamp().String()),
+						zap.String("pp_start_time", pp.StartTimestamp().String()),
+						zap.String("pp_timestamp", pp.Timestamp().String()),
+						zap.String("ip_timestamp", ip.Timestamp().String()),
+					)
+				}
+				if !ip.StartTimestamp().AsTime().After(pp.Timestamp().AsTime()) {
+					if ce := a.logger.Check(zap.DebugLevel, "Dropped misaligned histogram datapoint"); ce != nil {
+						ce.Write(zap.String("metric_name", metric.Name()))
+					}
 					continue
 				}
 				a.logger.Debug("Treating it like reset")
@@ -418,6 +442,12 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			ip.CopyTo(m.ExponentialHistogram().DataPoints().AppendEmpty())
 		default:
 			// unsupported temporality
+			if ce := a.logger.Check(zap.DebugLevel, "dropping exponential histogram datapoint with unsupported aggregation temporality"); ce != nil {
+				ce.Write(
+					zap.String("metric_name", metric.Name()),
+					zap.String("aggregation_temporality", expHistogram.AggregationTemporality().String()),
+				)
+			}
 			continue
 		}
 
@@ -444,8 +474,11 @@ func (a *lastValueAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []str
 	a.registeredMetrics.Range(func(key, value any) bool {
 		v := value.(*accumulatedValue)
 		if expirationTime.After(v.updated) {
-			a.logger.Debug(fmt.Sprintf("metric expired: %s", v.value.Name()))
-			a.deleteExpiredSeries(key, value)
+			if a.deleteExpiredSeries(key, value) {
+				if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
+					ce.Write(zap.String("metric_name", v.value.Name()))
+				}
+			}
 			return true
 		}
 
@@ -470,8 +503,11 @@ func (a *lastValueAccumulator) cleanupExpired() {
 	a.registeredMetrics.Range(func(key, value any) bool {
 		v := value.(*accumulatedValue)
 		if expirationTime.After(v.updated) {
-			a.logger.Debug(fmt.Sprintf("metric expired: %s", v.value.Name()))
-			a.deleteExpiredSeries(key, value)
+			if a.deleteExpiredSeries(key, value) {
+				if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
+					ce.Write(zap.String("metric_name", v.value.Name()))
+				}
+			}
 		}
 		return true
 	})
@@ -492,59 +528,53 @@ func timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL string, scopeAt
 		attributeBufferPool.Put(attrBuf)
 	}()
 
-	// Build signature from metric name and type
-	sb.WriteString(metric.Name())
-	sb.WriteString("*")
-	sb.WriteString(metric.Type().String())
-	sb.WriteString("*")
-	sb.WriteString(scopeName)
-	sb.WriteString("*")
-	sb.WriteString(scopeVersion)
-	sb.WriteString("*")
-	sb.WriteString(scopeSchemaURL)
-	sb.WriteString("*")
+	// Every field is an arbitrary string, so each one is written with its
+	// length in front of it. Joining them with a separator alone would let two
+	// different time series end up with the same signature.
+	writeSignatureField(sb, metric.Name())
+	writeSignatureField(sb, metric.Type().String())
+	writeSignatureField(sb, scopeName)
+	writeSignatureField(sb, scopeVersion)
+	writeSignatureField(sb, scopeSchemaURL)
 
-	// Add scope attributes in sorted order for consistency
-	if scopeAttributes.Len() > 0 {
-		attrBuf.attrs = attrBuf.attrs[:0]
-		for k, v := range scopeAttributes.All() {
-			attrBuf.attrs = append(attrBuf.attrs, k+"*"+v.AsString())
-		}
-		sort.Strings(attrBuf.attrs)
-		for _, attr := range attrBuf.attrs {
-			sb.WriteString(attr)
-			sb.WriteString("*")
-		}
-	}
-
-	// Add metric attributes in sorted order
-	if attributes.Len() > 0 {
-		attrBuf.attrs = attrBuf.attrs[:0]
-		for k, v := range attributes.All() {
-			attrBuf.attrs = append(attrBuf.attrs, k+"*"+v.AsString())
-		}
-		sort.Strings(attrBuf.attrs)
-		for _, attr := range attrBuf.attrs {
-			sb.WriteString(attr)
-			sb.WriteString("*")
-		}
-	}
+	// Add scope attributes, then metric attributes, each in sorted order
+	writeSignatureAttributes(sb, attrBuf, scopeAttributes)
+	writeSignatureAttributes(sb, attrBuf, attributes)
 
 	// Add job and instance labels
 	if job, ok := extractJob(resourceAttrs); ok {
-		sb.WriteString(model.JobLabel)
-		sb.WriteString("*")
-		sb.WriteString(job)
-		sb.WriteString("*")
+		writeSignatureField(sb, model.JobLabel)
+		writeSignatureField(sb, job)
 	}
 	if instance, ok := extractInstance(resourceAttrs); ok {
-		sb.WriteString(model.InstanceLabel)
-		sb.WriteString("*")
-		sb.WriteString(instance)
-		sb.WriteString("*")
+		writeSignatureField(sb, model.InstanceLabel)
+		writeSignatureField(sb, instance)
 	}
 
 	return sb.String()
+}
+
+// writeSignatureField writes field to the signature, preceded by its length.
+func writeSignatureField(sb *strings.Builder, field string) {
+	sb.WriteString(strconv.Itoa(len(field)))
+	sb.WriteByte(':')
+	sb.WriteString(field)
+}
+
+// writeSignatureAttributes writes the number of attributes to the signature,
+// followed by each key and value, length-prefixed, in sorted order.
+func writeSignatureAttributes(sb *strings.Builder, attrBuf *attributeBuffer, attributes pcommon.Map) {
+	attrBuf.attrs = attrBuf.attrs[:0]
+	for k, v := range attributes.All() {
+		val := v.AsString()
+		attrBuf.attrs = append(attrBuf.attrs, strconv.Itoa(len(k))+":"+k+strconv.Itoa(len(val))+":"+val)
+	}
+	sort.Strings(attrBuf.attrs)
+	sb.WriteString(strconv.Itoa(len(attrBuf.attrs)))
+	sb.WriteByte('#')
+	for _, attr := range attrBuf.attrs {
+		sb.WriteString(attr)
+	}
 }
 
 func copyMetricMetadata(metric pmetric.Metric) pmetric.Metric {
@@ -702,11 +732,17 @@ func accumulateExponentialHistogramValues(prev, current, dest pmetric.Exponentia
 		older = current
 		newer = prev
 	}
+
+	targetScale, ok := mergeScale(prev, current)
+	if !ok {
+		// The buckets cannot be merged within the limit at any scale, so restart from the newer point.
+		newer.CopyTo(dest)
+		return
+	}
+
 	dest.SetStartTimestamp(older.StartTimestamp())
 	newer.Attributes().CopyTo(dest.Attributes())
 	dest.SetTimestamp(newer.Timestamp())
-
-	targetScale := min(current.Scale(), prev.Scale())
 	dest.SetScale(targetScale)
 
 	// Determine the new zero threshold (maximum of the two)
@@ -821,25 +857,89 @@ func mergeExponentialHistogramExemplars(older, newer, dest pmetric.ExemplarSlice
 	}
 }
 
+// defaultMergedBucketLimit is the number of buckets each side of a merged exponential histogram
+// may cover before it is downscaled. It matches the default maximum size of the OpenTelemetry SDKs.
+const defaultMergedBucketLimit = 160
+
+// mergeScale returns the highest scale, no higher than either input scale, at which each side of
+// the merged histogram covers at most the larger of defaultMergedBucketLimit and the bucket count
+// of any input side. It returns false if no scale is low enough, or if the chosen scale would
+// downscale a side whose bucket indexes run past the int32 range.
+func mergeScale(prev, current pmetric.ExponentialHistogramDataPoint) (int32, bool) {
+	limit := int64(defaultMergedBucketLimit)
+	for _, buckets := range []pmetric.ExponentialHistogramDataPointBuckets{prev.Positive(), prev.Negative(), current.Positive(), current.Negative()} {
+		limit = max(limit, int64(buckets.BucketCounts().Len()))
+	}
+
+	scale := min(prev.Scale(), current.Scale())
+	for {
+		if mergedBucketSpan(prev.Positive(), prev.Scale(), current.Positive(), current.Scale(), scale) <= limit &&
+			mergedBucketSpan(prev.Negative(), prev.Scale(), current.Negative(), current.Scale(), scale) <= limit {
+			return scale, !downscalesPastMaxIndex(prev, scale) && !downscalesPastMaxIndex(current, scale)
+		}
+		if scale == math.MinInt32 {
+			return scale, false
+		}
+		scale--
+	}
+}
+
+// downscalesPastMaxIndex reports whether downscaling p to targetScale would downscale a side whose
+// last bucket index does not fit in an int32.
+func downscalesPastMaxIndex(p pmetric.ExponentialHistogramDataPoint, targetScale int32) bool {
+	if p.Scale() <= targetScale {
+		return false
+	}
+	for _, buckets := range []pmetric.ExponentialHistogramDataPointBuckets{p.Positive(), p.Negative()} {
+		if n := int64(buckets.BucketCounts().Len()); n > 0 && int64(buckets.Offset())+n-1 > math.MaxInt32 {
+			return true
+		}
+	}
+	return false
+}
+
+// mergedBucketSpan returns the number of buckets that the union of a and b covers at targetScale,
+// which must not be higher than scaleA or scaleB.
+func mergedBucketSpan(a pmetric.ExponentialHistogramDataPointBuckets, scaleA int32, b pmetric.ExponentialHistogramDataPointBuckets, scaleB, targetScale int32) int64 {
+	first, last := int64(math.MaxInt64), int64(math.MinInt64)
+	for _, side := range []struct {
+		buckets pmetric.ExponentialHistogramDataPointBuckets
+		scale   int32
+	}{{a, scaleA}, {b, scaleB}} {
+		n := int64(side.buckets.BucketCounts().Len())
+		if n == 0 {
+			continue
+		}
+		// An arithmetic right shift is a floor division by 2^shift, for any shift amount.
+		shift := int64(side.scale) - int64(targetScale)
+		offset := int64(side.buckets.Offset())
+		first = min(first, offset>>shift)
+		last = max(last, (offset+n-1)>>shift)
+	}
+	if first > last {
+		return 0
+	}
+	return last - first + 1
+}
+
 func downscaleBucketSide(offset int32, counts []uint64, fromScale, targetScale int32) (int32, []uint64) {
 	if len(counts) == 0 || fromScale <= targetScale {
 		return offset, counts
 	}
-	shift := fromScale - targetScale
-	factor := int32(1) << shift
+	// The scale difference and the bucket indexes can exceed the int32 range, so compute them in
+	// int64. An arithmetic right shift is a floor division by 2^shift for any shift amount.
+	shift := int64(fromScale) - int64(targetScale)
 
-	first := offset
-	last := offset + int32(len(counts)) - 1
-	newOffset := floorDivInt32(first, factor)
-	newLast := floorDivInt32(last, factor)
-	newLen := int(newLast - newOffset + 1)
-	out := make([]uint64, newLen)
+	first := int64(offset)
+	last := first + int64(len(counts)) - 1
+	newOffset := first >> shift
+	newLast := last >> shift
+	out := make([]uint64, newLast-newOffset+1)
 	for i := range counts {
-		k := offset + int32(i)
-		nk := floorDivInt32(k, factor)
+		nk := (first + int64(i)) >> shift
 		out[nk-newOffset] += counts[i]
 	}
-	return newOffset, out
+	return int32(newOffset), out
 }
 
 func mergeBuckets(offsetA int32, countsA []uint64, offsetB int32, countsB []uint64) (int32, []uint64) {
@@ -852,29 +952,17 @@ func mergeBuckets(offsetA int32, countsA []uint64, offsetB int32, countsB []uint
 	if len(countsB) == 0 {
 		return offsetA, countsA
 	}
-	minOffset := min(offsetB, offsetA)
-	lastA := offsetA + int32(len(countsA)) - 1
-	lastB := offsetB + int32(len(countsB)) - 1
+	// Compute the bucket indexes in int64 so that the last index of a side can exceed the int32 range.
+	minOffset := int64(min(offsetB, offsetA))
+	lastA := int64(offsetA) + int64(len(countsA)) - 1
+	lastB := int64(offsetB) + int64(len(countsB)) - 1
 	maxLast := max(lastB, lastA)
-	newBucketLen := int(maxLast - minOffset + 1)
-	newBucketCount := make([]uint64, newBucketLen)
+	newBucketCount := make([]uint64, maxLast-minOffset+1)
 	for i := range countsA {
-		k := offsetA + int32(i)
-		newBucketCount[k-minOffset] += countsA[i]
+		newBucketCount[int64(offsetA)+int64(i)-minOffset] += countsA[i]
 	}
 	for i := range countsB {
-		k := offsetB + int32(i)
-		newBucketCount[k-minOffset] += countsB[i]
+		newBucketCount[int64(offsetB)+int64(i)-minOffset] += countsB[i]
 	}
-	return minOffset, newBucketCount
-}
-
-func floorDivInt32(a, b int32) int32 {
-	if b <= 0 {
-		return 0
-	}
-	if a >= 0 {
-		return a / b
-	}
-	return -(((-a) + b - 1) / b)
+	return int32(minOffset), newBucketCount
 }

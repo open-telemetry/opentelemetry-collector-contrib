@@ -227,6 +227,8 @@ func (tsm *TimeseriesMap) Get(metric pmetric.Metric, kv pcommon.Map) (*Timeserie
 		// * CumulativeHistogram
 		// * GaugeHistogram
 		key.AggTemporality = metric.ExponentialHistogram().AggregationTemporality()
+	case pmetric.MetricTypeEmpty, pmetric.MetricTypeGauge, pmetric.MetricTypeSum, pmetric.MetricTypeSummary:
+		// These metric types use the default temporality in the key.
 	}
 
 	tsm.Mark = true

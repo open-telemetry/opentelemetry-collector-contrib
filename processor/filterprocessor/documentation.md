@@ -14,6 +14,12 @@ Number of metric data points dropped by the filter processor
 | ---- | ----------- | ---------- | --------- | --------- |
 | {datapoint} | Sum | Int | true | Development |
 
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| filter | The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`. | Any Str | - |
+
 ### otelcol_processor_filter_logs.filtered
 
 Number of logs dropped by the filter processor
@@ -21,6 +27,12 @@ Number of logs dropped by the filter processor
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
 | {log} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| filter | The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`. | Any Str | - |
 
 ### otelcol_processor_filter_profiles.filtered
 
@@ -30,6 +42,12 @@ Number of profiles dropped by the filter processor
 | ---- | ----------- | ---------- | --------- | --------- |
 | {profile} | Sum | Int | true | Development |
 
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| filter | The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`. | Any Str | - |
+
 ### otelcol_processor_filter_spans.filtered
 
 Number of spans dropped by the filter processor
@@ -37,6 +55,12 @@ Number of spans dropped by the filter processor
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
 | {span} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| filter | The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`. | Any Str | - |
 
 ## Feature Gates
 

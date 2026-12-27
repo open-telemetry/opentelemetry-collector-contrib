@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
+	"go.opentelemetry.io/collector/featuregate"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
@@ -101,15 +102,27 @@ func TestConfigValidate(t *testing.T) {
 	invalidCfg.ResourceConstantLabels.Enabled = true //nolint:staticcheck // testing deprecated field rejection
 	require.ErrorContains(t, invalidCfg.Validate(), "enabled and exclude_service_attributes are not supported under resource_constant_labels")
 
-	cfg = createDefaultConfig().(*Config)
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{Included: []string{"*"}}
-	require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate")
+	err := featuregate.GlobalRegistry().Set(metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate.ID(), false)
+	if err == nil {
+		t.Cleanup(func() {
+			require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate.ID(), true))
+		})
+	}
+	require.ErrorContains(t, err, "is stable, can not be disabled")
 
-	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate, false)()
-	require.NoError(t, cfg.Validate())
+	for _, r2t := range []resourcetotelemetry.Config{
+		{Included: []string{"*"}},
+		{Excluded: []string{"service.name"}},
+		{Enabled: true},
+		{ExcludeServiceAttributes: true},
+	} {
+		cfg = createDefaultConfig().(*Config)
+		cfg.ResourceToTelemetrySettings = r2t
+		require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate")
+	}
 
 	cfg.ResourceConstantLabels = resourcetotelemetry.Config{Included: []string{"foo"}}
-	require.ErrorContains(t, cfg.Validate(), "cannot configure both resource_to_telemetry_conversion and resource_constant_labels")
+	require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate")
 
 	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
 	require.NoError(t, cfg.Validate())
@@ -264,6 +277,81 @@ func TestUnmarshalConfigFields(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantStrategy, got.TranslationStrategy)
+		})
+	}
+}
+
+func TestConfigValidate_MetricExpiration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		expiration time.Duration
+		wantErr    string
+	}{
+		{
+			name:       "negative duration",
+			expiration: -time.Second,
+			wantErr:    "metric_expiration must be greater than 0",
+		},
+		{
+			name:       "zero duration",
+			expiration: 0,
+			wantErr:    "metric_expiration must be greater than 0",
+		},
+		{
+			name:       "smallest positive duration",
+			expiration: time.Nanosecond,
+		},
+		{
+			name:       "default duration",
+			expiration: 5 * time.Minute,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := createDefaultConfig().(*Config)
+			cfg.MetricExpiration = tt.expiration
+			err := cfg.Validate()
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestUnmarshal_MetricExpiration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		raw             map[string]any
+		wantValidateErr string
+	}{
+		{
+			name:            "reject zero metric_expiration",
+			raw:             map[string]any{"metric_expiration": "0s"},
+			wantValidateErr: "metric_expiration must be greater than 0",
+		},
+		{
+			name:            "reject negative metric_expiration",
+			raw:             map[string]any{"metric_expiration": "-5m"},
+			wantValidateErr: "metric_expiration must be greater than 0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			factory := NewFactory()
+			got := factory.CreateDefaultConfig().(*Config)
+			cm := confmap.NewFromStringMap(tt.raw)
+			require.NoError(t, cm.Unmarshal(got))
+			require.ErrorContains(t, confmap.Validate(got), tt.wantValidateErr)
 		})
 	}
 }

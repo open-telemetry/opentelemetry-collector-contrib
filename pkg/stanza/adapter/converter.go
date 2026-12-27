@@ -253,7 +253,10 @@ func HashResource(resource map[string]any) uint64 {
 		return emptyResourceID
 	}
 
-	hw := hashWriterPool.Get().(*hashWriter)
+	hw, _ := hashWriterPool.Get().(*hashWriter)
+	if hw == nil {
+		hw = newHashWriter()
+	}
 	defer hashWriterPool.Put(hw)
 	hw.h.Reset()
 	hw.keySlice = hw.keySlice[:0]

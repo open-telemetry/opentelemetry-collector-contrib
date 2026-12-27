@@ -630,7 +630,7 @@ func TestParseTimeInBlobNameRanges(t *testing.T) {
 				TimeParserEnabled: true,
 				TimeParserRanges:  tt.ranges,
 			}}}
-			assert.Equal(t, tt.want, e.parseTimeInBlobName(now, tt.layout))
+			assert.Equal(t, tt.want, e.parseTimeInBlobName(now, tt.layout, nil))
 		})
 	}
 }

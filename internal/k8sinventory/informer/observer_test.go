@@ -5,6 +5,7 @@ package informer
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -971,6 +972,186 @@ func TestCheckpointFlushOnCtxCancel(t *testing.T) {
 	rv, err := verifier.GetCheckpoint(t.Context(), "", podsGVR.Resource)
 	require.NoError(t, err)
 	assert.Equal(t, "100", rv, "buffered checkpoint must be flushed on ctx cancel")
+}
+
+func TestWatchModeBackgroundSyncKeepsHandlers(t *testing.T) {
+	t.Parallel()
+	client, addObj := newFakeClient(t)
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+	release := blockPodList(t, client)
+
+	var timeouts, calls atomic.Int32
+	obs, err := NewWatch(reg, WatchConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 50 * time.Millisecond,
+		OnSyncTimeout:    func(error) { timeouts.Add(1) },
+	}, zap.NewNop(), func(*apiWatch.Event) {
+		calls.Add(1)
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err, "Start must not wait for cache sync")
+	t.Cleanup(func() {
+		close(stopCh)
+		wg.Wait()
+	})
+	require.Eventually(t, func() bool { return timeouts.Load() > 1 }, 5*time.Second, 10*time.Millisecond)
+
+	release()
+	addObj(makePod("late-pod"))
+	assert.Eventually(t, func() bool { return calls.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestPullModeBackgroundSyncEmitsAfterSync(t *testing.T) {
+	t.Parallel()
+	client, _ := newFakeClient(t, makePod("pod1"))
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+	release := blockPodList(t, client)
+
+	var timeouts, snapshots atomic.Int32
+	obs, err := NewPull(reg, PullConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 50 * time.Millisecond,
+		Interval:         time.Hour,
+		OnSyncTimeout:    func(error) { timeouts.Add(1) },
+	}, zap.NewNop(), func(*unstructured.UnstructuredList) {
+		snapshots.Add(1)
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		close(stopCh)
+		wg.Wait()
+	})
+	require.Eventually(t, func() bool { return timeouts.Load() > 0 }, 5*time.Second, 10*time.Millisecond)
+	assert.Zero(t, snapshots.Load())
+
+	release()
+	assert.Eventually(t, func() bool { return snapshots.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestBackgroundSyncStopsOnStopCh(t *testing.T) {
+	t.Parallel()
+	client, _ := newFakeClient(t)
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+	blockPodList(t, client)
+
+	var timeouts atomic.Int32
+	obs, err := NewWatch(reg, WatchConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: time.Minute,
+		OnSyncTimeout:    func(error) { timeouts.Add(1) },
+	}, zap.NewNop(), func(*apiWatch.Event) {})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+
+	close(stopCh)
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("background sync did not stop on stopCh")
+	}
+	assert.Zero(t, timeouts.Load(), "stopping must not be reported as a sync timeout")
+}
+
+func TestBackgroundSyncFlushesCheckpointsBeforeSync(t *testing.T) {
+	t.Parallel()
+	client, _ := newFakeClient(t, makePodWithRV("pod1", "42"))
+	storageClient := newTestStorageClient(t)
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+	// Only the "failing" namespace list fails, so "default" syncs and delivers events
+	// while the observer as a whole never syncs.
+	client.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if action.GetNamespace() == "failing" {
+			return true, nil, errors.New("simulated apiserver failure")
+		}
+		return false, nil, nil
+	})
+
+	var calls atomic.Int32
+	obs, err := NewWatch(reg, WatchConfig{
+		Config:              k8sinventory.Config{Gvr: podsGVR, Namespaces: []string{"default", "failing"}},
+		CacheSyncTimeout:    time.Minute,
+		IncludeInitialState: true,
+		StorageClient:       storageClient,
+		OnSyncTimeout:       func(error) {},
+	}, zap.NewNop(), func(*apiWatch.Event) {
+		calls.Add(1)
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return calls.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	close(stopCh)
+	wg.Wait()
+
+	verifier := checkpoint.New(storageClient, zap.NewNop())
+	rv, err := verifier.GetCheckpoint(t.Context(), "default", podsGVR.Resource)
+	require.NoError(t, err)
+	assert.Equal(t, "42", rv, "checkpoints buffered before sync must be flushed on stop")
+}
+
+func TestBackgroundSyncDoesNotStartWorkersAfterStop(t *testing.T) {
+	t.Parallel()
+	client, _ := newFakeClient(t, makePod("pod1"))
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+
+	// Sync the shared informer first, so the next observer sees it as synced immediately.
+	first, err := NewPull(reg, PullConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 5 * time.Second,
+		Interval:         time.Hour,
+	}, zap.NewNop(), func(*unstructured.UnstructuredList) {})
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	firstStop, err := first.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		close(firstStop)
+		wg.Wait()
+	})
+
+	var timeouts, snapshots atomic.Int32
+	obs, err := NewPull(reg, PullConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 5 * time.Second,
+		Interval:         time.Hour,
+		OnSyncTimeout:    func(error) { timeouts.Add(1) },
+	}, zap.NewNop(), func(*unstructured.UnstructuredList) {
+		snapshots.Add(1)
+	})
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var obsWg sync.WaitGroup
+	_, err = obs.Start(ctx, &obsWg)
+	require.NoError(t, err)
+	obsWg.Wait()
+
+	assert.Zero(t, snapshots.Load(), "workers must not start on a stopped observer")
+	assert.Zero(t, timeouts.Load(), "a stopped observer must not report a sync timeout")
 }
 
 func TestTransformAppliesToObserversSharingInformer(t *testing.T) {

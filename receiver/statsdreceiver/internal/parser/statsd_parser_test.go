@@ -160,6 +160,58 @@ func Test_ParseMessageToMetric(t *testing.T) {
 			),
 		},
 		{
+			name:  "distribution metric with external data",
+			input: "test.metric:42|d|#key:value|e:it-false,cn-nginx-webserver,pu-75a2b6d5-3949-4afb-ad0d-92ff0674e759",
+			wantMetric: testStatsDMetric(
+				"test.metric",
+				42,
+				false,
+				"d",
+				0,
+				[]string{"key"},
+				[]string{"value"},
+				0,
+			),
+		},
+		{
+			name:  "counter metric with empty external data",
+			input: "test.metric:42|c|e:",
+			wantMetric: testStatsDMetric(
+				"test.metric",
+				42,
+				false,
+				"c", 0, nil, nil, 0,
+			),
+		},
+		{
+			name:  "counter metric with cardinality",
+			input: "test.metric:42|c|#key:value|card:low",
+			wantMetric: testStatsDMetric(
+				"test.metric",
+				42,
+				false,
+				"c",
+				0,
+				[]string{"key"},
+				[]string{"value"},
+				0,
+			),
+		},
+		{
+			name:  "counter metric with container ID, external data and cardinality",
+			input: "test.metric:42|c|@0.1|#key:value|c:abc123|e:it-false,cn-nginx-webserver,pu-75a2b6d5-3949-4afb-ad0d-92ff0674e759|card:orchestrator",
+			wantMetric: testStatsDMetric(
+				"test.metric",
+				42,
+				false,
+				"c",
+				0.1,
+				[]string{"key", "container.id"},
+				[]string{"value", "abc123"},
+				0,
+			),
+		},
+		{
 			name:  "counter metric with sample rate(not divisible) and tag",
 			input: "test.metric:42|c|@0.8|#key:value",
 			wantMetric: testStatsDMetric(
@@ -2518,4 +2570,75 @@ func TestStatsDParser_DiscardInvalidUTF8(t *testing.T) {
 	unmarshaler := &pmetric.ProtoUnmarshaler{}
 	_, err = unmarshaler.UnmarshalMetrics(buf)
 	require.NoError(t, err)
+}
+
+func TestStatsDParser_HistogramMaxSizePerType(t *testing.T) {
+	// Values spanning 1.5..512.5 fit in 10 buckets only at scale 0,
+	// and in 160 buckets at scale 4.
+	values := []string{"1.5", "2.5", "4.5", "8.5", "16.5", "32.5", "64.5", "128.5", "256.5", "512.5"}
+
+	timingMapping := protocol.TimerHistogramMapping{
+		StatsdType:   protocol.TimingTypeName,
+		ObserverType: protocol.HistogramObserver,
+		Histogram:    protocol.HistogramConfig{MaxSize: 160},
+	}
+	observedMapping := func(statsdType protocol.TypeName) protocol.TimerHistogramMapping {
+		return protocol.TimerHistogramMapping{
+			StatsdType:   statsdType,
+			ObserverType: protocol.HistogramObserver,
+			Histogram:    protocol.HistogramConfig{MaxSize: 10},
+		}
+	}
+
+	tests := []struct {
+		name       string
+		mapping    []protocol.TimerHistogramMapping
+		statsdType string
+	}{
+		{
+			name:       "histogram after timing",
+			mapping:    []protocol.TimerHistogramMapping{timingMapping, observedMapping(protocol.HistogramTypeName)},
+			statsdType: "h",
+		},
+		{
+			name:       "histogram before timing",
+			mapping:    []protocol.TimerHistogramMapping{observedMapping(protocol.HistogramTypeName), timingMapping},
+			statsdType: "h",
+		},
+		{
+			name:       "distribution after timing",
+			mapping:    []protocol.TimerHistogramMapping{timingMapping, observedMapping(protocol.DistributionTypeName)},
+			statsdType: "d",
+		},
+	}
+
+	addr, _ := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &StatsDParser{}
+			require.NoError(t, p.Initialize(false, false, false, false, false, tt.mapping, protocol.CounterTypeInt))
+
+			for _, v := range values {
+				require.NoError(t, p.Aggregate("observed.metric:"+v+"|"+tt.statsdType, addr))
+				require.NoError(t, p.Aggregate("timer.metric:"+v+"|ms", addr))
+			}
+
+			batches := p.GetMetrics()
+			require.Len(t, batches, 1)
+			scales := map[string]int32{}
+			scopeMetrics := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+			for i := range scopeMetrics.Len() {
+				metrics := scopeMetrics.At(i).Metrics()
+				for j := range metrics.Len() {
+					m := metrics.At(j)
+					require.Equal(t, pmetric.MetricTypeExponentialHistogram, m.Type())
+					scales[m.Name()] = m.ExponentialHistogram().DataPoints().At(0).Scale()
+				}
+			}
+
+			require.Len(t, scales, 2)
+			assert.Equal(t, int32(0), scales["observed.metric"], "%s must use its own max_size (10)", tt.statsdType)
+			assert.Equal(t, int32(4), scales["timer.metric"], "timer must keep its own max_size (160)")
+		})
+	}
 }

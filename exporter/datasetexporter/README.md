@@ -22,6 +22,7 @@ See the [Getting Started](https://app.scalyr.com/help/getting-started) guide.
 ### Required Settings
 
 - `dataset_url` (no default): The URL of the DataSet API that ingests the data. Most likely https://app.scalyr.com.
+  The exporter refuses to follow a redirect from `https` to `http`, because that would send the `api_key` in clear text. Redirects that stay on `https` or start on `http` are followed, up to 10 requests per call. If the endpoint redirects, set `dataset_url` to the final `https` URL.
 - `api_key` (no default): The "Log Write" API Key required to use API. Instructions how to get [API key](https://app.scalyr.com/help/api-keys).
 
 If you do not want to specify `api_key` in the file, you can use the [builtin functionality](https://opentelemetry.io/docs/collector/configuration/#configuration-environment-variables) and use `api_key: ${env:DATASET_API_KEY}`.

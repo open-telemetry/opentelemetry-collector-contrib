@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: receiver/tls_check
+note: Honor the configured dial timeout for TCP connections and TLS handshakes, with a 10-second default.
+issues: [54128]

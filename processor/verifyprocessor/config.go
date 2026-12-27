@@ -11,6 +11,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configretry"
 )
 
 const (
@@ -64,6 +65,11 @@ type KeySourceConfig struct {
 	File      *FileKeyConfig   `mapstructure:"file"`
 	K8sSecret *K8sSecretConfig `mapstructure:"k8s_secret"`
 	Bao       *BaoKeyConfig    `mapstructure:"bao"`
+
+	// RetryOnFailure controls how transient failures while loading key
+	// material from a remote source (k8s_secret, bao) are retried when the
+	// processor starts. It has no effect on the env and file sources.
+	RetryOnFailure configretry.BackOffConfig `mapstructure:"retry_on_failure"`
 }
 
 // SecretConfig holds verification key material fields shared by providers.
@@ -132,6 +138,9 @@ func createDefaultConfig() component.Config {
 		Mode:                defaultMode,
 		FailureMode:         defaultFailureMode,
 		VerificationProfile: defaultProfile,
+		KeySource: KeySourceConfig{
+			RetryOnFailure: configretry.NewDefaultBackOffConfig(),
+		},
 		DeadLetter: DeadLetterConfig{
 			KeyPrefix:         defaultDeadLetterKeyPrefix,
 			MaxEntrySizeBytes: defaultMaxEntrySizeBytes,
