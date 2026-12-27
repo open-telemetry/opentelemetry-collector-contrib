@@ -333,11 +333,9 @@ func TestProcessor_ProbabilisticNonIntegerRate(t *testing.T) {
 		require.NoError(t, p.ConsumeTraces(t.Context(), newTrace(id, ptrace.StatusCodeUnset)))
 	}
 
-	assert.Eventually(t, func() bool {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		return len(p.traces) == 0
-	}, 2*time.Second, 20*time.Millisecond)
+	// Shutdown decides every buffered trace and returns once all of them have
+	// been forwarded, so the sink is complete without polling.
+	require.NoError(t, p.Shutdown(t.Context()))
 
 	require.Equal(t, 3, sink.SpanCount(), "75%% must keep 3 of the 4 traces")
 	for _, td := range sink.AllTraces() {
