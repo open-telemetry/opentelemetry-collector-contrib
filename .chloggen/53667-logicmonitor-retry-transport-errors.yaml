@@ -7,7 +7,7 @@ change_type: bug_fix
 component: exporter/logicmonitor
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Retry logs and traces when the request fails with a transport error such as EOF instead of dropping them.
+note: Retry logs and traces when the request fails with a transport error such as EOF or a connection reset instead of dropping them.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [53667]
@@ -16,7 +16,7 @@ issues: [53667]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  Errors with no HTTP response, like an EOF from a reused keep-alive connection closed by the server,
+  Errors with no HTTP response, like an EOF or a connection reset on a reused keep-alive connection,
   were marked as permanent, so `retry_on_failure` never kicked in and the batch was dropped.
 
 # If your change doesn't affect end users or the exported elements of any package,

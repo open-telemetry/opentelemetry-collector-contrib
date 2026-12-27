@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -76,6 +77,9 @@ func isPermanentClientFailure(code int) bool {
 	}
 }
 
+// isTransportFailure reports whether the request failed on the connection itself, for example
+// when a reused keep-alive connection was closed or reset by the server.
 func isTransportFailure(err error) bool {
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+	var opErr *net.OpError
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &opErr)
 }
