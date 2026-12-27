@@ -35,15 +35,13 @@ func (hc *healthCheckExtension) Start(ctx context.Context, host component.Host) 
 		return fmt.Errorf("failed to bind to address %s: %w", hc.config.Config.ServerConfig.NetAddr.Endpoint, err)
 	}
 
-	hc.server, err = hc.config.Config.ServerConfig.ToServer(ctx, host.GetExtensions(), hc.settings, nil)
+	mux := http.NewServeMux()
+	mux.Handle(hc.config.Config.Path, hc.baseHandler())
+	hc.server, err = hc.config.Config.ServerConfig.ToServer(ctx, host.GetExtensions(), hc.settings, mux)
 	if err != nil {
 		return err
 	}
 
-	// Mount HC handler
-	mux := http.NewServeMux()
-	mux.Handle(hc.config.Config.Path, hc.baseHandler())
-	hc.server.Handler = mux
 	hc.stopCh = make(chan struct{})
 	go func() {
 		defer close(hc.stopCh)

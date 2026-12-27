@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	defaultServiceTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token"  //#nosec
-	defaultCAPath           = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt" //#nosec
+	defaultServiceTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token" //#nosec
+	defaultCAPath           = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 )
 
 func readK8STokenFromFile() (string, error) {

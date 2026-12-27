@@ -74,6 +74,68 @@ func getSQLServerDatabaseIOQuery() string {
 	return sqlServerDatabaseIOQuery
 }
 
+// sqlServerDatabaseSizeQuery returns one row per (database, file type), summing database file
+// sizes. Azure SQL Database only exposes sys.database_files (single-database scope), so it is
+// queried per-connection rather than instance-wide like sys.master_files.
+//
+// On non-Azure editions, sys.master_files.size is always 0 for FILESTREAM containers - this is a
+// documented SQL Server limitation, not a bug here. sys.database_files.size reports it correctly,
+// but only within that one database's connection, not instance-wide; getting it right for every
+// database on the instance would require a per-database query loop instead of this single
+// instance-wide one.
+const sqlServerDatabaseSizeQuery = `
+SET DEADLOCK_PRIORITY -10;
+IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,5,8) BEGIN /*NOT IN Standard,Enterprise,Express,Azure SQL Database, Azure SQL Managed Instance*/
+	DECLARE @ErrorMessage AS nvarchar(500) = 'Connection string Server:'+ @@ServerName + ',Database:' + DB_NAME() +' is not a SQL Server Standard, Enterprise, Express, Azure SQL Database or Azure SQL Managed Instance. This query is only supported on these editions.';
+	RAISERROR (@ErrorMessage,11,1)
+	RETURN
+END
+
+DECLARE
+	 @SqlStatement AS nvarchar(max)
+	,@EngineEdition AS INT = CAST(SERVERPROPERTY('EngineEdition') AS INT)
+	,@DatabaseNameColumn AS nvarchar(max) = ''
+	,@FromClause AS nvarchar(max) = ''
+	,@WhereClause AS nvarchar(max) = ''
+	,@GroupByClause AS nvarchar(max) = ''
+
+IF @EngineEdition = 5 -- Azure SQL Database (Database-as-a-Service)
+BEGIN
+	-- For Azure SQL Database, use sys.database_files (single-database scope)
+	SET @DatabaseNameColumn = N'DB_NAME()';
+	SET @FromClause = N'
+FROM sys.database_files mf';
+	SET @GroupByClause = N'
+GROUP BY mf.[type_desc]';
+END
+ELSE -- All other editions
+BEGIN
+	-- For instance-level editions, use sys.master_files (instance-wide view)
+	SET @DatabaseNameColumn = N'DB_NAME(mf.[database_id])';
+	SET @FromClause = N'
+FROM sys.master_files mf';
+	SET @WhereClause = N'
+WHERE mf.[database_id] > 4'; -- Exclude system databases (master, tempdb, model, msdb)
+	SET @GroupByClause = N'
+GROUP BY mf.[database_id], mf.[type_desc]';
+END
+
+SET @SqlStatement = N'
+SELECT
+	''sqlserver_database_file_size'' AS [measurement]
+	,REPLACE(@@SERVERNAME,''\'','':'') AS [sql_instance]
+	,' + @DatabaseNameColumn + N' AS [database_name]
+	,mf.[type_desc] AS [file_type]
+	,SUM(CAST(mf.[size] AS BIGINT) * 8 * 1024) AS [size_bytes]'
+	+ @FromClause + @WhereClause + @GroupByClause;
+
+EXEC sp_executesql @SqlStatement
+`
+
+func getSQLServerDatabaseSizeQuery() string {
+	return sqlServerDatabaseSizeQuery
+}
+
 const sqlServerPerformanceCountersQuery string = `
 SET DEADLOCK_PRIORITY -10;
 IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,5,8) BEGIN /*NOT IN Standard,Enterprise,Express,Azure SQL Database, Azure SQL Managed Instance*/
@@ -166,6 +228,8 @@ SELECT DISTINCT
 			,'Temp Tables Creation Rate'
 			,'Temp Tables For Destruction'
 			,'Version Store Size (KB)'
+			,'Version Cleanup rate (KB/s)'
+			,'Version Generation rate (KB/s)'
 			,'Memory Grants Pending'
 			,'Memory Grants Outstanding'
 			,'Free list stalls/sec'
@@ -1489,4 +1553,35 @@ WHERE type IN (0, 1)
 
 func getSQLServerTempDBFileQuery() string {
 	return sqlServerTempDBFileQuery
+}
+
+// sqlServerLongestRunningTransactionQuery returns, per database, the age in seconds of the longest
+// currently-open transaction, attributed to the database of the session that owns it. Uses
+// sys.dm_tran_active_transactions rather than the "Longest Transaction Running
+// Time" performance counter, which Microsoft documents as only incrementing under read committed
+// snapshot isolation and never logging activity under any other isolation level.
+const sqlServerLongestRunningTransactionQuery = `
+SET DEADLOCK_PRIORITY -10;
+IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,8) BEGIN
+	DECLARE @ErrorMessage AS nvarchar(500) = 'Connection string Server:' + @@ServerName + ',Database:' + DB_NAME() + ' is not supported for sqlserver.transaction.longest_running_time.';
+	RAISERROR (@ErrorMessage,11,1)
+	RETURN
+END
+
+SELECT
+	'sqlserver_longest_running_transaction' AS [measurement],
+	REPLACE(@@SERVERNAME,'\',':') AS [sql_instance],
+	DB_NAME(sess.database_id) AS [database_name],
+	MAX(DATEDIFF(SECOND, tat.transaction_begin_time, GETDATE())) AS [longest_running_seconds]
+FROM sys.dm_tran_active_transactions AS tat WITH (NOLOCK)
+INNER JOIN sys.dm_tran_session_transactions AS st WITH (NOLOCK) ON tat.transaction_id = st.transaction_id
+INNER JOIN sys.dm_exec_sessions AS sess WITH (NOLOCK) ON st.session_id = sess.session_id
+WHERE tat.transaction_type IN (1,2,4)
+  AND tat.transaction_state NOT IN (0,1,6,8)
+  AND sess.is_user_process = 1
+GROUP BY sess.database_id
+`
+
+func getSQLServerLongestRunningTransactionQuery() string {
+	return sqlServerLongestRunningTransactionQuery
 }

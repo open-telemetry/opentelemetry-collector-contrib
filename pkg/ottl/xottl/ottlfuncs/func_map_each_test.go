@@ -262,7 +262,7 @@ func Test_mapEach_errors(t *testing.T) {
 				return nil, errors.New("eval failed")
 			}),
 			wantErrorsWith: []string{
-				"error while evaluating lambda function on map item (key,",
+				"error while evaluating lambda function on map item (key, value)",
 				"eval failed",
 			},
 		},
@@ -281,7 +281,7 @@ func Test_mapEach_errors(t *testing.T) {
 				return nil, errors.New("eval failed")
 			}),
 			wantErrorsWith: []string{
-				"error while evaluating lambda function on slice item (0,",
+				"error while evaluating lambda function on slice item (0, 1)",
 				"eval failed",
 			},
 		},

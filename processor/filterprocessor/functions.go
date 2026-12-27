@@ -4,8 +4,11 @@
 package filterprocessor // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor"
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
@@ -16,6 +19,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 )
 
 func DefaultResourceFunctions() []ottl.Factory[*ottlresource.TransformContext] {
@@ -40,10 +44,6 @@ func DefaultSpanFunctions() []ottl.Factory[*ottlspan.TransformContext] {
 
 func DefaultSpanEventFunctions() []ottl.Factory[*ottlspanevent.TransformContext] {
 	return slices.Collect(maps.Values(defaultSpanEventFunctionsMap()))
-}
-
-func DefaultProfileFunctions() []ottl.Factory[*ottlprofile.TransformContext] {
-	return slices.Collect(maps.Values(defaultProfileFunctionsMap()))
 }
 
 func defaultResourceFunctionsMap() map[string]ottl.Factory[*ottlresource.TransformContext] {
@@ -74,9 +74,18 @@ func defaultProfileFunctionsMap() map[string]ottl.Factory[*ottlprofile.Transform
 	return filterottl.StandardProfileFuncs()
 }
 
-func mergeFunctionsToMap[K any](functionMap map[string]ottl.Factory[K], functions []ottl.Factory[K]) map[string]ottl.Factory[K] {
-	for _, f := range functions {
-		functionMap[f.Name()] = f
-	}
-	return functionMap
+// newExperimentalFactory rejects f unless the processor.filter.enableExperimentalFunctions feature gate is enabled.
+// New filter processor functions must be wrapped with it when they are added to a default functions map.
+func newExperimentalFactory[K any](f ottl.Factory[K]) ottl.Factory[K] {
+	return ottl.NewFactory(f.Name(), f.CreateDefaultArguments(), func(fCtx ottl.FunctionContext, args ottl.Arguments) (ottl.ExprFunc[K], error) {
+		gate := metadata.ProcessorFilterEnableExperimentalFunctionsFeatureGate
+		if !gate.IsEnabled() {
+			return nil, fmt.Errorf("function %q is experimental and requires the `%s` feature gate to be enabled", f.Name(), gate.ID())
+		}
+		fCtx.Set.Logger.Warn(
+			"filter processor configuration uses an experimental function that is not covered by stability guarantees; its name, arguments, and behavior may change or be removed",
+			zap.String("function", f.Name()),
+		)
+		return f.CreateFunction(fCtx, args)
+	})
 }

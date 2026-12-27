@@ -44,7 +44,7 @@ func NewStringFilter(items []string) (*StringFilter, error) {
 				return nil, err
 			}
 
-			globs = append(globs, globMatcher{glob: g, negated: negated})
+			globs = append(globs, globMatcher{glob: *g, negated: negated})
 		default:
 			staticSet[m] = negated
 			if negated {

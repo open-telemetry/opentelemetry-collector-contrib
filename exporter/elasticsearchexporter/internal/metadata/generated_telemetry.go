@@ -27,6 +27,7 @@ type TelemetryBuilder struct {
 	registrations                         []metric.Registration
 	ElasticsearchBulkRequestsCount        metric.Int64Counter
 	ElasticsearchBulkRequestsLatency      metric.Float64Histogram
+	ElasticsearchDatapointsDropped        metric.Int64Counter
 	ElasticsearchDocsProcessed            metric.Int64Counter
 	ElasticsearchDocsReceived             metric.Int64Counter
 	ElasticsearchDocsRetried              metric.Int64Counter
@@ -67,7 +68,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.ElasticsearchBulkRequestsCount, err = builder.meter.Int64Counter(
 		"otelcol.elasticsearch.bulk_requests.count",
 		metric.WithDescription("Count of the completed bulk requests. [Alpha]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{request}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ElasticsearchBulkRequestsLatency, err = builder.meter.Float64Histogram(
@@ -77,28 +78,34 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		metric.WithExplicitBucketBoundaries([]float64{0, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000}...),
 	)
 	errs = errors.Join(errs, err)
+	builder.ElasticsearchDatapointsDropped, err = builder.meter.Int64Counter(
+		"otelcol.elasticsearch.datapoints.dropped",
+		metric.WithDescription("Number of dropped datapoints. [Alpha]"),
+		metric.WithUnit("1"),
+	)
+	errs = errors.Join(errs, err)
 	builder.ElasticsearchDocsProcessed, err = builder.meter.Int64Counter(
 		"otelcol.elasticsearch.docs.processed",
 		metric.WithDescription("Count of documents flushed to Elasticsearch. [Alpha]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{document}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ElasticsearchDocsReceived, err = builder.meter.Int64Counter(
 		"otelcol.elasticsearch.docs.received",
 		metric.WithDescription("Count of Elasticsearch documents successfully received to be buffered. [Alpha]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{document}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ElasticsearchDocsRetried, err = builder.meter.Int64Counter(
 		"otelcol.elasticsearch.docs.retried",
 		metric.WithDescription("Count of document retries. [Alpha]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{document}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ElasticsearchDocsRetriedHTTPRequest, err = builder.meter.Int64Counter(
 		"otelcol.elasticsearch.docs.retried_http_request",
 		metric.WithDescription("Count of documents retried due to HTTP request-level failures. [Alpha]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{document}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ElasticsearchFlushedBytes, err = builder.meter.Int64Counter(

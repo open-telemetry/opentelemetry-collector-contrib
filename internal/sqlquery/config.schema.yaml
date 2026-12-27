@@ -101,7 +101,11 @@ $defs:
       tracking_start_value:
         type: string
   row_condition:
-    description: RowCondition filters query result rows for a metric. Only rows where the specified column equals the specified value are used to produce the metric. This is useful when a single query returns a pivot-style result set (e.g. pgbouncer's SHOW LISTS) where each row represents a different metric and must be selected individually.
+    description: RowCondition filters query result rows for a metric. Only rows where
+      the specified column equals the specified value are used to produce the metric.
+      This is useful when a single query returns a pivot-style result set (e.g. pgbouncer's
+      SHOW LISTS) where each row represents a different metric and must be selected
+      individually.
     type: object
     properties:
       column:

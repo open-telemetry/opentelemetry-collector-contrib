@@ -5,16 +5,18 @@ package azureblobexporter // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"bytes"
-	"compress/gzip"
+	"cmp"
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"text/template"
 	"time"
 
@@ -22,9 +24,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/appendblob"
-	"github.com/klauspost/compress/zstd"
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -32,6 +32,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pipeline"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
 type azureBlobExporter struct {
@@ -42,11 +44,11 @@ type azureBlobExporter struct {
 	marshaller       *marshaller
 	blobNameTemplate *blobNameTemplate
 	timeLocation     *time.Location
-	gzipWriterPool   *sync.Pool
-	zstdWriterPool   *sync.Pool
+	writer           xcompression.Writer
 }
 
 type blobNameTemplate struct {
+	marker  []byte
 	metrics *template.Template
 	logs    *template.Template
 	traces  *template.Template
@@ -202,35 +204,23 @@ func (c *azblobClientImpl) AppendBlock(ctx context.Context, containerName, blobN
 	return fmt.Errorf("failed to append block: %w", err)
 }
 
-func newAzureBlobExporter(config *Config, logger *zap.Logger, signal pipeline.Signal) *azureBlobExporter {
+func newAzureBlobExporter(config *Config, logger *zap.Logger, signal pipeline.Signal) (*azureBlobExporter, error) {
+	var w xcompression.Writer
+	if config.Compression.IsCompressed() {
+		writer, err := xcompression.NewWriterFactory().NewWriter(config.Compression, config.CompressionSettings)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create compression writer: %w", err)
+		}
+		w = writer
+	}
+
 	return &azureBlobExporter{
 		config:           config,
 		logger:           logger,
 		signal:           signal,
 		blobNameTemplate: &blobNameTemplate{},
-		gzipWriterPool: &sync.Pool{
-			New: func() any {
-				// Create a new gzip writer that writes to a dummy buffer initially
-				// It will be reset to the actual destination when used
-				writer := gzip.NewWriter(io.Discard)
-				return writer
-			},
-		},
-		zstdWriterPool: &sync.Pool{
-			New: func() any {
-				// Create a new zstd writer that writes to a dummy buffer initially
-				// It will be reset to the actual destination when used
-				writer, err := zstd.NewWriter(io.Discard)
-				if err != nil {
-					logger.Error("failed to create zstd writer for pool, falling back to on-demand creation",
-						zap.Error(err))
-					// Return nil on error - sync.Pool will handle this gracefully
-					return nil
-				}
-				return writer
-			},
-		},
-	}
+		writer:           w,
+	}, nil
 }
 
 func randomInRange(low, hi int) int {
@@ -310,19 +300,24 @@ func (e *azureBlobExporter) start(_ context.Context, host component.Host) error 
 	if e.config.BlobNameFormat.TemplateEnabled {
 		// pre-parse templates to catch error early
 		e.blobNameTemplate = &blobNameTemplate{}
+		if e.config.BlobNameFormat.TimeParserEnabled {
+			// Use a per-exporter delimiter independent of the rendered data.
+			e.blobNameTemplate.marker = make([]byte, 16)
+			_, _ = cryptorand.Read(e.blobNameTemplate.marker)
+		}
 		var err error
 
-		e.blobNameTemplate.metrics, err = template.New("metrics").Funcs(tempFuncs).Parse(e.config.BlobNameFormat.MetricsFormat)
+		e.blobNameTemplate.metrics, err = e.blobNameTemplate.parse("metrics", e.config.BlobNameFormat.MetricsFormat)
 		if err != nil {
 			return fmt.Errorf("failed to parse metrics blob name template: %w", err)
 		}
 
-		e.blobNameTemplate.logs, err = template.New("logs").Funcs(tempFuncs).Parse(e.config.BlobNameFormat.LogsFormat)
+		e.blobNameTemplate.logs, err = e.blobNameTemplate.parse("logs", e.config.BlobNameFormat.LogsFormat)
 		if err != nil {
 			return fmt.Errorf("failed to parse logs blob name template: %w", err)
 		}
 
-		e.blobNameTemplate.traces, err = template.New("traces").Funcs(tempFuncs).Parse(e.config.BlobNameFormat.TracesFormat)
+		e.blobNameTemplate.traces, err = e.blobNameTemplate.parse("traces", e.config.BlobNameFormat.TracesFormat)
 		if err != nil {
 			return fmt.Errorf("failed to parse traces blob name template: %w", err)
 		}
@@ -354,18 +349,18 @@ func (e *azureBlobExporter) generateBlobNameWithCompression(signal pipeline.Sign
 		return "", fmt.Errorf("unsupported signal type: %v", signal)
 	}
 
-	// if template enabled, parse and apply template. if met error, fallback to default blob name format
+	layout := blobNameLayout{text: format}
 	if e.config.BlobNameFormat.TemplateEnabled {
 		// Render template with telemetry data
 		rendered, err := e.renderBlobNameTemplate(signal, telemetryData)
 		if err != nil {
 			e.logger.Warn("Failed to execute blob name template, using default blob name format", zap.Error(err))
 		} else {
-			format = rendered
+			layout = rendered
 		}
 	}
 
-	return e.finalizeBlobName(e.resolveBlobName(e.now(), format)), nil
+	return e.finalizeBlobName(e.resolveBlobName(e.now(), layout)), nil
 }
 
 func (e *azureBlobExporter) now() time.Time {
@@ -390,27 +385,22 @@ type resolvedBlobName struct {
 // Partitioning groups by this result, so any new deterministic part of the
 // name must be applied here; applying it later could give two groups the same
 // final blob name, and the second upload would overwrite the first.
-func (e *azureBlobExporter) resolveBlobName(now time.Time, format string) resolvedBlobName {
+func (e *azureBlobExporter) resolveBlobName(now time.Time, layout blobNameLayout) resolvedBlobName {
+	format := layout.text
 	var resolved resolvedBlobName
 	if e.config.BlobNameFormat.SerialNumEnabled && e.config.BlobNameFormat.SerialNumBeforeExtension {
 		// The serial number goes before the file extension if there is one
 		ext := filepath.Ext(format)
 		resolved = resolvedBlobName{
-			prefix: e.parseTimeInBlobName(now, strings.TrimSuffix(format, ext)),
+			prefix: e.parseTimeInBlobName(now, strings.TrimSuffix(format, ext), layout.values),
 			suffix: ext,
 		}
 	} else {
 		// The serial number goes after any potential file extension to minimize performance impact when high throughput
-		resolved = resolvedBlobName{prefix: e.parseTimeInBlobName(now, format)}
+		resolved = resolvedBlobName{prefix: e.parseTimeInBlobName(now, format, layout.values)}
 	}
 
-	switch e.config.Compression {
-	case configcompression.TypeGzip:
-		resolved.suffix += ".gz"
-	case configcompression.TypeZstd:
-		resolved.suffix += ".zst"
-	}
-
+	resolved.suffix = xcompression.AppendFileExtension(resolved.suffix, e.config.Compression)
 	return resolved
 }
 
@@ -422,19 +412,27 @@ func (e *azureBlobExporter) finalizeBlobName(resolved resolvedBlobName) string {
 	return fmt.Sprintf("%s_%d%s", resolved.prefix, randomInRange(0, int(e.config.BlobNameFormat.SerialNumRange)), resolved.suffix)
 }
 
-func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) string {
+func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string, values []nameRange) string {
 	if !e.config.BlobNameFormat.TimeParserEnabled {
 		return format
 	}
 
 	ranges := e.config.BlobNameFormat.TimeParserRanges
 	if len(ranges) == 0 {
-		// No ranges specified, parse entire string
-		return now.Format(format)
+		if len(values) == 0 {
+			return now.Format(format)
+		}
+		// A common layout is a resource attribute followed by a date path.
+		if len(values) == 1 && values[0].start == 0 {
+			end := min(values[0].end, len(format))
+			return format[:end] + now.Format(format[end:])
+		}
 	}
 
-	// Parse only specified ranges
-	result := []byte(format)
+	parsed := []nameRange{{0, len(format)}}
+	if len(ranges) > 0 {
+		parsed = make([]nameRange, 0, len(ranges))
+	}
 	for _, r := range ranges {
 		start, end, err := parseRange(r)
 		if err != nil {
@@ -444,18 +442,48 @@ func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) st
 		if start >= len(format) {
 			continue
 		}
-		if end > len(format) {
-			end = len(format)
-		}
-		parsed := now.Format(format[start:end])
-		// Replace the range in result
-		newResult := make([]byte, 0, len(result)-end+start+len(parsed))
-		newResult = append(newResult, result[:start]...)
-		newResult = append(newResult, parsed...)
-		newResult = append(newResult, result[end:]...)
-		result = newResult
+		parsed = append(parsed, nameRange{start, min(end, len(format))})
 	}
-	return string(result)
+	slices.SortStableFunc(parsed, func(a, b nameRange) int {
+		return cmp.Compare(a.start, b.start)
+	})
+
+	// Keep offsets in the original name even when formatting changes its length.
+	var result strings.Builder
+	result.Grow(len(format))
+	cursor := 0
+	for _, r := range parsed {
+		start := max(cursor, r.start)
+		if start >= r.end {
+			continue
+		}
+		result.WriteString(format[cursor:start])
+		// Copy action output verbatim, including values split across ranges.
+		for len(values) > 0 && values[0].start < r.end {
+			v := values[0]
+			if v.end <= start {
+				values = values[1:]
+				continue
+			}
+			if start < v.start {
+				result.WriteString(now.Format(format[start:v.start]))
+				start = v.start
+			}
+			end := min(v.end, r.end)
+			result.WriteString(format[start:end])
+			start = end
+			if v.end > r.end {
+				break
+			}
+			values = values[1:]
+		}
+		if start < r.end {
+			result.WriteString(now.Format(format[start:r.end]))
+		}
+		cursor = r.end
+	}
+	result.WriteString(format[cursor:])
+	return result.String()
 }
 
 func parseRange(r string) (int, int, error) {
@@ -495,7 +523,7 @@ func (e *azureBlobExporter) ConsumeTraces(ctx context.Context, td ptrace.Traces)
 
 // renderBlobNameTemplate executes the blob name template for the given signal
 // against telemetryData and returns the rendered output.
-func (e *azureBlobExporter) renderBlobNameTemplate(signal pipeline.Signal, telemetryData any) (string, error) {
+func (e *azureBlobExporter) renderBlobNameTemplate(signal pipeline.Signal, telemetryData any) (blobNameLayout, error) {
 	var tmpl *template.Template
 	switch signal {
 	case pipeline.SignalMetrics:
@@ -505,18 +533,22 @@ func (e *azureBlobExporter) renderBlobNameTemplate(signal pipeline.Signal, telem
 	case pipeline.SignalTraces:
 		tmpl = e.blobNameTemplate.traces
 	default:
-		return "", fmt.Errorf("unsupported signal type: %v", signal)
+		return blobNameLayout{}, fmt.Errorf("unsupported signal type: %v", signal)
 	}
 
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, telemetryData); err != nil {
-		return "", err
+		return blobNameLayout{}, err
 	}
-	return buf.String(), nil
+	return e.blobNameTemplate.layout(buf.Bytes()), nil
 }
 
 func (e *azureBlobExporter) consumeData(ctx context.Context, blobName string, data []byte, signal pipeline.Signal) error {
-	// Compress the content if compression is configured (note: for append_blob, compression is applied to each block)
+	if e.config.AppendBlob.Enabled {
+		// Keep the separator inside the frame so consecutive blocks form a decodable stream.
+		data = append(data, e.config.AppendBlob.Separator...)
+	}
+
 	compressedData, err := e.compressContent(data)
 	if err != nil {
 		return fmt.Errorf("failed to compress content: %w", err)
@@ -536,10 +568,6 @@ func (e *azureBlobExporter) consumeData(ctx context.Context, blobName string, da
 	}
 
 	if e.config.AppendBlob.Enabled {
-		// Add separator if configured
-		if e.config.AppendBlob.Separator != "" {
-			data = append(data, []byte(e.config.AppendBlob.Separator)...)
-		}
 		err = e.client.AppendBlock(ctx, containerName, blobName, data, nil)
 	} else {
 		blobContentReader := bytes.NewReader(data)
@@ -547,11 +575,15 @@ func (e *azureBlobExporter) consumeData(ctx context.Context, blobName string, da
 	}
 
 	if err != nil {
+		if e.config.Auth.Type == ConnectionString {
+			err = sanitizeUploadError(err)
+		}
 		return fmt.Errorf("failed to upload data: %w", err)
 	}
 
+	account, _, _ := strings.Cut(e.client.URL(), "?")
 	e.logger.Debug("Successfully exported data to Azure Blob Storage",
-		zap.String("account", e.client.URL()),
+		zap.String("account", account),
 		zap.String("container", containerName),
 		zap.String("blob", blobName),
 		zap.Int("size", len(data)))
@@ -559,70 +591,42 @@ func (e *azureBlobExporter) consumeData(ctx context.Context, blobName string, da
 	return nil
 }
 
-// compressContent compresses the data using the configured compression type.
-// It uses a pool for reuse of compressors to reduce GC pressure.
+type uploadError struct {
+	message string
+	cause   error
+}
+
+func (e *uploadError) Error() string { return e.message }
+func (e *uploadError) Unwrap() error { return e.cause }
+
+func sanitizeUploadError(err error) error {
+	var requestErr *url.Error
+	if !errors.As(err, &requestErr) {
+		return err
+	}
+	endpoint, _, found := strings.Cut(requestErr.URL, "?")
+	if !found {
+		return err
+	}
+
+	// Keep the operation context and original error chain without changing the SDK error.
+	cleaned := *requestErr
+	cleaned.URL = endpoint
+	return &uploadError{
+		message: strings.ReplaceAll(err.Error(), requestErr.Error(), cleaned.Error()),
+		cause:   err,
+	}
+}
+
 func (e *azureBlobExporter) compressContent(raw []byte) ([]byte, error) {
-	switch e.config.Compression {
-	case configcompression.TypeGzip:
-		return compress[*gzip.Writer](e.gzipWriterPool, raw, func(w io.Writer) (*gzip.Writer, error) {
-			return gzip.NewWriter(w), nil
-		})
-	case configcompression.TypeZstd:
-		return compress[*zstd.Encoder](e.zstdWriterPool, raw, func(w io.Writer) (*zstd.Encoder, error) {
-			return zstd.NewWriter(w)
-		})
-	default:
+	if e.writer == nil {
 		return raw, nil
 	}
-}
-
-type poolItem interface {
-	io.WriteCloser
-	Reset(io.Writer)
-}
-
-func compress[T poolItem](pool *sync.Pool, raw []byte, newItem func(io.Writer) (T, error)) ([]byte, error) {
-	if pool == nil {
-		return nil, errors.New("unexpected: compress pool is nil")
-	}
-
-	content := bytes.NewBuffer(nil)
-
-	// Get writer from pool or create new one
-	pooled := pool.Get()
-	var zipper T
-	var fromPool bool
-	if pooled != nil {
-		if w, ok := pooled.(T); ok {
-			zipper = w
-			zipper.Reset(content)
-			fromPool = true
-		}
-	}
-	if !fromPool {
-		var err error
-		zipper, err = newItem(content)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// Write the data
-	if _, err := zipper.Write(raw); err != nil {
-		// Always close to release resources, but ignore close error on write failure
-		_ = zipper.Close()
+	data := bytes.NewBuffer(nil)
+	if _, err := e.writer.CompressBytes(data, raw); err != nil {
 		return nil, err
 	}
-
-	// Close the writer
-	if err := zipper.Close(); err != nil {
-		return nil, err
-	}
-
-	// Only return the writer to the pool after successful write and close
-	pool.Put(zipper)
-
-	return content.Bytes(), nil
+	return data.Bytes(), nil
 }
 
 func newReadSeekCloserWrapper(data []byte) *readSeekCloserWrapper {

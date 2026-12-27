@@ -1,0 +1,6 @@
+change_type: breaking
+component: exporter/dataset
+note: Lower the default of `max_parallel_outgoing` from 100 to 4.
+issues: [54411]
+subtext:
+change_logs: [user]

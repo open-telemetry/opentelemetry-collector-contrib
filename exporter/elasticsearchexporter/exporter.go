@@ -20,6 +20,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/otel/attribute"
+	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
@@ -286,17 +288,38 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 					return nil
 				}
 
+				validateNumberDP := func(ndp datapoints.Number) error {
+					if err := ndp.Validate(); err != nil {
+						e.telemetryBuilder.ElasticsearchDatapointsDropped.Add(ctx, 1,
+							otelmetric.WithAttributes(attribute.String("error.type", datapoints.ErrorType(err))))
+						return err
+					}
+					return nil
+				}
+
 				switch metric.Type() {
 				case pmetric.MetricTypeSum:
 					for _, dp := range metric.Sum().DataPoints().All() {
-						if err := upsertDataPoint(datapoints.NewNumber(metric, dp)); err != nil {
+						ndp := datapoints.NewNumber(metric, dp)
+						if err := validateNumberDP(ndp); err != nil {
+							validationErrs = append(validationErrs, err)
+							continue
+						}
+
+						if err := upsertDataPoint(ndp); err != nil {
 							validationErrs = append(validationErrs, err)
 							continue
 						}
 					}
 				case pmetric.MetricTypeGauge:
 					for _, dp := range metric.Gauge().DataPoints().All() {
-						if err := upsertDataPoint(datapoints.NewNumber(metric, dp)); err != nil {
+						ndp := datapoints.NewNumber(metric, dp)
+						if err := validateNumberDP(ndp); err != nil {
+							validationErrs = append(validationErrs, err)
+							continue
+						}
+
+						if err := upsertDataPoint(ndp); err != nil {
 							validationErrs = append(validationErrs, err)
 							continue
 						}

@@ -5,6 +5,8 @@ package fileexporter // import "github.com/open-telemetry/opentelemetry-collecto
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -81,7 +83,10 @@ func createTracesExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Traces, error) {
-	fe := getOrCreateFileExporter(cfg, set.Logger)
+	fe, err := getOrCreateFileExporter(cfg, set.Logger)
+	if err != nil {
+		return nil, err
+	}
 	return exporterhelper.NewTraces(
 		ctx,
 		set,
@@ -98,7 +103,10 @@ func createMetricsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Metrics, error) {
-	fe := getOrCreateFileExporter(cfg, set.Logger)
+	fe, err := getOrCreateFileExporter(cfg, set.Logger)
+	if err != nil {
+		return nil, err
+	}
 	return exporterhelper.NewMetrics(
 		ctx,
 		set,
@@ -115,7 +123,10 @@ func createLogsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Logs, error) {
-	fe := getOrCreateFileExporter(cfg, set.Logger)
+	fe, err := getOrCreateFileExporter(cfg, set.Logger)
+	if err != nil {
+		return nil, err
+	}
 	return exporterhelper.NewLogs(
 		ctx,
 		set,
@@ -132,7 +143,10 @@ func createProfilesExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (xexporter.Profiles, error) {
-	fe := getOrCreateFileExporter(cfg, set.Logger)
+	fe, err := getOrCreateFileExporter(cfg, set.Logger)
+	if err != nil {
+		return nil, err
+	}
 	return xexporterhelper.NewProfiles(
 		ctx,
 		set,
@@ -148,14 +162,17 @@ func createProfilesExporter(
 // or returns the already cached one. Caching is required because the factory is asked trace and
 // metric receivers separately when it gets CreateTraces() and CreateMetrics()
 // but they must not create separate objects, they must use one Exporter object per configuration.
-func getOrCreateFileExporter(cfg component.Config, logger *zap.Logger) FileExporter {
+func getOrCreateFileExporter(cfg component.Config, logger *zap.Logger) (FileExporter, error) {
 	conf := cfg.(*Config)
 	fe := exporters.GetOrAdd(cfg, func() component.Component {
 		return newFileExporter(conf, logger)
 	})
 
-	c := fe.Unwrap()
-	return c.(FileExporter)
+	c, ok := fe.Unwrap().(FileExporter)
+	if !ok {
+		return nil, fmt.Errorf("unexpected shared component type %T", fe.Unwrap())
+	}
+	return c, nil
 }
 
 func newFileExporter(conf *Config, logger *zap.Logger) FileExporter {
@@ -177,13 +194,14 @@ func newFileWriter(path string, shouldAppend bool, rotation *Rotation, flushInte
 	var wc io.WriteCloser
 
 	if rotation == nil {
-		fileFlags := os.O_RDWR | os.O_CREATE
-		if shouldAppend {
-			fileFlags |= os.O_APPEND
-		} else {
-			fileFlags |= os.O_TRUNC
+		if !shouldAppend {
+			if err := truncateRegularFile(path); err != nil {
+				return nil, err
+			}
 		}
-		f, err := os.OpenFile(path, fileFlags, defaultFilePermissions)
+		// Always append so a writer that still holds the file open never
+		// overwrites data written by another writer.
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, defaultFilePermissions)
 		if err != nil {
 			return nil, err
 		}
@@ -221,6 +239,25 @@ func newFileWriter(path string, shouldAppend bool, rotation *Rotation, flushInte
 		exporter:      export,
 		flushInterval: flushInterval,
 	}, nil
+}
+
+// truncateRegularFile empties path if it is an existing regular file.
+// It is done separately from opening the file because on Windows,
+// O_TRUNC|O_APPEND opens the file with write access that does not force
+// writes to the end. Other files, such as /dev/stdout or a FIFO, are left
+// alone, as O_TRUNC would ignore them.
+func truncateRegularFile(path string) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	return os.Truncate(path, 0)
 }
 
 // This is the map of already created File exporters for particular configurations.

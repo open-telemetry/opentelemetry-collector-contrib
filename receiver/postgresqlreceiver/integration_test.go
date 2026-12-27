@@ -22,7 +22,9 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
 	"go.uber.org/zap"
 
@@ -651,7 +653,7 @@ func explainQueryParamCountTest(pgVersion string) func(*testing.T) {
 					t.Skipf("requires PostgreSQL %d or later", tc.minMajor)
 				}
 
-				plan, err := client.explainQuery(t.Context(), tc.query, fmt.Sprintf("paramcount%d", i), logger)
+				plan, err := client.explainQuery(t.Context(), tc.query, fmt.Sprintf("paramcount%d", i), "", logger)
 				require.NoError(t, err)
 				require.NotEmpty(t, plan)
 				require.Contains(t, plan, tc.wantPlanContains)
@@ -661,11 +663,20 @@ func explainQueryParamCountTest(pgVersion string) func(*testing.T) {
 }
 
 func TestScrapeLogsFromContainer(t *testing.T) {
+	for _, version := range []string{pre17TestVersion, post17TestVersion} {
+		t.Run(version, func(t *testing.T) {
+			testScrapeLogsFromContainer(t, version)
+		})
+	}
+}
+
+func testScrapeLogsFromContainer(t *testing.T, version string) {
+	t.Helper()
 	ci, err := testcontainers.GenericContainer(
 		t.Context(),
 		testcontainers.GenericContainerRequest{
 			ContainerRequest: testcontainers.ContainerRequest{
-				Image: fmt.Sprintf("postgres:%s", post17TestVersion),
+				Image: fmt.Sprintf("postgres:%s", version),
 				Env: map[string]string{
 					"POSTGRES_USER":     "root",
 					"POSTGRES_PASSWORD": "otel",
@@ -688,9 +699,8 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 					"-c",
 					"shared_preload_libraries=pg_stat_statements",
 				},
-				WaitingFor: wait.ForLog(".*port 5432").
-					AsRegexp().
-					WithOccurrence(1),
+				WaitingFor: wait.ForLog("database system is ready to accept connections").
+					WithOccurrence(2),
 			},
 		},
 	)
@@ -704,6 +714,11 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 	connStr := fmt.Sprintf("postgres://root:otel@localhost:%s/otel2?sslmode=disable", p.Port())
 	db, err := sql.Open("postgres", connStr)
 	assert.NoError(t, err)
+
+	var resetAvailable, toplevelAvailable bool
+	require.NoError(t, db.QueryRowContext(t.Context(), statStatementsCapabilitiesQuery).Scan(&resetAvailable, &toplevelAvailable))
+	assert.Equal(t, version != pre17TestVersion, resetAvailable)
+	assert.Equal(t, version != pre17TestVersion, toplevelAvailable)
 
 	_, err = db.Exec("Select * from test2 where id = 67")
 	assert.NoError(t, err)
@@ -736,80 +751,234 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 		TelemetrySettings: component.TelemetrySettings{
 			Logger: zap.Must(zap.NewProduction()),
 		},
-	}, &cfg, clientFactory, newCache(1), newTTLCache[string](1000, time.Second))
+	}, &cfg, clientFactory, newCache(60), newTTLCache[string](1000, time.Second))
 	assert.NoError(t, err)
-	plogs, err := ns.scrapeQuerySamples(t.Context(), 30)
-	assert.NoError(t, err)
-	logRecords := plogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
-	found := false
-	for _, record := range logRecords.All() {
-		attributes := record.Attributes().AsRaw()
-		queryAttribute, ok := attributes["db.query.text"]
-		query := strings.ToLower(queryAttribute.(string))
-		assert.True(t, ok)
-		if !strings.HasPrefix(query, "select * from test2") {
-			continue
-		}
-		assert.Equal(t, "select * from test2 where id = ?", query)
-		databaseAttribute, ok := attributes["db.namespace"]
-		assert.True(t, ok)
-		assert.Equal(t, "otel2", databaseAttribute.(string))
-		found = true
+	if version == post17TestVersion {
+		t.Run("query samples", func(t *testing.T) {
+			sampleLogs, sampleErr := ns.scrapeQuerySamples(t.Context(), 30)
+			require.NoError(t, sampleErr)
+			require.Positive(t, sampleLogs.LogRecordCount())
+			logRecords := sampleLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+			found := false
+			for _, record := range logRecords.All() {
+				attributes := record.Attributes().AsRaw()
+				queryAttribute, ok := attributes["db.query.text"]
+				query := strings.ToLower(queryAttribute.(string))
+				assert.True(t, ok)
+				if !strings.HasPrefix(query, "select * from test2") {
+					continue
+				}
+				assert.Equal(t, "select * from test2 where id = ?", query)
+				databaseAttribute, ok := attributes["db.namespace"]
+				assert.True(t, ok)
+				assert.Equal(t, "otel2", databaseAttribute.(string))
+				found = true
+			}
+			assert.True(t, found, "Expected to find a log record with the query text")
+			assert.Positive(t, ns.newestQueryTimestamp)
+		})
 	}
-	assert.True(t, found, "Expected to find a log record with the query text")
-	assert.Positive(t, ns.newestQueryTimestamp)
 
-	firstTimeTopQueryPLogs, err := ns.scrapeTopQuery(t.Context(), 30, 30, 30, time.Minute)
-	assert.NoError(t, err)
-	logRecords = firstTimeTopQueryPLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
-	found = false
-	for _, record := range logRecords.All() {
-		attributes := record.Attributes().AsRaw()
-		queryAttribute, ok := attributes["db.query.text"]
-		query := strings.ToLower(queryAttribute.(string))
-		assert.True(t, ok)
-		if !strings.HasPrefix(query, "select * from test2 where") {
-			continue
-		}
-		assert.Equal(t, "select * from test2 where id = ?", query)
-		databaseAttribute, ok := attributes["db.namespace"]
-		assert.True(t, ok)
-		assert.Equal(t, "otel2", databaseAttribute.(string))
-		calls, ok := attributes["postgresql.calls"]
-		assert.True(t, ok)
-		assert.Equal(t, int64(1), calls.(int64))
-		assert.NotEmpty(t, attributes["postgresql.query_plan"])
-		found = true
+	for _, step := range []struct {
+		name              string
+		calls             int
+		reset             bool
+		restart           bool
+		requiresResetInfo bool
+	}{
+		{name: "startup seeds a baseline"},
+		{name: "only new calls are emitted", calls: 3},
+		{name: "unchanged counters emit nothing"},
+		{name: "reset reports new counters", calls: 1, reset: true},
+		{name: "activity after reset", calls: 2},
+		{name: "reset with statement absent", reset: true},
+		{name: "statement returns after reset", calls: 1},
+		{name: "receiver restart seeds a baseline", restart: true},
+		{name: "activity after receiver restart", calls: 2},
+		{name: "reset followed by fast growth", reset: true, calls: 100, requiresResetInfo: true},
+		{name: "activity after fast growth", calls: 2, requiresResetInfo: true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			if step.requiresResetInfo && !resetAvailable {
+				t.Skip("extension has no reset timestamp")
+			}
+			if step.reset {
+				_, resetErr := db.ExecContext(t.Context(), "/* otel-collector-ignore */ SELECT pg_stat_statements_reset()")
+				require.NoError(t, resetErr)
+			}
+			if step.restart {
+				ns, err = newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), &cfg, clientFactory,
+					newCache(60), newTTLCache[string](1000, time.Second))
+				require.NoError(t, err)
+			}
+			for range step.calls {
+				_, execErr := db.ExecContext(t.Context(), "Select * from test2 where id = 67")
+				require.NoError(t, execErr)
+			}
+			logs, scrapeErr := ns.scrapeTopQuery(t.Context(), 30, 30, 30, 0)
+			require.NoError(t, scrapeErr)
+			var matches []plog.LogRecord
+			for _, resource := range logs.ResourceLogs().All() {
+				for _, scope := range resource.ScopeLogs().All() {
+					for _, record := range scope.LogRecords().All() {
+						query, _ := record.Attributes().Get("db.query.text")
+						if strings.HasPrefix(strings.ToLower(query.Str()), "select * from test2 where") {
+							matches = append(matches, record)
+						}
+					}
+				}
+			}
+			if step.calls == 0 {
+				require.Empty(t, matches)
+				return
+			}
+			require.Len(t, matches, 1)
+			record := matches[0]
+			assert.Equal(t, "db.server.top_query", record.EventName())
+			attrs := record.Attributes().AsRaw()
+			assert.Equal(t, "select * from test2 where id = ?", strings.ToLower(attrs["db.query.text"].(string)))
+			assert.Equal(t, "otel2", attrs["db.namespace"])
+			assert.Equal(t, int64(step.calls), attrs["postgresql.calls"])
+			assert.Equal(t, int64(step.calls), attrs["postgresql.rows"])
+			assert.Positive(t, attrs["postgresql.total_exec_time"])
+			assert.NotEmpty(t, attrs["postgresql.query_plan"])
+		})
 	}
-	assert.True(t, found, "Expected to find a log record with the query text from the first time top query")
-
-	_, err = db.Exec("Select * from test2 where id = 67")
-	assert.NoError(t, err)
-
-	collectionInterval := time.Minute
-	ns.lastExecutionTimestamp = ns.lastExecutionTimestamp.Add(-collectionInterval)
-	secondTimeTopQueryPLogs, err := ns.scrapeTopQuery(t.Context(), 30, 30, 30, collectionInterval)
-	assert.NoError(t, err)
-	logRecords = secondTimeTopQueryPLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
-	found = false
-	for _, record := range logRecords.All() {
-		attributes := record.Attributes().AsRaw()
-		queryAttribute, ok := attributes["db.query.text"]
-		query := strings.ToLower(queryAttribute.(string))
-		assert.True(t, ok)
-		if !strings.HasPrefix(query, "select * from test2 where") {
-			continue
+	t.Run("statement absent from reset collection", func(t *testing.T) {
+		if !resetAvailable {
+			t.Skip("extension has no reset timestamp")
 		}
-		assert.Equal(t, "select * from test2 where id = ?", query)
-		databaseAttribute, ok := attributes["db.namespace"]
-		assert.True(t, ok)
-		assert.Equal(t, "otel2", databaseAttribute.(string))
-		calls, ok := attributes["postgresql.calls"]
-		assert.True(t, ok)
-		assert.Equal(t, int64(2), calls.(int64))
-		found = true
-	}
-	assert.True(t, found, "Expected to find a log record with the query text from the first time top query")
+		// Exclude collector queries so LIMIT 1 selects between only our two statements.
+		cfg.ExcludeDatabases = []string{"postgres"}
+		scraper, scrapeErr := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), &cfg, clientFactory,
+			newCache(60), newTTLCache[string](1, time.Second))
+		require.NoError(t, scrapeErr)
+		reset := func() {
+			_, resetErr := db.ExecContext(t.Context(), "/* otel-collector-ignore */ SELECT pg_stat_statements_reset()")
+			require.NoError(t, resetErr)
+		}
+		execute := func(query string, count int) {
+			for range count {
+				_, execErr := db.ExecContext(t.Context(), query)
+				require.NoError(t, execErr)
+			}
+		}
+		check := func(query string, calls int64) {
+			logs, collectErr := scraper.scrapeTopQuery(t.Context(), 1, 1, 0, 0)
+			require.NoError(t, collectErr)
+			require.Equal(t, 1, logs.LogRecordCount())
+			attrs := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes().AsRaw()
+			assert.Equal(t, query, strings.ToLower(attrs["db.query.text"].(string)))
+			assert.Equal(t, calls, attrs["postgresql.calls"])
+		}
+		const queryA = "select * from test2 where id = 67"
+		const queryB = "select * from test1 where id = 67"
+		reset()
+		execute(queryA, 1)
+		execute(queryB, 1)
+		baseline, baselineErr := scraper.scrapeTopQuery(t.Context(), 30, 30, 0, 0)
+		require.NoError(t, baselineErr)
+		require.Zero(t, baseline.LogRecordCount())
+
+		reset()
+		execute(queryA, 30)
+		execute(queryB, 20)
+		check("select * from test2 where id = ?", 30)
+		execute(queryB, 20)
+		check("select * from test1 where id = ?", 40)
+	})
+	t.Run("direct and nested statements", func(t *testing.T) {
+		conn, connErr := db.Conn(t.Context())
+		require.NoError(t, connErr)
+		defer conn.Close()
+		_, connErr = conn.ExecContext(t.Context(), "/* otel-collector-ignore */ SET pg_stat_statements.track = 'all'")
+		require.NoError(t, connErr)
+		_, connErr = conn.ExecContext(t.Context(), `/* otel-collector-ignore */ CREATE FUNCTION otel_nested() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE 'SELECT id FROM test2 WHERE id = 67';
+END;
+$$`)
+		require.NoError(t, connErr)
+		admin, adminErr := sql.Open("postgres", strings.Replace(connStr, "/otel2?", "/postgres?", 1))
+		require.NoError(t, adminErr)
+		defer admin.Close()
+		nestedCfg := cfg
+		nestedCfg.ExcludeDatabases = []string{"postgres"}
+		factory := newDefaultClientFactory(&nestedCfg)
+		var scraper *postgreSQLScraper
+		run := func(t *testing.T, direct, nested int) {
+			t.Helper()
+			for range direct {
+				_, execErr := conn.ExecContext(t.Context(), "SELECT id FROM test2 WHERE id = 67")
+				require.NoError(t, execErr)
+			}
+			for range nested {
+				_, execErr := conn.ExecContext(t.Context(), "/* otel-collector-ignore */ SELECT otel_nested()")
+				require.NoError(t, execErr)
+			}
+		}
+		collect := func(t *testing.T, limit, calls int64) {
+			t.Helper()
+			logs, collectErr := scraper.scrapeTopQuery(t.Context(), limit, 1, 0, 0)
+			require.NoError(t, collectErr)
+			if calls == 0 {
+				require.Zero(t, logs.LogRecordCount())
+				return
+			}
+			require.Equal(t, 1, logs.LogRecordCount())
+			attrs := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes().AsRaw()
+			assert.Equal(t, "select id from test2 where id = ?", strings.ToLower(attrs["db.query.text"].(string)))
+			assert.Equal(t, calls, attrs["postgresql.calls"])
+			assert.Equal(t, calls, attrs["postgresql.rows"])
+			assert.Positive(t, attrs["postgresql.total_exec_time"])
+			assert.NotContains(t, attrs, "postgresql.toplevel")
+		}
+		modes := []string{"installed extension"}
+		if version == post17TestVersion {
+			modes = append(modes, "old extension view", "upgraded extension")
+		}
+		for _, mode := range modes {
+			t.Run(mode, func(t *testing.T) {
+				switch mode {
+				case "old extension view":
+					_, ddlErr := admin.ExecContext(t.Context(), "/* otel-collector-ignore */ DROP EXTENSION pg_stat_statements")
+					require.NoError(t, ddlErr)
+					_, ddlErr = admin.ExecContext(t.Context(), "/* otel-collector-ignore */ CREATE EXTENSION pg_stat_statements VERSION '1.8'")
+					require.NoError(t, ddlErr)
+				case "upgraded extension":
+					_, ddlErr := admin.ExecContext(t.Context(), "/* otel-collector-ignore */ ALTER EXTENSION pg_stat_statements UPDATE")
+					require.NoError(t, ddlErr)
+				}
+				legacy := version == pre17TestVersion || mode == "old extension view"
+				limit := int64(10)
+				if legacy {
+					// Both execution contexts must contribute even with LIMIT 1.
+					limit = 1
+				}
+				if mode != "upgraded extension" {
+					_, resetErr := conn.ExecContext(t.Context(), "/* otel-collector-ignore */ SELECT pg_stat_statements_reset()")
+					require.NoError(t, resetErr)
+					var scraperErr error
+					scraper, scraperErr = newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), &nestedCfg, factory,
+						newCache(20), newTTLCache[string](1, time.Second))
+					require.NoError(t, scraperErr)
+					run(t, 100, 20)
+				}
+				var count, identities int
+				require.NoError(t, admin.QueryRowContext(t.Context(), `/* otel-collector-ignore */ SELECT count(*), count(DISTINCT queryid)
+FROM pg_stat_statements WHERE query LIKE 'SELECT id FROM test2 WHERE id = %'`).Scan(&count, &identities))
+				assert.Equal(t, 1, identities)
+				if version == post17TestVersion {
+					assert.Equal(t, 2, count)
+				} else {
+					assert.Equal(t, 1, count)
+				}
+				collect(t, limit, 0)
+				run(t, 5, 2)
+				collect(t, limit, 7)
+			})
+		}
+	})
 }
 
 // pgvector image published on Docker Hub (same registry as the postgres image used
@@ -1199,5 +1368,179 @@ WHERE c.relname IN ('big_index_table', 'toasted_table') AND n.nspname = 'public'
 			"postgresql.table.size must equal pg_total_relation_size, not pg_relation_size alone")
 		assert.Greater(t, toastStats.size, toastRef.relationSize+toastRef.indexesSize,
 			"reported size must include TOAST data, not just the main heap and indexes")
+	}
+}
+
+// TestGetBackendsBreakdown runs getBackends on a real server for every grouping, with and without
+// pg_monitor, and checks the totals, the rows and the "unknown" values of hidden backends.
+func TestGetBackendsBreakdown(t *testing.T) {
+	t.Run("pre17", getBackendsBreakdownTest(pre17TestVersion))
+	t.Run("post17", getBackendsBreakdownTest(post17TestVersion))
+}
+
+func getBackendsBreakdownTest(pgVersion string) func(*testing.T) {
+	return func(t *testing.T) {
+		ci, err := testcontainers.GenericContainer(
+			t.Context(),
+			testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{
+					Image: fmt.Sprintf("postgres:%s", pgVersion),
+					// Autovacuum workers would change the totals between queries.
+					Cmd: []string{"-c", "autovacuum=off"},
+					Env: map[string]string{
+						"POSTGRES_USER":     "root",
+						"POSTGRES_PASSWORD": "otel",
+						"POSTGRES_DB":       "otel",
+					},
+					Files: []testcontainers.ContainerFile{{
+						HostFilePath:      filepath.Join("testdata", "integration", "01-init.sql"),
+						ContainerFilePath: "/docker-entrypoint-initdb.d/01-init.sql",
+						FileMode:          700,
+					}},
+					ExposedPorts: []string{postgresqlPort},
+					// The first readiness log comes from the init server; wait for the second.
+					WaitingFor: wait.ForLog("database system is ready to accept connections").
+						WithOccurrence(2).
+						WithStartupTimeout(2 * time.Minute),
+				},
+			},
+		)
+		require.NoError(t, err)
+		defer testcontainers.CleanupContainer(t, ci)
+
+		err = ci.Start(t.Context())
+		require.NoError(t, err)
+
+		p, err := ci.MappedPort(t.Context(), postgresqlPort)
+		require.NoError(t, err)
+		rootDSN := fmt.Sprintf("postgres://root:otel@localhost:%s/otel?sslmode=disable", p.Port())
+
+		rootDB, err := sql.Open("postgres", rootDSN)
+		require.NoError(t, err)
+		defer rootDB.Close()
+		// A monitoring user without pg_monitor.
+		_, err = rootDB.Exec("CREATE ROLE unprivileged LOGIN PASSWORD 'unprivilegedp'")
+		require.NoError(t, err)
+
+		// One session holds a lock (idle in transaction); another waits on it.
+		holder, err := rootDB.Begin()
+		require.NoError(t, err)
+		defer func() {
+			_ = holder.Rollback()
+		}()
+		_, err = holder.Exec("LOCK TABLE table1 IN ACCESS EXCLUSIVE MODE")
+		require.NoError(t, err)
+
+		waiterDB, err := sql.Open("postgres", rootDSN)
+		require.NoError(t, err)
+		defer waiterDB.Close()
+		waiterCtx, cancelWaiter := context.WithCancel(t.Context())
+		waiterDone := make(chan struct{})
+		go func() {
+			defer close(waiterDone)
+			_, _ = waiterDB.ExecContext(waiterCtx, "SELECT * FROM table1")
+		}()
+		defer func() {
+			cancelWaiter()
+			<-waiterDone
+		}()
+		require.Eventually(t, func() bool {
+			var waiting int
+			err := rootDB.QueryRow("SELECT count(*) FROM pg_stat_activity WHERE datname = 'otel' AND wait_event_type = 'Lock'").Scan(&waiting)
+			return err == nil && waiting == 1
+		}, 30*time.Second, 100*time.Millisecond)
+
+		for _, monitor := range []struct {
+			username   string
+			password   string
+			privileged bool
+		}{
+			{username: "otelu", password: "otelp", privileged: true},
+			{username: "unprivileged", password: "unprivilegedp", privileged: false},
+		} {
+			t.Run(monitor.username, func(t *testing.T) {
+				clientDB, err := getDB(t.Context(), postgreSQLConfig{
+					username: monitor.username,
+					password: monitor.password,
+					address: confignet.AddrConfig{
+						Endpoint: net.JoinHostPort("localhost", p.Port()),
+					},
+					tls: configtls.ClientConfig{
+						Insecure: true,
+					},
+				}, "otel")
+				require.NoError(t, err)
+				// One connection, so the client adds no backends between queries.
+				clientDB.SetMaxOpenConns(1)
+				client := postgreSQLClient{client: clientDB, closeFn: clientDB.Close}
+				defer func() {
+					require.NoError(t, client.Close())
+				}()
+
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+
+				totals, err := client.getBackends(ctx, []string{"otel"}, backendGrouping{})
+				require.NoError(t, err)
+				require.Len(t, totals["otel"], 1)
+				total := totals["otel"][0].count
+				// At least the client, the lock holder and the waiter.
+				require.GreaterOrEqual(t, total, int64(3))
+
+				for i := range 8 {
+					grouping := backendGrouping{backendType: i&1 != 0, state: i&2 != 0, waitEventType: i&4 != 0}
+					backends, err := client.getBackends(ctx, []string{"otel"}, grouping)
+					require.NoError(t, err, "grouping %+v", grouping)
+
+					var sum int64
+					backendTypes := map[string]int64{}
+					states := map[string]int64{}
+					waitEventTypes := map[string]int64{}
+					seen := map[backendStateCount]bool{}
+					for _, b := range backends["otel"] {
+						sum += b.count
+						backendTypes[b.backendType] += b.count
+						states[b.state] += b.count
+						waitEventTypes[b.waitEventType] += b.count
+						key := b
+						key.count = 0
+						require.False(t, seen[key], "grouping %+v returned %+v twice", grouping, key)
+						seen[key] = true
+						require.Equal(t, grouping.backendType, b.backendType != "", "grouping %+v row %+v", grouping, b)
+						require.Equal(t, grouping.state, b.state != "", "grouping %+v row %+v", grouping, b)
+						require.Equal(t, grouping.waitEventType, b.waitEventType != "", "grouping %+v row %+v", grouping, b)
+					}
+					require.Equal(t, total, sum, "grouping %+v must split the total, not change it", grouping)
+
+					if monitor.privileged {
+						if grouping.backendType {
+							require.Equal(t, total, backendTypes["client backend"], "grouping %+v", grouping)
+						}
+						if grouping.state {
+							require.Equal(t, int64(1), states["idle in transaction"], "grouping %+v", grouping)
+							require.Zero(t, states["unknown"], "grouping %+v", grouping)
+						}
+						if grouping.waitEventType {
+							require.Equal(t, int64(1), waitEventTypes["Lock"], "grouping %+v", grouping)
+							require.Zero(t, waitEventTypes["unknown"], "grouping %+v", grouping)
+						}
+						continue
+					}
+					// Without pg_monitor, only the client's own session is visible.
+					if grouping.backendType {
+						require.Equal(t, total-1, backendTypes["unknown"], "grouping %+v", grouping)
+						require.Equal(t, int64(1), backendTypes["client backend"], "grouping %+v", grouping)
+					}
+					if grouping.state {
+						require.Equal(t, total-1, states["unknown"], "grouping %+v", grouping)
+						require.Equal(t, int64(1), states["active"], "grouping %+v", grouping)
+					}
+					if grouping.waitEventType {
+						require.Equal(t, total-1, waitEventTypes["unknown"], "grouping %+v", grouping)
+						require.Zero(t, waitEventTypes["Lock"], "grouping %+v", grouping)
+					}
+				}
+			})
+		}
 	}
 }

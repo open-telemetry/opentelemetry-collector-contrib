@@ -11,6 +11,8 @@ all_set:
       enabled: true
     flink.job.restart.count:
       enabled: true
+    flink.job.restarting.time:
+      enabled: true
     flink.jvm.class_loader.classes_loaded:
       enabled: true
     flink.jvm.cpu.load:
@@ -88,6 +90,8 @@ reaggregate_set:
       enabled: true
     flink.job.restart.count:
       enabled: true
+    flink.job.restarting.time:
+      enabled: true
     flink.jvm.class_loader.classes_loaded:
       enabled: true
     flink.jvm.cpu.load:
@@ -164,6 +168,8 @@ none_set:
     flink.job.last_checkpoint.time:
       enabled: false
     flink.job.restart.count:
+      enabled: false
+    flink.job.restarting.time:
       enabled: false
     flink.jvm.class_loader.classes_loaded:
       enabled: false

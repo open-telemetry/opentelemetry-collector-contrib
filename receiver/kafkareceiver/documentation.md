@@ -221,6 +221,23 @@ Only produced with independent partition processing. Excludes queued records, co
 | topic | The Kafka topic. | Any Str | - |
 | partition | The Kafka topic partition. | Any Int | - |
 
+### otelcol_kafka_receiver_partition_paused
+
+Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise.
+
+Reported for every currently assigned partition. Set when message_marking.after is true, the failure is not marked, and no rewind applies because error_backoff is disabled or the error is permanent. The series ends when the partition is revoked or lost, and a reassignment starts at 0. Pauses for rewind or backpressure are not reported.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| topic | The Kafka topic. | Any Str | - |
+| partition | The Kafka topic partition. | Any Int | - |
+
 ### otelcol_kafka_receiver_partition_start
 
 Number of started partitions
@@ -295,6 +312,23 @@ This metric is reported with an assumption that the exporter and the receiver cl
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | s | Histogram | Double | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| topic | The Kafka topic. | Any Str | - |
+| partition | The Kafka topic partition. | Any Int | - |
+
+### otelcol_kafka_receiver_records_dropped
+
+Number of records skipped because message marking advanced the offset past a record the pipeline did not accept.
+
+Counted once per Kafka record when processing fails and message_marking commits past it. This is enabled when message_marking.after is false, and also when after is true and on_error or on_permanent_error marks that failure. Records left unmarked for rewind, pause, or rebalance are not counted. With max_in_flight.records above 1 a skipped record is counted when the contiguous mark passes it, so one held behind an earlier unmarked failure at a pause or revoke is left to the next owner uncounted.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 

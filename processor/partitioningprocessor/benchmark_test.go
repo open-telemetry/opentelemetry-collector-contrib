@@ -165,6 +165,8 @@ func genBenchMetrics(dpLevel bool, parts int) pmetric.Metrics {
 						dp.ExplicitBounds().FromRaw([]float64{1, 5, 10})
 						dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
 						attrs = dp.Attributes()
+					default:
+						panic("unexpected metric type " + m.Type().String())
 					}
 					putBenchAttrs(attrs)
 					if dpLevel {

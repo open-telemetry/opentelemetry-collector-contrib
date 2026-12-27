@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/consumer/consumererror"
+	"go.uber.org/zap"
 )
 
 var _ otel2influx.InfluxWriter = (*influxHTTPWriter)(nil)
@@ -138,6 +139,7 @@ func newInfluxHTTPWriterBatch(w *influxHTTPWriter) *influxHTTPWriterBatch {
 // EnqueuePoint emits a set of line protocol attributes (metrics, tags, fields, timestamp)
 // to the internal line protocol buffer.
 // If the buffer is full, it will be flushed by calling WriteBatch.
+// A point that fails to encode is dropped; the other points are kept.
 func (b *influxHTTPWriterBatch) EnqueuePoint(ctx context.Context, measurement string, tags map[string]string, fields map[string]any, ts time.Time, _ common.InfluxMetricValueType) error {
 	if b.encoder == nil {
 		b.encoder = b.encoderPool.Get().(*lineprotocol.Encoder)
@@ -153,11 +155,10 @@ func (b *influxHTTPWriterBatch) EnqueuePoint(ctx context.Context, measurement st
 	b.encoder.EndLine(ts)
 
 	if err := b.encoder.Err(); err != nil {
-		b.encoder.Reset()
-		b.encoder.ClearErr()
-		b.encoderPool.Put(b.encoder)
-		b.encoder = nil
-		return consumererror.NewPermanent(fmt.Errorf("failed to encode point: %w", err))
+		// The encoder already removed the bad point. Clear the error and keep the rest.
+		b.encoder.SetBuffer(b.encoder.Bytes())
+		b.telemetrySettings.Logger.Warn("Failed to encode point; dropping it", zap.String("measurement", measurement), zap.Error(err))
+		return nil
 	}
 
 	b.payloadLines++
@@ -183,6 +184,11 @@ func (b *influxHTTPWriterBatch) WriteBatch(ctx context.Context) error {
 		b.encoder = nil
 		b.payloadLines = 0
 	}()
+
+	if b.payloadLines == 0 {
+		// All points were dropped, so there is nothing to send.
+		return nil
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.writeURL, bytes.NewReader(b.encoder.Bytes()))
 	if err != nil {

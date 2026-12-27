@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v7"
-	"github.com/scalyr/dataset-go/pkg/buffer"
 	"github.com/scalyr/dataset-go/pkg/buffer_config"
 	datasetConfig "github.com/scalyr/dataset-go/pkg/config"
 	"github.com/scalyr/dataset-go/pkg/server_host_config"
@@ -118,7 +117,7 @@ const (
 	bufferRetryMaxInterval     = 30 * time.Second
 	bufferRetryMaxElapsedTime  = 300 * time.Second
 	bufferRetryShutdownTimeout = 30 * time.Second
-	bufferMaxParallelOutgoing  = 100
+	bufferMaxParallelOutgoing  = 4
 )
 
 type BufferSettings struct {
@@ -191,6 +190,9 @@ func (c *Config) Validate() error {
 	if c.DatasetURL == "" {
 		return errors.New("dataset_url is required")
 	}
+	if !c.ServerHostSettings.UseHostName && c.ServerHostSettings.ServerHost == "" {
+		return errors.New("server_host.server_host is required when server_host.use_hostname is false")
+	}
 
 	return nil
 }
@@ -221,7 +223,6 @@ func (c *Config) convert() *exporterConfig {
 			BufferSettings: buffer_config.DataSetBufferSettings{
 				MaxLifetime:              c.BufferSettings.MaxLifetime,
 				PurgeOlderThan:           c.BufferSettings.PurgeOlderThan,
-				MaxSize:                  buffer.LimitBufferSize,
 				GroupBy:                  c.BufferSettings.GroupBy,
 				RetryInitialInterval:     c.BufferSettings.RetryInitialInterval,
 				RetryMaxInterval:         c.BufferSettings.RetryMaxInterval,

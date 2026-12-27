@@ -4,11 +4,14 @@
 package tencentcloudlogserviceexporter
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	clssdk "github.com/tencentcloud/tencentcloud-cls-sdk-go"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -49,13 +52,45 @@ func TestNewLogsExporter(t *testing.T) {
 	assert.NoError(t, err)
 	require.NotNil(t, got)
 
-	// This will put log data to send buffer and return success.
-	// Tip: Unit tests require valid access credential.
-	_ = got.ConsumeLogs(t.Context(), createSimpleLogData(3))
+	// Avoid buffering logs with dummy credentials: the SDK keeps retrying them
+	// until Close times out. The send path is covered by TestPushLogsData.
+	assert.NoError(t, got.Shutdown(t.Context()))
 }
 
-func TestNewFailsWithEmptyLogsExporterName(t *testing.T) {
+type fakeLogServiceClient struct {
+	sentLogs []*clssdk.Log
+	sendErr  error
+}
+
+func (c *fakeLogServiceClient) sendLogs(logs []*clssdk.Log) error {
+	c.sentLogs = append(c.sentLogs, logs...)
+	return c.sendErr
+}
+
+func (*fakeLogServiceClient) shutdown(context.Context) error {
+	return nil
+}
+
+func TestPushLogsData(t *testing.T) {
+	client := &fakeLogServiceClient{}
+	sender := &logServiceLogsSender{client: client}
+
+	require.NoError(t, sender.pushLogsData(t.Context(), createSimpleLogData(3)))
+	assert.Len(t, client.sentLogs, 3)
+
+	// A record without a body is dropped by convertLogs and never reaches the SDK.
+	require.NoError(t, sender.pushLogsData(t.Context(), createSimpleLogData(0)))
+	assert.Len(t, client.sentLogs, 3)
+
+	sendErr := errors.New("send failed")
+	client.sendErr = sendErr
+	assert.ErrorIs(t, sender.pushLogsData(t.Context(), createSimpleLogData(1)), sendErr)
+}
+
+func TestNewLogsExporterFailsWithEmptyConfig(t *testing.T) {
+	// The CLS SDK rejects a producer without credentials, so an empty config is an error
+	// rather than a silently unusable exporter.
 	got, err := newLogsExporter(exportertest.NewNopSettings(metadata.Type), &Config{})
-	assert.NoError(t, err)
-	require.NotNil(t, got)
+	assert.Error(t, err)
+	require.Nil(t, got)
 }

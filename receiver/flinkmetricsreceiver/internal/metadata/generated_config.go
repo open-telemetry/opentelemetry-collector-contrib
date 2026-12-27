@@ -110,6 +110,26 @@ func (ms *FlinkJobRestartCountMetricConfig) Unmarshal(parser *confmap.Conf) erro
 	return nil
 }
 
+// FlinkJobRestartingTimeMetricConfig provides config for the flink.job.restarting.time metric.
+type FlinkJobRestartingTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *FlinkJobRestartingTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // FlinkJvmClassLoaderClassesLoadedMetricConfig provides config for the flink.jvm.class_loader.classes_loaded metric.
 type FlinkJvmClassLoaderClassesLoadedMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -566,11 +586,11 @@ func (ms *FlinkOperatorRecordCountMetricConfig) Validate() error {
 		switch val {
 		case FlinkOperatorRecordCountMetricAttributeKeyOperatorName, FlinkOperatorRecordCountMetricAttributeKeyRecord:
 		default:
-			return fmt.Errorf("metric flink.operator.record.count doesn't have an attribute %v, valid attributes: [name, record]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "flink.operator.record.count", val, "name, record")
 		}
 	}
 	if !slices.Contains(ms.EnabledAttributes, FlinkOperatorRecordCountMetricAttributeKeyRecord) {
-		return fmt.Errorf("record is a required attribute for flink.operator.record.count metric and must be included")
+		return fmt.Errorf("%s is a required attribute for %s metric and must be included", "record", "flink.operator.record.count")
 	}
 
 	switch ms.AggregationStrategy {
@@ -617,7 +637,7 @@ func (ms *FlinkOperatorWatermarkOutputMetricConfig) Validate() error {
 		switch val {
 		case FlinkOperatorWatermarkOutputMetricAttributeKeyOperatorName:
 		default:
-			return fmt.Errorf("metric flink.operator.watermark.output doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "flink.operator.watermark.output", val, "name")
 		}
 	}
 
@@ -657,6 +677,7 @@ type MetricsConfig struct {
 	FlinkJobLastCheckpointSize        FlinkJobLastCheckpointSizeMetricConfig        `mapstructure:"flink.job.last_checkpoint.size"`
 	FlinkJobLastCheckpointTime        FlinkJobLastCheckpointTimeMetricConfig        `mapstructure:"flink.job.last_checkpoint.time"`
 	FlinkJobRestartCount              FlinkJobRestartCountMetricConfig              `mapstructure:"flink.job.restart.count"`
+	FlinkJobRestartingTime            FlinkJobRestartingTimeMetricConfig            `mapstructure:"flink.job.restarting.time"`
 	FlinkJvmClassLoaderClassesLoaded  FlinkJvmClassLoaderClassesLoadedMetricConfig  `mapstructure:"flink.jvm.class_loader.classes_loaded"`
 	FlinkJvmCPULoad                   FlinkJvmCPULoadMetricConfig                   `mapstructure:"flink.jvm.cpu.load"`
 	FlinkJvmCPUTime                   FlinkJvmCPUTimeMetricConfig                   `mapstructure:"flink.jvm.cpu.time"`
@@ -699,6 +720,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		FlinkJobRestartCount: FlinkJobRestartCountMetricConfig{
 			Enabled: true,
+		},
+		FlinkJobRestartingTime: FlinkJobRestartingTimeMetricConfig{
+			Enabled: false,
 		},
 		FlinkJvmClassLoaderClassesLoaded: FlinkJvmClassLoaderClassesLoadedMetricConfig{
 			Enabled: true,
