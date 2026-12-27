@@ -467,6 +467,9 @@ The `ec2` detector then cannot identify the instance. The `system` detector may
 report the container's hostname instead, or a fixed hostname baked into the AMI.
 Neither necessarily matches the instance's EC2 private DNS name.
 
+Tasks on ECS Managed Instances cannot read EC2 instance metadata at all, so this
+lookup is the only way to get these attributes there.
+
 Enable any of the `host.id`, `host.name`, `host.type` or `host.image.id`
 resource attributes to let the ECS detector look up the instance through the AWS
 APIs. This lets you keep bridge networking and a hop limit of `1`. You must also
@@ -495,7 +498,8 @@ processors:
           enabled: true
 ```
 
-The task metadata endpoint must be V4 and report `LaunchType: EC2`. The detector
+The task metadata endpoint must be V4 and report `LaunchType: EC2` or
+`LaunchType: MANAGED_INSTANCES`. The detector
 reads its own task ARN, calls `ecs:DescribeTasks` to find the container instance,
 then calls `ecs:DescribeContainerInstances` to find the EC2 instance ID. Finally,
 `ec2:DescribeInstances` provides the host metadata. These calls need permissions
