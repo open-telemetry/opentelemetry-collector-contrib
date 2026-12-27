@@ -45,6 +45,9 @@ func jvmMetricToResource(serviceName, serviceInstance string, resource pcommon.R
 }
 
 func jvmMetricToResourceMetrics(jvmMetric *agent.JVMMetric, sm pmetric.ScopeMetrics) {
+	if jvmMetric == nil {
+		return
+	}
 	// gc metric to otlp metric
 	gcMetricToMetrics(jvmMetric.Time, jvmMetric.Gc, sm)
 	// memory pool metric to otlp metric
@@ -115,6 +118,9 @@ func buildMemoryPoolAttrs(pool *agent.MemoryPool) pcommon.Map {
 }
 
 func threadMetricToMetrics(timestamp int64, thread *agent.Thread, dest pmetric.ScopeMetrics) {
+	if thread == nil {
+		return
+	}
 	metric := dest.Metrics().AppendEmpty()
 	metric.SetName(ThreadCountName)
 	metric.SetUnit("{thread}")
@@ -140,6 +146,9 @@ func buildThreadTypeAttrs(typeValue string) pcommon.Map {
 }
 
 func cpuMetricToMetrics(timestamp int64, cpu *common.CPU, dest pmetric.ScopeMetrics) {
+	if cpu == nil {
+		return
+	}
 	metric := dest.Metrics().AppendEmpty()
 	metric.SetName(CPUUtilizationName)
 	metric.SetUnit("1")
