@@ -7,7 +7,7 @@
 change_type: bug_fix
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
-component: pkg/stanza/operator/input/journald
+component: receiver/journald
 
 # A brief description of the change. Surround your text with quotes (") if it needs to start with a backtick (`).
 note: Allow digits in `matches` field names, matching systemd's field name validation. Field names must still start with an uppercase letter or underscore and be at most 64 characters.

@@ -262,6 +262,28 @@ func TestBuildConfigArgs(t *testing.T) {
 			ExpectedError: "'9LIVES' is not a valid Systemd field name",
 		},
 		{
+			Name: "match with 64 character field name",
+			Config: func(cfg *Config) {
+				cfg.Matches = []MatchConfig{
+					{
+						"ABCDEFGHIJKLMNOPQRSTUVWXYZ_ABCDEFGHIJKLMNOPQRSTUVWXYZ_ABCDEFGHIJ": "500",
+					},
+				}
+			},
+			Expected: []string{"--utc", "--output=json", "--follow", "--lines=0", "--priority", "info", "ABCDEFGHIJKLMNOPQRSTUVWXYZ_ABCDEFGHIJKLMNOPQRSTUVWXYZ_ABCDEFGHIJ=500"},
+		},
+		{
+			Name: "match with 65 character field name",
+			Config: func(cfg *Config) {
+				cfg.Matches = []MatchConfig{
+					{
+						"ABCDEFGHIJKLMNOPQRSTUVWXYZ_ABCDEFGHIJKLMNOPQRSTUVWXYZ_ABCDEFGHIJK": "500",
+					},
+				}
+			},
+			ExpectedError: "'ABCDEFGHIJKLMNOPQRSTUVWXYZ_ABCDEFGHIJKLMNOPQRSTUVWXYZ_ABCDEFGHIJK' is not a valid Systemd field name",
+		},
+		{
 			Name: "units and matches",
 			Config: func(cfg *Config) {
 				cfg.Units = []string{"ssh"}
