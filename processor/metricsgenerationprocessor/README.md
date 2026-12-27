@@ -14,7 +14,7 @@
 
 ## Description
 
-The metrics generation processor (`metricsgeneration`) can be used to create new metrics using existing metrics following a given rule. This processor currently supports the following two rule types for creating a new metric.
+The metrics generation processor (`metrics_generation`) can be used to create new metrics using existing metrics following a given rule. This processor currently supports the following two rule types for creating a new metric.
 
 1. `calculate`: It can create a new metric from two existing metrics by applying one of the following arithmetic operations: add, subtract, multiply, divide, or percent. One use case is to calculate the `pod.memory.utilization` metric like the following equation-
 `pod.memory.utilization` = (`pod.memory.usage.bytes` / `node.memory.limit`)
@@ -35,13 +35,17 @@ There are some specific behaviors of the `calculate` metric generation rule that
 
 ## Configuration
 
+Existing configurations can still use the deprecated name `metricsgeneration`.
+When migrating, update both the processor definition and its references in service pipelines.
+The feature gate name remains `metricsgeneration.MatchAttributes`.
+
 Configuration is specified through a list of generation rules. Generation rules find the metrics which 
 match the given metric names and apply the specified operation to those metrics.
 
 ```yaml
 processors:
-    # processor name: metricsgeneration
-    metricsgeneration:
+    # processor name: metrics_generation
+    metrics_generation:
 
         # specify the metric generation rules
         rules:

@@ -1,0 +1,7 @@
+metricsgeneration/legacy:
+  rules:
+    - name: duration_ms
+      type: scale
+      metric1: duration_seconds
+      scale_by: 1000
+      operation: multiply

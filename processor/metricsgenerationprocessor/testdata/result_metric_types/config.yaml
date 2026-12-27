@@ -1,4 +1,4 @@
-metricsgeneration/add_sum_sum:
+metrics_generation/add_sum_sum:
   rules:
     - name: new_metric
       unit: percent
@@ -6,7 +6,7 @@ metricsgeneration/add_sum_sum:
       metric1: sum
       metric2: sum
       operation: add
-metricsgeneration/add_gauge_gauge:
+metrics_generation/add_gauge_gauge:
   rules:
     - name: new_metric
       unit: percent
@@ -14,7 +14,7 @@ metricsgeneration/add_gauge_gauge:
       metric1: gauge
       metric2: gauge
       operation: add
-metricsgeneration/add_gauge_sum:
+metrics_generation/add_gauge_sum:
   rules:
     - name: new_metric
       unit: percent
@@ -22,7 +22,7 @@ metricsgeneration/add_gauge_sum:
       metric1: gauge
       metric2: sum
       operation: add
-metricsgeneration/add_sum_gauge:
+metrics_generation/add_sum_gauge:
   rules:
     - name: new_metric
       unit: percent
@@ -30,7 +30,7 @@ metricsgeneration/add_sum_gauge:
       metric1: sum
       metric2: gauge
       operation: add
-metricsgeneration/multiply_gauge_sum:
+metrics_generation/multiply_gauge_sum:
   rules:
     - name: new_metric
       unit: percent
@@ -38,7 +38,7 @@ metricsgeneration/multiply_gauge_sum:
       metric1: gauge
       metric2: sum
       operation: multiply
-metricsgeneration/multiply_sum_gauge:
+metrics_generation/multiply_sum_gauge:
   rules:
     - name: new_metric
       unit: percent
@@ -46,7 +46,7 @@ metricsgeneration/multiply_sum_gauge:
       metric1: sum
       metric2: gauge
       operation: multiply
-metricsgeneration/divide_gauge_sum:
+metrics_generation/divide_gauge_sum:
   rules:
     - name: new_metric
       unit: percent
@@ -54,7 +54,7 @@ metricsgeneration/divide_gauge_sum:
       metric1: gauge
       metric2: sum
       operation: multiply
-metricsgeneration/divide_sum_gauge:
+metrics_generation/divide_sum_gauge:
   rules:
     - name: new_metric
       unit: percent
@@ -62,7 +62,7 @@ metricsgeneration/divide_sum_gauge:
       metric1: sum
       metric2: gauge
       operation: divide
-metricsgeneration/subtract_gauge_sum:
+metrics_generation/subtract_gauge_sum:
   rules:
     - name: new_metric
       unit: percent
@@ -70,7 +70,7 @@ metricsgeneration/subtract_gauge_sum:
       metric1: gauge
       metric2: sum
       operation: subtract
-metricsgeneration/subtract_sum_gauge:
+metrics_generation/subtract_sum_gauge:
   rules:
     - name: new_metric
       unit: percent
@@ -78,7 +78,7 @@ metricsgeneration/subtract_sum_gauge:
       metric1: sum
       metric2: gauge
       operation: subtract
-metricsgeneration/percent_gauge_sum:
+metrics_generation/percent_gauge_sum:
   rules:
     - name: new_metric
       unit: percent
@@ -86,7 +86,7 @@ metricsgeneration/percent_gauge_sum:
       metric1: gauge
       metric2: sum
       operation: percent
-metricsgeneration/percent_sum_gauge:
+metrics_generation/percent_sum_gauge:
   rules:
     - name: new_metric
       unit: percent

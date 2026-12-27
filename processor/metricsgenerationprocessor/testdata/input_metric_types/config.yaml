@@ -1,4 +1,4 @@
-metricsgeneration/sum_gauge_metric:
+metrics_generation/sum_gauge_metric:
   rules:
     - name: system.filesystem.capacity
       unit: bytes
@@ -6,7 +6,7 @@ metricsgeneration/sum_gauge_metric:
       metric1: system.filesystem.usage
       metric2: system.filesystem.utilization
       operation: divide
-metricsgeneration/sum_gauge_metric_match_attrs:
+metrics_generation/sum_gauge_metric_match_attrs:
   rules:
     - name: system.filesystem.capacity
       unit: bytes

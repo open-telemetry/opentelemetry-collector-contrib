@@ -119,8 +119,8 @@ components:
         - k8s_attributes
         - log_dedup
         - metric_start_time
+        - metrics_generation
         - metrics_transform
-        - metricsgeneration
         - partitioning
         - probabilistic_sampler
         - redaction
