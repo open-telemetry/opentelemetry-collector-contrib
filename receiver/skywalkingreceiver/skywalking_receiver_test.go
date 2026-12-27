@@ -160,6 +160,39 @@ func TestGRPCMetricsMissingThreadAndCPU(t *testing.T) {
 	assert.NotNil(t, commands)
 }
 
+func TestGRPCTracesMalformedSegmentID(t *testing.T) {
+	config := &configuration{
+		CollectorGRPCPort: 11800,
+	}
+
+	sink := new(consumertest.TracesSink)
+
+	set := receivertest.NewNopSettings(metadata.Type)
+	set.ID = skywalkingReceiver
+	mockSwReceiver := newSkywalkingReceiver(config, set)
+	err := mockSwReceiver.registerTraceConsumer(sink)
+	require.NoError(t, err)
+	require.NoError(t, mockSwReceiver.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() {
+		require.NoError(t, mockSwReceiver.Shutdown(t.Context()))
+	}()
+	conn, err := grpc.NewClient(fmt.Sprintf("0.0.0.0:%d", config.CollectorGRPCPort), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	defer conn.Close()
+
+	segment := mockGrpcTraceSegment(1)
+	// A segment id with a single trailing dot must not crash the translator.
+	segment.TraceId = "0123456789abcdef0123456789abcdef"
+	segment.TraceSegmentId = "0123456789abcdef0123456789abcdef."
+
+	client := agent.NewTraceSegmentReportServiceClient(conn)
+	commands, err := client.CollectInSync(t.Context(), &agent.SegmentCollection{
+		Segments: []*agent.SegmentObject{segment},
+	})
+	require.NoError(t, err)
+	assert.NotNil(t, commands)
+}
+
 func TestHttpReception(t *testing.T) {
 	httpServerConfig := confighttp.NewDefaultServerConfig()
 	httpServerConfig.NetAddr = confignet.AddrConfig{
