@@ -1,5 +1,0 @@
-filter/invalid_include_severity:
-  logs:
-    include:
-      severity_number:
-        min: "INVALID_SEVERITY"

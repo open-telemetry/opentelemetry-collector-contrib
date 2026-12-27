@@ -54,16 +54,30 @@ func ReadCSVRow(row string, delimiter rune, lazyQuotes bool) ([]string, error) {
 	*/
 
 	joinedLine := lines[0]
+
+	// lastField collects the last element of joinedLine while it continues over the following lines.
+	// Building it once, rather than concatenating on every line, keeps the cost linear in the row size.
+	var lastField strings.Builder
 	for i := 1; i < len(lines); i++ {
 		nextLine := lines[i]
 
 		// The first element of the next line is a continuation of the previous line's last element
-		joinedLine[len(joinedLine)-1] += "\n" + nextLine[0]
-
-		// The remainder are separate elements
-		for n := 1; n < len(nextLine); n++ {
-			joinedLine = append(joinedLine, nextLine[n])
+		if lastField.Len() == 0 {
+			lastField.WriteString(joinedLine[len(joinedLine)-1])
 		}
+		lastField.WriteByte('\n')
+		lastField.WriteString(nextLine[0])
+
+		// The remainder are separate elements, so the continued element is complete
+		if len(nextLine) > 1 {
+			joinedLine[len(joinedLine)-1] = lastField.String()
+			lastField.Reset()
+			joinedLine = append(joinedLine, nextLine[1:]...)
+		}
+	}
+
+	if lastField.Len() > 0 {
+		joinedLine[len(joinedLine)-1] = lastField.String()
 	}
 
 	return joinedLine, nil

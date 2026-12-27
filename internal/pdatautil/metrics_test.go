@@ -6,9 +6,10 @@ package pdatautil
 import (
 	"testing"
 
-	"github.com/lightstep/go-expohisto/structure"
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/structure"
 )
 
 func TestConnector_ExpoHistToExponentialDataPoint(t *testing.T) {

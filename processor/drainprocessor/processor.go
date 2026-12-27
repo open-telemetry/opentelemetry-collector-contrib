@@ -52,6 +52,7 @@ type drainProcessor struct {
 
 	storageClient    storage.Client
 	stopSave         context.CancelFunc // cancels periodic save goroutine
+	saveDone         chan struct{}
 	lastSnapshotHash atomic.Uint64
 }
 
@@ -179,6 +180,11 @@ func (p *drainProcessor) Start(ctx context.Context, host component.Host) error {
 func (p *drainProcessor) Shutdown(ctx context.Context) error {
 	if p.stopSave != nil {
 		p.stopSave()
+		select {
+		case <-p.saveDone:
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for periodic snapshot save: %w", context.Cause(ctx))
+		}
 	}
 
 	var errs []error

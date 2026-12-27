@@ -18,3 +18,19 @@ func TestMockProvider_Metadata(t *testing.T) {
 	require.NotNil(t, metadata)
 	assert.Equal(t, "foo", metadata.Name)
 }
+
+func TestMockProvider_MetadataWrongType(t *testing.T) {
+	p := MockProvider{}
+	p.On("Metadata").Return("not metadata", nil)
+	assert.PanicsWithValue(t, "MockProvider: expected *ComputeMetadata, got string", func() {
+		_, _ = p.Metadata(t.Context())
+	})
+}
+
+func TestMockProvider_MetadataNil(t *testing.T) {
+	p := MockProvider{}
+	p.On("Metadata").Return(nil, assert.AnError)
+	metadata, err := p.Metadata(t.Context())
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Nil(t, metadata)
+}

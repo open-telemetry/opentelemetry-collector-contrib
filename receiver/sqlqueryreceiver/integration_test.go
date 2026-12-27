@@ -30,6 +30,7 @@ import (
 	_ "github.com/thda/tds" // register Db driver
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver"
@@ -253,6 +254,9 @@ func TestIntegrationLogsTracking(t *testing.T) {
 			{name: "SQLServerByTimestamp", runTest: func(t *testing.T, engine dbEngineUnderTest, container testcontainers.Container) {
 				runTestForLogTrackingWithoutStorage(t, engine, container, "insert_time", "2022-06-03 21:00:00", "select * from simple_logs where insert_time > @p1 order by insert_time asc")
 			}},
+			{name: "SQLServerTrackingColumnInDifferentCase", runTest: func(t *testing.T, engine dbEngineUnderTest, container testcontainers.Container) {
+				runTestForLogTrackingColumnInDifferentCase(t, engine, container, "select * from simple_logs where id > @p1 order by id asc")
+			}},
 		},
 		Oracle.Driver: {
 			{name: "OracleWithStorage", runTest: func(t *testing.T, engine dbEngineUnderTest, container testcontainers.Container) {
@@ -474,6 +478,51 @@ func runTestForLogTrackingWithoutStorage(t *testing.T, engine dbEngineUnderTest,
 	require.NoError(t, err)
 }
 
+// runTestForLogTrackingColumnInDifferentCase configures the tracking column as "ID" while the database returns "id".
+// The receiver must keep querying with the start value instead of resetting it to an empty value,
+// which would re-read all rows. See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52520
+func runTestForLogTrackingColumnInDifferentCase(t *testing.T, engine dbEngineUnderTest, container testcontainers.Container, querySQL string) {
+	dbHost, dbPort := getContainerHostAndPort(t, container, engine.Port)
+	receiver, config, consumer := createTestLogsReceiver(t, engine.Driver, engine.ConnectionString(dbHost, dbPort.Port()), receivertest.NewNopSettings(metadata.Type))
+	config.Config.CollectionInterval = 100 * time.Millisecond
+	config.Config.Queries = []sqlquery.Query{
+		{
+			SQL: querySQL,
+			Logs: []sqlquery.LogsCfg{
+				{
+					BodyColumn:       "body",
+					AttributeColumns: []string{"id"},
+				},
+			},
+			TrackingColumn:     "ID",
+			TrackingStartValue: "3",
+		},
+	}
+	require.NoError(t, receiver.Start(t.Context(), componenttest.NewNopHost()))
+
+	// Every poll returns the 2 rows after the start value, so at least 3 polls have run once 6 records are received.
+	// With a reset tracking value, the second poll would already return the rows with ids 1 to 3.
+	require.Eventuallyf(
+		t,
+		func() bool {
+			return consumer.LogRecordCount() >= 6
+		},
+		1*time.Minute,
+		100*time.Millisecond,
+		"failed to receive at least 6 logs",
+	)
+	require.NoError(t, receiver.Shutdown(t.Context()))
+
+	for _, logs := range consumer.AllLogs() {
+		records := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+		for i := range records.Len() {
+			id, found := records.At(i).Attributes().Get("id")
+			require.True(t, found)
+			assert.Contains(t, []string{"4", "5"}, id.AsString())
+		}
+	}
+}
+
 func getContainerHostAndPort(t *testing.T, container testcontainers.Container, port string) (string, network.Port) {
 	dbPort, err := container.MappedPort(t.Context(), port)
 	require.NoError(t, err)
@@ -529,7 +578,7 @@ func createTestLogsReceiver(t *testing.T, driver, dataSource string, receiverCre
 	factory := NewFactory()
 	config := factory.CreateDefaultConfig().(*Config)
 	config.Config.Driver = driver
-	config.Config.DataSource = dataSource
+	config.Config.DataSource = configopaque.String(dataSource)
 
 	consumer := &consumertest.LogsSink{}
 	receiverCreateSettings.Logger = zap.NewExample()
@@ -581,7 +630,7 @@ func TestPostgresqlIntegrationMetrics(t *testing.T) {
 			func(t *testing.T, cfg component.Config, ci *scraperinttest.ContainerInfo) {
 				rCfg := cfg.(*Config)
 				rCfg.Config.Driver = Postgres.Driver
-				rCfg.Config.DataSource = Postgres.ConnectionString(ci.Host(t), ci.MappedPort(t, Postgres.Port))
+				rCfg.Config.DataSource = configopaque.String(Postgres.ConnectionString(ci.Host(t), ci.MappedPort(t, Postgres.Port)))
 				rCfg.Config.Queries = []sqlquery.Query{
 					{
 						SQL: "select genre, count(*), avg(imdb_rating) from movie group by genre",
@@ -682,7 +731,7 @@ func TestOracleDBIntegrationMetrics(t *testing.T) {
 			func(t *testing.T, cfg component.Config, ci *scraperinttest.ContainerInfo) {
 				rCfg := cfg.(*Config)
 				rCfg.Config.Driver = Oracle.Driver
-				rCfg.Config.DataSource = Oracle.ConnectionString(ci.Host(t), ci.MappedPort(t, Oracle.Port))
+				rCfg.Config.DataSource = configopaque.String(Oracle.ConnectionString(ci.Host(t), ci.MappedPort(t, Oracle.Port)))
 				rCfg.Config.Queries = []sqlquery.Query{
 					{
 						SQL: "select genre, count(*) as count, avg(imdb_rating) as avg from movie group by genre",
@@ -724,7 +773,7 @@ func TestMysqlIntegrationMetrics(t *testing.T) {
 			func(t *testing.T, cfg component.Config, ci *scraperinttest.ContainerInfo) {
 				rCfg := cfg.(*Config)
 				rCfg.Config.Driver = MySQL.Driver
-				rCfg.Config.DataSource = MySQL.ConnectionString(ci.Host(t), ci.MappedPort(t, MySQL.Port))
+				rCfg.Config.DataSource = configopaque.String(MySQL.ConnectionString(ci.Host(t), ci.MappedPort(t, MySQL.Port)))
 				rCfg.MaxOpenConn = 5
 				rCfg.Config.Queries = []sqlquery.Query{
 					{
@@ -813,7 +862,7 @@ func TestSQLServerIntegrationMetrics(t *testing.T) {
 			func(t *testing.T, cfg component.Config, ci *scraperinttest.ContainerInfo) {
 				rCfg := cfg.(*Config)
 				rCfg.Config.Driver = SQLServer.Driver
-				rCfg.Config.DataSource = SQLServer.ConnectionString(ci.Host(t), ci.MappedPort(t, SQLServer.Port))
+				rCfg.Config.DataSource = configopaque.String(SQLServer.ConnectionString(ci.Host(t), ci.MappedPort(t, SQLServer.Port)))
 				rCfg.Config.Queries = []sqlquery.Query{
 					{
 						SQL: "select genre, count(*) as count, avg(imdb_rating) as avg from movie group by genre order by genre",
@@ -856,7 +905,7 @@ func TestSapASEIntegrationMetrics(t *testing.T) {
 			func(t *testing.T, cfg component.Config, ci *scraperinttest.ContainerInfo) {
 				rCfg := cfg.(*Config)
 				rCfg.Config.Driver = SapASE.Driver
-				rCfg.Config.DataSource = SapASE.ConnectionString(ci.Host(t), ci.MappedPort(t, SapASE.Port))
+				rCfg.Config.DataSource = configopaque.String(SapASE.ConnectionString(ci.Host(t), ci.MappedPort(t, SapASE.Port)))
 				rCfg.Config.Queries = []sqlquery.Query{
 					{
 						SQL: "SELECT genre, COUNT(*) AS movie_count, AVG(imdb_rating) AS movie_avg FROM movie GROUP BY genre ORDER BY genre",

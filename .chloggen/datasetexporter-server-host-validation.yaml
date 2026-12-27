@@ -1,0 +1,6 @@
+change_type: breaking
+component: exporter/dataset
+note: Fail config validation when `server_host.use_hostname` is false and `server_host.server_host` is empty.
+issues: [54411]
+subtext:
+change_logs: [user]

@@ -19,8 +19,9 @@ import (
 
 func init() {
 	// Make sure metadata.OnGCE always returns true, since the result is
-	// cached.
+	// cached, and isolate tests from any ambient GOOGLE_CLOUD_UNIVERSE_DOMAIN.
 	_ = os.Setenv("GCE_METADATA_HOST", "127.0.0.1")
+	_ = os.Unsetenv(envUniverseDomain)
 }
 
 type fakeMetadataToken struct {
@@ -248,4 +249,58 @@ func TestNilBase(t *testing.T) {
 	}
 	_, err := tr.RoundTrip(&http.Request{})
 	assert.Error(t, err)
+}
+
+func TestRoundTripperWithUniverseDomain(t *testing.T) {
+	fakeToken := fakeMetadataToken{
+		AccessToken: "sovereignAccessToken",
+		TokenType:   "Bearer",
+		ExpiresIn:   3600,
+	}
+	b, err := json.Marshal(fakeToken)
+	assert.NoError(t, err)
+	tokenString := string(b)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Metadata-Flavor", "Google")
+		switch r.URL.Path {
+		case "/computeMetadata/v1/universe/universe-domain":
+			_, _ = fmt.Fprint(w, "example.com")
+		case "/computeMetadata/v1/instance/service-accounts/default/token":
+			_, _ = fmt.Fprint(w, tokenString)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("GCE_METADATA_HOST", srv.Listener.Addr().String())
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+	t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("APPDATA", home)
+
+	ca := clientAuthenticator{
+		config: &Config{
+			Project:        "example-org:my-project",
+			QuotaProject:   "example-org:quota-project",
+			TokenType:      accessToken,
+			TokenHeader:    authorizationHeader,
+			UniverseDomain: "example.com",
+		},
+	}
+	err = ca.Start(t.Context(), nil)
+	assert.NoError(t, err)
+
+	rt, err := ca.RoundTripper(roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		assert.Equal(t, "example-org:quota-project", r.Header.Get("X-Goog-User-Project"))
+		assert.Equal(t, "example-org:my-project", r.Header.Get("X-Goog-Project-ID"))
+		assert.Equal(t, "Bearer sovereignAccessToken", r.Header.Get("Authorization"))
+		return &http.Response{}, nil
+	}))
+	assert.NotNil(t, rt)
+	assert.NoError(t, err)
+	_, err = rt.RoundTrip(&http.Request{Header: make(http.Header)})
+	assert.NoError(t, err)
 }

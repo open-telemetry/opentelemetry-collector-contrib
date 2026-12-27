@@ -15,7 +15,7 @@ import (
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 var (
@@ -114,7 +114,11 @@ func (gtr *gitlabTracesReceiver) processJobSpans(r ptrace.ResourceSpans, p *glPi
 		}
 
 		if glJob.event.FinishedAt != "" {
-			parentSpanID, err := newStageSpanID(p.ObjectAttributes.ID, glJob.event.Stage, stages[glJob.event.Stage].StartedAt)
+			stage, ok := stages[glJob.event.Stage]
+			if !ok {
+				return fmt.Errorf("stage %q not found for job %d", glJob.event.Stage, glJob.event.ID)
+			}
+			parentSpanID, err := newStageSpanID(p.ObjectAttributes.ID, glJob.event.Stage, stage.StartedAt)
 			if err != nil {
 				return err
 			}

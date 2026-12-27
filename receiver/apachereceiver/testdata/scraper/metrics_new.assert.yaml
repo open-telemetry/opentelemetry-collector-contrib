@@ -15,7 +15,7 @@ resources:
               monotonic: false
             - name: apache.connection.status
               type: sum
-              unit: "1"
+              unit: "{connection}"
               temporality: cumulative
               monotonic: false
               datapoints:
@@ -92,7 +92,7 @@ resources:
               monotonic: false
             - name: apache.worker.status
               type: sum
-              unit: "1"
+              unit: "{worker}"
               temporality: cumulative
               monotonic: false
               datapoints:

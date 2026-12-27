@@ -28,6 +28,15 @@ $defs:
       collection_interval:
         type: string
         format: duration
+      explain_function_cache_ttl:
+        description: ExplainFunctionCacheTTL controls how often the function is probed
+          per database.
+        type: string
+        format: duration
+      explain_function_name:
+        description: ExplainFunctionName names a DBA-provisioned SECURITY DEFINER
+          function. Empty disables it.
+        type: string
       max_explain_each_interval:
         type: integer
         x-customType: int64
@@ -45,7 +54,9 @@ $defs:
 type: object
 properties:
   connect_database:
-    description: ConnectDatabase is the connection target for cluster-wide queries. Defaults to "postgres" (see createDefaultConfig). Independent of Databases (the reporting scope).
+    description: ConnectDatabase is the connection target for cluster-wide queries.
+      Defaults to "postgres" (see createDefaultConfig). Independent of Databases (the
+      reporting scope).
     type: string
   connection_pool:
     $ref: connection_pool
@@ -54,9 +65,16 @@ properties:
     items:
       type: string
   db_auth:
-    description: DBAuth optionally sources the connection credential from a db_auth provider extension (e.g. AWS IAM) instead of a static password. When set, the provider supplies the password at connection-open time. Mutually exclusive with the top-level password field.
+    description: DBAuth optionally sources the connection credential from a db_auth
+      provider extension (e.g. AWS IAM) instead of a static password. When set, the
+      provider supplies the password at connection-open time. Mutually exclusive with
+      the top-level password field.
     $ref: /config/configdbauth.id
   exclude_databases:
+    type: array
+    items:
+      type: string
+  exclude_users:
     type: array
     items:
       type: string

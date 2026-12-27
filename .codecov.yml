@@ -633,6 +633,10 @@ component_management:
     name: processor_filter
     paths:
     - processor/filterprocessor/**
+  - component_id: processor_filterprocessor_xfilter
+    name: processor_filterprocessor_xfilter
+    paths:
+    - processor/filterprocessor/xfilterprocessor/**
   - component_id: processor_genainormalizer
     name: processor_genainormalizer
     paths:
@@ -745,6 +749,10 @@ component_management:
     name: processor_transform
     paths:
     - processor/transformprocessor/**
+  - component_id: processor_transformprocessor_xtransform
+    name: processor_transformprocessor_xtransform
+    paths:
+    - processor/transformprocessor/xtransformprocessor/**
   - component_id: processor_unroll
     name: processor_unroll
     paths:

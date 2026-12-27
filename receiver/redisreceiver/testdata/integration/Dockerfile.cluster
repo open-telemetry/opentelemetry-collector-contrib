@@ -1,5 +1,5 @@
 # Use the official Redis image as the base
-FROM redis:8.10.3@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53
+FROM redis:8.12.2@sha256:f0f308ce3b9a22a57e11df9e8d7fdfc48daf4351c3ca3d2c017a2fb0e9df071a
 
 RUN apt update && apt install --assume-yes socat
 

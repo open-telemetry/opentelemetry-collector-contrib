@@ -3,6 +3,7 @@ ignored_paths:
   - cmd/telemetrygen
   - cmd/opampsupervisor
   - config/configdbauth
+  - config/xconfigunit
   - extension/observer
   - extension/encoding
   - extension/dbauth
@@ -16,7 +17,6 @@ ignored_paths:
   - pkg/golden
   - pkg/kafka/configkafka
   - pkg/kafka/topic
-  - pkg/resourcetotelemetry
   - pkg/sampling
   - pkg/status
   - pkg/translator/azure
