@@ -33,9 +33,11 @@ func TestGetBackendsRowError(t *testing.T) {
 	mock.ExpectQuery("SELECT datname, count(*) as count from pg_stat_activity GROUP BY datname;").
 		WillReturnRows(rows)
 
-	got, err := client.getBackends(t.Context(), nil)
+	got, err := client.getBackends(t.Context(), nil, backendGrouping{})
 	require.ErrorContains(t, err, "connection reset by peer")
-	assert.Equal(t, map[databaseName]int64{databaseName("db1"): 3}, got)
+	assert.Equal(t, map[databaseName][]backendStateCount{
+		databaseName("db1"): {{count: 3}},
+	}, got)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
