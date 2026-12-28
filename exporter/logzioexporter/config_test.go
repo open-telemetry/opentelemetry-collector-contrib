@@ -37,7 +37,7 @@ func TestLoadConfig(t *testing.T) {
 		Region: "eu",
 	}
 	expected.BackOffConfig = configretry.NewDefaultBackOffConfig()
-	expected.MaxInterval = 5 * time.Second
+	expected.BackOffConfig.MaxInterval = 5 * time.Second
 	expected.QueueSettings = configoptional.None[exporterhelper.QueueBatchConfig]()
 	clientConfig := confighttp.NewDefaultClientConfig()
 	clientConfig.Timeout = 30 * time.Second
@@ -61,7 +61,7 @@ func TestDefaultLoadConfig(t *testing.T) {
 		Token: "logzioTESTtoken",
 	}
 	expected.BackOffConfig = configretry.NewDefaultBackOffConfig()
-	expected.QueueSettings = configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	expected.QueueSettings = metadata.NewDefaultSendingQueueConfig()
 	clientConfig := confighttp.NewDefaultClientConfig()
 	clientConfig.Timeout = 30 * time.Second
 	clientConfig.Compression = configcompression.TypeGzip

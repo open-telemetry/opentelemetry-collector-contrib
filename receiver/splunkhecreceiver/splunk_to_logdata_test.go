@@ -5,7 +5,9 @@ package splunkhecreceiver
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
 	translator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/splunk"
 )
@@ -332,6 +335,7 @@ func Test_SplunkHecToLogData(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result, err := splunkHecToLogData(zap.NewNop(), tt.events, func(pcommon.Resource) {}, tt.hecConfig)
 			assert.Equal(t, tt.wantErr, err)
+			clearObservedTimestamps(result)
 			require.Equal(t, tt.output.Len(), result.ResourceLogs().Len())
 			for i := 0; i < result.ResourceLogs().Len(); i++ {
 				assert.Equal(t, tt.output.At(i), result.ResourceLogs().At(i))
@@ -480,6 +484,130 @@ func Test_SplunkHecRawToLogData(t *testing.T) {
 			require.NoError(t, err)
 			tt.assertResource(t, result, slLen)
 		})
+	}
+}
+
+func Test_SplunkHecToLogData_SetsObservedTimestamp(t *testing.T) {
+	events := []*translator.Event{
+		{Time: 0, Host: "localhost", Source: "mysource", SourceType: "mysourcetype", Index: "myindex", Event: "value"},
+	}
+	before := pcommon.NewTimestampFromTime(time.Now())
+	result, err := splunkHecToLogData(zap.NewNop(), events, func(pcommon.Resource) {}, defaultTestingHecConfig)
+	after := pcommon.NewTimestampFromTime(time.Now())
+	require.NoError(t, err)
+	lr := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	assert.GreaterOrEqual(t, lr.ObservedTimestamp(), before)
+	assert.LessOrEqual(t, lr.ObservedTimestamp(), after)
+}
+
+func Test_SplunkHecRawToLogData_SetsObservedTimestamp(t *testing.T) {
+	reader := io.NopCloser(bytes.NewReader([]byte("line1\nline2")))
+	before := pcommon.NewTimestampFromTime(time.Now())
+	result, slLen, err := splunkHecRawToLogData(reader, map[string][]string{}, func(pcommon.Resource) {}, &Config{}, 0)
+	after := pcommon.NewTimestampFromTime(time.Now())
+	require.NoError(t, err)
+	require.Equal(t, 2, slLen)
+	for i := range slLen {
+		lr := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(i)
+		assert.GreaterOrEqual(t, lr.ObservedTimestamp(), before)
+		assert.LessOrEqual(t, lr.ObservedTimestamp(), after)
+	}
+}
+
+type failingReader struct {
+	data []byte
+	read bool
+	err  error
+}
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if !r.read {
+		r.read = true
+		n := copy(p, r.data)
+		return n, nil
+	}
+	return 0, r.err
+}
+
+func Test_SplunkHecRawToLogData_LongLinesAndEdgeCases(t *testing.T) {
+	longLine := strings.Repeat("a", 70000)
+
+	tests := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{
+			name: "line_longer_than_64KiB",
+			in:   "before\n" + longLine + "\nafter\n",
+			want: []string{"before", longLine, "after"},
+		},
+		{
+			name: "empty_input",
+			in:   "",
+			want: nil,
+		},
+		{
+			name: "single_newline",
+			in:   "\n",
+			want: []string{""},
+		},
+		{
+			name: "crlf_and_trailing_cr_at_eof",
+			in:   "first\r\nsecond\r",
+			want: []string{"first", "second\r"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, slLen, err := splunkHecRawToLogData(strings.NewReader(tt.in), map[string][]string{}, nil, &Config{Splitting: SplittingStrategyLine}, 0)
+			require.NoError(t, err)
+			require.Equal(t, len(tt.want), slLen)
+			require.Equal(t, len(tt.want), result.LogRecordCount())
+			for i, want := range tt.want {
+				got := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(i).Body().AsString()
+				assert.Equal(t, want, got)
+			}
+		})
+	}
+}
+
+func Test_SplunkHecRawToLogData_ReadErrors(t *testing.T) {
+	t.Run("mid_stream_reader_error", func(t *testing.T) {
+		wantErr := errors.New("boom")
+		r := &failingReader{data: []byte("first\n"), err: wantErr}
+		_, slLen, err := splunkHecRawToLogData(r, map[string][]string{}, nil, &Config{Splitting: SplittingStrategyLine}, 0)
+		require.ErrorIs(t, err, wantErr)
+		assert.Equal(t, 0, slLen)
+	})
+
+	t.Run("line_exceeds_max_size_with_newline", func(t *testing.T) {
+		in := strings.Repeat("x", maxRawLineSize+1) + "\nafter\n"
+		_, slLen, err := splunkHecRawToLogData(strings.NewReader(in), map[string][]string{}, nil, &Config{Splitting: SplittingStrategyLine}, 0)
+		require.ErrorIs(t, err, boundedio.ErrTooLarge)
+		assert.Equal(t, 0, slLen)
+	})
+
+	t.Run("line_exceeds_max_size_at_eof", func(t *testing.T) {
+		in := strings.Repeat("x", maxRawLineSize+1)
+		_, slLen, err := splunkHecRawToLogData(strings.NewReader(in), map[string][]string{}, nil, &Config{Splitting: SplittingStrategyLine}, 0)
+		require.ErrorIs(t, err, boundedio.ErrTooLarge)
+		assert.Equal(t, 0, slLen)
+	})
+}
+
+// clearObservedTimestamps zeroes the non-deterministic ObservedTimestamp so deep-equality against fixed expected logs holds.
+func clearObservedTimestamps(logs plog.Logs) {
+	rls := logs.ResourceLogs()
+	for i := 0; i < rls.Len(); i++ {
+		sls := rls.At(i).ScopeLogs()
+		for j := 0; j < sls.Len(); j++ {
+			lrs := sls.At(j).LogRecords()
+			for k := 0; k < lrs.Len(); k++ {
+				lrs.At(k).SetObservedTimestamp(0)
+			}
+		}
 	}
 }
 

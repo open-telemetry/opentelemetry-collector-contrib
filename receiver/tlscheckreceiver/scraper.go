@@ -5,8 +5,10 @@ package tlscheckreceiver // import "github.com/open-telemetry/opentelemetry-coll
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -30,33 +32,14 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/tlscheckreceiver/internal/metadata"
 )
 
+const defaultDialTimeout = 10 * time.Second
+
 var errMissingTargets = errors.New(`No targets specified`)
 
 type scraper struct {
 	cfg                *Config
 	settings           receiver.Settings
-	getConnectionState func(endpoint string) (tls.ConnectionState, error)
-}
-
-// listens to the error channel and combines errors sent from different go routines,
-// returning the combined error list should context timeout or a nil error value is
-// sent in the channel signifying the end of a scrape cycle
-func errorListener(ctx context.Context, eQueue <-chan error, eOut chan<- *scrapererror.ScrapeErrors) {
-	errs := &scrapererror.ScrapeErrors{}
-
-	for {
-		select {
-		case <-ctx.Done():
-			eOut <- errs
-			return
-		case err, ok := <-eQueue:
-			if !ok {
-				eOut <- errs
-				return
-			}
-			errs.AddPartial(1, err)
-		}
-	}
+	getConnectionState func(context.Context, string) (tls.ConnectionState, error)
 }
 
 func validatePort(port string) error {
@@ -119,54 +102,71 @@ func resolveFileFormat(format FileFormat, filePath string) FileFormat {
 	}
 }
 
-func getConnectionState(endpoint string) (tls.ConnectionState, error) {
-	conn, err := tls.Dial("tcp", endpoint, &tls.Config{InsecureSkipVerify: true})
+func getConnectionState(ctx context.Context, endpoint string) (tls.ConnectionState, error) {
+	dialer := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true}}
+	conn, err := dialer.DialContext(ctx, "tcp", endpoint)
 	if err != nil {
 		return tls.ConnectionState{}, err
 	}
 	defer conn.Close()
-	return conn.ConnectionState(), nil
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok {
+		return tls.ConnectionState{}, fmt.Errorf("unexpected connection type %T", conn)
+	}
+	return tlsConn.ConnectionState(), nil
 }
 
-// extractCertMetrics records the tlscheck.time_left metric for a single leaf certificate.
+// extractCertsMetrics records the tlscheck.time_left metric for one or more certificates from a single target
 // target is the resource label (endpoint string or file path).
-func (s *scraper) extractCertMetrics(target string, cert *x509.Certificate, metrics *pmetric.Metrics, mux *sync.Mutex) {
-	issuer := cert.Issuer.String()
-	commonName := cert.Subject.CommonName
-
-	sans := make([]any, 0, len(cert.DNSNames)+len(cert.IPAddresses)+len(cert.URIs)+len(cert.EmailAddresses))
-	for _, ip := range cert.IPAddresses {
-		sans = append(sans, ip.String())
-	}
-	for _, uri := range cert.URIs {
-		sans = append(sans, uri.String())
-	}
-	for _, dnsName := range cert.DNSNames {
-		sans = append(sans, dnsName)
-	}
-	for _, emailAddress := range cert.EmailAddresses {
-		sans = append(sans, emailAddress)
-	}
-
-	currentTime := time.Now()
-	timeLeft := cert.NotAfter.Sub(currentTime).Seconds()
-	timeLeftInt := int64(timeLeft)
-	now := pcommon.NewTimestampFromTime(currentTime)
-
+func (s *scraper) extractCertsMetrics(target string, certs []*x509.Certificate, metrics *pmetric.Metrics, mux *sync.Mutex) {
 	// Build per-certificate metrics outside the critical section to reduce lock contention.
+	currentTime := time.Now()
+	now := pcommon.NewTimestampFromTime(currentTime)
 	mb := metadata.NewMetricsBuilder(s.cfg.MetricsBuilderConfig, s.settings, metadata.WithStartTime(pcommon.NewTimestampFromTime(currentTime)))
 	rb := mb.NewResourceBuilder()
+	resourceMetrics := pmetric.NewResourceMetricsSlice()
+	resourceMetrics.EnsureCapacity(len(certs))
 	rb.SetTlscheckTarget(target)
-	mb.RecordTlscheckTimeLeftDataPoint(now, timeLeftInt, issuer, commonName, sans)
-	resourceMetrics := mb.Emit(metadata.WithResource(rb.Emit()))
+	resource := rb.Emit()
+
+	for _, cert := range certs {
+		issuer := cert.Issuer.String()
+		commonName := cert.Subject.CommonName
+
+		sans := make([]any, 0, len(cert.DNSNames)+len(cert.IPAddresses)+len(cert.URIs)+len(cert.EmailAddresses))
+		for _, ip := range cert.IPAddresses {
+			sans = append(sans, ip.String())
+		}
+		for _, uri := range cert.URIs {
+			sans = append(sans, uri.String())
+		}
+		for _, dnsName := range cert.DNSNames {
+			sans = append(sans, dnsName)
+		}
+		for _, emailAddress := range cert.EmailAddresses {
+			sans = append(sans, emailAddress)
+		}
+
+		h := sha256.New()
+		h.Write(cert.Raw)
+		fingerprint := hex.EncodeToString(h.Sum(nil))
+
+		timeLeft := cert.NotAfter.Sub(currentTime).Seconds()
+		timeLeftInt := int64(timeLeft)
+
+		mb.RecordTlscheckTimeLeftDataPoint(now, timeLeftInt, issuer, commonName, sans, fingerprint)
+		metrics := mb.Emit(metadata.WithResource(resource))
+		metrics.ResourceMetrics().At(0).MoveTo(resourceMetrics.AppendEmpty())
+	}
 
 	// Only guard the mutation of the shared metrics object with the mutex.
 	mux.Lock()
-	resourceMetrics.ResourceMetrics().At(0).MoveTo(metrics.ResourceMetrics().AppendEmpty())
+	resourceMetrics.MoveAndAppendTo(metrics.ResourceMetrics())
 	mux.Unlock()
 }
 
-func (s *scraper) scrapeEndpoint(endpoint string, metrics *pmetric.Metrics, wg *sync.WaitGroup, mux *sync.Mutex, errs chan error) {
+func (s *scraper) scrapeEndpoint(ctx context.Context, target *CertificateTarget, metrics *pmetric.Metrics, wg *sync.WaitGroup, mux *sync.Mutex, errs chan error) {
+	endpoint := target.TCPAddrConfig.Endpoint
 	defer wg.Done()
 	if err := validateEndpoint(endpoint); err != nil {
 		s.settings.Logger.Error("Failed to validate endpoint", zap.String("endpoint", endpoint), zap.Error(err))
@@ -174,7 +174,13 @@ func (s *scraper) scrapeEndpoint(endpoint string, metrics *pmetric.Metrics, wg *
 		return
 	}
 
-	state, err := s.getConnectionState(endpoint)
+	timeout := target.TCPAddrConfig.DialerConfig.Timeout
+	if timeout <= 0 {
+		timeout = defaultDialTimeout
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	state, err := s.getConnectionState(dialCtx, endpoint)
 	if err != nil {
 		s.settings.Logger.Error("TCP connection error encountered", zap.String("endpoint", endpoint), zap.Error(err))
 		errs <- err
@@ -189,7 +195,12 @@ func (s *scraper) scrapeEndpoint(endpoint string, metrics *pmetric.Metrics, wg *
 		return
 	}
 
-	s.extractCertMetrics(endpoint, state.PeerCertificates[0], metrics, mux)
+	if target.ScrapeAllCerts {
+		s.extractCertsMetrics(endpoint, state.PeerCertificates, metrics, mux)
+	} else {
+		// Only extract metrics for the leaf certificate (first one in the list)
+		s.extractCertsMetrics(endpoint, state.PeerCertificates[0:1], metrics, mux)
+	}
 }
 
 func (s *scraper) scrapeFile(target *CertificateTarget, metrics *pmetric.Metrics, wg *sync.WaitGroup, mux *sync.Mutex, errs chan error) {
@@ -210,11 +221,12 @@ func (s *scraper) scrapeFile(target *CertificateTarget, metrics *pmetric.Metrics
 	case FileFormatPKCS12:
 		s.scrapePKCS12(target, metrics, mux, errs)
 	default:
-		s.scrapePEM(filePath, metrics, mux, errs)
+		s.scrapePEM(target, metrics, mux, errs)
 	}
 }
 
-func (s *scraper) scrapePEM(filePath string, metrics *pmetric.Metrics, mux *sync.Mutex, errs chan error) {
+func (s *scraper) scrapePEM(target *CertificateTarget, metrics *pmetric.Metrics, mux *sync.Mutex, errs chan error) {
+	filePath := target.FilePath
 	file, err := os.Open(filePath)
 	if err != nil {
 		s.settings.Logger.Error("Failed to open certificate file", zap.String("file_path", filePath), zap.Error(err))
@@ -261,8 +273,12 @@ func (s *scraper) scrapePEM(filePath string, metrics *pmetric.Metrics, mux *sync
 
 	s.settings.Logger.Debug("Found certificates in chain", zap.String("file_path", filePath), zap.Int("count", len(certs)))
 
-	// Use the leaf certificate (first in file)
-	s.extractCertMetrics(filePath, certs[0], metrics, mux)
+	if target.ScrapeAllCerts {
+		s.extractCertsMetrics(filePath, certs, metrics, mux)
+	} else {
+		// Only extract metrics for the leaf certificate (first one in the list)
+		s.extractCertsMetrics(filePath, certs[0:1], metrics, mux)
+	}
 }
 
 func (s *scraper) scrapeJKS(target *CertificateTarget, metrics *pmetric.Metrics, mux *sync.Mutex, errs chan error) {
@@ -292,7 +308,7 @@ func (s *scraper) scrapeJKS(target *CertificateTarget, metrics *pmetric.Metrics,
 		return
 	}
 
-	foundAny := false
+	var certs []*x509.Certificate
 	var lastAliasErr error
 	for _, alias := range aliases {
 		if entry, err := ks.GetTrustedCertificateEntry(alias); err == nil {
@@ -304,23 +320,23 @@ func (s *scraper) scrapeJKS(target *CertificateTarget, metrics *pmetric.Metrics,
 					zap.Error(parseErr))
 				continue
 			}
-			s.extractCertMetrics(filePath, cert, metrics, mux)
-			foundAny = true
+			certs = append(certs, cert)
 		} else if entry, err := ks.GetPrivateKeyEntry(alias, password); err == nil {
-			if len(entry.CertificateChain) == 0 {
-				continue
+			for _, entryCert := range entry.CertificateChain {
+				cert, parseErr := x509.ParseCertificate(entryCert.Content)
+				if parseErr != nil {
+					s.settings.Logger.Warn("Failed to parse private key entry certificate in JKS",
+						zap.String("file_path", filePath),
+						zap.String("alias", alias),
+						zap.Error(parseErr))
+				} else {
+					certs = append(certs, cert)
+				}
+				// If not scraping all certs, only try the first in the chain, even if it fails to parse:
+				if !target.ScrapeAllCerts {
+					break
+				}
 			}
-			// First cert in the chain is the leaf
-			cert, parseErr := x509.ParseCertificate(entry.CertificateChain[0].Content)
-			if parseErr != nil {
-				s.settings.Logger.Warn("Failed to parse private key entry certificate in JKS",
-					zap.String("file_path", filePath),
-					zap.String("alias", alias),
-					zap.Error(parseErr))
-				continue
-			}
-			s.extractCertMetrics(filePath, cert, metrics, mux)
-			foundAny = true
 		} else {
 			lastAliasErr = err
 			s.settings.Logger.Debug("Failed to read alias from JKS keystore",
@@ -330,14 +346,17 @@ func (s *scraper) scrapeJKS(target *CertificateTarget, metrics *pmetric.Metrics,
 		}
 	}
 
-	if !foundAny {
+	if len(certs) == 0 {
 		err := fmt.Errorf("no parseable certificates found in JKS keystore: %s", filePath)
 		if lastAliasErr != nil {
 			err = fmt.Errorf("%w: last alias error: %w", err, lastAliasErr)
 		}
 		s.settings.Logger.Error(err.Error(), zap.String("file_path", filePath))
 		errs <- err
+		return
 	}
+
+	s.extractCertsMetrics(filePath, certs, metrics, mux)
 }
 
 func (s *scraper) scrapePKCS12(target *CertificateTarget, metrics *pmetric.Metrics, mux *sync.Mutex, errs chan error) {
@@ -351,7 +370,7 @@ func (s *scraper) scrapePKCS12(target *CertificateTarget, metrics *pmetric.Metri
 		return
 	}
 
-	_, cert, _, err := pkcs12.DecodeChain(data, password)
+	_, cert, chain, err := pkcs12.DecodeChain(data, password)
 	if err != nil {
 		s.settings.Logger.Error("Failed to decode PKCS#12 keystore", zap.String("file_path", filePath), zap.Error(err))
 		errs <- err
@@ -365,22 +384,20 @@ func (s *scraper) scrapePKCS12(target *CertificateTarget, metrics *pmetric.Metri
 		return
 	}
 
-	s.extractCertMetrics(filePath, cert, metrics, mux)
+	certs := []*x509.Certificate{cert}
+	if target.ScrapeAllCerts {
+		certs = append(certs, chain...)
+	}
+	s.extractCertsMetrics(filePath, certs, metrics, mux)
 }
 
 func (s *scraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
-	var errs *scrapererror.ScrapeErrors
-
-	errOut := make(chan *scrapererror.ScrapeErrors)
-	errChan := make(chan error, len(s.cfg.Targets))
-	go func() {
-		errorListener(ctx, errChan, errOut)
-	}()
-
 	if s.cfg == nil || len(s.cfg.Targets) == 0 {
 		return pmetric.NewMetrics(), errMissingTargets
 	}
 
+	// Each target sends at most one error. Collect those errors after all targets finish.
+	errChan := make(chan error, len(s.cfg.Targets))
 	var wg sync.WaitGroup
 	wg.Add(len(s.cfg.Targets))
 	var mux sync.Mutex
@@ -391,17 +408,20 @@ func (s *scraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 		if target.FilePath != "" {
 			go s.scrapeFile(target, &metrics, &wg, &mux, errChan)
 		} else {
-			go s.scrapeEndpoint(target.Endpoint, &metrics, &wg, &mux, errChan)
+			go s.scrapeEndpoint(ctx, target, &metrics, &wg, &mux, errChan)
 		}
 	}
 
 	wg.Wait()
 	close(errChan)
-	errs = <-errOut
+	var errs scrapererror.ScrapeErrors
+	for err := range errChan {
+		errs.AddPartial(1, err)
+	}
 	return metrics, errs.Combine()
 }
 
-func newScraper(cfg *Config, settings receiver.Settings, getConnectionState func(endpoint string) (tls.ConnectionState, error)) *scraper {
+func newScraper(cfg *Config, settings receiver.Settings, getConnectionState func(context.Context, string) (tls.ConnectionState, error)) *scraper {
 	return &scraper{
 		cfg:                cfg,
 		settings:           settings,

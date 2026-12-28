@@ -33,13 +33,17 @@ type Config struct {
 	Logs         LogsConfig    `mapstructure:"logs"`
 	Metrics      MetricsConfig `mapstructure:"metrics"`
 	StorageID    *component.ID `mapstructure:"storage"`
+	// K8sLeaderElector references the k8sleaderelector extension. When set, the receiver only
+	// collects while it holds the lease, so several collector replicas can run the same
+	// configuration without duplicating CloudWatch API calls.
+	K8sLeaderElector *component.ID `mapstructure:"k8s_leader_elector"`
 }
 
 // MetricsConfig is the configuration for the metrics (GetMetricData) portion of this receiver.
 // Either Metrics (explicit list) or Discovery (ListMetrics-based) may be set, not both.
 // Collection interval and scraper behavior are controlled via the embedded ControllerConfig.
 type MetricsConfig struct {
-	scraperhelper.ControllerConfig `mapstructure:",squash"`
+	ControllerConfig scraperhelper.ControllerConfig `mapstructure:",squash"`
 	// Period is the CloudWatch statistics aggregation window. Defaults to 5m.
 	Period time.Duration `mapstructure:"period"`
 	// Delay shifts the query window back from now to account for CloudWatch metric publication latency.
@@ -87,7 +91,12 @@ type LogsConfig struct {
 	InitialLookback     time.Duration `mapstructure:"initial_lookback"`
 	PollInterval        time.Duration `mapstructure:"poll_interval"`
 	MaxEventsPerRequest int           `mapstructure:"max_events_per_request"`
-	Groups              GroupConfig   `mapstructure:"groups"`
+	// Delay shifts the end of each poll window back from now to account for CloudWatch Logs
+	// ingestion latency. Events can become visible to FilterLogEvents some time after their
+	// timestamp; without a delay, such events fall before the next poll's start time and are
+	// never read. Defaults to 0 (the window ends at now).
+	Delay  time.Duration `mapstructure:"delay"`
+	Groups GroupConfig   `mapstructure:"groups"`
 }
 
 // GroupConfig is the configuration for log group collection
@@ -121,6 +130,7 @@ var (
 	errPrefixAndPatternConfigured       = errors.New("cannot specify both prefix and pattern")
 	errInvalidMetricsPeriod             = errors.New("metrics period must be at least 1 second")
 	errInvalidMetricsDelay              = errors.New("metrics delay must be at least 1 second")
+	errInvalidLogsDelay                 = errors.New("logs delay must be at least 1 second")
 	errInvalidMetricsCollectionInterval = errors.New("metrics collection_interval must be at least 1 second")
 	errMetricMissingNamespace           = errors.New("metric must have namespace")
 	errMetricMissingName                = errors.New("metric must have metric_name")
@@ -162,7 +172,7 @@ func (c *Config) Validate() error {
 }
 
 func (c *Config) validateMetricsDurations() error {
-	if c.Metrics.CollectionInterval != 0 && c.Metrics.CollectionInterval < time.Second {
+	if c.Metrics.ControllerConfig.CollectionInterval != 0 && c.Metrics.ControllerConfig.CollectionInterval < time.Second {
 		return errInvalidMetricsCollectionInterval
 	}
 	if c.Metrics.Period != 0 && c.Metrics.Period < time.Second {
@@ -171,8 +181,8 @@ func (c *Config) validateMetricsDurations() error {
 	if c.Metrics.Delay != 0 && c.Metrics.Delay < time.Second {
 		return errInvalidMetricsDelay
 	}
-	if c.Metrics.CollectionInterval > 0 && c.Metrics.Period > 0 &&
-		c.Metrics.CollectionInterval < c.Metrics.Period {
+	if c.Metrics.ControllerConfig.CollectionInterval > 0 && c.Metrics.Period > 0 &&
+		c.Metrics.ControllerConfig.CollectionInterval < c.Metrics.Period {
 		return errCollectionIntervalLessThanPeriod
 	}
 	return nil
@@ -254,6 +264,10 @@ func (c *Config) validateLogsConfig() error {
 
 	if c.Logs.PollInterval < time.Second {
 		return errInvalidPollInterval
+	}
+
+	if c.Logs.Delay != 0 && c.Logs.Delay < time.Second {
+		return errInvalidLogsDelay
 	}
 
 	return c.Logs.Groups.validate()

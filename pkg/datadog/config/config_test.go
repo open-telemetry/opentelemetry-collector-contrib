@@ -21,45 +21,29 @@ import (
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
-	"go.opentelemetry.io/collector/confmap/xconfmap"
-	"go.opentelemetry.io/collector/exporter/exporterhelper"
 )
 
 func TestValidate(t *testing.T) {
-	idleConnTimeout := 30 * time.Second
-	maxIdleConn := 300
-	maxIdleConnPerHost := 150
 	maxConnPerHost := 250
 	ty, err := component.NewType("ty")
 	assert.NoError(t, err)
 	someAuth := configoptional.Some(configauth.Config{AuthenticatorID: component.NewID(ty)})
 
 	tlsClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	tlsClientConfig.MaxIdleConns = 0
-	tlsClientConfig.IdleConnTimeout = 0
 	tlsClientConfig.ForceAttemptHTTP2 = false
 	tlsClientConfig.TLS = configtls.ClientConfig{
 		InsecureSkipVerify: true,
 	}
 
 	httpClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
 	httpClientConfig.ForceAttemptHTTP2 = false
 	httpClientConfig.ReadBufferSize = 100
 	httpClientConfig.WriteBufferSize = 200
 	httpClientConfig.Timeout = 10 * time.Second
-	httpClientConfig.IdleConnTimeout = idleConnTimeout
-	httpClientConfig.MaxIdleConns = maxIdleConn
-	httpClientConfig.MaxIdleConnsPerHost = maxIdleConnPerHost
 	httpClientConfig.MaxConnsPerHost = maxConnPerHost
-	httpClientConfig.DisableKeepAlives = true
 	httpClientConfig.TLS = configtls.ClientConfig{InsecureSkipVerify: true}
 
 	unsupportedClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	unsupportedClientConfig.MaxIdleConns = 0
-	unsupportedClientConfig.IdleConnTimeout = 0
 	unsupportedClientConfig.ForceAttemptHTTP2 = false
 	unsupportedClientConfig.Endpoint = "endpoint"
 	unsupportedClientConfig.Compression = "gzip"
@@ -295,20 +279,21 @@ func TestValidateConnectorComponentConfig(t *testing.T) {
 }
 
 func TestUnmarshal(t *testing.T) {
+	httpConfigs := map[string]any{
+		"read_buffer_size":  100,
+		"write_buffer_size": 200,
+		"timeout":           "10s",
+		"keepalive": map[string]any{
+			"idle_conn_timeout":       "30s",
+			"max_idle_conns":          300,
+			"max_idle_conns_per_host": 150,
+		},
+		"max_conns_per_host": 250,
+		"tls":                map[string]any{"insecure_skip_verify": true},
+	}
+	// Create confighttp.ClientConfig via unmarshaling to preserve internal state.
 	cfgWithHTTPConfigs := CreateDefaultConfig().(*Config)
-	idleConnTimeout := 30 * time.Second
-	maxIdleConn := 300
-	maxIdleConnPerHost := 150
-	maxConnPerHost := 250
-	cfgWithHTTPConfigs.ClientConfig.ReadBufferSize = 100
-	cfgWithHTTPConfigs.ClientConfig.WriteBufferSize = 200
-	cfgWithHTTPConfigs.ClientConfig.Timeout = 10 * time.Second
-	cfgWithHTTPConfigs.ClientConfig.MaxIdleConns = maxIdleConn
-	cfgWithHTTPConfigs.ClientConfig.MaxIdleConnsPerHost = maxIdleConnPerHost
-	cfgWithHTTPConfigs.ClientConfig.MaxConnsPerHost = maxConnPerHost
-	cfgWithHTTPConfigs.ClientConfig.IdleConnTimeout = idleConnTimeout
-	cfgWithHTTPConfigs.ClientConfig.DisableKeepAlives = true
-	cfgWithHTTPConfigs.ClientConfig.TLS.InsecureSkipVerify = true
+	require.NoError(t, confmap.NewFromStringMap(httpConfigs).Unmarshal(&cfgWithHTTPConfigs.ClientConfig))
 	cfgWithHTTPConfigs.warnings = nil
 
 	tests := []struct {
@@ -451,20 +436,24 @@ func TestUnmarshal(t *testing.T) {
 			}),
 			err: "\"metrics::sums::initial_cumulative_monotonic_value\" can only be configured when \"metrics::sums::cumulative_monotonic_mode\" is set to \"to_delta\"",
 		},
+
 		{
-			name: "unmarshall confighttp client configs",
+			name: "custom hostname_detection::detectors",
 			configMap: confmap.NewFromStringMap(map[string]any{
-				"read_buffer_size":        100,
-				"write_buffer_size":       200,
-				"timeout":                 "10s",
-				"max_idle_conns":          300,
-				"max_idle_conns_per_host": 150,
-				"max_conns_per_host":      250,
-				"disable_keep_alives":     true,
-				"idle_conn_timeout":       "30s",
-				"tls":                     map[string]any{"insecure_skip_verify": true},
+				"hostname_detection": map[string]any{
+					"detectors": []any{"kubernetes", "ec2", "system"},
+				},
 			}),
-			cfg: cfgWithHTTPConfigs,
+			cfg: func() *Config {
+				cfg := CreateDefaultConfig().(*Config)
+				cfg.HostnameDetection.Detectors = []string{"kubernetes", "ec2", "system"}
+				return cfg
+			}(),
+		},
+		{
+			name:      "unmarshall confighttp client configs",
+			configMap: confmap.NewFromStringMap(httpConfigs),
+			cfg:       cfgWithHTTPConfigs,
 		},
 	}
 
@@ -484,6 +473,49 @@ func TestUnmarshal(t *testing.T) {
 	}
 }
 
+func TestHostnameDetectionDetectorsFromYAML(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    any
+		expected []string
+		err      string
+	}{
+		{name: "empty list is rejected", input: []any{}, err: "hostname_detection: detectors: at least one hostname detector is required"},
+		{name: "null keeps defaults", input: nil, expected: DefaultHostnameDetectors()},
+		{name: "custom list", input: []any{"gcp", "system"}, expected: []string{"gcp", "system"}},
+		{name: "invalid detector", input: []any{"config", "alibaba"}, err: `hostname_detection: detectors: invalid hostname detector "alibaba", valid values are: config, azure, ecs, ec2, gcp, kubernetes, system`},
+		{name: "duplicate detector", input: []any{"ec2", "system", "ec2"}, err: `hostname_detection: detectors: duplicate hostname detector "ec2"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := CreateDefaultConfig().(*Config)
+			cm := confmap.NewFromStringMap(map[string]any{
+				"api":                map[string]any{"key": "abcdef0"},
+				"hostname_detection": map[string]any{"detectors": tt.input},
+			})
+			require.NoError(t, cm.Unmarshal(cfg))
+			err := confmap.Validate(cfg)
+			if tt.err != "" {
+				assert.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, cfg.HostnameDetection.Detectors)
+		})
+	}
+}
+
+func TestUnmarshalHostnameWhitespace(t *testing.T) {
+	cfg := CreateDefaultConfig().(*Config)
+
+	configMap := confmap.NewFromStringMap(map[string]any{
+		"hostname": " my-hostname\n",
+	})
+
+	require.NoError(t, cfg.Unmarshal(configMap))
+	assert.Equal(t, "my-hostname", cfg.Hostname)
+}
+
 // Test that the factory creates the default configuration
 func TestCreateDefaultConfig(t *testing.T) {
 	cfg := CreateDefaultConfig()
@@ -491,7 +523,7 @@ func TestCreateDefaultConfig(t *testing.T) {
 	assert.Equal(t, &Config{
 		ClientConfig:  defaultClientConfig(),
 		BackOffConfig: configretry.NewDefaultBackOffConfig(),
-		QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings: defaultQueueSettings(),
 
 		API: APIConfig{
 			Site: "datadoghq.com",
@@ -544,6 +576,7 @@ func TestCreateDefaultConfig(t *testing.T) {
 			ReporterPeriod: 30 * time.Minute,
 		},
 		HostnameDetectionTimeout: 25 * time.Second,
+		HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 		OnlyMetadata:             false,
 		OrchestratorExplorer: OrchestratorExplorerConfig{
 			TCPAddrConfig: confignet.TCPAddrConfig{
@@ -597,7 +630,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				ClientConfig:  defaultClientConfig(),
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: defaultQueueSettings(),
 				API: APIConfig{
 					Key:              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 					Site:             "datadoghq.com",
@@ -650,6 +683,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OnlyMetadata:             false,
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
@@ -664,7 +698,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				ClientConfig:  defaultClientConfig(),
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: defaultQueueSettings(),
 				TagsConfig: TagsConfig{
 					Hostname: "customhostname",
 				},
@@ -725,6 +759,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
 						Endpoint: "https://orchestrator.datadoghq.eu/api/v2/orchmanif",
@@ -738,7 +773,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				ClientConfig:  defaultClientConfig(),
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: defaultQueueSettings(),
 				TagsConfig: TagsConfig{
 					Hostname: "customhostname",
 				},
@@ -797,6 +832,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
 						Endpoint: "https://orchestrator.datadoghq.test/api/v2/orchmanif",
@@ -810,7 +846,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				ClientConfig:  defaultClientConfig(),
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: defaultQueueSettings(),
 				API: APIConfig{
 					Key:              "abc",
 					Site:             "datadoghq.com",
@@ -863,6 +899,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 10 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OnlyMetadata:             false,
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
@@ -882,7 +919,7 @@ func TestLoadConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, sub.Unmarshal(cfg))
 
-			assert.NoError(t, xconfmap.Validate(cfg))
+			assert.NoError(t, confmap.Validate(cfg))
 			assert.Equal(t, tt.expected, cfg)
 		})
 	}

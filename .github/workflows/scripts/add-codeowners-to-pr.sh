@@ -43,6 +43,8 @@ request_review () {
 
 main () {
     CUR_DIRECTORY=$(dirname "$0")
+    # shellcheck source=.github/workflows/scripts/component-platform.sh
+    source "${CUR_DIRECTORY}/component-platform.sh"
     # Reviews may have comments that need to be cleaned up for jq,
     # so restrict output to only printable characters and ensure escape
     # sequences are removed.
@@ -58,6 +60,8 @@ main () {
     REVIEW_LOGINS=$(echo -n "${JSON}"| jq -r '.latestReviews[].author.login')
     COMPONENTS=$(bash "${CUR_DIRECTORY}/get-components.sh" | tac) # Reversed so we visit subdirectories first
     LABELS=""
+    NEEDS_WINDOWS=""
+    NEEDS_DARWIN=""
     declare -A PROCESSED_COMPONENTS
     declare -A REVIEWED
     declare -A REVIEWER_SET
@@ -98,6 +102,14 @@ main () {
 
             PROCESSED_COMPONENTS["${COMPONENT}"]=true
 
+            if [[ -z "${NEEDS_WINDOWS}" ]] && component_targets_platform "${COMPONENT}" windows; then
+                NEEDS_WINDOWS=1
+            fi
+
+            if [[ -z "${NEEDS_DARWIN}" ]] && component_targets_platform "${COMPONENT}" darwin; then
+                NEEDS_DARWIN=1
+            fi
+
             OWNERS=$(COMPONENT="${COMPONENT}" bash "${CUR_DIRECTORY}/get-codeowners.sh")
 
             for OWNER in ${OWNERS}; do
@@ -125,8 +137,12 @@ main () {
         done
     done
 
-    if [[ $LABELS =~ "receiver/sqlserver" ]]; then
-      LABELS+=",Run Windows"
+    if [[ -n "${NEEDS_WINDOWS}" ]]; then
+        LABELS+=",Run Windows"
+    fi
+
+    if [[ -n "${NEEDS_DARWIN}" ]]; then
+        LABELS+=",Run Darwin"
     fi
 
     if [[ -n "${LABELS}" ]]; then

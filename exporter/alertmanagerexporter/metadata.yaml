@@ -9,6 +9,13 @@ status:
   codeowners:
     active: [sokoide, mcube8]
 
+sending_queue:
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true
+
 tests:
   config:
     endpoint: http://localhost:0

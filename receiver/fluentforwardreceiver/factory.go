@@ -20,11 +20,12 @@ func NewFactory() receiver.Factory {
 		metadata.Type,
 		createDefaultConfig,
 		xreceiver.WithLogs(createLogsReceiver, metadata.LogsStability),
-		xreceiver.WithDeprecatedTypeAlias(metadata.DeprecatedType))
+		xreceiver.WithDeprecatedTypeAlias(metadata.DeprecatedType),
+	)
 }
 
 func createDefaultConfig() component.Config {
-	return &Config{}
+	return &Config{MaxConnections: defaultMaxConnections}
 }
 
 func createLogsReceiver(

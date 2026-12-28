@@ -42,12 +42,14 @@ func GetAllTools() ([]Tool, error) {
 	return tools, nil
 }
 
-func parseArgs(req *mcp.CallToolRequest) map[string]any {
+func parseArgs(req *mcp.CallToolRequest) (map[string]any, error) {
 	var args map[string]any
 	if req.Params != nil && len(req.Params.Arguments) > 0 {
-		_ = json.Unmarshal(req.Params.Arguments, &args)
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			return nil, err
+		}
 	}
-	return args
+	return args, nil
 }
 
 func textResult(text string) *mcp.CallToolResult {
@@ -100,8 +102,8 @@ func getCollectorVersionsTool(schemaManager *collectorschema.SchemaManager) Tool
 		Name:        "get-versions",
 		Description: "Get all supported OpenTelemetry collector versions by this tool",
 		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: boolPtr(false),
-			OpenWorldHint:   boolPtr(false),
+			DestructiveHint: new(false),
+			OpenWorldHint:   new(false),
 		},
 		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
 	}
@@ -122,14 +124,17 @@ func getCollectorComponentsTool(schemaManager *collectorschema.SchemaManager, la
 		Name:        "components",
 		Description: "Get all OpenTelemetry collector components",
 		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: boolPtr(false),
-			OpenWorldHint:   boolPtr(false),
+			DestructiveHint: new(false),
+			OpenWorldHint:   new(false),
 		},
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string","description":"Collector component kind: receiver, exporter, processor, connector, extension"},"version":{"type":"string","description":"The OpenTelemetry Collector version e.g. 0.138.0"}},"required":["kind"]}`),
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -151,14 +156,17 @@ func getCollectorReadmeTool(schemaManager *collectorschema.SchemaManager, latest
 		Name:        "readme",
 		Description: "Explain OpenTelemetry collector processor, receiver, exporter, extension functionality and use-cases",
 		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: boolPtr(false),
-			OpenWorldHint:   boolPtr(false),
+			DestructiveHint: new(false),
+			OpenWorldHint:   new(false),
 		},
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string","description":"Collector component kind: receiver, exporter, processor, connector, extension"},"name":{"type":"string","description":"Collector component name e.g. otlp"},"version":{"type":"string","description":"The OpenTelemetry Collector version e.g. 0.138.0"}},"required":["kind","name"]}`),
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -184,14 +192,17 @@ func getCollectorChangelogTool(schemaManager *collectorschema.SchemaManager, lat
 		Name:        "changelog",
 		Description: "Returns OpenTelemetry collector changelog",
 		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: boolPtr(false),
-			OpenWorldHint:   boolPtr(false),
+			DestructiveHint: new(false),
+			OpenWorldHint:   new(false),
 		},
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"version":{"type":"string","description":"The OpenTelemetry Collector version e.g. 0.138.0"}}}`),
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		version := stringArg(args, "version", latestCollectorVersion)
 
 		changelog, err := schemaManager.GetChangelog(version)
@@ -209,14 +220,17 @@ func getCollectorSchemaGetTool(schemaManager *collectorschema.SchemaManager, lat
 		Name:        "component-schema",
 		Description: "Explain OpenTelemetry collector receiver, exporter, processor, connector and extension configuration schema",
 		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: boolPtr(false),
-			OpenWorldHint:   boolPtr(false),
+			DestructiveHint: new(false),
+			OpenWorldHint:   new(false),
 		},
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string","description":"Collector component kind: receiver, exporter, processor, connector, extension"},"name":{"type":"string","description":"Collector component name e.g. otlp"},"version":{"type":"string","description":"The OpenTelemetry Collector version e.g. 0.138.0"}},"required":["kind","name"]}`),
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -242,14 +256,17 @@ func getCollectorSchemaValidationTool(schemaManager *collectorschema.SchemaManag
 		Name:        "component-schema-validation",
 		Description: "Validate OpenTelemetry collector processor, receiver, exporter, extension configuration JSON",
 		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: boolPtr(false),
-			OpenWorldHint:   boolPtr(false),
+			DestructiveHint: new(false),
+			OpenWorldHint:   new(false),
 		},
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string","description":"Collector component kind: receiver, exporter, processor, connector, extension"},"name":{"type":"string","description":"Collector component name e.g. otlp"},"config":{"type":"string","description":"Collector component configuration JSON"},"version":{"type":"string","description":"The OpenTelemetry Collector version e.g. 0.138.0"}},"required":["kind","name","config"]}`),
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -284,14 +301,17 @@ func getCollectorComponentDeprecatedTool(schemaManager *collectorschema.SchemaMa
 		Name:        "component-deprecated-fields",
 		Description: "Return deprecated OpenTelemetry collector receiver, exporter, processor, connector and extension configuration fields",
 		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: boolPtr(false),
-			OpenWorldHint:   boolPtr(false),
+			DestructiveHint: new(false),
+			OpenWorldHint:   new(false),
 		},
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string","description":"Collector component kind: receiver, exporter, extension"},"names":{"type":"array","items":{"type":"string"},"description":"Collector component names e.g. [\"otlp\",\"jaeger\"]"},"version":{"type":"string","description":"The OpenTelemetry Collector version e.g. 0.138.0"}},"required":["kind","names"]}`),
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -331,14 +351,17 @@ func getCollectorDocumentationRAG(schemaManager *collectorschema.SchemaManager, 
 		Name:        "rag",
 		Description: "Answer questions about OpenTelemetry collector",
 		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: boolPtr(false),
-			OpenWorldHint:   boolPtr(false),
+			DestructiveHint: new(false),
+			OpenWorldHint:   new(false),
 		},
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Query about OpenTelemetry collector documentation"},"version":{"type":"string","description":"The OpenTelemetry Collector version e.g. 0.138.0"},"kind":{"type":"string","description":"Collector component kind: receiver, exporter, processor, connector, extension"},"name":{"type":"string","description":"Collector component name e.g. otlp"}},"required":["query","version"]}`),
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		query, ok := requireStringArg(args, "query")
 		if !ok {
 			return errResult("query argument is required"), nil
@@ -367,5 +390,3 @@ func getCollectorDocumentationRAG(schemaManager *collectorschema.SchemaManager, 
 
 	return Tool{Tool: tool, Handler: handler}
 }
-
-func boolPtr(b bool) *bool { return &b }

@@ -7,12 +7,14 @@ import (
 	"context"
 	"net"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.uber.org/zap"
+	"golang.org/x/net/netutil"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/fluentforwardreceiver/internal/metadata"
 )
@@ -20,6 +22,16 @@ import (
 // Give the event channel a bit of buffer to help reduce backpressure on
 // FluentBit and increase throughput.
 const eventChannelLength = 100
+
+const (
+	defaultACKWaitTimeout = 30 * time.Second
+	// defaultMaxConnections bounds the number of simultaneously accepted
+	// connections. Each connection acknowledges its chunks serially (it blocks
+	// until the pipeline responds before reading the next event), so limiting
+	// connections also bounds the number of in-flight chunk acknowledgments and
+	// keeps memory use bounded when clients delay behind pipeline backpressure.
+	defaultMaxConnections = 100
+)
 
 type fluentReceiver struct {
 	collector *collector
@@ -45,10 +57,16 @@ func newFluentReceiver(set receiver.Settings, conf *Config, next consumer.Logs) 
 		return nil, err
 	}
 
-	eventCh := make(chan event, eventChannelLength)
-	collector := newCollector(eventCh, next, set.Logger, obsrecv, telemetryBuilder)
+	eventCh := make(chan eventWithACK, eventChannelLength)
+	collector := newCollector(eventCh, next, defaultACKWaitTimeout, set.Logger, obsrecv, telemetryBuilder)
 
-	server := newServer(eventCh, set.Logger, telemetryBuilder)
+	// The server enforces the limit only when refusing; queueing is done by
+	// LimitListener in Start.
+	refuseAbove := 0
+	if conf.RefuseOverLimit {
+		refuseAbove = conf.MaxConnections
+	}
+	server := newServer(eventCh, defaultACKWaitTimeout, refuseAbove, set.Logger, telemetryBuilder)
 
 	return &fluentReceiver{
 		collector: collector,
@@ -80,6 +98,14 @@ func (r *fluentReceiver) Start(ctx context.Context, _ component.Host) error {
 
 	if err != nil {
 		return err
+	}
+
+	// Bound the number of simultaneously accepted connections. Excess
+	// connections wait in the accept backlog until a slot frees, which keeps
+	// the number of in-flight chunk acknowledgments bounded under load. With
+	// refuse_over_limit, the server refuses them instead (see addConn).
+	if r.conf.MaxConnections > 0 && !r.conf.RefuseOverLimit {
+		listener = netutil.LimitListener(listener, r.conf.MaxConnections)
 	}
 
 	r.listener = listener

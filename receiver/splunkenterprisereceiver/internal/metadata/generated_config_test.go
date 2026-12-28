@@ -74,7 +74,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SplunkHealth: SplunkHealthMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategyAvg,
-						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
+						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 					},
 					SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
 						Enabled:             true,
@@ -144,7 +144,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SplunkKvstoreReplicationStatus: SplunkKvstoreReplicationStatusMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategyAvg,
-						EnabledAttributes:   []SplunkKvstoreReplicationStatusMetricAttributeKey{SplunkKvstoreReplicationStatusMetricAttributeKeySplunkKvstoreStatusValue, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdBuild, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdVersion},
+						EnabledAttributes:   []SplunkKvstoreReplicationStatusMetricAttributeKey{SplunkKvstoreReplicationStatusMetricAttributeKeySplunkKvstoreStatusValue, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkKvstoreStorageEngine, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdBuild, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdVersion},
 					},
 					SplunkKvstoreStatus: SplunkKvstoreStatusMetricConfig{
 						Enabled:             true,
@@ -336,7 +336,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SplunkHealth: SplunkHealthMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategyAvg,
-						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
+						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 					},
 					SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
 						Enabled:             false,
@@ -406,7 +406,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SplunkKvstoreReplicationStatus: SplunkKvstoreReplicationStatusMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategyAvg,
-						EnabledAttributes:   []SplunkKvstoreReplicationStatusMetricAttributeKey{SplunkKvstoreReplicationStatusMetricAttributeKeySplunkKvstoreStatusValue, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdBuild, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdVersion},
+						EnabledAttributes:   []SplunkKvstoreReplicationStatusMetricAttributeKey{SplunkKvstoreReplicationStatusMetricAttributeKeySplunkKvstoreStatusValue, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkKvstoreStorageEngine, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdBuild, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdVersion},
 					},
 					SplunkKvstoreStatus: SplunkKvstoreStatusMetricConfig{
 						Enabled:             false,
@@ -668,7 +668,7 @@ func TestSplunkHealthMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []SplunkHealthMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric splunk.health doesn't have an attribute invalid, valid attributes: [splunk.feature, splunk.feature.health, splunk.splunkd.build, splunk.splunkd.version]")
+	require.ErrorContains(t, cfg.Validate(), "metric splunk.health doesn't have an attribute invalid, valid attributes: [splunk.feature, splunk.splunkd.build, splunk.splunkd.version]")
 
 	cfg = DefaultMetricsConfig().SplunkHealth
 	cfg.AggregationStrategy = "invalid"
@@ -836,7 +836,7 @@ func TestSplunkKvstoreReplicationStatusMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []SplunkKvstoreReplicationStatusMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric splunk.kvstore.replication.status doesn't have an attribute invalid, valid attributes: [splunk.kvstore.status.value, splunk.splunkd.build, splunk.splunkd.version]")
+	require.ErrorContains(t, cfg.Validate(), "metric splunk.kvstore.replication.status doesn't have an attribute invalid, valid attributes: [splunk.kvstore.status.value, splunk.kvstore.storage_engine, splunk.splunkd.build, splunk.splunkd.version]")
 
 	cfg = DefaultMetricsConfig().SplunkKvstoreReplicationStatus
 	cfg.AggregationStrategy = "invalid"
@@ -848,7 +848,7 @@ func TestSplunkKvstoreStatusMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []SplunkKvstoreStatusMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric splunk.kvstore.status doesn't have an attribute invalid, valid attributes: [splunk.kvstore.storage.engine, splunk.kvstore.external, splunk.kvstore.status.value, splunk.splunkd.build, splunk.splunkd.version]")
+	require.ErrorContains(t, cfg.Validate(), "metric splunk.kvstore.status doesn't have an attribute invalid, valid attributes: [splunk.kvstore.storage_engine, splunk.kvstore.external, splunk.kvstore.status.value, splunk.splunkd.build, splunk.splunkd.version]")
 
 	cfg = DefaultMetricsConfig().SplunkKvstoreStatus
 	cfg.AggregationStrategy = "invalid"

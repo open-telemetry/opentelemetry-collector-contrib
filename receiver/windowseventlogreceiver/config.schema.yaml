@@ -4,7 +4,8 @@ $defs:
     type: object
     properties:
       cache_size:
-        description: 'CacheSize is the maximum number of SIDs to cache (LRU eviction) Default: 10000'
+        description: 'CacheSize is the maximum number of SIDs to cache (LRU eviction)
+          Default: 10000'
         type: integer
         x-customType: uint
       cache_ttl:
@@ -18,7 +19,8 @@ description: WindowsLogConfig defines configuration for the Windows Event Log re
 type: object
 properties:
   discover_domain_controllers:
-    description: DiscoverDomainControllers controls whether to attempt auto-discovery of domain controllers for joined machines with remote credentials
+    description: DiscoverDomainControllers controls whether to attempt auto-discovery
+      of domain controllers for joined machines with remote credentials
     type: boolean
   resolve_sids:
     description: ResolveSIDs contains configuration for SID-to-username resolution

@@ -39,9 +39,12 @@ func createTracesProcessor(
 	cfg component.Config,
 	next consumer.Traces,
 ) (processor.Traces, error) {
-	oCfg := cfg.(*Config)
+	oCfg, ok := cfg.(*Config)
+	if !ok || oCfg == nil {
+		return nil, fmt.Errorf("redaction processor requires a non-nil *Config, got %T", cfg)
+	}
 
-	redaction, err := newRedaction(ctx, oCfg, set.Logger)
+	redaction, err := newRedaction(ctx, oCfg, set.TelemetrySettings)
 	if err != nil {
 		// TODO: Placeholder for an error metric in the next PR
 		return nil, fmt.Errorf("error creating a redaction processor: %w", err)
@@ -53,7 +56,8 @@ func createTracesProcessor(
 		cfg,
 		next,
 		redaction.processTraces,
-		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}))
+		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
+	)
 }
 
 // createLogsProcessor creates an instance of redaction for processing logs
@@ -63,7 +67,10 @@ func createLogsProcessor(
 	cfg component.Config,
 	next consumer.Logs,
 ) (processor.Logs, error) {
-	oCfg := cfg.(*Config)
+	oCfg, ok := cfg.(*Config)
+	if !ok || oCfg == nil {
+		return nil, fmt.Errorf("redaction processor requires a non-nil *Config, got %T", cfg)
+	}
 	logCfg := *oCfg
 	// Attributes are defined for metrics and traces:
 	// https://opentelemetry.io/docs/specs/semconv/database/
@@ -71,7 +78,7 @@ func createLogsProcessor(
 	// do the sanitization.
 	logCfg.DBSanitizer.AllowFallbackWithoutSystem = true
 
-	red, err := newRedaction(ctx, &logCfg, set.Logger)
+	red, err := newRedaction(ctx, &logCfg, set.TelemetrySettings)
 	if err != nil {
 		return nil, fmt.Errorf("error creating a redaction processor: %w", err)
 	}
@@ -82,7 +89,8 @@ func createLogsProcessor(
 		cfg,
 		next,
 		red.processLogs,
-		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}))
+		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
+	)
 }
 
 // createMetricsProcessor creates an instance of redaction for processing metrics
@@ -92,9 +100,12 @@ func createMetricsProcessor(
 	cfg component.Config,
 	next consumer.Metrics,
 ) (processor.Metrics, error) {
-	oCfg := cfg.(*Config)
+	oCfg, ok := cfg.(*Config)
+	if !ok || oCfg == nil {
+		return nil, fmt.Errorf("redaction processor requires a non-nil *Config, got %T", cfg)
+	}
 
-	red, err := newRedaction(ctx, oCfg, set.Logger)
+	red, err := newRedaction(ctx, oCfg, set.TelemetrySettings)
 	if err != nil {
 		return nil, fmt.Errorf("error creating a redaction processor: %w", err)
 	}
@@ -105,5 +116,6 @@ func createMetricsProcessor(
 		cfg,
 		next,
 		red.processMetrics,
-		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}))
+		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
+	)
 }

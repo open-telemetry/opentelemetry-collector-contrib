@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"go.opentelemetry.io/collector/confmap/xconfmap"
+	"go.opentelemetry.io/collector/confmap"
 )
 
 // SourceName identifies a source instrumentation convention. Built-in
@@ -22,11 +22,14 @@ const (
 	SourceOpenInference SourceName = "openinference"
 	// SourceOpenLLMetry enables normalization of OpenLLMetry (Traceloop) attributes.
 	SourceOpenLLMetry SourceName = "openllmetry"
+	// SourceSpringAI enables normalization of Spring AI attributes.
+	SourceSpringAI SourceName = "spring_ai"
 )
 
 var builtInSources = map[SourceName]struct{}{
 	SourceOpenInference: {},
 	SourceOpenLLMetry:   {},
+	SourceSpringAI:      {},
 }
 
 // Source configures normalization behavior for a single source convention.
@@ -34,7 +37,7 @@ type Source struct {
 	_ struct{}
 
 	// Name identifies the source. Built-in names (e.g. "openinference",
-	// "openllmetry") use pre-defined mapping tables; any other name is a
+	// "openllmetry", "spring_ai") use pre-defined mapping tables; any other name is a
 	// user-defined source whose mappings come from this entry's Mappings
 	// and ValueMappings fields.
 	Name SourceName `mapstructure:"name"`
@@ -73,7 +76,7 @@ type Config struct {
 	Sources []Source `mapstructure:"sources"`
 }
 
-var _ xconfmap.Validator = (*Config)(nil)
+var _ confmap.Validator = (*Config)(nil)
 
 // builtInSourceNames returns a sorted comma-separated list of built-in
 // source names for use in error messages.

@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configoptional"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
-	"go.opentelemetry.io/collector/confmap/xconfmap"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/awscloudwatchreceiver/internal/metadata"
@@ -70,6 +70,30 @@ func TestValidate(t *testing.T) {
 				},
 			},
 			expectedErr: errInvalidPollInterval,
+		},
+		{
+			name: "Invalid Logs Delay",
+			config: Config{
+				Region: "us-west-2",
+				Logs: LogsConfig{
+					MaxEventsPerRequest: defaultEventLimit,
+					PollInterval:        defaultPollInterval,
+					Delay:               500 * time.Millisecond,
+				},
+			},
+			expectedErr: errInvalidLogsDelay,
+		},
+		{
+			name: "Negative Logs Delay",
+			config: Config{
+				Region: "us-west-2",
+				Logs: LogsConfig{
+					MaxEventsPerRequest: defaultEventLimit,
+					PollInterval:        defaultPollInterval,
+					Delay:               -time.Minute,
+				},
+			},
+			expectedErr: errInvalidLogsDelay,
 		},
 		{
 			name: "Invalid Log Group Limit",
@@ -324,6 +348,23 @@ func TestLoadLogsConfig(t *testing.T) {
 				Metrics: defaultMetrics,
 			},
 		},
+		{
+			name: "logs-delay",
+			expectedConfig: &Config{
+				Region: "us-west-1",
+				Logs: LogsConfig{
+					PollInterval:        time.Minute,
+					MaxEventsPerRequest: defaultEventLimit,
+					Delay:               90 * time.Second,
+					Groups: GroupConfig{
+						AutodiscoverConfig: &AutodiscoverConfig{
+							Limit: defaultLogGroupLimit,
+						},
+					},
+				},
+				Metrics: defaultMetrics,
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -335,7 +376,7 @@ func TestLoadLogsConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, loaded.Unmarshal(cfg))
 			require.Equal(t, tc.expectedConfig, cfg)
-			require.NoError(t, xconfmap.Validate(cfg))
+			require.NoError(t, confmap.Validate(cfg))
 		})
 	}
 }
@@ -453,7 +494,7 @@ func TestLoadMetricsConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, loaded.Unmarshal(cfg))
 			require.Equal(t, tc.expectedConfig, cfg)
-			require.NoError(t, xconfmap.Validate(cfg))
+			require.NoError(t, confmap.Validate(cfg))
 		})
 	}
 }

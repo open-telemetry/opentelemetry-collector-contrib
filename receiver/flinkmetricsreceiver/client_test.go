@@ -4,6 +4,7 @@
 package flinkmetricsreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver"
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -20,7 +21,9 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver/internal/models"
 )
 
@@ -377,6 +380,7 @@ func TestGetJobsMetrics(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, actual, 1)
 				require.Equal(t, expected, &actual[0].Metrics)
+				require.Equal(t, "54a5c6e527e00e1bb861272a39fe13e4", actual[0].JobID)
 				require.Equal(t, "State machine job", actual[0].JobName)
 
 				hostname, err := os.Hostname()
@@ -557,6 +561,7 @@ func TestGetSubtasksMetrics(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, actual, 2)
 				require.Equal(t, expected, &actual[0].Metrics)
+				require.Equal(t, "54a5c6e527e00e1bb861272a39fe13e4", actual[0].JobID)
 				require.Equal(t, "State machine job", actual[0].JobName)
 				require.Equal(t, "172.26.0.3", actual[0].Host)
 				// require.EqualValues(t, "flink-worker", actual[0].Host)
@@ -580,4 +585,38 @@ func loadAPIResponseData(t *testing.T, folder, fileName string) []byte {
 	require.NoError(t, err)
 
 	return data
+}
+
+func TestErrorReplyLogIsBounded(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write(bytes.Repeat([]byte("a"), 2*maxErrorBodySize))
+	}))
+	defer ts.Close()
+
+	core, logs := observer.New(zap.DebugLevel)
+	tc := createTestClient(t, ts.URL)
+	tc.(*flinkClient).logger = zap.New(core)
+
+	_, err := tc.(*flinkClient).get(t.Context(), "/jobmanager/metrics")
+	require.Error(t, err)
+	entries := logs.FilterMessage("flink API Error").All()
+	require.Len(t, entries, 1)
+	assert.Len(t, entries[0].ContextMap()["api_error"], maxErrorBodySize)
+}
+
+func TestResponseSizeLimit(t *testing.T) {
+	for _, size := range []int{maxResponseSize, maxResponseSize + 1} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(bytes.Repeat([]byte("a"), size))
+		}))
+		body, err := createTestClient(t, ts.URL).(*flinkClient).get(t.Context(), "/jobmanager/metrics")
+		ts.Close()
+		if size > maxResponseSize {
+			require.ErrorIs(t, err, boundedio.ErrTooLarge)
+			continue
+		}
+		require.NoError(t, err)
+		require.Len(t, body, size)
+	}
 }

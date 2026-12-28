@@ -1,6 +1,7 @@
 $defs:
   adaptive_window_config:
-    description: AdaptiveWindowConfig configures automatic window size adjustment based on traffic patterns
+    description: AdaptiveWindowConfig configures automatic window size adjustment
+      based on traffic patterns
     type: object
     properties:
       adaptation_rate:
@@ -83,6 +84,8 @@ properties:
   features:
     $ref: feature_config
   forest_size:
+    type: integer
+  min_node_samples:
     type: integer
   min_samples:
     type: integer

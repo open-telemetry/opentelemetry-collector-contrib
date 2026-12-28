@@ -99,7 +99,7 @@ func TestAllMetrics(t *testing.T) {
 	defer ms.Close()
 	cfg := newDefaultConfig().(*Config)
 	cfg.ClientConfig.Endpoint = ms.URL + defaultPath
-	cfg.Metrics = allMetricsEnabled
+	cfg.MetricsBuilderConfig.Metrics = allMetricsEnabled
 
 	scraper := newExpVarScraper(cfg, receivertest.NewNopSettings(metadata.Type))
 	err := scraper.start(t.Context(), componenttest.NewNopHost())
@@ -120,7 +120,7 @@ func TestNoMetrics(t *testing.T) {
 	defer ms.Close()
 	cfg := newDefaultConfig().(*Config)
 	cfg.ClientConfig.Endpoint = ms.URL + defaultPath
-	cfg.Metrics = allMetricsDisabled
+	cfg.MetricsBuilderConfig.Metrics = allMetricsDisabled
 	scraper := newExpVarScraper(cfg, receivertest.NewNopSettings(metadata.Type))
 	err := scraper.start(t.Context(), componenttest.NewNopHost())
 	require.NoError(t, err)
@@ -152,7 +152,9 @@ func TestBadTypeInReturnedData(t *testing.T) {
 	err := scraper.start(t.Context(), componenttest.NewNopHost())
 	require.NoError(t, err)
 	_, err = scraper.scrape(t.Context())
-	require.EqualError(t, err, "could not decode response body to JSON: json: cannot unmarshal string into Go struct field MemStats.memstats.Alloc of type uint64")
+	// The struct name in the json error differs between Go versions.
+	require.ErrorContains(t, err, "could not decode response body to JSON: json: cannot unmarshal string into Go struct field ")
+	require.ErrorContains(t, err, ".memstats.Alloc of type uint64")
 }
 
 func TestJSONParseError(t *testing.T) {
@@ -172,7 +174,7 @@ func TestEmptyResponseBodyError(t *testing.T) {
 	defer ms.Close()
 	cfg := newDefaultConfig().(*Config)
 	cfg.ClientConfig.Endpoint = ms.URL + defaultPath
-	cfg.Metrics = allMetricsDisabled
+	cfg.MetricsBuilderConfig.Metrics = allMetricsDisabled
 	scraper := newExpVarScraper(cfg, receivertest.NewNopSettings(metadata.Type))
 	err := scraper.start(t.Context(), componenttest.NewNopHost())
 	require.NoError(t, err)

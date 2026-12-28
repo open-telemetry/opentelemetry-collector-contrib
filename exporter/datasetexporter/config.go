@@ -8,8 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
-	"github.com/scalyr/dataset-go/pkg/buffer"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/scalyr/dataset-go/pkg/buffer_config"
 	datasetConfig "github.com/scalyr/dataset-go/pkg/config"
 	"github.com/scalyr/dataset-go/pkg/server_host_config"
@@ -118,7 +117,7 @@ const (
 	bufferRetryMaxInterval     = 30 * time.Second
 	bufferRetryMaxElapsedTime  = 300 * time.Second
 	bufferRetryShutdownTimeout = 30 * time.Second
-	bufferMaxParallelOutgoing  = 100
+	bufferMaxParallelOutgoing  = 4
 )
 
 type BufferSettings struct {
@@ -162,16 +161,16 @@ func newDefaultServerHostSettings() ServerHostSettings {
 const debugDefault = false
 
 type Config struct {
-	DatasetURL                string              `mapstructure:"dataset_url"`
-	APIKey                    configopaque.String `mapstructure:"api_key"`
-	Debug                     bool                `mapstructure:"debug"`
-	BufferSettings            `mapstructure:"buffer"`
-	TracesSettings            `mapstructure:"traces"`
-	LogsSettings              `mapstructure:"logs"`
-	ServerHostSettings        `mapstructure:"server_host"`
-	configretry.BackOffConfig `mapstructure:"retry_on_failure"`
-	QueueSettings             configoptional.Optional[exporterhelper.QueueBatchConfig] `mapstructure:"sending_queue"`
-	TimeoutSettings           exporterhelper.TimeoutConfig                             `mapstructure:"timeout"`
+	DatasetURL         string                                                   `mapstructure:"dataset_url"`
+	APIKey             configopaque.String                                      `mapstructure:"api_key"`
+	Debug              bool                                                     `mapstructure:"debug"`
+	BufferSettings     BufferSettings                                           `mapstructure:"buffer"`
+	TracesSettings     TracesSettings                                           `mapstructure:"traces"`
+	LogsSettings       LogsSettings                                             `mapstructure:"logs"`
+	ServerHostSettings ServerHostSettings                                       `mapstructure:"server_host"`
+	BackOffConfig      configretry.BackOffConfig                                `mapstructure:"retry_on_failure"`
+	QueueSettings      configoptional.Optional[exporterhelper.QueueBatchConfig] `mapstructure:"sending_queue"`
+	TimeoutSettings    exporterhelper.TimeoutConfig                             `mapstructure:"timeout"`
 }
 
 func (c *Config) Unmarshal(conf *confmap.Conf) error {
@@ -190,6 +189,9 @@ func (c *Config) Validate() error {
 	}
 	if c.DatasetURL == "" {
 		return errors.New("dataset_url is required")
+	}
+	if !c.ServerHostSettings.UseHostName && c.ServerHostSettings.ServerHost == "" {
+		return errors.New("server_host.server_host is required when server_host.use_hostname is false")
 	}
 
 	return nil
@@ -219,21 +221,20 @@ func (c *Config) convert() *exporterConfig {
 			Endpoint: c.DatasetURL,
 			Tokens:   datasetConfig.DataSetTokens{WriteLog: string(c.APIKey)},
 			BufferSettings: buffer_config.DataSetBufferSettings{
-				MaxLifetime:              c.MaxLifetime,
-				PurgeOlderThan:           c.PurgeOlderThan,
-				MaxSize:                  buffer.LimitBufferSize,
-				GroupBy:                  c.GroupBy,
-				RetryInitialInterval:     c.RetryInitialInterval,
-				RetryMaxInterval:         c.RetryMaxInterval,
-				RetryMaxElapsedTime:      c.RetryMaxElapsedTime,
+				MaxLifetime:              c.BufferSettings.MaxLifetime,
+				PurgeOlderThan:           c.BufferSettings.PurgeOlderThan,
+				GroupBy:                  c.BufferSettings.GroupBy,
+				RetryInitialInterval:     c.BufferSettings.RetryInitialInterval,
+				RetryMaxInterval:         c.BufferSettings.RetryMaxInterval,
+				RetryMaxElapsedTime:      c.BufferSettings.RetryMaxElapsedTime,
 				RetryMultiplier:          backoff.DefaultMultiplier,
 				RetryRandomizationFactor: backoff.DefaultRandomizationFactor,
-				RetryShutdownTimeout:     c.RetryShutdownTimeout,
-				MaxParallelOutgoing:      c.MaxParallelOutgoing,
+				RetryShutdownTimeout:     c.BufferSettings.RetryShutdownTimeout,
+				MaxParallelOutgoing:      c.BufferSettings.MaxParallelOutgoing,
 			},
 			ServerHostSettings: server_host_config.DataSetServerHostSettings{
-				UseHostName: c.UseHostName,
-				ServerHost:  c.ServerHost,
+				UseHostName: c.ServerHostSettings.UseHostName,
+				ServerHost:  c.ServerHostSettings.ServerHost,
 			},
 			Debug: c.Debug,
 		},

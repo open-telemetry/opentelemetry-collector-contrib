@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -40,12 +41,22 @@ type Manager struct {
 	tracker       tracker.Tracker
 	noTracking    bool
 
+	// keepFilesOpen controls whether file handles are retained between poll cycles.
+	// It is resolved once at build time (see keepFilesOpenBetweenPolls) and passed to
+	// the tracker, so runtime behavior never depends on the global feature-gate registry.
+	keepFilesOpen bool
+
 	pollInterval   time.Duration
 	persister      operator.Persister
 	maxBatches     int
 	maxBatchFiles  int
 	pollsToArchive int
 	onTruncate     string
+
+	// skipUnmodifiedFiles, when set via the skip_unmodified_files config
+	// option, skips files whose path+mtime are unchanged since the previous
+	// poll: no open, no fingerprint, no read.
+	skipUnmodifiedFiles bool
 
 	telemetryBuilder *metadata.TelemetryBuilder
 
@@ -88,9 +99,31 @@ func (m *Manager) instantiateTracker(ctx context.Context, persister operator.Per
 	if m.noTracking {
 		t = tracker.NewNoStateTracker(m.set, m.maxBatchFiles)
 	} else {
-		t = tracker.NewFileTracker(ctx, m.set, m.maxBatchFiles, m.pollsToArchive, persister)
+		t = tracker.NewFileTracker(ctx, m.set, m.maxBatchFiles, m.pollsToArchive, persister, m.keepFilesOpen)
 	}
 	m.tracker = t
+}
+
+// keepFilesOpenBetweenPolls reports whether the tracker should retain file handles
+// between poll cycles. On non-Windows platforms this is always the case. On Windows it
+// is opt-in via the filelog.windows.keepFilesOpen feature gate; when the gate is
+// disabled (the default) files are closed immediately after each poll, preserving the
+// legacy Windows behavior so users are unaffected until they choose to enable it.
+func keepFilesOpenBetweenPolls() bool {
+	return runtime.GOOS != "windows" || metadata.FilelogWindowsKeepFilesOpenFeatureGate.IsEnabled()
+}
+
+// heldFromPreviousPoll reports whether, on Windows, a handle to path was retained from the previous poll.
+func (m *Manager) heldFromPreviousPoll(path string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	for _, r := range m.tracker.PreviousPollFiles() {
+		if r.GetFileName() == path {
+			return true
+		}
+	}
+	return false
 }
 
 // Stop will stop the file monitoring process
@@ -171,6 +204,57 @@ func (m *Manager) poll(ctx context.Context) {
 	m.tracker.EndPoll(ctx)
 }
 
+// Take care of files which disappeared from the pattern since the last poll cycle
+// this can mean either files which were removed, or rotated into a name not matching the pattern
+// we do this before reading existing files to ensure we emit older log lines before newer ones
+func (m *Manager) readLostFiles(ctx context.Context) {
+	if m.readerFactory.DeleteAtEOF {
+		// Lost files are not expected when delete_at_eof is enabled
+		// since we are deleting the files before they can become lost.
+		return
+	}
+	previousPollFiles := m.tracker.PreviousPollFiles()
+	lostReaders := make([]*reader.Reader, 0, len(previousPollFiles))
+OUTER:
+	for _, oldReader := range previousPollFiles {
+		for _, newReader := range m.tracker.CurrentPollFiles() {
+			if newReader.Fingerprint.StartsWith(oldReader.Fingerprint) {
+				continue OUTER
+			}
+
+			if !newReader.NameEquals(oldReader) {
+				continue
+			}
+
+			// At this point, we know that the file has been rotated out of the matching pattern.
+			// However, we do not know if it was moved or truncated.
+			// If truncated, then both handles point to the same file, in which case
+			// we should only read from it using the new reader. We can use
+			// the Validate method to ensure that the file has not been truncated.
+			if !oldReader.Validate() {
+				m.set.Logger.Debug("File has been rotated(truncated)", zap.String("path", oldReader.GetFileName()))
+				continue OUTER
+			}
+			// oldreader points to the rotated file after the move/rename. We can still read from it.
+			m.set.Logger.Debug("File has been rotated(moved)", zap.String("path", oldReader.GetFileName()))
+		}
+		lostReaders = append(lostReaders, oldReader)
+	}
+
+	var lostWG sync.WaitGroup
+	for _, lostReader := range lostReaders {
+		lostWG.Add(1)
+		m.set.Logger.Debug("Reading lost file", zap.String("path", lostReader.GetFileName()))
+		go func(r *reader.Reader) {
+			defer lostWG.Done()
+			m.telemetryBuilder.FileconsumerReadingFiles.Add(ctx, 1)
+			r.ReadToEnd(ctx)
+			m.telemetryBuilder.FileconsumerReadingFiles.Add(ctx, -1)
+		}(lostReader)
+	}
+	lostWG.Wait()
+}
+
 func (m *Manager) consume(ctx context.Context, paths []string) {
 	m.set.Logger.Debug("Consuming files", zap.Strings("paths", paths))
 	m.makeReaders(ctx, paths)
@@ -197,7 +281,24 @@ func (m *Manager) consume(ctx context.Context, paths []string) {
 // discarding any that have a duplicate fingerprint to other files that have already
 // been read this polling interval
 func (m *Manager) makeReaders(ctx context.Context, paths []string) {
+	skipByMtime := m.skipUnmodifiedFiles
 	for _, path := range paths {
+		var statMtime time.Time
+		haveMtime := false
+		if skipByMtime {
+			// os.Stat (not Lstat) so symlinks resolve to the same file that
+			// the subsequent os.Open would target; otherwise a modification to
+			// the symlink target wouldn't invalidate the skip.
+			if info, err := os.Stat(path); err == nil {
+				statMtime = info.ModTime()
+				haveMtime = true
+				if m.tracker.TryReuseByPathMtime(path, statMtime) {
+					// Reader metadata promoted to knownFiles[0]; no open/fingerprint/read this poll.
+					continue
+				}
+			}
+			// Stat failure falls through to the regular open path, which will surface the real error.
+		}
 		fp, file := m.makeFingerprint(path)
 		if fp == nil {
 			continue
@@ -222,6 +323,9 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 		}
 
 		if r != nil {
+			if skipByMtime {
+				stampLastObserved(r.Metadata, path, statMtime, haveMtime, file)
+			}
 			m.tracker.Add(r)
 			continue
 		}
@@ -238,10 +342,15 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 	if wasCorrupted {
 		m.set.Logger.Debug("Detected and repaired corrupted UNC path", zap.String("original_path", path), zap.String("normalized_path", normalizedPath))
 	}
-	file, err := openFile(normalizedPath) // #nosec - operator must read in files defined by user
+	file, err := openFile(normalizedPath)
 	if err != nil {
 		// If a file is unreadable due to permissions error, store path in map and log error once (unless in debug mode)
 		if errors.Is(err, fs.ErrPermission) {
+			if m.heldFromPreviousPoll(normalizedPath) {
+				// The file is pending deletion and readLostFiles will drain our retained handle.
+				m.set.Logger.Debug("Skipping file pending deletion", zap.String("path", normalizedPath))
+				return nil, nil
+			}
 			_, seen := m.unreadable[path]
 			if !seen {
 				// Limit map size to prevent unbounded growth
@@ -281,6 +390,26 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 	return fp, file
 }
 
+// stampLastObserved populates LastObservedPath and LastObservedMtime on the
+// reader metadata so a future poll can skip this file via
+// skip_unmodified_files if mtime is unchanged. When haveMtime is
+// false the file is stat'd as a fallback; stat errors here are intentionally
+// swallowed (missing stamps just fall through to the regular open path on the
+// next poll).
+func stampLastObserved(md *reader.Metadata, path string, mtime time.Time, haveMtime bool, file *os.File) {
+	if md == nil {
+		return
+	}
+	md.LastObservedPath = path
+	if haveMtime {
+		md.LastObservedMtime = mtime
+		return
+	}
+	if info, err := file.Stat(); err == nil {
+		md.LastObservedMtime = info.ModTime()
+	}
+}
+
 func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.Fingerprint) (*reader.Reader, error) {
 	// Check previous poll cycle for match
 	if oldReader := m.tracker.GetOpenFile(fp); oldReader != nil {
@@ -289,12 +418,14 @@ func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.
 				m.set.Logger.Debug(
 					"File has been rotated(truncated)",
 					zap.String("original_path", oldReader.GetFileName()),
-					zap.String("rotated_path", file.Name()))
+					zap.String("rotated_path", file.Name()),
+				)
 			} else {
 				m.set.Logger.Debug(
 					"File has been rotated(moved)",
 					zap.String("original_path", oldReader.GetFileName()),
-					zap.String("rotated_path", file.Name()))
+					zap.String("rotated_path", file.Name()),
+				)
 			}
 		}
 		// Close old reader and adjust offset if needed.
@@ -430,6 +561,9 @@ func (m *Manager) handleUnmatchedFiles(ctx context.Context) {
 			continue
 		}
 
+		if m.skipUnmodifiedFiles {
+			stampLastObserved(reader.Metadata, file.Name(), time.Time{}, false, file)
+		}
 		m.telemetryBuilder.FileconsumerOpenFiles.Add(ctx, 1)
 		m.tracker.Add(reader)
 	}

@@ -39,18 +39,27 @@ func configureExporterBench[T any](
 	require.NoError(b, err)
 	exp.tb = tb
 
+	partitioner, err := buildPartitioner(cfg.RecordPartitioner, componenttest.NewNopHost())
+	require.NoError(b, err)
 	client, err := kafka.NewFranzSyncProducer(
 		b.Context(), componenttest.NewNopHost(), kcfg,
 		cfg.Producer, 1*time.Second, zap.NewNop(),
 		kgo.SeedBrokers(kcfg.Brokers...),
 		kgo.WithHooks(kafkaclient.NewFranzProducerMetrics(tb)),
+		kgo.RecordPartitioner(partitioner),
 	)
 	require.NoError(b, err)
 
 	messenger, err := exp.newMessenger(componenttest.NewNopHost())
 	require.NoError(b, err)
 	exp.messenger = messenger
-	exp.producer = kafkaclient.NewFranzSyncProducer(client, cfg.IncludeMetadataKeys, cfg.RecordHeaders, cfg.Producer.MaxMessageBytes, nil)
+	exp.producer = kafkaclient.NewFranzSyncProducer(
+		client,
+		exp.cfg.IncludeMetadataKeys,
+		exp.cfg.RecordHeaders,
+		exp.cfg.Producer.MaxMessageBytes,
+		nil,
+	)
 
 	b.Cleanup(func() { exp.Close(b.Context()) })
 }

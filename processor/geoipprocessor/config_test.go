@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
-	"go.opentelemetry.io/collector/confmap/xconfmap"
 	"go.opentelemetry.io/collector/otelcol/otelcoltest"
 	"go.opentelemetry.io/otel/attribute"
 
@@ -26,10 +26,10 @@ func TestLoadConfig(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		id                    component.ID
-		expected              component.Config
-		validateErrorMessage  string
-		unmarshalErrorMessage string
+		id                     component.ID
+		expected               component.Config
+		validateErrorMessage   string
+		unmarshalErrorMessages []string
 	}{
 		{
 			id:                   component.NewID(metadata.Type),
@@ -42,8 +42,9 @@ func TestLoadConfig(t *testing.T) {
 				Providers: map[string]provider.Config{
 					"maxmind": &maxmind.Config{DatabasePath: "/tmp/db"},
 				},
-				Attributes: defaultAttributes,
-				ErrorMode:  ottl.PropagateError,
+				Attributes:        defaultAttributes,
+				ErrorMode:         ottl.PropagateError,
+				providerFactories: defaultProviderFactories,
 			},
 		},
 		{
@@ -53,17 +54,18 @@ func TestLoadConfig(t *testing.T) {
 				Providers: map[string]provider.Config{
 					"maxmind": &maxmind.Config{DatabasePath: "/tmp/db"},
 				},
-				Attributes: defaultAttributes,
-				ErrorMode:  ottl.PropagateError,
+				Attributes:        defaultAttributes,
+				ErrorMode:         ottl.PropagateError,
+				providerFactories: defaultProviderFactories,
 			},
 		},
 		{
-			id:                    component.NewIDWithName(metadata.Type, "invalid_providers_config"),
-			unmarshalErrorMessage: "unexpected sub-config value kind for key:providers value:this should be a map kind:string",
+			id:                     component.NewIDWithName(metadata.Type, "invalid_providers_config"),
+			unmarshalErrorMessages: []string{"unexpected sub-config value kind for key:providers", "kind:string"},
 		},
 		{
-			id:                    component.NewIDWithName(metadata.Type, "invalid_source"),
-			unmarshalErrorMessage: "unknown context not.an.otlp.context, available values: resource, record",
+			id:                     component.NewIDWithName(metadata.Type, "invalid_source"),
+			unmarshalErrorMessages: []string{"unknown context not.an.otlp.context, available values: resource, record"},
 		},
 		{
 			id:                   component.NewIDWithName(metadata.Type, "invalid_source_attributes"),
@@ -76,8 +78,9 @@ func TestLoadConfig(t *testing.T) {
 				Providers: map[string]provider.Config{
 					"maxmind": &maxmind.Config{DatabasePath: "/tmp/db"},
 				},
-				Attributes: []attribute.Key{"client.address", "source.address", "custom.address"},
-				ErrorMode:  ottl.PropagateError,
+				Attributes:        []attribute.Key{"client.address", "source.address", "custom.address"},
+				ErrorMode:         ottl.PropagateError,
+				providerFactories: defaultProviderFactories,
 			},
 		},
 		{
@@ -87,13 +90,14 @@ func TestLoadConfig(t *testing.T) {
 				Providers: map[string]provider.Config{
 					"maxmind": &maxmind.Config{DatabasePath: "/tmp/db"},
 				},
-				Attributes: defaultAttributes,
-				ErrorMode:  ottl.IgnoreError,
+				Attributes:        defaultAttributes,
+				ErrorMode:         ottl.IgnoreError,
+				providerFactories: defaultProviderFactories,
 			},
 		},
 		{
-			id:                    component.NewIDWithName(metadata.Type, "invalid_error_mode"),
-			unmarshalErrorMessage: "unknown error mode not_a_mode",
+			id:                     component.NewIDWithName(metadata.Type, "invalid_error_mode"),
+			unmarshalErrorMessages: []string{"unknown error mode not_a_mode"},
 		},
 	}
 
@@ -108,18 +112,21 @@ func TestLoadConfig(t *testing.T) {
 			sub, err := cm.Sub(tt.id.String())
 			require.NoError(t, err)
 
-			if tt.unmarshalErrorMessage != "" {
-				assert.ErrorContains(t, sub.Unmarshal(cfg), tt.unmarshalErrorMessage)
+			if len(tt.unmarshalErrorMessages) > 0 {
+				err := sub.Unmarshal(cfg)
+				for _, message := range tt.unmarshalErrorMessages {
+					assert.ErrorContains(t, err, message)
+				}
 				return
 			}
 			require.NoError(t, sub.Unmarshal(cfg))
 
 			if tt.validateErrorMessage != "" {
-				assert.EqualError(t, xconfmap.Validate(cfg), tt.validateErrorMessage)
+				assert.EqualError(t, confmap.Validate(cfg), tt.validateErrorMessage)
 				return
 			}
 
-			assert.NoError(t, xconfmap.Validate(cfg))
+			assert.NoError(t, confmap.Validate(cfg))
 			assert.Equal(t, tt.expected, cfg)
 		})
 	}
@@ -144,13 +151,11 @@ func TestLoadConfig_ValidProviderKey(t *testing.T) {
 	baseMockFactory.CreateDefaultConfigF = func() provider.Config {
 		return &dbMockConfig{providerConfigMock: providerConfigMock{func() error { return nil }}}
 	}
-	providerFactories["mock"] = &baseMockFactory
 
 	factories, err := otelcoltest.NopFactories()
 	require.NoError(t, err)
 
-	factory := NewFactory()
-	factories.Processors[metadata.Type] = factory
+	factories.Processors[metadata.Type] = newFactoryWithMocks(map[string]provider.GeoIPProviderFactory{"mock": &baseMockFactory})
 	collectorConfig, err := otelcoltest.LoadConfigAndValidate(filepath.Join("testdata", "config-mockProvider.yaml"), factories)
 
 	require.NoError(t, err)
@@ -161,9 +166,8 @@ func TestLoadConfig_ValidProviderKey(t *testing.T) {
 	baseMockFactory.CreateDefaultConfigF = func() provider.Config {
 		return &providerConfigMock{func() error { return nil }}
 	}
-	providerFactories["mock"] = &baseMockFactory
 
-	factories.Processors[metadata.Type] = factory
+	factories.Processors[metadata.Type] = newFactoryWithMocks(map[string]provider.GeoIPProviderFactory{"mock": &baseMockFactory})
 	_, err = otelcoltest.LoadConfigAndValidate(filepath.Join("testdata", "config-mockProvider.yaml"), factories)
 
 	require.ErrorContains(t, err, "'geoipprocessor.providerConfigMock' has invalid keys: database")
@@ -180,13 +184,11 @@ func TestLoadConfig_ProviderValidateError(t *testing.T) {
 		}
 		return &sampleConfig
 	}
-	providerFactories["mock"] = &baseMockFactory
 
 	factories, err := otelcoltest.NopFactories()
 	require.NoError(t, err)
 
-	factory := NewFactory()
-	factories.Processors[metadata.Type] = factory
+	factories.Processors[metadata.Type] = newFactoryWithMocks(map[string]provider.GeoIPProviderFactory{"mock": &baseMockFactory})
 	_, err = otelcoltest.LoadConfigAndValidate(filepath.Join("testdata", "config-mockProvider.yaml"), factories)
 
 	require.ErrorContains(t, err, "error validating provider mock")

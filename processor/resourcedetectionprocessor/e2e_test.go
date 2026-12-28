@@ -178,6 +178,8 @@ func TestE2EDockerDetector(t *testing.T) {
 	wantEntries := 10
 	waitForData(t, metricsConsumer, startEntries, wantEntries)
 
+	// The EmitSemconvContainerAttributes gate is off by default, so container.name still
+	// carries the leading slash the Docker API returns.
 	containerResourceName := "/" + containerName
 	setResourceAttributeValue(expected, "container.name", containerResourceName)
 
@@ -210,6 +212,7 @@ func TestE2EDockerDetector(t *testing.T) {
 
 			pmetrictest.ChangeResourceAttributeValue("host.name", replaceWithStar),
 			pmetrictest.ChangeResourceAttributeValue("container.image.name", replaceWithStar),
+			pmetrictest.ChangeResourceAttributeValue("container.image.id", replaceWithStar),
 		),
 		)
 	}, 3*time.Minute, 1*time.Second)
@@ -892,6 +895,101 @@ func TestE2EAzureDetector(t *testing.T) {
 	}, 3*time.Minute, 1*time.Second)
 }
 
+// TestE2EAzureAppServiceDetector tests the Azure App Service detector by setting the
+// environment variables Azure App Service injects and verifying that the resource
+// attributes are attached to metrics.
+func TestE2EAzureAppServiceDetector(t *testing.T) {
+	var expected pmetric.Metrics
+	expectedFile := filepath.Join("testdata", "e2e", "azureappservice", "expected.yaml")
+	expected, err := golden.ReadMetrics(expectedFile)
+	require.NoError(t, err)
+
+	k8sClient, err := k8stest.NewK8sClient(testKubeConfig)
+	require.NoError(t, err)
+
+	metricsConsumer := new(consumertest.MetricsSink)
+	shutdownSink := startUpSink(t, metricsConsumer)
+	defer shutdownSink()
+	startEntries := len(metricsConsumer.AllMetrics())
+
+	testID := uuid.NewString()[:8]
+	collectorObjs := k8stest.CreateCollectorObjects(t, k8sClient, testID, filepath.Join(".", "testdata", "e2e", "azureappservice", "collector"), map[string]string{}, "")
+
+	defer func() {
+		for _, obj := range collectorObjs {
+			require.NoErrorf(t, k8stest.DeleteObject(k8sClient, obj), "failed to delete object %s", obj.GetName())
+		}
+	}()
+
+	wantEntries := 10
+	waitForData(t, metricsConsumer, startEntries, wantEntries)
+
+	// Uncomment to regenerate golden file
+	// golden.WriteMetrics(t, expectedFile+".actual", metricsConsumer.AllMetrics()[len(metricsConsumer.AllMetrics())-1])
+
+	require.EventuallyWithT(t, func(tt *assert.CollectT) {
+		assert.NoError(tt, pmetrictest.CompareMetrics(expected, metricsConsumer.AllMetrics()[len(metricsConsumer.AllMetrics())-1],
+			pmetrictest.IgnoreTimestamp(),
+			pmetrictest.IgnoreStartTimestamp(),
+			pmetrictest.IgnoreScopeVersion(),
+			pmetrictest.IgnoreResourceMetricsOrder(),
+			pmetrictest.IgnoreMetricsOrder(),
+			pmetrictest.IgnoreScopeMetricsOrder(),
+			pmetrictest.IgnoreMetricDataPointsOrder(),
+			pmetrictest.IgnoreMetricValues(),
+			pmetrictest.IgnoreSubsequentDataPoints("system.cpu.time"),
+		),
+		)
+	}, 3*time.Minute, 1*time.Second)
+}
+
+// TestE2EAzureFunctionsDetector tests the Azure Functions detector by setting the
+// environment variables Azure Functions injects and verifying that the resource
+// attributes are attached to metrics.
+func TestE2EAzureFunctionsDetector(t *testing.T) {
+	expectedFile := filepath.Join("testdata", "e2e", "azurefunctions", "expected.yaml")
+	expected, err := golden.ReadMetrics(expectedFile)
+	require.NoError(t, err)
+
+	k8sClient, err := k8stest.NewK8sClient(testKubeConfig)
+	require.NoError(t, err)
+
+	metricsConsumer := new(consumertest.MetricsSink)
+	shutdownSink := startUpSink(t, metricsConsumer)
+	defer shutdownSink()
+	startEntries := len(metricsConsumer.AllMetrics())
+
+	testID := uuid.NewString()[:8]
+	collectorObjs := k8stest.CreateCollectorObjects(t, k8sClient, testID, filepath.Join(".", "testdata", "e2e", "azurefunctions", "collector"), map[string]string{}, "")
+
+	defer func() {
+		for _, obj := range collectorObjs {
+			require.NoErrorf(t, k8stest.DeleteObject(k8sClient, obj), "failed to delete object %s", obj.GetName())
+		}
+	}()
+
+	wantEntries := 10
+	waitForData(t, metricsConsumer, startEntries, wantEntries)
+
+	// Uncomment to regenerate golden file
+	// golden.WriteMetrics(t, expectedFile+".actual", metricsConsumer.AllMetrics()[len(metricsConsumer.AllMetrics())-1])
+
+	require.EventuallyWithT(t, func(tt *assert.CollectT) {
+		assert.NoError(tt, pmetrictest.CompareMetrics(expected, metricsConsumer.AllMetrics()[len(metricsConsumer.AllMetrics())-1],
+			pmetrictest.IgnoreTimestamp(),
+			pmetrictest.IgnoreStartTimestamp(),
+			pmetrictest.IgnoreScopeVersion(),
+			pmetrictest.IgnoreResourceMetricsOrder(),
+			pmetrictest.IgnoreMetricsOrder(),
+			pmetrictest.IgnoreScopeMetricsOrder(),
+			pmetrictest.IgnoreMetricDataPointsOrder(),
+			pmetrictest.IgnoreMetricValues(),
+			pmetrictest.IgnoreSubsequentDataPoints("system.cpu.time"),
+		),
+		)
+	}, 3*time.Minute, 1*time.Second)
+}
+
 // TestE2EK8sAPIDetector tests the k8s_api detector by querying the K8s API server
 // to retrieve node and cluster metadata and verifying that k8s.node.name, k8s.node.uid,
 // and k8s.cluster.uid are correctly detected and attached to metrics.
@@ -1023,17 +1121,73 @@ func TestE2EAKSDetector(t *testing.T) {
 	}, 3*time.Minute, 1*time.Second)
 }
 
-// TestE2EOpenShiftDetector tests the OpenShift detector by deploying a metadata-server
-// sidecar that simulates the OpenShift API and verifying that the resource attributes
-// are correctly detected and attached to metrics.
-func TestE2EOpenShiftDetector(t *testing.T) {
+// TestE2EAzureContainerAppsDetector tests the Azure Container Apps detector by setting the
+// environment variables Azure Container Apps injects and verifying that the resource
+// attributes are correctly detected and attached to metrics.
+func TestE2EAzureContainerAppsDetector(t *testing.T) {
 	var expected pmetric.Metrics
+	expectedFile := filepath.Join("testdata", "e2e", "azurecontainerapps", "expected.yaml")
+	expected, err := golden.ReadMetrics(expectedFile)
+	require.NoError(t, err)
+
+	k8sClient, err := k8stest.NewK8sClient(testKubeConfig)
+	require.NoError(t, err)
+
+	metricsConsumer := new(consumertest.MetricsSink)
+	shutdownSink := startUpSink(t, metricsConsumer)
+	defer shutdownSink()
+	startEntries := len(metricsConsumer.AllMetrics())
+
+	testID := uuid.NewString()[:8]
+	collectorObjs := k8stest.CreateCollectorObjects(t, k8sClient, testID, filepath.Join(".", "testdata", "e2e", "azurecontainerapps", "collector"), map[string]string{}, "")
+
+	defer func() {
+		for _, obj := range collectorObjs {
+			require.NoErrorf(t, k8stest.DeleteObject(k8sClient, obj), "failed to delete object %s", obj.GetName())
+		}
+	}()
+
+	wantEntries := 10
+	waitForData(t, metricsConsumer, startEntries, wantEntries)
+
+	// Uncomment to regenerate golden file
+	// golden.WriteMetrics(t, expectedFile+".actual", metricsConsumer.AllMetrics()[len(metricsConsumer.AllMetrics())-1])
+
+	require.EventuallyWithT(t, func(tt *assert.CollectT) {
+		assert.NoError(tt, pmetrictest.CompareMetrics(expected, metricsConsumer.AllMetrics()[len(metricsConsumer.AllMetrics())-1],
+			pmetrictest.IgnoreTimestamp(),
+			pmetrictest.IgnoreStartTimestamp(),
+			pmetrictest.IgnoreScopeVersion(),
+			pmetrictest.IgnoreResourceMetricsOrder(),
+			pmetrictest.IgnoreMetricsOrder(),
+			pmetrictest.IgnoreScopeMetricsOrder(),
+			pmetrictest.IgnoreMetricDataPointsOrder(),
+			pmetrictest.IgnoreMetricValues(),
+			pmetrictest.IgnoreSubsequentDataPoints("system.cpu.time"),
+		),
+		)
+	}, 3*time.Minute, 1*time.Second)
+}
+
+// TestE2EOpenShiftDetector tests the OpenShift detector against the real
+// kube-apiserver using the in-cluster defaults (service account token, CA and
+// KUBERNETES_SERVICE_HOST). kind doesn't serve the config.openshift.io API
+// group, so k8stest installs a minimal Infrastructure CRD.
+func TestE2EOpenShiftDetector(t *testing.T) {
 	expectedFile := filepath.Join("testdata", "e2e", "openshift", "expected.yaml")
 	expected, err := golden.ReadMetrics(expectedFile)
 	require.NoError(t, err)
 
 	k8sClient, err := k8stest.NewK8sClient(testKubeConfig)
 	require.NoError(t, err)
+
+	infraObjs := k8stest.CreateOpenShiftInfrastructure(t, k8sClient, map[string]any{
+		"infrastructureName": "test-openshift-cluster",
+		"platformStatus":     map[string]any{"type": "AWS", "aws": map[string]any{"region": "us-east-1"}},
+	})
+	defer func() {
+		require.NoError(t, k8stest.DeleteObjects(k8sClient, infraObjs))
+	}()
 
 	metricsConsumer := new(consumertest.MetricsSink)
 	shutdownSink := startUpSink(t, metricsConsumer)
@@ -1051,9 +1205,6 @@ func TestE2EOpenShiftDetector(t *testing.T) {
 
 	wantEntries := 10
 	waitForData(t, metricsConsumer, startEntries, wantEntries)
-
-	// Uncomment to regenerate golden file
-	// golden.WriteMetrics(t, expectedFile+".actual", metricsConsumer.AllMetrics()[len(metricsConsumer.AllMetrics())-1])
 
 	require.EventuallyWithT(t, func(tt *assert.CollectT) {
 		assert.NoError(tt, pmetrictest.CompareMetrics(expected, metricsConsumer.AllMetrics()[len(metricsConsumer.AllMetrics())-1],

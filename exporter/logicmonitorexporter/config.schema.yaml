@@ -11,7 +11,8 @@ $defs:
     type: object
     properties:
       resource_mapping_op:
-        description: Operation to be performed for resource mapping. Valid values are `and`, `or`.
+        description: Operation to be performed for resource mapping. Valid values
+          are `and`, `or`.
         $ref: mapping_operation
   mapping_operation:
     type: string
@@ -25,10 +26,11 @@ properties:
     description: Logs defines the Logs exporter specific configuration
     $ref: logs_config
   resource_to_telemetry_conversion:
-    $ref: /pkg/resourcetotelemetry.settings
+    $ref: /pkg/resourcetotelemetry.config
+  retry_on_failure:
+    $ref: go.opentelemetry.io/collector/config/configretry.back_off_config
   sending_queue:
     x-optional: true
     $ref: go.opentelemetry.io/collector/exporter/exporterhelper.queue_batch_config
 allOf:
   - $ref: go.opentelemetry.io/collector/config/confighttp.client_config
-  - $ref: go.opentelemetry.io/collector/config/configretry.back_off_config

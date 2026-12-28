@@ -361,3 +361,9 @@ func TestOctetFramingSplitFunc(t *testing.T) {
 		t.Run(tc.name, splittest.New(splitFunc, tc.input, tc.steps...))
 	}
 }
+
+func TestCheckFrameLengthOverflow(t *testing.T) {
+	split := newOctetFrameSplitFunc(true)
+	require.NotPanics(t, func() { _, _, _ = split([]byte("9223372036854775787 a"), false) })
+	require.NotPanics(t, func() { _, _, _ = split([]byte("9223372036854775807 a"), false) })
+}

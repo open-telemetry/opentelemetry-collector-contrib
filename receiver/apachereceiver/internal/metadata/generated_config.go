@@ -6,8 +6,76 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
+
+// ApacheConnectionActiveMetricConfig provides config for the apache.connection.active metric.
+type ApacheConnectionActiveMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ApacheConnectionActiveMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ApacheConnectionStatusMetricAttributeKey specifies the key of an attribute for the apache.connection.status metric.
+type ApacheConnectionStatusMetricAttributeKey string
+
+const (
+	ApacheConnectionStatusMetricAttributeKeyApacheConnectionState ApacheConnectionStatusMetricAttributeKey = "apache.connection.state"
+)
+
+// ApacheConnectionStatusMetricConfig provides config for the apache.connection.status metric.
+type ApacheConnectionStatusMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                     `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []ApacheConnectionStatusMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *ApacheConnectionStatusMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *ApacheConnectionStatusMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case ApacheConnectionStatusMetricAttributeKeyApacheConnectionState:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.connection.status", val, "apache.connection.state")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
 
 // ApacheConnectionsAsyncMetricAttributeKey specifies the key of an attribute for the apache.connections.async metric.
 type ApacheConnectionsAsyncMetricAttributeKey string
@@ -44,7 +112,7 @@ func (ms *ApacheConnectionsAsyncMetricConfig) Validate() error {
 		switch val {
 		case ApacheConnectionsAsyncMetricAttributeKeyConnectionState:
 		default:
-			return fmt.Errorf("metric apache.connections.async doesn't have an attribute %v, valid attributes: [connection_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.connections.async", val, "connection_state")
 		}
 	}
 
@@ -113,7 +181,7 @@ func (ms *ApacheCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case ApacheCPUTimeMetricAttributeKeyCPULevel, ApacheCPUTimeMetricAttributeKeyCPUMode:
 		default:
-			return fmt.Errorf("metric apache.cpu.time doesn't have an attribute %v, valid attributes: [level, mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.cpu.time", val, "level, mode")
 		}
 	}
 
@@ -206,6 +274,46 @@ func (ms *ApacheLoad5MetricConfig) Unmarshal(parser *confmap.Conf) error {
 	return nil
 }
 
+// ApacheRequestCountMetricConfig provides config for the apache.request.count metric.
+type ApacheRequestCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ApacheRequestCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ApacheRequestRateMetricConfig provides config for the apache.request.rate metric.
+type ApacheRequestRateMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ApacheRequestRateMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // ApacheRequestTimeMetricConfig provides config for the apache.request.time metric.
 type ApacheRequestTimeMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -281,7 +389,7 @@ func (ms *ApacheScoreboardMetricConfig) Validate() error {
 		switch val {
 		case ApacheScoreboardMetricAttributeKeyScoreboardState:
 		default:
-			return fmt.Errorf("metric apache.scoreboard doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.scoreboard", val, "state")
 		}
 	}
 
@@ -314,6 +422,26 @@ func (ms *ApacheTrafficMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	return nil
 }
 
+// ApacheTrafficRateMetricConfig provides config for the apache.traffic.rate metric.
+type ApacheTrafficRateMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ApacheTrafficRateMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // ApacheUptimeMetricConfig provides config for the apache.uptime metric.
 type ApacheUptimeMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -331,6 +459,114 @@ func (ms *ApacheUptimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	}
 
 	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ApacheWorkerActiveMetricConfig provides config for the apache.worker.active metric.
+type ApacheWorkerActiveMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ApacheWorkerActiveMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ApacheWorkerIdleMetricConfig provides config for the apache.worker.idle metric.
+type ApacheWorkerIdleMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ApacheWorkerIdleMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ApacheWorkerLimitMetricConfig provides config for the apache.worker.limit metric.
+type ApacheWorkerLimitMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ApacheWorkerLimitMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ApacheWorkerStatusMetricAttributeKey specifies the key of an attribute for the apache.worker.status metric.
+type ApacheWorkerStatusMetricAttributeKey string
+
+const (
+	ApacheWorkerStatusMetricAttributeKeyApacheWorkerState ApacheWorkerStatusMetricAttributeKey = "apache.worker.state"
+)
+
+// ApacheWorkerStatusMetricConfig provides config for the apache.worker.status metric.
+type ApacheWorkerStatusMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                 `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []ApacheWorkerStatusMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *ApacheWorkerStatusMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *ApacheWorkerStatusMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case ApacheWorkerStatusMetricAttributeKeyApacheWorkerState:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.worker.status", val, "apache.worker.state")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
 	return nil
 }
 
@@ -369,7 +605,7 @@ func (ms *ApacheWorkersMetricConfig) Validate() error {
 		switch val {
 		case ApacheWorkersMetricAttributeKeyWorkersState:
 		default:
-			return fmt.Errorf("metric apache.workers doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.workers", val, "state")
 		}
 	}
 
@@ -384,6 +620,8 @@ func (ms *ApacheWorkersMetricConfig) Validate() error {
 
 // MetricsConfig provides config for apache metrics.
 type MetricsConfig struct {
+	ApacheConnectionActive   ApacheConnectionActiveMetricConfig   `mapstructure:"apache.connection.active"`
+	ApacheConnectionStatus   ApacheConnectionStatusMetricConfig   `mapstructure:"apache.connection.status"`
 	ApacheConnectionsAsync   ApacheConnectionsAsyncMetricConfig   `mapstructure:"apache.connections.async"`
 	ApacheCPULoad            ApacheCPULoadMetricConfig            `mapstructure:"apache.cpu.load"`
 	ApacheCPUTime            ApacheCPUTimeMetricConfig            `mapstructure:"apache.cpu.time"`
@@ -391,16 +629,31 @@ type MetricsConfig struct {
 	ApacheLoad1              ApacheLoad1MetricConfig              `mapstructure:"apache.load.1"`
 	ApacheLoad15             ApacheLoad15MetricConfig             `mapstructure:"apache.load.15"`
 	ApacheLoad5              ApacheLoad5MetricConfig              `mapstructure:"apache.load.5"`
+	ApacheRequestCount       ApacheRequestCountMetricConfig       `mapstructure:"apache.request.count"`
+	ApacheRequestRate        ApacheRequestRateMetricConfig        `mapstructure:"apache.request.rate"`
 	ApacheRequestTime        ApacheRequestTimeMetricConfig        `mapstructure:"apache.request.time"`
 	ApacheRequests           ApacheRequestsMetricConfig           `mapstructure:"apache.requests"`
 	ApacheScoreboard         ApacheScoreboardMetricConfig         `mapstructure:"apache.scoreboard"`
 	ApacheTraffic            ApacheTrafficMetricConfig            `mapstructure:"apache.traffic"`
+	ApacheTrafficRate        ApacheTrafficRateMetricConfig        `mapstructure:"apache.traffic.rate"`
 	ApacheUptime             ApacheUptimeMetricConfig             `mapstructure:"apache.uptime"`
+	ApacheWorkerActive       ApacheWorkerActiveMetricConfig       `mapstructure:"apache.worker.active"`
+	ApacheWorkerIdle         ApacheWorkerIdleMetricConfig         `mapstructure:"apache.worker.idle"`
+	ApacheWorkerLimit        ApacheWorkerLimitMetricConfig        `mapstructure:"apache.worker.limit"`
+	ApacheWorkerStatus       ApacheWorkerStatusMetricConfig       `mapstructure:"apache.worker.status"`
 	ApacheWorkers            ApacheWorkersMetricConfig            `mapstructure:"apache.workers"`
 }
 
 func DefaultMetricsConfig() MetricsConfig {
 	return MetricsConfig{
+		ApacheConnectionActive: ApacheConnectionActiveMetricConfig{
+			Enabled: true,
+		},
+		ApacheConnectionStatus: ApacheConnectionStatusMetricConfig{
+			Enabled:             true,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []ApacheConnectionStatusMetricAttributeKey{ApacheConnectionStatusMetricAttributeKeyApacheConnectionState},
+		},
 		ApacheConnectionsAsync: ApacheConnectionsAsyncMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategyAvg,
@@ -426,6 +679,12 @@ func DefaultMetricsConfig() MetricsConfig {
 		ApacheLoad5: ApacheLoad5MetricConfig{
 			Enabled: true,
 		},
+		ApacheRequestCount: ApacheRequestCountMetricConfig{
+			Enabled: true,
+		},
+		ApacheRequestRate: ApacheRequestRateMetricConfig{
+			Enabled: false,
+		},
 		ApacheRequestTime: ApacheRequestTimeMetricConfig{
 			Enabled: true,
 		},
@@ -440,8 +699,25 @@ func DefaultMetricsConfig() MetricsConfig {
 		ApacheTraffic: ApacheTrafficMetricConfig{
 			Enabled: true,
 		},
+		ApacheTrafficRate: ApacheTrafficRateMetricConfig{
+			Enabled: false,
+		},
 		ApacheUptime: ApacheUptimeMetricConfig{
 			Enabled: true,
+		},
+		ApacheWorkerActive: ApacheWorkerActiveMetricConfig{
+			Enabled: true,
+		},
+		ApacheWorkerIdle: ApacheWorkerIdleMetricConfig{
+			Enabled: true,
+		},
+		ApacheWorkerLimit: ApacheWorkerLimitMetricConfig{
+			Enabled: true,
+		},
+		ApacheWorkerStatus: ApacheWorkerStatusMetricConfig{
+			Enabled:             true,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []ApacheWorkerStatusMetricAttributeKey{ApacheWorkerStatusMetricAttributeKeyApacheWorkerState},
 		},
 		ApacheWorkers: ApacheWorkersMetricConfig{
 			Enabled:             true,
@@ -456,11 +732,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }
@@ -505,9 +781,4 @@ func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 		Metrics:            DefaultMetricsConfig(),
 		ResourceAttributes: DefaultResourceAttributesConfig(),
 	}
-}
-
-// Deprecated: Use NewDefaultMetricsBuilderConfig.
-func DefaultMetricsBuilderConfig() MetricsBuilderConfig {
-	return NewDefaultMetricsBuilderConfig()
 }

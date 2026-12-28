@@ -131,7 +131,7 @@ func (*patcher) Visit(node *ast.Node) {
 	if !ok {
 		return
 	}
-	c, ok := (n.Callee).(*ast.IdentifierNode)
+	c, ok := n.Callee.(*ast.IdentifierNode)
 	if !ok {
 		return
 	}
@@ -150,7 +150,10 @@ var envPool = sync.Pool{
 
 // GetExprEnv returns a map of key/value pairs that can be be used to evaluate an expression
 func GetExprEnv(e *entry.Entry) map[string]any {
-	env := envPool.Get().(map[string]any)
+	env, _ := envPool.Get().(map[string]any)
+	if env == nil {
+		env = map[string]any{"os_env_func": os.Getenv}
+	}
 	env["$"] = e.Body
 	env["body"] = e.Body
 	env["attributes"] = e.Attributes

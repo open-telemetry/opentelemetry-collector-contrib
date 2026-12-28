@@ -32,9 +32,9 @@ The following settings can be optionally configured:
 
 - `brokers` (default = localhost:9092): The list of kafka brokers.
 - `protocol_version` (default = 2.1.0): Kafka protocol version.
-- `resolve_canonical_bootstrap_servers_only` (default = false): Whether to resolve then reverse-lookup broker IPs during startup.
 - `client_id` (default = "otel-collector"): The client ID to configure the Kafka client with. The client ID will be used for all produce requests.
 - `conn_idle_timeout` (default = `9m`): The time after which idle connections to Kafka brokers are not reused and may be closed.
+- `dial_timeout` (default = `10s`): The time allowed to establish a connection to a Kafka broker.
 - `logs`
   - `topic` (default = otlp\_logs): The name of the Kafka topic to which logs will be exported.
   - `encoding` (default = otlp\_proto): The encoding for logs. See [Supported encodings](#supported-encodings).
@@ -53,10 +53,14 @@ The following settings can be optionally configured:
 - `topic_from_attribute` (default = ""): Specify the resource attribute whose value should be used as the message's topic. See [Destination Topic](#destination-topic) below for more details.
 - `include_metadata_keys` (default = []): Specifies a list of metadata keys to propagate as Kafka message headers. If one or more keys aren't found in the metadata, they are ignored. When `sending_queue::batch` is enabled, `sending_queue::batch::partition::metadata_keys` must be configured and include all values configured in `include_metadata_keys`.
 - `record_headers` (default = {}): Specifies a map of key/value pairs to set as static headers on every outgoing Kafka record.
+- `signal_header` (default = false): Adds an `otelcol.signal` header (`logs`, `metrics`, `traces`, or `profiles`) to every record. See [Shared signal topic](#shared-signal-topic).
 - `partition_traces_by_id` (default = false): configures the exporter to include the trace ID as the message key in trace messages sent to kafka. *Please note:* this setting does not have any effect on Jaeger encoding exporters since Jaeger exporters include trace ID as the message key by default.
 - `partition_metrics_by_resource_attributes` (default = false)  configures the exporter to include the hash of sorted resource attributes as the message partitioning key in metric messages sent to kafka.
 - `partition_logs_by_resource_attributes` (default = false)  configures the exporter to include the hash of sorted resource attributes as the message partitioning key in log messages sent to kafka.
 - `partition_logs_by_trace_id` (default = false): configures the exporter to partition log messages by trace ID, if the log record has one associated. Note: `partition_logs_by_resource_attributes` and `partition_logs_by_trace_id` are mutually exclusive, and enabling both will lead to an error.
+- `partition_aware_batching`: configures grouping telemetry by destination Kafka partition. See [Partition-aware batching](#partition-aware-batching).
+  - `enabled` (default = false): enables partition-aware batching. Requires at least one `partition_*` option and the built-in `sticky_key` record partitioner.
+  - `topic_cache_size` (default = 1000): maximum number of observed topic partition counts retained. Least-recently-used topics are evicted.
 - `record_partitioner`: Configures the Kafka record partitioning strategy. **At most one** option may be set. If multiple partitioners are configured, an error will be returned. If none is configured, the default is `sticky_key` with a Sarama-compatible hasher (preserving previous behavior).
   - `sticky_key`: Uses a sticky-key partitioner.
     - `hasher`: The hash algorithm used for key-based partition assignment.
@@ -67,18 +71,13 @@ The following settings can be optionally configured:
   - `extension`: The component ID of a custom partitioner extension. When set, partitioning is delegated to the specified extension.
 - `tls`: see [TLS Configuration Settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md) for the full set of available options. Set to `tls: insecure: false` explicitly when using `AWS_MSK_IAM_OAUTHBEARER` as the authentication method.
 - `auth`
-  - `plain_text` (Deprecated in v0.123.0: use sasl with mechanism set to PLAIN instead.)
-    - `username`: The username to use.
-    - `password`: The password to use
   - `sasl`
     - `username`: The username to use.
     - `password`: The password to use
     - `mechanism`: The SASL mechanism to use (SCRAM-SHA-256, SCRAM-SHA-512, AWS_MSK_IAM_OAUTHBEARER, OAUTHBEARER, or PLAIN)
-    - `version` (default = 0): The SASL protocol version to use (0 or 1)
     - `aws_msk`
       - `region`: AWS Region in case of AWS_MSK_IAM_OAUTHBEARER mechanism
-    - `oauthbearer_token_source`: The component ID of an authenticator extension that provides OAuth2 tokens (e.g. `oauth2client` or `azure_auth`). Required when `mechanism` is `OAUTHBEARER`; the extension must be listed under `service.extensions`.
-  - `tls` (Deprecated in v0.124.0: configure tls at the top level): this is an alias for tls at the top level.
+    - `oauthbearer_token_source`: The component ID of an authenticator extension that provides OAuth2 tokens (e.g. `oauth2client`, `azure_auth` or `bearertokenauth`). Required when `mechanism` is `OAUTHBEARER`; the extension must be listed under `service.extensions`.
   - `kerberos`
     - `service_name`: Kerberos service name
     - `realm`: Kerberos realm
@@ -90,6 +89,11 @@ The following settings can be optionally configured:
     - `disable_fast_negotiation`: Disable PA-FX-FAST negotiation (Pre-Authentication Framework - Fast). Some common Kerberos implementations do not support PA-FX-FAST negotiation. This is set to `false` by default.
 - `metadata`
   - `refresh_interval` (default = 10m): The refreshInterval controls the frequency at which cluster metadata is refreshed in the background.
+  - `retry`
+    - `backoff` (default = 250ms): The minimum time to wait before retrying a
+      produce request. Each successive retry doubles the wait, with jitter
+      applied, capped at `max(5s, backoff)`. The number of produce retries is
+      governed by `retry_on_failure` and `timeout`, not by `metadata::retry::max`.
 - `timeout` (default = 5s): Time to wait per individual attempt to produce data to Kafka.
 - `retry_on_failure`
   - `enabled` (default = true)
@@ -126,9 +130,54 @@ The following settings can be optionally configured:
         Only supports fast level
       - `snappy`
         No compression levels supported yet
-  - `flush_max_messages` (default = 10000) The maximum number of messages the producer will send in a single broker request.
+  - `flush_max_messages` (default = 10000) The maximum number of records the producer buffers across all partitions before `Produce` blocks waiting for broker acknowledgements.
+  - `max_inflight_requests_per_broker` (default = 1) The maximum number of produce requests kept in flight per broker. Only takes effect with `required_acks` `0` or `1`. It mostly helps with `required_acks: 1`, since with `0` a request stops counting as in flight as soon as it has been sent. Must be left at `1` with `required_acks: all`, where idempotent produce manages the limit. With values above `1`, a failed request is retried together with every later in-flight request for the same partitions, including ones the broker already accepted, so records may be reordered and duplicated.
   - `allow_auto_topic_creation` (default = true) whether the broker is allowed to automatically create topics when they are referenced but do not already exist.
   - `linger`: (default = `10ms`) How long individual topic partitions will linger waiting for more records before triggering a request to be built.
+
+### Trace context propagation
+
+The exporter injects trace context from the current export span into Kafka record headers for any signal when `service::telemetry::traces::propagators` is configured, and are only installed when `service::telemetry::traces` also has processors configured, so without them, no trace context is extracted. For example, to add W3C `traceparent` and, when present, `tracestate` headers:
+
+```yaml
+service:
+  telemetry:
+    traces:
+      propagators: [tracecontext]
+```
+
+Headers are injected only when the export context has a valid span. In that case, existing `record_headers` or `include_metadata_keys` headers for all propagator fields are removed, even if the propagator does not inject a replacement value. Other headers are preserved.
+
+### Shared signal topic
+
+To send more than one signal to the same topic, set each signal's `topic` to that topic and enable
+`signal_header`:
+
+```yaml
+exporters:
+  kafka:
+    signal_header: true
+    logs:
+      topic: otlp
+    metrics:
+      topic: otlp
+    traces:
+      topic: otlp
+    profiles:
+      topic: otlp
+```
+
+You MUST turn the header on before you share topics. Existing receivers ignore unknown headers, so
+the current per-signal topics keep working. Do not write mixed signals to a receiver that does not
+have `signal_header` enabled.
+
+A shared topic is a good fit when you are partition-constrained or running at low throughput, or
+when you already isolate with templated topics and do not want another topic per signal. Keep
+separate topics when you need independent retention, access control, or failure isolation, or when
+you want to scale consumers per signal.
+
+`otelcol.signal` cannot be set in `record_headers` or `include_metadata_keys` while this option is
+enabled.
 
 ### Supported encodings
 
@@ -199,6 +248,10 @@ The [`azureauth`](../../extension/azureauthextension/README.md) extension can al
 as a token source, which supports managed identity, workload identity, and service principal
 for authenticating against Azure Event Hubs.
 
+The [`bearertokenauth`](../../extension/bearertokenauthextension/README.md) extension can be used
+as a token source when the token is obtained out of band and made available to the collector as a
+file, such as a Kubernetes projected service account token.
+
 ## Destination Topic
 
 The destination topic can be defined in a few different ways and takes priority in the following order:
@@ -220,9 +273,23 @@ The Kafka record key can be set in the following ways, in order of precedence:
 
 ## Partitioning Kafka Records
 
-The exporter supports multiple strategies to control how records are distributed across kafka partitions within a topic. 
+The exporter supports multiple strategies to control how records are distributed across kafka partitions within a topic.
 
 Available strategies for partitioning are `sticky_key`, `sticky`, `round_robin`, `least_backup` and `extension`
+
+### Partition-aware batching
+
+By default, every key produced by a `partition_*` option is split, marshaled, and written as a separate Kafka record. Enabling `partition_aware_batching::enabled` instead groups telemetry by its actual `(topic, partition)` destination and emits a record for each group. This preserves key affinity while reducing marshaling and record overhead for high-cardinality keys.
+
+The option supports the `sticky_key` partitioner with either the `sarama_compat` or `murmur2` hasher. It is opt-in because one record may contain telemetry for several keys that hash to the same partition. The record carries the first key in the group and is explicitly pinned to the planned partition. Consumers must therefore treat the record key as a partition-affinity hint, not as a description of every item in the payload.
+
+The exporter learns partition counts from keyed records while producing. Until a topic's count is known, or when a nil key cannot be planned deterministically, it uses the existing per-key behavior. A partition-count change updates planning for subsequent exports; already-built records remain pinned to their previously valid partition. If a planned partition is no longer valid, the representative key is rehashed against the current count.
+
+Partition counts are retained in a bounded least-recently-used cache. When `topic_cache_size` is reached, the least-recently-used topic is evicted. Its next export temporarily uses the existing per-key behavior while relearning the partition count.
+
+Partition-aware batching can create larger records than the existing per-key behavior. It does not split partition batches by `producer::max_message_bytes`; franz-go retains responsibility for enforcing that limit and returns a message-too-large error when a record exceeds it. To bound pdata before partition-aware conversion, configure `sending_queue::batch::sizer` as `bytes` and set `sending_queue::batch::max_size` conservatively below `producer::max_message_bytes`. Exporterhelper measures serialized OTLP protobuf size, not the selected Kafka payload's exact wire size, so allow headroom for other encodings, record keys, headers, and Kafka protocol overhead.
+
+Encodings that emit records per telemetry item, such as `raw` logs and Jaeger traces, retain the existing per-item behavior.
 
 ### Using custom partitioner
 
@@ -235,7 +302,7 @@ exporters:
       - localhost:9092
     record_partitioner:
       extension: my_custom_partitioner
-  
+
 extensions:
   my_custom_partitioner:
     # your extension-specific configuration here

@@ -35,7 +35,8 @@ func TestMetricsTransformProcessor(t *testing.T) {
 				&Config{},
 				next,
 				p.processMetrics,
-				processorhelper.WithCapabilities(consumerCapabilities))
+				processorhelper.WithCapabilities(consumerCapabilities),
+			)
 			require.NoError(t, err)
 
 			caps := mtp.Capabilities()
@@ -74,6 +75,8 @@ func sortDataPoints(m pmetric.Metric) pmetric.Metric {
 		m.Gauge().DataPoints().Sort(lessNumberDatapoint)
 	case pmetric.MetricTypeHistogram:
 		m.Histogram().DataPoints().Sort(lessHistogramDatapoint)
+	default:
+		// The tests don't need other types sorted.
 	}
 	return m
 }

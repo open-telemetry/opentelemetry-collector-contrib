@@ -10,8 +10,10 @@ status:
     active: [wgliang]
     emeritus: [yiyang5055]
 
-# TODO: Update the exporter to pass the tests
 tests:
-  skip_lifecycle: true
-  goleak:
-    skip: true
+  config:
+    region: "ap-beijing"
+    logset: "demo-logset"
+    topic: "demo-topic"
+    secret_id: "demo-secret-id"
+    secret_key: "demo-secret-key"

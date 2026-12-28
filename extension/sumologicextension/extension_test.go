@@ -23,9 +23,9 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.uber.org/zap"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/api"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/credentials"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/sumoapi"
 )
 
 func setupTestMain(m *testing.M) {
@@ -182,7 +182,8 @@ func TestStoreCredentials(t *testing.T) {
 				default:
 					w.WriteHeader(http.StatusInternalServerError)
 				}
-			}))
+			},
+		))
 	}
 
 	getConfig := func(url string) *Config {
@@ -317,7 +318,8 @@ func TestStoreCredentials_PreexistingCredentialsAreUsed(t *testing.T) {
 				default:
 					w.WriteHeader(http.StatusInternalServerError)
 				}
-			}))
+			},
+		))
 	}
 
 	getConfig := func(url string) *Config {
@@ -351,7 +353,7 @@ func TestStoreCredentials_PreexistingCredentialsAreUsed(t *testing.T) {
 	require.NoError(t,
 		store.Store(hashKey, credentials.CollectorCredentials{
 			CollectorName: "collector_name",
-			Credentials: api.OpenRegisterResponsePayload{
+			Credentials: sumoapi.OpenRegisterResponsePayload{
 				CollectorCredentialID:  "collectorId",
 				CollectorCredentialKey: "collectorKey",
 				CollectorID:            "id",
@@ -393,7 +395,8 @@ func TestStoreCredentials_V2CredentialsAreUsed(t *testing.T) {
 				default:
 					w.WriteHeader(http.StatusInternalServerError)
 				}
-			}))
+			},
+		))
 	}
 
 	getConfig := func(url string) *Config {
@@ -427,7 +430,7 @@ func TestStoreCredentials_V2CredentialsAreUsed(t *testing.T) {
 	require.NoError(t,
 		store.Store(hashKey, credentials.CollectorCredentials{
 			CollectorName: "collector_name",
-			Credentials: api.OpenRegisterResponsePayload{
+			Credentials: sumoapi.OpenRegisterResponsePayload{
 				CollectorCredentialID:  "collectorId",
 				CollectorCredentialKey: "collectorKey",
 				CollectorID:            "id",
@@ -456,7 +459,7 @@ func TestStoreCredentials_V2CredentialsAreUsed(t *testing.T) {
 	credsPath = path.Join(dir, fileName)
 	require.Equal(t, credentials.CollectorCredentials{
 		CollectorName: "collector_name",
-		Credentials: api.OpenRegisterResponsePayload{
+		Credentials: sumoapi.OpenRegisterResponsePayload{
 			CollectorCredentialID:  "collectorId",
 			CollectorCredentialKey: "collectorKey",
 			CollectorID:            "id",
@@ -506,7 +509,8 @@ func TestLocalFSCredentialsStore_WorkCorrectlyForMultipleExtensions(t *testing.T
 				default:
 					w.WriteHeader(http.StatusInternalServerError)
 				}
-			}))
+			},
+		))
 	}
 
 	getConfig := func(url string) *Config {
@@ -812,7 +816,7 @@ func TestCollectorCheckingCredentialsFoundInLocalStorage(t *testing.T) {
 	storeCredentials := func(t *testing.T, url string) {
 		creds := credentials.CollectorCredentials{
 			CollectorName: "test-name",
-			Credentials: api.OpenRegisterResponsePayload{
+			Credentials: sumoapi.OpenRegisterResponsePayload{
 				CollectorName:          "test-name",
 				CollectorID:            "test-id",
 				CollectorCredentialID:  "test-credential-id",
@@ -1461,7 +1465,7 @@ func TestRegistrationRequestPayload(t *testing.T) {
 			case 1:
 				assert.Equal(t, registerURL, req.URL.Path)
 
-				var reqPayload api.OpenRegisterRequestPayload
+				var reqPayload sumoapi.OpenRegisterRequestPayload
 				assert.NoError(t, json.NewDecoder(req.Body).Decode(&reqPayload))
 				assert.True(t, reqPayload.Clobber)
 				assert.Equal(t, hostname, reqPayload.Hostname)
@@ -1475,6 +1479,7 @@ func TestRegistrationRequestPayload(t *testing.T) {
 					reqPayload.Fields,
 				)
 				assert.Equal(t, "PST", reqPayload.TimeZone)
+				assert.Equal(t, "000000000ABC1234", reqPayload.FleetID)
 
 				authHeader := req.Header.Get("Authorization")
 				assert.Equal(t, "Bearer dummy_install_token", authHeader,
@@ -1515,6 +1520,7 @@ func TestRegistrationRequestPayload(t *testing.T) {
 		"field2": "value2",
 	}
 	cfg.TimeZone = "PST"
+	cfg.FleetID = "000000000ABC1234"
 
 	se, err := newSumologicExtension(cfg, zap.NewNop(), component.NewID(metadata.Type), "1.0.0")
 	require.NoError(t, err)
@@ -1586,7 +1592,7 @@ func TestUpdateMetadataRequestPayload(t *testing.T) {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			assert.Equal(t, metadataURL, req.URL.Path)
 
-			var reqPayload api.OpenMetadataRequestPayload
+			var reqPayload sumoapi.OpenMetadataRequestPayload
 			assert.NoError(t, json.NewDecoder(req.Body).Decode(&reqPayload))
 			assert.NotEmpty(t, reqPayload.HostDetails.Name)
 			assert.NotEmpty(t, reqPayload.HostDetails.OsName)
@@ -1627,7 +1633,7 @@ func TestUpdateMetadataRequestPayload(t *testing.T) {
 
 	se.host = componenttest.NewNopHost()
 
-	httpClient, err := se.getHTTPClient(t.Context(), se.conf.ClientConfig, api.OpenRegisterResponsePayload{})
+	httpClient, err := se.getHTTPClient(t.Context(), se.conf.ClientConfig, sumoapi.OpenRegisterResponsePayload{})
 	require.NoError(t, err)
 
 	err = se.updateMetadataWithHTTPClient(t.Context(), httpClient)
@@ -1829,4 +1835,162 @@ func verifyRegistrationPayload(t *testing.T, req *http.Request, expectedName str
 	assert.NoError(t, err)
 
 	assert.Equal(t, expectedName, payload.CollectorName)
+}
+
+func TestRegistrationRetriesWithoutInvalidFleetID(t *testing.T) {
+	t.Parallel()
+
+	var reqCount atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		reqNum := reqCount.Add(1)
+
+		switch reqNum {
+		// first registration attempt - reject with invalid fleet ID error
+		case 1:
+			assert.Equal(t, registerURL, req.URL.Path)
+
+			var reqPayload sumoapi.OpenRegisterRequestPayload
+			assert.NoError(t, json.NewDecoder(req.Body).Decode(&reqPayload))
+			assert.Equal(t, "INVALIDHEX", reqPayload.FleetID)
+
+			w.WriteHeader(http.StatusBadRequest)
+			_, err := w.Write([]byte(`{
+				"id": "some-error-id",
+				"errors": [{"code": "collector-registration:invalid_fleet_id", "message": "Invalid fleetId 'INVALIDHEX'. Must be a valid hex string of 1-16 characters."}]
+			}`))
+			assert.NoError(t, err)
+
+		// second registration attempt - should have empty fleet ID
+		case 2:
+			assert.Equal(t, registerURL, req.URL.Path)
+
+			var reqPayload sumoapi.OpenRegisterRequestPayload
+			assert.NoError(t, json.NewDecoder(req.Body).Decode(&reqPayload))
+			assert.Empty(t, reqPayload.FleetID)
+
+			_, err := w.Write([]byte(`{
+				"collectorCredentialID": "mycredentialID",
+				"collectorCredentialKey": "mycredentialKey",
+				"collectorId": "0000000001231231",
+				"collectorName": "otc-test-fleet"
+			}`))
+			assert.NoError(t, err)
+
+		// metadata
+		case 3:
+			assert.Equal(t, metadataURL, req.URL.Path)
+			w.WriteHeader(http.StatusOK)
+
+		// any subsequent request must be a heartbeat fired by the
+		// heartbeat loop that Start() launches in a goroutine
+		default:
+			assert.Equal(t, heartbeatURL, req.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		srv.Close()
+	})
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.CollectorName = "otc-test-fleet"
+	cfg.APIBaseURL = srv.URL
+	cfg.Credentials.InstallationToken = "dummy_install_token"
+	cfg.CollectorCredentialsDirectory = dir
+	cfg.BackOff.InitialInterval = time.Millisecond
+	cfg.BackOff.MaxInterval = time.Millisecond
+	cfg.FleetID = "INVALIDHEX"
+
+	se, err := newSumologicExtension(cfg, zap.NewNop(), component.NewID(metadata.Type), "1.0.0")
+	require.NoError(t, err)
+	require.NoError(t, se.Start(t.Context(), componenttest.NewNopHost()))
+
+	// The heartbeat loop that Start() launches in a goroutine can fire an
+	// additional request before this assertion runs, so require at least the
+	// three registration/metadata requests rather than an exact count. The
+	// server handler asserts that any extra request is a heartbeat.
+	assert.GreaterOrEqual(t, reqCount.Load(), int32(3), "expected at least 3 requests: failed register, successful register, metadata")
+
+	require.NoError(t, se.Shutdown(t.Context()))
+}
+
+func TestRegistrationRetriesWithoutFleetIDWhenFleetNotFound(t *testing.T) {
+	t.Parallel()
+
+	var reqCount atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		reqNum := reqCount.Add(1)
+
+		switch reqNum {
+		// first registration attempt - reject with fleet not found error
+		case 1:
+			assert.Equal(t, registerURL, req.URL.Path)
+
+			var reqPayload sumoapi.OpenRegisterRequestPayload
+			assert.NoError(t, json.NewDecoder(req.Body).Decode(&reqPayload))
+			assert.Equal(t, "000000000ABC1234", reqPayload.FleetID)
+
+			w.WriteHeader(http.StatusNotFound)
+			_, err := w.Write([]byte(`{
+				"id": "some-error-id",
+				"errors": [{"code": "collector-registration:fleet_not_found", "message": "Fleet with id '000000000ABC1234' not found."}]
+			}`))
+			assert.NoError(t, err)
+
+		// second registration attempt - should have empty fleet ID
+		case 2:
+			assert.Equal(t, registerURL, req.URL.Path)
+
+			var reqPayload sumoapi.OpenRegisterRequestPayload
+			assert.NoError(t, json.NewDecoder(req.Body).Decode(&reqPayload))
+			assert.Empty(t, reqPayload.FleetID)
+
+			_, err := w.Write([]byte(`{
+				"collectorCredentialID": "mycredentialID",
+				"collectorCredentialKey": "mycredentialKey",
+				"collectorId": "0000000001231231",
+				"collectorName": "otc-test-fleet-notfound"
+			}`))
+			assert.NoError(t, err)
+
+		// metadata
+		case 3:
+			assert.Equal(t, metadataURL, req.URL.Path)
+			w.WriteHeader(http.StatusOK)
+
+		// any subsequent request must be a heartbeat fired by the
+		// heartbeat loop that Start() launches in a goroutine
+		default:
+			assert.Equal(t, heartbeatURL, req.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		srv.Close()
+	})
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.CollectorName = "otc-test-fleet-notfound"
+	cfg.APIBaseURL = srv.URL
+	cfg.Credentials.InstallationToken = "dummy_install_token"
+	cfg.CollectorCredentialsDirectory = dir
+	cfg.BackOff.InitialInterval = time.Millisecond
+	cfg.BackOff.MaxInterval = time.Millisecond
+	cfg.FleetID = "000000000ABC1234"
+
+	se, err := newSumologicExtension(cfg, zap.NewNop(), component.NewID(metadata.Type), "1.0.0")
+	require.NoError(t, err)
+	require.NoError(t, se.Start(t.Context(), componenttest.NewNopHost()))
+
+	// The heartbeat loop that Start() launches in a goroutine can fire an
+	// additional request before this assertion runs, so require at least the
+	// three registration/metadata requests rather than an exact count. The
+	// server handler asserts that any extra request is a heartbeat.
+	assert.GreaterOrEqual(t, reqCount.Load(), int32(3), "expected at least 3 requests: failed register, successful register, metadata")
+
+	require.NoError(t, se.Shutdown(t.Context()))
 }

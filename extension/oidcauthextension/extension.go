@@ -76,9 +76,15 @@ func (pc *providerContainer) refreshPublicKeysFile() error {
 		}
 	}
 
+	// Build the new verifier from a copy of the stored config: the
+	// verifier being replaced retains a pointer to the config it was
+	// created with, and concurrent Verify calls read from it, so
+	// mutating the stored config in place is a data race.
+	verifierCfg := *pc.verifierCfg
+	verifierCfg.SupportedSigningAlgs = supportedAlgs
+
 	pc.verifierMu.Lock()
-	pc.verifierCfg.SupportedSigningAlgs = supportedAlgs
-	pc.verifier = oidc.NewVerifier(pc.providerCfg.IssuerURL, keySet, pc.verifierCfg)
+	pc.verifier = oidc.NewVerifier(pc.providerCfg.IssuerURL, keySet, &verifierCfg)
 	pc.verifierMu.Unlock()
 
 	return nil
@@ -103,12 +109,17 @@ var (
 	errUsernameNotString                 = errors.New("the username returned by the OIDC provider isn't a regular string")
 	errGroupsClaimNotFound               = errors.New("groups claim from the OIDC configuration not found on the token returned by the OIDC provider")
 	errNotAuthenticated                  = errors.New("authentication didn't succeed")
+	errNegativeHTTPTimeout               = errors.New("http_timeout must not be negative")
 	errNoSupportedKeys                   = errors.New("file contains no supported keys (supported types are RSA, ECDSA, and ED25519)")
 )
 
 func newExtension(cfg *Config, logger *zap.Logger) extension.Extension {
 	if cfg.Attribute == "" {
 		cfg.Attribute = defaultAttribute
+	}
+
+	if cfg.hasLegacySingleProvider() {
+		logger.Warn("The single-provider OIDC configuration is deprecated and will be removed in a future release. Use 'providers' instead.")
 	}
 
 	return &oidcExtension{
@@ -120,8 +131,9 @@ func newExtension(cfg *Config, logger *zap.Logger) extension.Extension {
 
 func (e *oidcExtension) Start(ctx context.Context, _ component.Host) error {
 	var errs error
-	for _, providerCfg := range e.cfg.getProviderConfigs() {
-		errs = multierr.Append(errs, e.processProviderConfig(ctx, providerCfg))
+	providerConfigs := e.cfg.getProviderConfigs()
+	for i := range providerConfigs {
+		errs = multierr.Append(errs, e.processProviderConfig(ctx, providerConfigs[i]))
 	}
 	if errs != nil {
 		return fmt.Errorf("failed to get configuration from at least one configured auth server: %w", errs)
@@ -295,38 +307,51 @@ func (e *oidcExtension) processProviderConfig(ctx context.Context, p ProviderCfg
 		return nil
 	}
 
+	httpTimeout := p.HTTPTimeout
+	if httpTimeout == 0 {
+		httpTimeout = defaultHTTPTimeout
+	}
+
 	pc.transport = &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
-			Timeout:   5 * time.Second,
+			Timeout:   httpTimeout,
 			KeepAlive: 10 * time.Second,
-			DualStack: true,
 		}).DialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   5 * time.Second,
+		TLSHandshakeTimeout:   httpTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
-	cert, err := getIssuerCACertFromPath(p.IssuerCAPath)
+	certPool, err := getIssuerCAPoolFromPath(p.IssuerCAPath)
 	if err != nil {
 		pc.transport.CloseIdleConnections()
 		return err // the errors from this path have enough context already
 	}
 
-	if cert != nil {
+	if certPool != nil {
 		pc.transport.TLSClientConfig = &tls.Config{
-			RootCAs: x509.NewCertPool(),
+			RootCAs: certPool,
 		}
-		pc.transport.TLSClientConfig.RootCAs.AddCert(cert)
 	}
 
 	pc.client = &http.Client{
-		Timeout:   5 * time.Second,
+		Timeout:   httpTimeout,
 		Transport: pc.transport,
 	}
 	oidcContext := oidc.ClientContext(ctx, pc.client)
+	if p.JWKSURL != "" {
+		for _, alg := range allSupportedAlgorithms {
+			vCfg.SupportedSigningAlgs = append(vCfg.SupportedSigningAlgs, string(alg))
+		}
+		keySet := newExpiringRemoteKeySet(oidcContext, p.JWKSURL)
+		pc.verifier = oidc.NewVerifier(p.IssuerURL, keySet, vCfg)
+		e.providerContainers[p.IssuerURL] = &pc
+		return nil
+	}
+
 	pc.provider, err = oidc.NewProvider(oidcContext, p.IssuerURL)
 	if err != nil {
 		pc.transport.CloseIdleConnections()
@@ -383,7 +408,7 @@ func getGroupsFromClaims(claims map[string]any, groupsClaim string) ([]string, e
 	return []string{}, nil
 }
 
-func getIssuerCACertFromPath(path string) (*x509.Certificate, error) {
+func getIssuerCAPoolFromPath(path string) (*x509.CertPool, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -397,16 +422,42 @@ func getIssuerCACertFromPath(path string) (*x509.Certificate, error) {
 		return nil, fmt.Errorf("could not read the CA file %q: empty file", path)
 	}
 
-	block, _ := pem.Decode(rawCA)
-	if block == nil {
-		return nil, fmt.Errorf("cannot decode the contents of the CA file %q: %w", path, err)
+	// Unlike x509.CertPool.AppendCertsFromPEM, accept any PEM label and
+	// headers, as earlier versions did for the first block of the file.
+	// Blocks that do not hold a certificate are skipped.
+	certPool := x509.NewCertPool()
+	found := false
+	var firstParseErr error
+	for block, rest := pem.Decode(rawCA); block != nil; block, rest = pem.Decode(rest) {
+		cert, parseErr := x509.ParseCertificate(block.Bytes)
+		if parseErr != nil {
+			if firstParseErr == nil {
+				firstParseErr = parseErr
+			}
+			continue
+		}
+		certPool.AddCert(cert)
+		found = true
+	}
+	if !found {
+		if firstParseErr != nil {
+			return nil, fmt.Errorf("cannot decode the contents of the CA file %q: no valid certificate found: %w", path, firstParseErr)
+		}
+		return nil, fmt.Errorf("cannot decode the contents of the CA file %q: no PEM-encoded certificate found", path)
 	}
 
-	return x509.ParseCertificate(block.Bytes)
+	return certPool, nil
 }
 
 func (e *oidcExtension) startFileWatchers(ctx context.Context) error {
-	filesToWatch := make(map[string][]*providerContainer)
+	// Group provider containers by the parent directory of their
+	// configured JWKS file. We react to any event in that directory
+	// rather than matching the exact configured leaf path, because
+	// projected-secret style rotations (notably Kubernetes) do not
+	// rewrite the leaf file in place: they atomically swap a
+	// "..data" symlink target, and the configured leaf path is a
+	// symlink whose name never appears in any fsnotify event.
+	dirsToWatch := make(map[string][]*providerContainer)
 
 	for _, pc := range e.providerContainers {
 		if pc.providerCfg.PublicKeysFile == "" {
@@ -418,15 +469,11 @@ func (e *oidcExtension) startFileWatchers(ctx context.Context) error {
 			return fmt.Errorf("failed to get absolute path for %q: %w", pc.providerCfg.PublicKeysFile, err)
 		}
 
-		if pcs, ok := filesToWatch[absPath]; ok {
-			pcs = append(pcs, pc)
-			filesToWatch[absPath] = pcs
-		} else {
-			filesToWatch[absPath] = []*providerContainer{pc}
-		}
+		dir := filepath.Dir(absPath)
+		dirsToWatch[dir] = append(dirsToWatch[dir], pc)
 	}
 
-	if len(filesToWatch) == 0 {
+	if len(dirsToWatch) == 0 {
 		return nil
 	}
 
@@ -435,8 +482,7 @@ func (e *oidcExtension) startFileWatchers(ctx context.Context) error {
 		return fmt.Errorf("failed to create file watcher: %w", err)
 	}
 
-	for absPath := range filesToWatch {
-		dir := filepath.Dir(absPath)
+	for dir := range dirsToWatch {
 		if err := watcher.Add(dir); err != nil {
 			watcher.Close()
 			return fmt.Errorf("failed to watch directory %q: %w", dir, err)
@@ -444,12 +490,12 @@ func (e *oidcExtension) startFileWatchers(ctx context.Context) error {
 	}
 
 	e.shutdownCH = make(chan struct{})
-	go e.watchFiles(ctx, watcher, filesToWatch)
+	go e.watchFiles(ctx, watcher, dirsToWatch)
 
 	return nil
 }
 
-func (e *oidcExtension) watchFiles(ctx context.Context, watcher *fsnotify.Watcher, filesToWatch map[string][]*providerContainer) {
+func (e *oidcExtension) watchFiles(ctx context.Context, watcher *fsnotify.Watcher, dirsToWatch map[string][]*providerContainer) {
 	defer watcher.Close()
 
 	for {
@@ -463,26 +509,24 @@ func (e *oidcExtension) watchFiles(ctx context.Context, watcher *fsnotify.Watche
 				return
 			}
 
+			if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Chmod|fsnotify.Rename) == 0 {
+				continue
+			}
+
 			absPath, err := filepath.Abs(event.Name)
 			if err != nil {
 				e.logger.Error("failed to get absolute path", zap.String("file", event.Name), zap.Error(err))
 				continue
 			}
 
-			pcs, found := filesToWatch[absPath]
+			pcs, found := dirsToWatch[filepath.Dir(absPath)]
 			if !found {
 				continue
 			}
 
-			if event.Op&fsnotify.Write == fsnotify.Write ||
-				event.Op&fsnotify.Create == fsnotify.Create ||
-				event.Op&fsnotify.Remove == fsnotify.Remove ||
-				event.Op&fsnotify.Chmod == fsnotify.Chmod ||
-				event.Op&fsnotify.Rename == fsnotify.Rename {
-				for _, pc := range pcs {
-					if err := pc.refreshPublicKeysFile(); err != nil {
-						e.logger.Error("failed to reload JWKS file", zap.String("file", absPath), zap.Error(err))
-					}
+			for _, pc := range pcs {
+				if err := pc.refreshPublicKeysFile(); err != nil {
+					e.logger.Error("failed to reload JWKS file", zap.String("file", pc.providerCfg.PublicKeysFile), zap.Error(err))
 				}
 			}
 		case err, ok := <-watcher.Errors:
@@ -505,7 +549,7 @@ type idToken struct {
 // It should only be used to determine which verifier to use for the token.
 func getIssuerFromUnverifiedJWT(rawIDToken string) (string, error) {
 	// TODO: it would be nice if we didn't have to parse the JWT here and then again in the verifier...
-	jws, err := jose.ParseSigned(rawIDToken, allSupportedAlgorithms)
+	jws, err := jose.ParseSignedCompact(rawIDToken, allSupportedAlgorithms)
 	if err != nil {
 		return "", fmt.Errorf("oidc: malformed jws: %w", err)
 	}

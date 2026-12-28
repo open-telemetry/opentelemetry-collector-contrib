@@ -5,11 +5,16 @@
 package isolationforestprocessor
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/confmap/confmaptest"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/isolationforestprocessor/internal/metadata"
 )
 
 func TestCreateDefaultConfig(t *testing.T) {
@@ -107,26 +112,38 @@ func TestConfigurationValidation(t *testing.T) {
 			errorContains: "forest_size should not exceed 1000",
 		},
 		{
-			name:         "contamination rate - minimum valid boundary",
-			modifyConfig: func(cfg *Config) { cfg.ContaminationRate = 0.0 },
+			name:         "contamination rate - smallest valid value",
+			modifyConfig: func(cfg *Config) { cfg.ContaminationRate = 0.001 },
 			expectError:  false,
 		},
 		{
-			name:         "contamination rate - maximum valid boundary",
-			modifyConfig: func(cfg *Config) { cfg.ContaminationRate = 1.0 },
+			name:         "contamination rate - largest valid value",
+			modifyConfig: func(cfg *Config) { cfg.ContaminationRate = 0.999 },
 			expectError:  false,
+		},
+		{
+			name:          "invalid contamination rate - zero is degenerate",
+			modifyConfig:  func(cfg *Config) { cfg.ContaminationRate = 0.0 },
+			expectError:   true,
+			errorContains: "contamination_rate must be greater than 0.0 and less than 1.0",
+		},
+		{
+			name:          "invalid contamination rate - one is degenerate",
+			modifyConfig:  func(cfg *Config) { cfg.ContaminationRate = 1.0 },
+			expectError:   true,
+			errorContains: "contamination_rate must be greater than 0.0 and less than 1.0",
 		},
 		{
 			name:          "invalid contamination rate - too high",
 			modifyConfig:  func(cfg *Config) { cfg.ContaminationRate = 1.5 },
 			expectError:   true,
-			errorContains: "contamination_rate must be between 0.0 and 1.0",
+			errorContains: "contamination_rate must be greater than 0.0 and less than 1.0",
 		},
 		{
 			name:          "invalid contamination rate - negative",
 			modifyConfig:  func(cfg *Config) { cfg.ContaminationRate = -0.1 },
 			expectError:   true,
-			errorContains: "contamination_rate must be between 0.0 and 1.0",
+			errorContains: "contamination_rate must be greater than 0.0 and less than 1.0",
 		},
 		{
 			name:         "threshold - minimum valid boundary",
@@ -749,4 +766,29 @@ func TestAttributeTypeHandling(t *testing.T) {
 	}
 	selectedModel = cfg.GetModelForAttributes(nonMatchingAttrs)
 	assert.Nil(t, selectedModel, "Should not match when converted values don't match")
+}
+
+func TestLoadConfig(t *testing.T) {
+	testLoadConfig(t, "config.yaml", metadata.Type)
+}
+
+func TestLoadDeprecatedConfig(t *testing.T) {
+	testLoadConfig(t, "config_deprecated.yaml", metadata.DeprecatedType)
+}
+
+func testLoadConfig(t *testing.T, file string, typ component.Type) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", file))
+	require.NoError(t, err)
+
+	cfg := NewFactory().CreateDefaultConfig()
+	sub, err := cm.Sub("processors::" + component.NewIDWithName(typ, "").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+
+	expected := createDefaultConfig().(*Config)
+	expected.ForestSize = 50
+	expected.Threshold = 0.75
+	expected.Features.Traces = []string{"duration", "error"}
+	assert.Equal(t, expected, cfg)
+	require.NoError(t, cfg.(*Config).Validate())
 }

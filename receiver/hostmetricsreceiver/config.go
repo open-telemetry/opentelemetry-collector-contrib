@@ -10,7 +10,6 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/confmap/xconfmap"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
 	"go.uber.org/multierr"
 
@@ -20,8 +19,8 @@ import (
 
 // Config defines configuration for HostMetrics receiver.
 type Config struct {
-	scraperhelper.ControllerConfig `mapstructure:",squash"`
-	Scrapers                       map[component.Type]component.Config `mapstructure:"-"`
+	ControllerConfig scraperhelper.ControllerConfig      `mapstructure:",squash"`
+	Scrapers         map[component.Type]component.Config `mapstructure:"-"`
 	// RootPath is the host's root directory (linux only).
 	RootPath string `mapstructure:"root_path"`
 
@@ -34,7 +33,7 @@ type Config struct {
 }
 
 var (
-	_ xconfmap.Validator  = (*Config)(nil)
+	_ confmap.Validator   = (*Config)(nil)
 	_ confmap.Unmarshaler = (*Config)(nil)
 )
 
@@ -43,6 +42,9 @@ func (cfg *Config) Validate() error {
 	var err error
 	if len(cfg.Scrapers) == 0 {
 		err = errors.New("must specify at least one scraper when using host_metrics receiver")
+	}
+	if cfg.MetadataCollectionInterval < 0 {
+		err = multierr.Append(err, errors.New("metadata_collection_interval must not be negative"))
 	}
 	return multierr.Append(err, gopsutilenv.ValidateRootPath(cfg.RootPath))
 }
@@ -53,13 +55,7 @@ func (cfg *Config) Unmarshal(componentParser *confmap.Conf) error {
 		return nil
 	}
 
-	// load the non-dynamic config normally
-	if err := componentParser.Unmarshal(cfg, confmap.WithIgnoreUnused()); err != nil {
-		return err
-	}
-
 	// dynamically load the individual collector configs based on the key name
-
 	cfg.Scrapers = map[component.Type]component.Config{}
 
 	scrapersSection, err := componentParser.Sub("scrapers")
@@ -67,10 +63,16 @@ func (cfg *Config) Unmarshal(componentParser *confmap.Conf) error {
 		return err
 	}
 
+	// Here we remove scrapers from the original config to test the top level config is correct
+	componentParser.Delete("scrapers")
+	if err := componentParser.Unmarshal(cfg); err != nil {
+		return err
+	}
+
 	for keyStr := range scrapersSection.ToStringMap() {
 		key, err := component.NewType(keyStr)
 		if err != nil {
-			return fmt.Errorf("invalid scraper key name: %s", key)
+			return fmt.Errorf("invalid scraper key name: %s: %w", keyStr, err)
 		}
 		factory, ok := scraperFactories[key]
 		if !ok {

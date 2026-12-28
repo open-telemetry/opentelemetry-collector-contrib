@@ -364,7 +364,7 @@ func TestFilterSet(t *testing.T) {
 			name:       "Error creating filter with invalid glob",
 			excludes:   []MetricFilter{{MetricNames: []string{"cpu.*["}}},
 			wantErr:    true,
-			wantErrMsg: "unexpected end of input",
+			wantErrMsg: "glob: syntax error at 6: unexpected end of input",
 		},
 		{
 			name: "Error creating filter with invalid glob in dimensions",
@@ -374,7 +374,7 @@ func TestFilterSet(t *testing.T) {
 				},
 			}},
 			wantErr:    true,
-			wantErrMsg: "unexpected end of input",
+			wantErrMsg: "glob: syntax error at 6: unexpected end of input",
 		},
 		{
 			name: "Error on invalid dimensions input",

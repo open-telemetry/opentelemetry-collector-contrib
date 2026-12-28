@@ -1,7 +1,7 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !aix
+//go:build !freebsd && !solaris
 
 package datadogextension // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension"
 
@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.uber.org/zap"
@@ -28,11 +29,6 @@ import (
 
 func TestConfig_Validate(t *testing.T) {
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: confignet.TransportTypeTCP,
 		Endpoint:  "localhost:8080",
@@ -187,9 +183,6 @@ func TestConfig_Validate(t *testing.T) {
 func TestExtensionWithProxyConfig(t *testing.T) {
 	// Create config with proxy settings
 	clientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	clientConfig.MaxIdleConns = 0
-	clientConfig.IdleConnTimeout = 0
 	clientConfig.ForceAttemptHTTP2 = false
 	clientConfig.ProxyURL = "http://proxy.example.com:8080"
 	clientConfig.Timeout = 30 * time.Second
@@ -215,8 +208,9 @@ func TestExtensionWithProxyConfig(t *testing.T) {
 	}
 	hostProvider := &mockSourceProvider{
 		source: source.Source{
-			Kind:       source.HostnameKind,
-			Identifier: "test-host",
+			Kind:             source.HostnameKind,
+			Identifier:       "test-host", //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
+			SourceIdentifier: source.SourceIdentifier{Primary: "test-host"},
 		},
 	}
 	uuidProvider := &mockUUIDProvider{
@@ -241,11 +235,6 @@ func TestExtensionWithProxyConfig(t *testing.T) {
 
 func TestConfig_DeploymentTypeDefault(t *testing.T) {
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: confignet.TransportTypeTCP,
 		Endpoint:  "localhost:8080",
@@ -269,11 +258,6 @@ func TestConfig_DeploymentTypeDefault(t *testing.T) {
 
 func TestConfig_InstallationMethodDefault(t *testing.T) {
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: confignet.TransportTypeTCP,
 		Endpoint:  "localhost:8080",
@@ -313,11 +297,6 @@ func TestConfig_InstallationMethodValidValues(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			serverConfig := confighttp.NewDefaultServerConfig()
-			// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-			serverConfig.WriteTimeout = 0
-			serverConfig.ReadHeaderTimeout = 0
-			serverConfig.IdleTimeout = 0
-			serverConfig.KeepAlivesEnabled = false
 			serverConfig.NetAddr = confignet.AddrConfig{
 				Transport: confignet.TransportTypeTCP,
 				Endpoint:  "localhost:8080",
@@ -381,11 +360,6 @@ func TestConfig_DeploymentTypeValidValues(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			serverConfig := confighttp.NewDefaultServerConfig()
-			// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-			serverConfig.WriteTimeout = 0
-			serverConfig.ReadHeaderTimeout = 0
-			serverConfig.IdleTimeout = 0
-			serverConfig.KeepAlivesEnabled = false
 			serverConfig.NetAddr = confignet.AddrConfig{
 				Transport: confignet.TransportTypeTCP,
 				Endpoint:  "localhost:8080",
@@ -416,11 +390,6 @@ func TestConfig_DeploymentTypeValidValues(t *testing.T) {
 func TestConfig_GatewayTopologyFields(t *testing.T) {
 	baseConfig := func() Config {
 		serverConfig := confighttp.NewDefaultServerConfig()
-		// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-		serverConfig.WriteTimeout = 0
-		serverConfig.ReadHeaderTimeout = 0
-		serverConfig.IdleTimeout = 0
-		serverConfig.KeepAlivesEnabled = false
 		serverConfig.NetAddr = confignet.AddrConfig{
 			Transport: confignet.TransportTypeTCP,
 			Endpoint:  "localhost:8080",
@@ -473,4 +442,35 @@ func TestConfig_GatewayTopologyFields(t *testing.T) {
 		cfg.GatewayDestination = "otelcol-gateway"
 		assert.NoError(t, cfg.Validate())
 	})
+}
+
+func TestConfig_HostnameDetection(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    any
+		expected []string
+		err      string
+	}{
+		{name: "default", input: nil, expected: datadogconfig.DefaultHostnameDetectors()},
+		{name: "custom list", input: []any{"ec2", "kubernetes", "system"}, expected: []string{"ec2", "kubernetes", "system"}},
+		{name: "empty list", input: []any{}, err: "hostname_detection: detectors: at least one hostname detector is required"},
+		{name: "invalid detector", input: []any{"ec2", "alibaba"}, err: `hostname_detection: detectors: invalid hostname detector "alibaba"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := NewFactory().CreateDefaultConfig().(*Config)
+			cm := confmap.NewFromStringMap(map[string]any{
+				"api":                map[string]any{"key": "1234567890abcdef1234567890abcdef"},
+				"hostname_detection": map[string]any{"detectors": tt.input},
+			})
+			require.NoError(t, cm.Unmarshal(cfg))
+			err := confmap.Validate(cfg)
+			if tt.err != "" {
+				assert.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, cfg.HostnameDetection.Detectors)
+		})
+	}
 }

@@ -13,8 +13,8 @@ status:
     beta: [metrics]
   distributions: [contrib]
   codeowners:
-    active: [jsirianni, VihasMakwana, rogercoll]
-    emeritus: [djaglowski]
+    active: [jsirianni, VihasMakwana]
+    emeritus: [djaglowski, rogercoll]
     seeking_new: true
 
 resource_attributes:
@@ -22,6 +22,10 @@ resource_attributes:
     description: The name of the elasticsearch cluster.
     type: string
     enabled: true
+  elasticsearch.cluster.uuid:
+    description: The unique identifier (UUID) of the elasticsearch cluster, as reported by the cluster itself.
+    type: string
+    enabled: false
   elasticsearch.index.name:
     description: The name of the elasticsearch index.
     type: string

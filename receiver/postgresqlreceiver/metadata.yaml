@@ -24,7 +24,6 @@ feature_gates:
     stage: beta
     from_version: "v0.89.0"
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/30831
-    skip_strict_validation: true
 
   - id: receiver.postgresql.connectionPool
     description: Use of connection pooling
@@ -41,15 +40,19 @@ feature_gates:
   - id: receiver.postgresql.useOTelSemconv
     stage: alpha
     description: >-
-      When enabled, uses a single resource per server with server.address, server.port,
-      and service.instance.id (UUID v5) resource attributes, aligning with OpenTelemetry
-      semantic conventions. When disabled, uses the legacy per-entity resource model with
-      postgresql.database.name, postgresql.table.name, postgresql.index.name, and
-      postgresql.schema.name resource attributes.
+      When enabled, uses a single resource per server with a service.instance.id (UUID v5)
+      resource attribute, aligning with OpenTelemetry semantic conventions. When disabled,
+      uses the legacy per-entity resource model with postgresql.database.name,
+      postgresql.table.name, postgresql.index.name, and postgresql.schema.name resource
+      attributes.
     from_version: "v0.156.0"
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45347
 
 resource_attributes:
+  db.system.version:
+    description: The database version of the instance. Examples include "13.18" and "17.2".
+    enabled: false
+    type: string
   postgresql.database.name:
     description: The name of the database.
     enabled: true
@@ -67,7 +70,10 @@ resource_attributes:
     enabled: true
     type: string
   server.address:
-    description: The address of the PostgreSQL server.
+    description: >-
+      The address of the PostgreSQL server. A loopback endpoint is reported as the name of the
+      machine running the collector, because the server is then co-located with it. With transport
+      `unix` the socket path is reported instead.
     enabled: true
     type: string
   server.port:
@@ -153,6 +159,21 @@ attributes:
   postgresql.application_name:
     description: Name of the application that is connected to this backend.
     type: string
+  postgresql.backend.connection.start:
+    description: UTC timestamp (RFC3339) when this backend was started.
+    type: string
+  postgresql.backend.state:
+    description: The connection state of the backend, e.g. active, idle, or idle in transaction. Reports "unknown" when the state is not available, which happens when the monitoring user lacks the pg_monitor role.
+    type: string
+    requirement_level: opt_in
+  postgresql.backend.type:
+    description: Type of the backend, e.g. client backend, autovacuum worker, parallel worker, walsender, or logical replication worker. On postgresql.backends, reports "unknown" when the type is not available, which happens when the monitoring user lacks the pg_monitor role.
+    type: string
+    requirement_level: opt_in
+  postgresql.backend.wait_event.type:
+    description: The type of event for which the backend is waiting, e.g. Lock or IO. Reports "none" when the backend is not waiting, and "unknown" when the type is not available, which happens when the monitoring user lacks the pg_monitor role.
+    type: string
+    requirement_level: opt_in
   postgresql.blocking.lock.mode:
     description: The lock mode being requested by the blocked session (e.g. RowExclusiveLock, AccessExclusiveLock). Empty string when not blocked.
     type: string
@@ -242,11 +263,14 @@ attributes:
     description: Total number of temp blocks written by the statement, reported in delta value.
     type: int
   postgresql.total_exec_time:
-    description: Total time spent executing the statement, in delta milliseconds.
+    description: Total time spent executing the statement, in delta seconds.
     type: double
   postgresql.total_plan_time:
-    description: Total time spent planning the statement, in delta milliseconds.
+    description: Total time spent planning the statement, in delta seconds.
     type: double
+  postgresql.userid:
+    description: OID of the role that executed the statement. Stays set even after the role is dropped.
+    type: string
   postgresql.wait_event:
     description: Wait event name if backend is currently waiting, otherwise NULL.
     type: string
@@ -254,7 +278,7 @@ attributes:
     description: The type of event for which the backend is waiting, if any; otherwise NULL.
     type: string
   relation:
-    description: OID of the relation targeted by the lock, or null if the target is not a relation or part of a relation.
+    description: The name of the relation (table, index, view, etc.) targeted by the lock, or empty if the target is not a relation or part of a relation.
     type: string
     requirement_level: recommended
   replication_client:
@@ -289,6 +313,17 @@ attributes:
     enum: [flush, replay, write]
     requirement_level: recommended
 events:
+  db.server.query_plan:
+    enabled: false
+    description: The execution plan for a query.
+    attributes:
+      - db.system.name
+      - postgresql.queryid
+      - db.namespace
+      - postgresql.userid
+      - postgresql.rolname
+      - postgresql.query_plan
+
   db.server.query_sample:
     enabled: false
     description: query sample
@@ -299,7 +334,9 @@ events:
       - user.name
       - postgresql.state
       - postgresql.pid
+      - postgresql.backend.connection.start
       - postgresql.application_name
+      - postgresql.backend.type
       - network.peer.address
       - network.peer.port
       - postgresql.client_hostname
@@ -331,22 +368,45 @@ events:
       - postgresql.temp_blks_read
       - postgresql.temp_blks_written
       - postgresql.queryid
+      - postgresql.userid
       - postgresql.rolname
       - postgresql.total_exec_time
       - postgresql.total_plan_time
       - postgresql.query_plan
 
 metrics:
+  postgresql.archiver.archived:
+    description: The number of WAL files that have been successfully archived.
+    extended_documentation: |
+      The counter resets when the archiver statistics are reset.
+    stability: development
+    enabled: false
+    unit: "{file}"
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: int
+  postgresql.archiver.failed:
+    description: The number of failed attempts to archive WAL files.
+    extended_documentation: |
+      The counter resets when the archiver statistics are reset.
+    stability: development
+    enabled: false
+    unit: "{attempt}"
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: int
   postgresql.backends:
     enabled: true
-    description: The number of backends.
+    description: The number of backend processes associated with each database, optionally broken down by backend type, connection state and wait event type. Counts all backend types, including non-client backends such as autovacuum and parallel workers.
     stability: development
-    unit: "1"
+    unit: "{process}"
     sum:
       value_type: int
       monotonic: false
       aggregation_temporality: cumulative
-    attributes: [db.namespace]
+    attributes: [db.namespace, postgresql.backend.type, postgresql.backend.state, postgresql.backend.wait_event.type]
   postgresql.bgwriter.buffers.allocated:
     description: Number of buffers allocated.
     stability: development
@@ -397,7 +457,7 @@ metrics:
       aggregation_temporality: cumulative
       monotonic: true
       value_type: int
-    unit: "1"
+    unit: "{event}"
   postgresql.blks_hit:
     enabled: false
     description: Number of times disk blocks were found already in the buffer cache.
@@ -422,7 +482,7 @@ metrics:
     enabled: true
     description: The number of blocks read.
     stability: development
-    unit: "1"
+    unit: "{block}"
     sum:
       value_type: int
       monotonic: true
@@ -432,7 +492,7 @@ metrics:
     enabled: true
     description: The number of commits.
     stability: development
-    unit: "1"
+    unit: "{commit}"
     sum:
       value_type: int
       monotonic: true
@@ -456,12 +516,12 @@ metrics:
     unit: "{databases}"
   postgresql.database.locks:
     enabled: false
-    description: The number of database locks.
+    description: The number of database locks, including those held by the receiver's own connections.
     stability: development
     unit: "{lock}"
     gauge:
       value_type: int
-    attributes: [relation, mode, lock_type]
+    attributes: [relation, mode, lock_type, db.namespace]
   postgresql.db_size:
     enabled: true
     description: The database disk usage.
@@ -510,11 +570,14 @@ metrics:
       value_type: int
     unit: "By"
     attributes: [db.namespace, db.collection.name, postgresql.index.name]
+    extended_documentation: |
+      No data point is reported for an index that is dropped while the receiver is collecting,
+      because its size is no longer measurable.
   postgresql.operations:
     enabled: true
     description: The number of db row operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       monotonic: true
@@ -530,6 +593,16 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
     attributes: [postgresql.conflict.type, db.namespace]
+  postgresql.query.execution.time:
+    enabled: false
+    description: The total execution time of SQL statements currently tracked by pg_stat_statements for the database.
+    stability: development
+    unit: s
+    sum:
+      value_type: double
+      monotonic: true
+      aggregation_temporality: cumulative
+    attributes: [db.namespace]
   postgresql.replication.data_delay:
     attributes: [replication_client]
     description: The amount of data delayed in replication.
@@ -542,7 +615,7 @@ metrics:
     enabled: true
     description: The number of rollbacks.
     stability: development
-    unit: "1"
+    unit: "{rollback}"
     sum:
       value_type: int
       monotonic: true
@@ -552,7 +625,7 @@ metrics:
     enabled: true
     description: The number of rows in the database.
     stability: development
-    unit: "1"
+    unit: "{row}"
     sum:
       value_type: int
       monotonic: false
@@ -579,7 +652,7 @@ metrics:
     unit: "{table}"
     attributes: [db.namespace]
   postgresql.table.size:
-    description: Disk space used by a table.
+    description: Total disk space used by a table, including its indexes and TOAST data.
     stability: development
     enabled: true
     unit: By
@@ -588,6 +661,9 @@ metrics:
       monotonic: false
       value_type: int
     attributes: [db.namespace, db.collection.name]
+    extended_documentation: |
+      No data point is reported for a table that is dropped while the receiver is collecting,
+      because its size is no longer measurable. The table's other metrics are still reported.
   postgresql.table.vacuum.count:
     description: Number of times a table has manually been vacuumed.
     stability: development

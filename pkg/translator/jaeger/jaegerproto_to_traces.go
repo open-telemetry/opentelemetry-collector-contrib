@@ -15,11 +15,13 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/occonventions"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/tracetranslator"
 	idutils "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/core/xidutils"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/jaeger/internal/metadata"
 )
 
 var blankJaegerProtoSpan = new(model.Span)
@@ -59,7 +61,7 @@ func regroup(batches []*model.Batch) []*model.Batch {
 	// Step 3) iterate the spans for a batch: if a given span has its own process,
 	// calculate the checksum for the process and store it on the same map
 	// Step 4) each entry on the map becomes a ResourceSpan
-	registry := map[uint64]*model.Batch{}
+	registry := map[processKey]*model.Batch{}
 
 	for _, batch := range batches {
 		bb := batchForProcess(registry, batch.Process)
@@ -81,20 +83,30 @@ func regroup(batches []*model.Batch) []*model.Batch {
 	return result
 }
 
-func batchForProcess(registry map[uint64]*model.Batch, p *model.Process) *model.Batch {
-	sum := checksum(p)
-	batch := registry[sum]
+type processKey struct {
+	checksum uint64
+	fallback *model.Process
+}
+
+func batchForProcess(registry map[processKey]*model.Batch, p *model.Process) *model.Batch {
+	sum, err := checksum(p)
+	key := processKey{checksum: sum}
+	if err != nil {
+		// Keep unhashable processes separate instead of grouping by a partial checksum.
+		key = processKey{fallback: p}
+	}
+	batch := registry[key]
 	if batch == nil {
 		batch = &model.Batch{
 			Process: p,
 		}
-		registry[sum] = batch
+		registry[key] = batch
 	}
 
 	return batch
 }
 
-func checksum(process *model.Process) uint64 {
+func checksum(process *model.Process) (uint64, error) {
 	// this will get all the keys and values, plus service name, into this buffer
 	// this is potentially dangerous, as a batch/span with a big enough processes
 	// might cause the collector to allocate this extra big information
@@ -103,16 +115,14 @@ func checksum(process *model.Process) uint64 {
 	fnvHash := fnv.New64a()
 
 	if process != nil {
-		// this effectively means that all spans from batches with nil processes
-		// will be grouped together
-		// this should only ever happen in unit tests
-		// this implementation never returns an error according to the Hash interface
-		_ = process.Hash(fnvHash)
+		if err := process.Hash(fnvHash); err != nil {
+			return 0, err
+		}
 	}
 
 	out := make([]byte, 0, 16)
 	out = fnvHash.Sum(out)
-	return binary.BigEndian.Uint64(out)
+	return binary.BigEndian.Uint64(out), nil
 }
 
 func protoBatchToResourceSpans(batch model.Batch, dest ptrace.ResourceSpans) {
@@ -234,19 +244,32 @@ func jSpanToInternal(span *model.Span, dest ptrace.Span) {
 
 func jTagsToInternalAttributes(tags []model.KeyValue, dest pcommon.Map) {
 	for _, tag := range tags {
-		switch tag.GetVType() {
-		case model.ValueType_STRING:
-			dest.PutStr(tag.Key, tag.GetVStr())
-		case model.ValueType_BOOL:
-			dest.PutBool(tag.Key, tag.GetVBool())
-		case model.ValueType_INT64:
-			dest.PutInt(tag.Key, tag.GetVInt64())
-		case model.ValueType_FLOAT64:
-			dest.PutDouble(tag.Key, tag.GetVFloat64())
-		case model.ValueType_BINARY:
-			dest.PutEmptyBytes(tag.Key).FromRaw(tag.GetVBinary())
-		default:
-			dest.PutStr(tag.Key, fmt.Sprintf("<Unknown Jaeger TagType %q>", tag.GetVType()))
+		keys := []string{tag.Key}
+		if tag.Key == string(conventionsv125.HTTPStatusCodeKey) || tag.Key == string(conventions.HTTPResponseStatusCodeKey) {
+			keys = nil
+			if !metadata.PkgTranslatorJaegerDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
+				keys = append(keys, string(conventionsv125.HTTPStatusCodeKey))
+			}
+			if metadata.PkgTranslatorJaegerEmitV1HTTPConventionsFeatureGate.IsEnabled() {
+				keys = append(keys, string(conventions.HTTPResponseStatusCodeKey))
+			}
+		}
+
+		for _, key := range keys {
+			switch tag.GetVType() {
+			case model.ValueType_STRING:
+				dest.PutStr(key, tag.GetVStr())
+			case model.ValueType_BOOL:
+				dest.PutBool(key, tag.GetVBool())
+			case model.ValueType_INT64:
+				dest.PutInt(key, tag.GetVInt64())
+			case model.ValueType_FLOAT64:
+				dest.PutDouble(key, tag.GetVFloat64())
+			case model.ValueType_BINARY:
+				dest.PutEmptyBytes(key).FromRaw(tag.GetVBinary())
+			default:
+				dest.PutStr(key, fmt.Sprintf("<Unknown Jaeger TagType %q>", tag.GetVType()))
+			}
 		}
 	}
 }
@@ -292,7 +315,7 @@ func setInternalSpanStatus(attrs pcommon.Map, span ptrace.Span) {
 		// otel.status_message tag will have already been removed if
 		// statusExists is true.
 		attrs.Remove(string(conventions.OTelStatusCodeKey))
-	} else if httpCodeAttr, ok := attrs.Get(string(conventionsv125.HTTPStatusCodeKey)); !statusExists && ok {
+	} else if httpCodeAttr, ok := getHTTPStatusCodeAttr(attrs); !statusExists && ok {
 		// Fallback to introspecting if this span represents a failed HTTP
 		// request or response, but again, only do so if the `error` tag was
 		// not set to true and no explicit status was sent.
@@ -347,6 +370,18 @@ func codeFromAttr(attrVal pcommon.Value) (int64, error) {
 	return val, nil
 }
 
+// getHTTPStatusCodeAttr returns the HTTP status code attribute value, checking
+// both the deprecated http.status_code (semconv v1.25.0) and the current
+// http.response.status_code (semconv v1.40.0) keys. This ensures span status is
+// still derived from the HTTP status code regardless of which HTTP semantic
+// conventions the Jaeger translator is configured to emit.
+func getHTTPStatusCodeAttr(attrs pcommon.Map) (pcommon.Value, bool) {
+	if attr, ok := attrs.Get(string(conventionsv125.HTTPStatusCodeKey)); ok {
+		return attr, true
+	}
+	return attrs.Get(string(conventions.HTTPResponseStatusCodeKey))
+}
+
 func getStatusCodeFromHTTPStatusAttr(attrVal pcommon.Value, kind ptrace.SpanKind) (ptrace.StatusCode, error) {
 	statusCode, err := codeFromAttr(attrVal)
 	if err != nil {
@@ -363,6 +398,8 @@ func getStatusCodeFromHTTPStatusAttr(attrVal pcommon.Value, kind ptrace.SpanKind
 			return ptrace.StatusCodeError, nil
 		case ptrace.SpanKindServer:
 			return ptrace.StatusCodeUnset, nil
+		case ptrace.SpanKindUnspecified, ptrace.SpanKindInternal, ptrace.SpanKindProducer, ptrace.SpanKindConsumer:
+			// Use the generic HTTP status mapping for other span kinds.
 		}
 	}
 
@@ -430,7 +467,7 @@ func jReferencesToSpanLinks(refs []model.SpanRef, excludeParentID model.SpanID, 
 		link := dest.AppendEmpty()
 		link.SetTraceID(idutils.UInt64ToTraceID(ref.TraceID.High, ref.TraceID.Low))
 		link.SetSpanID(idutils.UInt64ToSpanID(uint64(ref.SpanID)))
-		link.Attributes().PutStr(string(conventions.OpenTracingRefTypeKey), jRefTypeToAttribute(ref.RefType))
+		link.Attributes().PutStr(string(conventionsv144.OpenTracingRefTypeKey), jRefTypeToAttribute(ref.RefType))
 	}
 }
 
@@ -468,7 +505,7 @@ func getAndDeleteTag(span *model.Span, key string) (string, bool) {
 
 func jRefTypeToAttribute(ref model.SpanRefType) string {
 	if ref == model.ChildOf {
-		return conventions.OpenTracingRefTypeChildOf.Value.AsString()
+		return conventionsv144.OpenTracingRefTypeChildOf.Value.AsString()
 	}
-	return conventions.OpenTracingRefTypeFollowsFrom.Value.AsString()
+	return conventionsv144.OpenTracingRefTypeFollowsFrom.Value.AsString()
 }

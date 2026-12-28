@@ -103,13 +103,15 @@ func (s SearchConfig) TargetType() string {
 }
 
 type Config struct {
-	scraperhelper.ControllerConfig `mapstructure:",squash"`
-	metadata.MetricsBuilderConfig  `mapstructure:",squash"`
-	IdxEndpoint                    confighttp.ClientConfig `mapstructure:"indexer"`
-	SHEndpoint                     confighttp.ClientConfig `mapstructure:"search_head"`
-	CMEndpoint                     confighttp.ClientConfig `mapstructure:"cluster_master"`
-	VersionInfo                    bool                    `mapstructure:"build_version_info"`
-	Searches                       []SearchConfig          `mapstructure:"searches"`
+	ControllerConfig     scraperhelper.ControllerConfig `mapstructure:",squash"`
+	MetricsBuilderConfig metadata.MetricsBuilderConfig  `mapstructure:",squash"`
+	IdxEndpoint          confighttp.ClientConfig        `mapstructure:"indexer"`
+	SHEndpoint           confighttp.ClientConfig        `mapstructure:"search_head"`
+	CMEndpoint           confighttp.ClientConfig        `mapstructure:"cluster_master"`
+	VersionInfo          bool                           `mapstructure:"build_version_info"`
+	// Enable recursive reading of Splunk subfeatures for the `splunk.health` metric. Default: false.
+	EnableHealthFeatureRecursion bool           `mapstructure:"enable_health_feature_recursion"`
+	Searches                     []SearchConfig `mapstructure:"searches"`
 }
 
 func (cfg *Config) Validate() (errors error) {

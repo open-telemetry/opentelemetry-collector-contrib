@@ -6,7 +6,9 @@ package ctxotelcol // import "github.com/open-telemetry/opentelemetry-collector-
 import (
 	"context"
 	"errors"
+	"fmt"
 
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
@@ -15,19 +17,26 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/internal/metadata"
 )
 
-var errOTelColContextDisabled = errors.New("OTTL `otelcol` context requires the `ottl.contexts.enableOTelColContext` feature gate to be enabled")
+var errResourcePathsDisabled = fmt.Errorf(
+	"the %q paths require the `%s` feature gate to be enabled",
+	"otelcol.telemetry.resource", metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.ID(),
+)
 
-func PathGetSetter[K any](path ottl.Path[K]) (ottl.GetSetter[K], error) {
-	if !metadata.OttlContextsEnableOTelColContextFeatureGate.IsEnabled() {
-		return nil, errOTelColContextDisabled
-	}
-	switch path.Name() {
-	case "client":
-		return accessClient[K](path)
-	case "grpc":
-		return accessGRPC[K](path)
-	default:
-		return nil, ctxerror.New(path.Name(), path.String(), Name, DocRef)
+func PathExpressionParser[K any](set component.TelemetrySettings) ottl.PathExpressionParser[K] {
+	return func(path ottl.Path[K]) (ottl.GetSetter[K], error) {
+		switch path.Name() {
+		case "client":
+			return accessClient[K](path)
+		case "grpc":
+			return accessGRPC[K](path)
+		case "telemetry":
+			if !metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.IsEnabled() {
+				return nil, errResourcePathsDisabled
+			}
+			return accessTelemetry[K](path, set)
+		default:
+			return nil, ctxerror.New(path.Name(), path.String(), Name, DocRef)
+		}
 	}
 }
 

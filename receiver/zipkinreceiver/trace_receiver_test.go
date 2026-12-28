@@ -10,11 +10,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jaegertracing/jaeger-idl/thrift-gen/zipkincore"
@@ -60,11 +62,6 @@ func TestNew(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			serverConfig := confighttp.NewDefaultServerConfig()
-			// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-			serverConfig.WriteTimeout = 0
-			serverConfig.ReadHeaderTimeout = 0
-			serverConfig.IdleTimeout = 0
-			serverConfig.KeepAlivesEnabled = false
 			serverConfig.NetAddr = confignet.AddrConfig{
 				Transport: "tcp",
 				Endpoint:  tt.args.address,
@@ -90,11 +87,6 @@ func TestZipkinReceiverPortAlreadyInUse(t *testing.T) {
 	_, portStr, err := net.SplitHostPort(l.Addr().String())
 	require.NoError(t, err, "failed to split listener address: %v", err)
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: "tcp",
 		Endpoint:  "localhost:" + portStr,
@@ -146,11 +138,6 @@ func TestStartTraceReception(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sink := new(consumertest.TracesSink)
 			serverConfig := confighttp.NewDefaultServerConfig()
-			// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-			serverConfig.WriteTimeout = 0
-			serverConfig.ReadHeaderTimeout = 0
-			serverConfig.IdleTimeout = 0
-			serverConfig.KeepAlivesEnabled = false
 			serverConfig.NetAddr = confignet.AddrConfig{
 				Transport: "tcp",
 				Endpoint:  "localhost:0",
@@ -245,11 +232,6 @@ func TestReceiverContentTypes(t *testing.T) {
 
 			next := new(consumertest.TracesSink)
 			serverConfig := confighttp.NewDefaultServerConfig()
-			// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-			serverConfig.WriteTimeout = 0
-			serverConfig.ReadHeaderTimeout = 0
-			serverConfig.IdleTimeout = 0
-			serverConfig.KeepAlivesEnabled = false
 			serverConfig.NetAddr = confignet.AddrConfig{
 				Transport: "tcp",
 				Endpoint:  "",
@@ -280,11 +262,6 @@ func TestReceiverInvalidContentType(t *testing.T) {
 	r.Header.Add("content-type", "application/json")
 
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: "tcp",
 		Endpoint:  "",
@@ -302,6 +279,75 @@ func TestReceiverInvalidContentType(t *testing.T) {
 	require.Equal(t, "invalid character 'i' looking for beginning of object key string\n", req.Body.String())
 }
 
+func TestReceiverBodyReadError(t *testing.T) {
+	body, err := os.ReadFile(zipkinV2Single)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		code int
+	}{
+		{"read error", io.ErrUnexpectedEOF, http.StatusBadRequest},
+		{"body limit exceeded", &http.MaxBytesError{Limit: int64(len(body))}, http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &consumertest.TracesSink{}
+			zr, err := newReceiver(&Config{}, sink, receivertest.NewNopSettings(metadata.Type))
+			require.NoError(t, err)
+
+			r := httptest.NewRequest(http.MethodPost, "/api/v2/spans", io.MultiReader(bytes.NewReader(body), iotest.ErrReader(tc.err)))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			zr.ServeHTTP(w, r)
+
+			assert.Equal(t, tc.code, w.Code)
+			assert.Empty(t, sink.AllTraces())
+		})
+	}
+
+	t.Run("max bytes reader", func(t *testing.T) {
+		sink := &consumertest.TracesSink{}
+		zr, err := newReceiver(&Config{}, sink, receivertest.NewNopSettings(metadata.Type))
+		require.NoError(t, err)
+
+		r := httptest.NewRequest(http.MethodPost, "/api/v2/spans", bytes.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.Body = http.MaxBytesReader(w, r.Body, 10)
+		zr.ServeHTTP(w, r)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+		assert.Empty(t, sink.AllTraces())
+	})
+}
+
+func TestServerRejectsGzipChecksumError(t *testing.T) {
+	body, err := os.ReadFile(zipkinV2Single)
+	require.NoError(t, err)
+	compressed, err := compressGzip(body)
+	require.NoError(t, err)
+	// Corrupt the CRC32 in the gzip trailer while leaving the JSON intact.
+	compressed.Bytes()[compressed.Len()-8] ^= 1
+
+	sink := &consumertest.TracesSink{}
+	cfg := &Config{ServerConfig: confighttp.NewDefaultServerConfig()}
+	settings := receivertest.NewNopSettings(metadata.Type)
+	zr, err := newReceiver(cfg, sink, settings)
+	require.NoError(t, err)
+	server, err := cfg.ServerConfig.ToServer(t.Context(), nil, settings.TelemetrySettings, zr)
+	require.NoError(t, err)
+
+	r := httptest.NewRequest(http.MethodPost, "/api/v2/spans", compressed)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Content-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	server.Handler.ServeHTTP(w, r)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Empty(t, sink.AllTraces())
+}
+
 func TestReceiverConsumerError(t *testing.T) {
 	body, err := os.ReadFile(zipkinV2Single)
 	require.NoError(t, err)
@@ -310,11 +356,6 @@ func TestReceiverConsumerError(t *testing.T) {
 	r.Header.Add("content-type", "application/json")
 
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: "tcp",
 		Endpoint:  "localhost:9411",
@@ -340,11 +381,6 @@ func TestReceiverConsumerPermanentError(t *testing.T) {
 	r.Header.Add("content-type", "application/json")
 
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: "tcp",
 		Endpoint:  "localhost:9411",
@@ -474,11 +510,6 @@ func TestReceiverConvertsStringsToTypes(t *testing.T) {
 
 	next := new(consumertest.TracesSink)
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: "tcp",
 		Endpoint:  "",
@@ -503,16 +534,16 @@ func TestReceiverConvertsStringsToTypes(t *testing.T) {
 	span := td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
 
 	expected := map[string]any{
-		"cache_hit":             true,
-		"ping_count":            int64(25),
-		"timeout":               12.3,
-		"clnt/finagle.version":  "6.45.0",
-		"http.path":             "/api",
-		"http.status_code":      int64(500),
-		"network.local.address": "7::80:807f",
-		"service.peer.name":     "backend",
-		"network.peer.address":  "192.168.99.101",
-		"net.peer.port":         int64(9000),
+		"cache_hit":                 true,
+		"ping_count":                int64(25),
+		"timeout":                   12.3,
+		"clnt/finagle.version":      "6.45.0",
+		"http.path":                 "/api",
+		"http.response.status_code": int64(500),
+		"network.local.address":     "7::80:807f",
+		"service.peer.name":         "backend",
+		"network.peer.address":      "192.168.99.101",
+		"net.peer.port":             int64(9000),
 	}
 
 	assert.Equal(t, expected, span.Attributes().AsRaw())
@@ -523,11 +554,6 @@ func TestFromBytesWithNoTimestamp(t *testing.T) {
 	require.NoError(t, err, "Failed to read sample JSON file: %v", err)
 
 	serverConfig := confighttp.NewDefaultServerConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	serverConfig.WriteTimeout = 0
-	serverConfig.ReadHeaderTimeout = 0
-	serverConfig.IdleTimeout = 0
-	serverConfig.KeepAlivesEnabled = false
 	serverConfig.NetAddr = confignet.AddrConfig{
 		Transport: "tcp",
 		Endpoint:  "",

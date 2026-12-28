@@ -50,10 +50,6 @@ func (c *TransportConfig) ToHTTPClient(ctx context.Context, host component.Host,
 	c.ClientConfig.Headers.Set("Content-Type", "application/x-protobuf")
 
 	httpClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	httpClientConfig.MaxIdleConns = 0
-	httpClientConfig.IdleConnTimeout = 0
-	httpClientConfig.ForceAttemptHTTP2 = false
 	httpClientConfig.ProxyURL = c.ProxyURL
 	httpClientConfig.TLS = c.ClientConfig.TLS
 	httpClientConfig.ReadBufferSize = c.ClientConfig.ReadBufferSize
@@ -71,9 +67,9 @@ func (c *TransportConfig) GetAcceptEncoding() string {
 
 // Config defines configuration for Coralogix exporter.
 type Config struct {
-	QueueSettings             configoptional.Optional[exporterhelper.QueueBatchConfig] `mapstructure:"sending_queue"`
-	configretry.BackOffConfig `mapstructure:"retry_on_failure"`
-	TimeoutSettings           exporterhelper.TimeoutConfig `mapstructure:",squash"`
+	QueueSettings   configoptional.Optional[exporterhelper.QueueBatchConfig] `mapstructure:"sending_queue"`
+	BackOffConfig   configretry.BackOffConfig                                `mapstructure:"retry_on_failure"`
+	TimeoutSettings exporterhelper.TimeoutConfig                             `mapstructure:",squash"`
 
 	// Protocol to use for communication. Options: "grpc" (default), "http"
 	Protocol string `mapstructure:"protocol"`
@@ -411,6 +407,14 @@ func setMergedTransportConfig(c *Config, merged *TransportConfig, signalSub *con
 
 	if isEmpty(signalConfig.ClientConfig.Endpoint) {
 		merged.ClientConfig.Endpoint = setDomainGrpcSettings(c)
+		if c.Protocol != httpProtocol &&
+			merged.ClientConfig.BalancerName == "" &&
+			!merged.ClientConfig.PickFirst.HasValue() &&
+			!merged.ClientConfig.DialerMiddleware.HasValue() &&
+			!signalConfig.ClientConfig.PickFirst.HasValue() &&
+			!signalConfig.ClientConfig.DialerMiddleware.HasValue() {
+			merged.ClientConfig.Endpoint = "passthrough:///" + merged.ClientConfig.Endpoint
+		}
 	} else {
 		merged.ClientConfig.Endpoint = signalConfig.ClientConfig.Endpoint
 	}

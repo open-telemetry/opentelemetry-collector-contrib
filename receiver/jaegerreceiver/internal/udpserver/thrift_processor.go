@@ -6,6 +6,7 @@
 package udpserver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/jaegerreceiver/internal/udpserver"
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"sync"
@@ -42,11 +43,12 @@ func NewThriftProcessor(
 ) (*ThriftProcessor, error) {
 	if numProcessors <= 0 {
 		return nil, fmt.Errorf(
-			"number of processors must be greater than 0, called with %d", numProcessors)
+			"number of processors must be greater than 0, called with %d", numProcessors,
+		)
 	}
 	protocolPool := &sync.Pool{
 		New: func() any {
-			trans := &TBufferedReadTransport{}
+			trans := &TBufferedReadTransport{readBuf: &bytes.Buffer{}}
 			return factory.GetProtocol(trans)
 		},
 	}

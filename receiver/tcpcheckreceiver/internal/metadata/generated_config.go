@@ -65,11 +65,11 @@ func (ms *TcpcheckErrorMetricConfig) Validate() error {
 		switch val {
 		case TcpcheckErrorMetricAttributeKeyTcpcheckEndpoint, TcpcheckErrorMetricAttributeKeyErrorCode:
 		default:
-			return fmt.Errorf("metric tcpcheck.error doesn't have an attribute %v, valid attributes: [tcpcheck.endpoint, error.code]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "tcpcheck.error", val, "tcpcheck.endpoint, error.code")
 		}
 	}
 	if !slices.Contains(ms.EnabledAttributes, TcpcheckErrorMetricAttributeKeyTcpcheckEndpoint) {
-		return fmt.Errorf("tcpcheck.endpoint is a required attribute for tcpcheck.error metric and must be included")
+		return fmt.Errorf("%s is a required attribute for %s metric and must be included", "tcpcheck.endpoint", "tcpcheck.error")
 	}
 
 	switch ms.AggregationStrategy {
@@ -133,9 +133,4 @@ func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 	return MetricsBuilderConfig{
 		Metrics: DefaultMetricsConfig(),
 	}
-}
-
-// Deprecated: Use NewDefaultMetricsBuilderConfig.
-func DefaultMetricsBuilderConfig() MetricsBuilderConfig {
-	return NewDefaultMetricsBuilderConfig()
 }

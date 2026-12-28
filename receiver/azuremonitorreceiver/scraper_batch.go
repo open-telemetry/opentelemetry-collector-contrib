@@ -8,13 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/monitor/query/azmetrics"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4"
@@ -29,8 +28,13 @@ import (
 )
 
 type azureType struct {
-	name                      *string
-	resourceIDs               []string
+	name *string
+	// exemplarResourceID is the ID of the first resource of this type. It's only used to fetch the metric
+	// definitions of the type.
+	exemplarResourceID string
+	// resourceIDsByRegion groups the resource IDs of this type by location. A regional batch endpoint must only be
+	// asked about the resources of its own region. Resources without a location are not part of it.
+	resourceIDsByRegion       map[string][]string
 	metricsByCompositeKey     map[metricsCompositeKey]*azureResourceMetrics
 	metricsDefinitionsUpdated time.Time
 }
@@ -71,7 +75,7 @@ type azureBatchScraper struct {
 }
 
 func (s *azureBatchScraper) GetMetricsBatchValuesClient(region string) (*azmetrics.Client, error) {
-	endpoint := "https://" + region + ".metrics.monitor.azure.com"
+	endpoint := s.clientOptionsResolver.GetBatchAPIEndpoint(region)
 	s.settings.Logger.Info("Batch Endpoint", zap.String("endpoint", endpoint))
 	return azmetrics.NewClient(endpoint, s.cred, s.clientOptionsResolver.GetAzMetricsClientOptions())
 }
@@ -317,7 +321,9 @@ func (s *azureBatchScraper) loadResourcesAndTypes(ctx context.Context, subscript
 		s.settings.Logger.Debug("Collected Resource list from Azure", logFields...)
 		page++
 
-		for _, resource := range s.processResources(nextResult.Value) {
+		resources := filterResourcesByTags(nextResult.Value, s.cfg.ResourceTags)
+
+		for _, resource := range s.processResources(resources) {
 			if _, ok := s.resources[subscriptionID][*resource.ID]; !ok {
 				resourceGroup := getResourceGroupFromID(*resource.ID)
 				attributes := map[string]*string{
@@ -336,11 +342,13 @@ func (s *azureBatchScraper) loadResourcesAndTypes(ctx context.Context, subscript
 				}
 				if resourceTypes[*resource.Type] == nil {
 					resourceTypes[*resource.Type] = &azureType{
-						name:        resource.Type,
-						resourceIDs: []string{*resource.ID},
+						name:                resource.Type,
+						exemplarResourceID:  *resource.ID,
+						resourceIDsByRegion: map[string][]string{},
 					}
-				} else {
-					resourceTypes[*resource.Type].resourceIDs = append(resourceTypes[*resource.Type].resourceIDs, *resource.ID)
+				}
+				if resource.Location != nil {
+					resourceTypes[*resource.Type].resourceIDsByRegion[*resource.Location] = append(resourceTypes[*resource.Type].resourceIDsByRegion[*resource.Location], *resource.ID)
 				}
 			}
 			delete(existingResources, *resource.ID)
@@ -437,28 +445,25 @@ func (s *azureBatchScraper) loadResourceMetricsDefinitionsByType(ctx context.Con
 		return
 	}
 
-	resourceIDs := s.resourceTypes[subscriptionID][resourceType].resourceIDs
-	if len(resourceIDs) == 0 && resourceIDs[0] != "" {
+	exemplarResourceID := s.resourceTypes[subscriptionID][resourceType].exemplarResourceID
+	if exemplarResourceID == "" {
 		return
 	}
 
 	discoveredNamespaces := map[string]struct{}{}
 
-	s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, resourceIDs[0], clientMetricsDefinitions, nil, discoveredNamespaces)
+	s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, exemplarResourceID, clientMetricsDefinitions, nil, discoveredNamespaces)
 
 	// The Azure Monitor MetricDefinitions API only returns custom metric namespace
 	// definitions (e.g. "azure.vm.linux.guestmetrics" published by AMA/MetricsExtension)
 	// when the metricnamespace query parameter is set explicitly. Make additional calls
-	// for each namespace configured in the metrics filter that was not already returned
+	// only for namespaces applicable to this resource that were not already returned
 	// by the default call above.
-	for configNamespace := range s.cfg.Metrics {
-		if _, found := discoveredNamespaces[strings.ToLower(configNamespace)]; found {
-			continue
-		}
+	for _, configNamespace := range dedupAlreadyCollectedNamespaces(s.cfg.Metrics, discoveredNamespaces, resourceType) {
 		opts := &armmonitor.MetricDefinitionsClientListOptions{
-			Metricnamespace: to.Ptr(configNamespace),
+			Metricnamespace: new(configNamespace),
 		}
-		s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, resourceIDs[0], clientMetricsDefinitions, opts, nil)
+		s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, exemplarResourceID, clientMetricsDefinitions, opts, nil)
 	}
 
 	s.resourceTypes[subscriptionID][resourceType].metricsDefinitionsUpdated = time.Now()
@@ -510,7 +515,7 @@ func (s *azureBatchScraper) collectMetricDefinitionsByType(
 				continue
 			}
 
-			timeGrain := *v.MetricAvailabilities[0].TimeGrain
+			timeGrain := getMetricTimeGrain(metricNamespace, metricName, s.cfg.TimeGrainOverrides, *v.MetricAvailabilities[0].TimeGrain)
 			dimensions := filterDimensions(v.Dimensions, s.cfg.Dimensions, resourceType, metricName)
 			compositeKey := metricsCompositeKey{
 				namespace:    metricNamespace,
@@ -537,7 +542,10 @@ func (s *azureBatchScraper) loadMetricsDefinitionByType(subscriptionID, resource
 			s.resourceTypes[subscriptionID][resourceType].metricsByCompositeKey[compositeKey].metrics, metricName,
 		)
 	} else {
-		s.resourceTypes[subscriptionID][resourceType].metricsByCompositeKey[compositeKey] = &azureResourceMetrics{metrics: []string{metricName}}
+		s.resourceTypes[subscriptionID][resourceType].metricsByCompositeKey[compositeKey] = &azureResourceMetrics{
+			metrics:               []string{metricName},
+			lastEmittedTimestamps: make(map[string]time.Time),
+		}
 	}
 }
 
@@ -556,7 +564,7 @@ func (s *azureBatchScraper) loadBatchMetricsValues(ctx context.Context, subscrip
 	}
 
 	for compositeKey, metricsByGrain := range resType.metricsByCompositeKey {
-		now := time.Now().UTC()
+		now := s.time.Now().UTC()
 
 		// Anti-duplicate guard: do not re-scrape a (resourceType, compositeKey) pair more often
 		// than its Azure timeGrain. The batch scraper emits points using the original Azure
@@ -575,6 +583,14 @@ func (s *azureBatchScraper) loadBatchMetricsValues(ctx context.Context, subscrip
 		startTime := now.Add(time.Duration(-timeGrains[compositeKey.timeGrain]) * time.Second * 4) // times 4 because for some resources, data are missing for the very latest timestamp. The processing will keep only the latest timestamp with data.
 
 		for region := range s.regions[subscriptionID] {
+			// A regional batch endpoint must only be asked about the resources located in its region. Asked about a resource
+			// of another region, it answers anyway, with all values at zero for the metrics without dimensions, and
+			// those zeros are emitted before or after the real values depending on the order the regions are visited.
+			regionResourceIDs := resType.resourceIDsByRegion[region]
+			if len(regionResourceIDs) == 0 {
+				continue
+			}
+
 			clientMetrics, clientErr := s.GetMetricsBatchValuesClient(region)
 			if clientErr != nil {
 				s.settings.Logger.Error("Failed to initialize the client for Azure Metrics",
@@ -589,8 +605,8 @@ func (s *azureBatchScraper) loadBatchMetricsValues(ctx context.Context, subscrip
 				end := min(start+s.cfg.MaximumNumberOfMetricsInACall, len(metricsByGrain.metrics))
 
 				startResources := 0
-				for startResources < len(resType.resourceIDs) {
-					endResources := min(startResources+maxPerBatch, len(resType.resourceIDs))
+				for startResources < len(regionResourceIDs) {
+					endResources := min(startResources+maxPerBatch, len(regionResourceIDs))
 
 					logFields := []zap.Field{
 						zap.Any("metrics", metricsByGrain.metrics[start:end]),
@@ -599,7 +615,7 @@ func (s *azureBatchScraper) loadBatchMetricsValues(ctx context.Context, subscrip
 						zap.String("aggregations", compositeKey.aggregations),
 						zap.String("timegrain", compositeKey.timeGrain),
 						zap.String("resource_type", resourceType),
-						zap.Any("resourceIDs", resType.resourceIDs[startResources:endResources]),
+						zap.Any("resourceIDs", regionResourceIDs[startResources:endResources]),
 						zap.String("subscription_id", subscriptionID),
 						zap.String("region", region),
 						zap.Time("startTime", startTime),
@@ -622,12 +638,11 @@ func (s *azureBatchScraper) loadBatchMetricsValues(ctx context.Context, subscrip
 						subscriptionID,
 						compositeKey.namespace,
 						metricsByGrain.metrics[start:end],
-						azmetrics.ResourceIDList{ResourceIDs: resType.resourceIDs[startResources:endResources]},
+						azmetrics.ResourceIDList{ResourceIDs: regionResourceIDs[startResources:endResources]},
 						&opts,
 					)
 					if err != nil {
-						var respErr *azcore.ResponseError
-						if errors.As(err, &respErr) {
+						if respErr, ok := errors.AsType[*azcore.ResponseError](err); ok {
 							logFields = append(logFields, zap.Any("error", respErr))
 						} else {
 							logFields = append(logFields, zap.Error(err))
@@ -637,6 +652,10 @@ func (s *azureBatchScraper) loadBatchMetricsValues(ctx context.Context, subscrip
 					}
 					logFields = append(logFields, zap.Int("metrics_count", len(response.Values)))
 					s.settings.Logger.Debug("Collected Azure Metrics values from Azure", logFields...)
+
+					if metricsByGrain.lastEmittedTimestamps == nil {
+						metricsByGrain.lastEmittedTimestamps = make(map[string]time.Time)
+					}
 
 					for _, metricValues := range response.Values {
 						if metricValues.ResourceID == nil {
@@ -659,11 +678,23 @@ func (s *azureBatchScraper) loadBatchMetricsValues(ctx context.Context, subscrip
 									name := tagPrefix + tagName
 									attributes[name] = value
 								}
-								attributes["timegrain"] = &compositeKey.timeGrain
-								for _, metricValue := range slices.Backward(timeseriesElement.Data) { // reverse for loop because newest timestamp is at the end of the slice
-									if metricValueIsNotEmpty(metricValue) {
-										s.processQueryTimeseriesData(mb, resID, metric, metricValue, attributes)
-										break
+								attributes[attributeTimeGrain] = &compositeKey.timeGrain
+
+								var metricName string
+								if metric.Name != nil && metric.Name.Value != nil {
+									metricName = *metric.Name.Value
+								}
+								tsKeyPrefix := resID + "#" + metricName + "#" + serializeMetadataValues(timeseriesElement.MetadataValues)
+
+								for _, metricValue := range timeseriesElement.Data {
+									if !metricValueIsNotEmpty(metricValue) || metricValue.TimeStamp == nil {
+										continue
+									}
+									t := *metricValue.TimeStamp
+									lastTime, exists := metricsByGrain.lastEmittedTimestamps[tsKeyPrefix]
+									if !exists || t.After(lastTime) {
+										s.processQueryTimeseriesData(mb, resID, metric, metricValue, attributes, now)
+										metricsByGrain.lastEmittedTimestamps[tsKeyPrefix] = t
 									}
 								}
 							}
@@ -690,11 +721,11 @@ func newQueryResourcesOptions(
 	top int32,
 ) azmetrics.QueryResourcesOptions {
 	return azmetrics.QueryResourcesOptions{
-		Aggregation: to.Ptr(aggregationsStr),
-		StartTime:   to.Ptr(start.Format(time.RFC3339)),
-		EndTime:     to.Ptr(end.Format(time.RFC3339)),
-		Interval:    to.Ptr(timeGrain),
-		Top:         to.Ptr(top), // Defaults to 10 (may be limiting results)
+		Aggregation: new(aggregationsStr),
+		StartTime:   new(start.Format(time.RFC3339)),
+		EndTime:     new(end.Format(time.RFC3339)),
+		Interval:    new(timeGrain),
+		Top:         new(top), // Defaults to 10 (may be limiting results)
 		Filter:      buildDimensionsFilter(dimensionsStr),
 	}
 }
@@ -712,11 +743,15 @@ func (s *azureBatchScraper) processQueryTimeseriesData(
 	metric azmetrics.Metric,
 	metricValue azmetrics.MetricValue,
 	attributes map[string]*string,
+	collectionTime time.Time,
 ) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	ts := pcommon.NewTimestampFromTime(*metricValue.TimeStamp)
+	dataPointTimestamp := *metricValue.TimeStamp
+	ts := pcommon.NewTimestampFromTime(dataPointTimestamp)
+	metricName := *metric.Name.Value
+	loggedDelay := false
 
 	aggregationsData := []struct {
 		name  string
@@ -730,15 +765,33 @@ func (s *azureBatchScraper) processQueryTimeseriesData(
 	}
 	for _, aggregation := range aggregationsData {
 		if aggregation.value != nil {
+			if !loggedDelay {
+				logDataPointDelay(s.settings.Logger, resourceID, metricName, collectionTime, dataPointTimestamp)
+				loggedDelay = true
+			}
 			mb.AddDataPoint(
 				resourceID,
-				*metric.Name.Value,
+				metricName,
 				aggregation.name,
-				string(*metric.Unit),
+				convertUnitToUCUM(string(*metric.Unit)),
 				attributes,
 				ts,
 				*aggregation.value,
 			)
 		}
 	}
+}
+
+func serializeMetadataValues(metadataValues []azmetrics.MetadataValue) string {
+	if len(metadataValues) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(metadataValues))
+	for _, val := range metadataValues {
+		if val.Name != nil && val.Name.Value != nil && val.Value != nil {
+			parts = append(parts, *val.Name.Value+"="+*val.Value)
+		}
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ",")
 }

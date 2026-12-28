@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // MysqlBufferPoolDataPagesMetricAttributeKey specifies the key of an attribute for the mysql.buffer_pool.data_pages metric.
@@ -45,7 +45,7 @@ func (ms *MysqlBufferPoolDataPagesMetricConfig) Validate() error {
 		switch val {
 		case MysqlBufferPoolDataPagesMetricAttributeKeyBufferPoolData:
 		default:
-			return fmt.Errorf("metric mysql.buffer_pool.data_pages doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.buffer_pool.data_pages", val, "status")
 		}
 	}
 
@@ -113,7 +113,7 @@ func (ms *MysqlBufferPoolOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlBufferPoolOperationsMetricAttributeKeyBufferPoolOperations:
 		default:
-			return fmt.Errorf("metric mysql.buffer_pool.operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.buffer_pool.operations", val, "operation")
 		}
 	}
 
@@ -181,7 +181,7 @@ func (ms *MysqlBufferPoolPagesMetricConfig) Validate() error {
 		switch val {
 		case MysqlBufferPoolPagesMetricAttributeKeyBufferPoolPages:
 		default:
-			return fmt.Errorf("metric mysql.buffer_pool.pages doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.buffer_pool.pages", val, "kind")
 		}
 	}
 
@@ -229,7 +229,7 @@ func (ms *MysqlBufferPoolUsageMetricConfig) Validate() error {
 		switch val {
 		case MysqlBufferPoolUsageMetricAttributeKeyBufferPoolData:
 		default:
-			return fmt.Errorf("metric mysql.buffer_pool.usage doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.buffer_pool.usage", val, "status")
 		}
 	}
 
@@ -277,7 +277,7 @@ func (ms *MysqlClientNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case MysqlClientNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric mysql.client.network.io doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.client.network.io", val, "kind")
 		}
 	}
 
@@ -325,7 +325,7 @@ func (ms *MysqlCommandsMetricConfig) Validate() error {
 		switch val {
 		case MysqlCommandsMetricAttributeKeyCommand:
 		default:
-			return fmt.Errorf("metric mysql.commands doesn't have an attribute %v, valid attributes: [command]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.commands", val, "command")
 		}
 	}
 
@@ -393,7 +393,7 @@ func (ms *MysqlConnectionErrorsMetricConfig) Validate() error {
 		switch val {
 		case MysqlConnectionErrorsMetricAttributeKeyConnectionError:
 		default:
-			return fmt.Errorf("metric mysql.connection.errors doesn't have an attribute %v, valid attributes: [error]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.connection.errors", val, "error")
 		}
 	}
 
@@ -441,7 +441,7 @@ func (ms *MysqlDoubleWritesMetricConfig) Validate() error {
 		switch val {
 		case MysqlDoubleWritesMetricAttributeKeyDoubleWrites:
 		default:
-			return fmt.Errorf("metric mysql.double_writes doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.double_writes", val, "kind")
 		}
 	}
 
@@ -451,6 +451,26 @@ func (ms *MysqlDoubleWritesMetricConfig) Validate() error {
 		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
 	}
 
+	return nil
+}
+
+// MysqlFileOpenMetricConfig provides config for the mysql.file.open metric.
+type MysqlFileOpenMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlFileOpenMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
 	return nil
 }
 
@@ -489,7 +509,7 @@ func (ms *MysqlHandlersMetricConfig) Validate() error {
 		switch val {
 		case MysqlHandlersMetricAttributeKeyHandler:
 		default:
-			return fmt.Errorf("metric mysql.handlers doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.handlers", val, "kind")
 		}
 	}
 
@@ -540,7 +560,7 @@ func (ms *MysqlIndexIoWaitCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlIndexIoWaitCountMetricAttributeKeyIoWaitsOperations, MysqlIndexIoWaitCountMetricAttributeKeyTableName, MysqlIndexIoWaitCountMetricAttributeKeySchema, MysqlIndexIoWaitCountMetricAttributeKeyIndexName:
 		default:
-			return fmt.Errorf("metric mysql.index.io.wait.count doesn't have an attribute %v, valid attributes: [operation, table, schema, index]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.index.io.wait.count", val, "operation, table, schema, index")
 		}
 	}
 
@@ -591,7 +611,7 @@ func (ms *MysqlIndexIoWaitTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlIndexIoWaitTimeMetricAttributeKeyIoWaitsOperations, MysqlIndexIoWaitTimeMetricAttributeKeyTableName, MysqlIndexIoWaitTimeMetricAttributeKeySchema, MysqlIndexIoWaitTimeMetricAttributeKeyIndexName:
 		default:
-			return fmt.Errorf("metric mysql.index.io.wait.time doesn't have an attribute %v, valid attributes: [operation, table, schema, index]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.index.io.wait.time", val, "operation, table, schema, index")
 		}
 	}
 
@@ -601,6 +621,282 @@ func (ms *MysqlIndexIoWaitTimeMetricConfig) Validate() error {
 		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
 	}
 
+	return nil
+}
+
+// MysqlInnodbDataFileIoMetricAttributeKey specifies the key of an attribute for the mysql.innodb.data_file.io metric.
+type MysqlInnodbDataFileIoMetricAttributeKey string
+
+const (
+	MysqlInnodbDataFileIoMetricAttributeKeyDiskIoDirection MysqlInnodbDataFileIoMetricAttributeKey = "disk.io.direction"
+)
+
+// MysqlInnodbDataFileIoMetricConfig provides config for the mysql.innodb.data_file.io metric.
+type MysqlInnodbDataFileIoMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                    `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MysqlInnodbDataFileIoMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MysqlInnodbDataFileIoMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MysqlInnodbDataFileIoMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MysqlInnodbDataFileIoMetricAttributeKeyDiskIoDirection:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.innodb.data_file.io", val, "disk.io.direction")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// MysqlInnodbHistoryListLengthMetricConfig provides config for the mysql.innodb.history_list.length metric.
+type MysqlInnodbHistoryListLengthMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbHistoryListLengthMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlInnodbOperationPendingMetricAttributeKey specifies the key of an attribute for the mysql.innodb.operation.pending metric.
+type MysqlInnodbOperationPendingMetricAttributeKey string
+
+const (
+	MysqlInnodbOperationPendingMetricAttributeKeyOperations MysqlInnodbOperationPendingMetricAttributeKey = "operation"
+)
+
+// MysqlInnodbOperationPendingMetricConfig provides config for the mysql.innodb.operation.pending metric.
+type MysqlInnodbOperationPendingMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                          `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MysqlInnodbOperationPendingMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MysqlInnodbOperationPendingMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MysqlInnodbOperationPendingMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MysqlInnodbOperationPendingMetricAttributeKeyOperations:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.innodb.operation.pending", val, "operation")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// MysqlInnodbRedoLogCheckpointAgeMetricConfig provides config for the mysql.innodb.redo_log.checkpoint.age metric.
+type MysqlInnodbRedoLogCheckpointAgeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbRedoLogCheckpointAgeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlInnodbRedoLogLsnCheckpointMetricConfig provides config for the mysql.innodb.redo_log.lsn.checkpoint metric.
+type MysqlInnodbRedoLogLsnCheckpointMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbRedoLogLsnCheckpointMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlInnodbRedoLogLsnCurrentMetricConfig provides config for the mysql.innodb.redo_log.lsn.current metric.
+type MysqlInnodbRedoLogLsnCurrentMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbRedoLogLsnCurrentMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlInnodbRowLockWaitCountMetricConfig provides config for the mysql.innodb.row_lock.wait.count metric.
+type MysqlInnodbRowLockWaitCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbRowLockWaitCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlInnodbRowLockWaitDurationAvgMetricConfig provides config for the mysql.innodb.row_lock.wait.duration.avg metric.
+type MysqlInnodbRowLockWaitDurationAvgMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbRowLockWaitDurationAvgMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlInnodbRowLockWaitDurationMaxMetricConfig provides config for the mysql.innodb.row_lock.wait.duration.max metric.
+type MysqlInnodbRowLockWaitDurationMaxMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbRowLockWaitDurationMaxMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlInnodbTransactionActiveCountMetricConfig provides config for the mysql.innodb.transaction.active.count metric.
+type MysqlInnodbTransactionActiveCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbTransactionActiveCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlInnodbTransactionActiveDurationMaxMetricConfig provides config for the mysql.innodb.transaction.active.duration.max metric.
+type MysqlInnodbTransactionActiveDurationMaxMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlInnodbTransactionActiveDurationMaxMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
 	return nil
 }
 
@@ -639,7 +935,7 @@ func (ms *MysqlJoinsMetricConfig) Validate() error {
 		switch val {
 		case MysqlJoinsMetricAttributeKeyJoinKind:
 		default:
-			return fmt.Errorf("metric mysql.joins doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.joins", val, "kind")
 		}
 	}
 
@@ -687,7 +983,7 @@ func (ms *MysqlLocksMetricConfig) Validate() error {
 		switch val {
 		case MysqlLocksMetricAttributeKeyLocks:
 		default:
-			return fmt.Errorf("metric mysql.locks doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.locks", val, "kind")
 		}
 	}
 
@@ -735,7 +1031,7 @@ func (ms *MysqlLogOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlLogOperationsMetricAttributeKeyLogOperations:
 		default:
-			return fmt.Errorf("metric mysql.log_operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.log_operations", val, "operation")
 		}
 	}
 
@@ -765,6 +1061,142 @@ func (ms *MysqlMaxUsedConnectionsMetricConfig) Unmarshal(parser *confmap.Conf) e
 	}
 
 	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlMyisamKeyCacheBlockUnusedMetricConfig provides config for the mysql.myisam.key_cache.block.unused metric.
+type MysqlMyisamKeyCacheBlockUnusedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlMyisamKeyCacheBlockUnusedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlMyisamKeyCacheBlockUsedMaxMetricConfig provides config for the mysql.myisam.key_cache.block.used.max metric.
+type MysqlMyisamKeyCacheBlockUsedMaxMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlMyisamKeyCacheBlockUsedMaxMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlMyisamKeyCacheDiskOperationMetricAttributeKey specifies the key of an attribute for the mysql.myisam.key_cache.disk.operation metric.
+type MysqlMyisamKeyCacheDiskOperationMetricAttributeKey string
+
+const (
+	MysqlMyisamKeyCacheDiskOperationMetricAttributeKeyMysqlMyisamKeyCacheOperationType MysqlMyisamKeyCacheDiskOperationMetricAttributeKey = "operation"
+)
+
+// MysqlMyisamKeyCacheDiskOperationMetricConfig provides config for the mysql.myisam.key_cache.disk.operation metric.
+type MysqlMyisamKeyCacheDiskOperationMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                               `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MysqlMyisamKeyCacheDiskOperationMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MysqlMyisamKeyCacheDiskOperationMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MysqlMyisamKeyCacheDiskOperationMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MysqlMyisamKeyCacheDiskOperationMetricAttributeKeyMysqlMyisamKeyCacheOperationType:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.myisam.key_cache.disk.operation", val, "operation")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// MysqlMyisamKeyCacheRequestMetricAttributeKey specifies the key of an attribute for the mysql.myisam.key_cache.request metric.
+type MysqlMyisamKeyCacheRequestMetricAttributeKey string
+
+const (
+	MysqlMyisamKeyCacheRequestMetricAttributeKeyMysqlMyisamKeyCacheOperationType MysqlMyisamKeyCacheRequestMetricAttributeKey = "operation"
+)
+
+// MysqlMyisamKeyCacheRequestMetricConfig provides config for the mysql.myisam.key_cache.request metric.
+type MysqlMyisamKeyCacheRequestMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                         `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MysqlMyisamKeyCacheRequestMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MysqlMyisamKeyCacheRequestMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MysqlMyisamKeyCacheRequestMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MysqlMyisamKeyCacheRequestMetricAttributeKeyMysqlMyisamKeyCacheOperationType:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.myisam.key_cache.request", val, "operation")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
 	return nil
 }
 
@@ -803,7 +1235,7 @@ func (ms *MysqlMysqlxConnectionsMetricConfig) Validate() error {
 		switch val {
 		case MysqlMysqlxConnectionsMetricAttributeKeyConnectionStatus:
 		default:
-			return fmt.Errorf("metric mysql.mysqlx_connections doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.mysqlx_connections", val, "status")
 		}
 	}
 
@@ -851,7 +1283,7 @@ func (ms *MysqlMysqlxWorkerThreadsMetricConfig) Validate() error {
 		switch val {
 		case MysqlMysqlxWorkerThreadsMetricAttributeKeyMysqlxThreads:
 		default:
-			return fmt.Errorf("metric mysql.mysqlx_worker_threads doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.mysqlx_worker_threads", val, "kind")
 		}
 	}
 
@@ -899,7 +1331,7 @@ func (ms *MysqlOpenedResourcesMetricConfig) Validate() error {
 		switch val {
 		case MysqlOpenedResourcesMetricAttributeKeyOpenedResources:
 		default:
-			return fmt.Errorf("metric mysql.opened_resources doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.opened_resources", val, "kind")
 		}
 	}
 
@@ -947,7 +1379,7 @@ func (ms *MysqlOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlOperationsMetricAttributeKeyOperations:
 		default:
-			return fmt.Errorf("metric mysql.operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.operations", val, "operation")
 		}
 	}
 
@@ -995,7 +1427,7 @@ func (ms *MysqlPageOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlPageOperationsMetricAttributeKeyPageOperations:
 		default:
-			return fmt.Errorf("metric mysql.page_operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.page_operations", val, "operation")
 		}
 	}
 
@@ -1063,7 +1495,7 @@ func (ms *MysqlPreparedStatementsMetricConfig) Validate() error {
 		switch val {
 		case MysqlPreparedStatementsMetricAttributeKeyPreparedStatementsCommand:
 		default:
-			return fmt.Errorf("metric mysql.prepared_statements doesn't have an attribute %v, valid attributes: [command]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.prepared_statements", val, "command")
 		}
 	}
 
@@ -1116,6 +1548,26 @@ func (ms *MysqlQueryCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	return nil
 }
 
+// MysqlQueryExecutionTimeMetricConfig provides config for the mysql.query.execution.time metric.
+type MysqlQueryExecutionTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlQueryExecutionTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // MysqlQuerySlowCountMetricConfig provides config for the mysql.query.slow.count metric.
 type MysqlQuerySlowCountMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -1153,6 +1605,75 @@ func (ms *MysqlReplicaSQLDelayMetricConfig) Unmarshal(parser *confmap.Conf) erro
 	}
 
 	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlReplicaTempTableOpenMetricConfig provides config for the mysql.replica.temp_table.open metric.
+type MysqlReplicaTempTableOpenMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlReplicaTempTableOpenMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlReplicaThreadRunningMetricAttributeKey specifies the key of an attribute for the mysql.replica.thread.running metric.
+type MysqlReplicaThreadRunningMetricAttributeKey string
+
+const (
+	MysqlReplicaThreadRunningMetricAttributeKeyMysqlReplicaThreadType  MysqlReplicaThreadRunningMetricAttributeKey = "mysql.replica.thread.type"
+	MysqlReplicaThreadRunningMetricAttributeKeyMysqlReplicaChannelName MysqlReplicaThreadRunningMetricAttributeKey = "mysql.replica.channel.name"
+)
+
+// MysqlReplicaThreadRunningMetricConfig provides config for the mysql.replica.thread.running metric.
+type MysqlReplicaThreadRunningMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                        `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MysqlReplicaThreadRunningMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MysqlReplicaThreadRunningMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MysqlReplicaThreadRunningMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MysqlReplicaThreadRunningMetricAttributeKeyMysqlReplicaThreadType, MysqlReplicaThreadRunningMetricAttributeKeyMysqlReplicaChannelName:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.replica.thread.running", val, "mysql.replica.thread.type, mysql.replica.channel.name")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
 	return nil
 }
 
@@ -1211,7 +1732,7 @@ func (ms *MysqlRowLocksMetricConfig) Validate() error {
 		switch val {
 		case MysqlRowLocksMetricAttributeKeyRowLocks:
 		default:
-			return fmt.Errorf("metric mysql.row_locks doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.row_locks", val, "kind")
 		}
 	}
 
@@ -1259,7 +1780,7 @@ func (ms *MysqlRowOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlRowOperationsMetricAttributeKeyRowOperations:
 		default:
-			return fmt.Errorf("metric mysql.row_operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.row_operations", val, "operation")
 		}
 	}
 
@@ -1269,6 +1790,46 @@ func (ms *MysqlRowOperationsMetricConfig) Validate() error {
 		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
 	}
 
+	return nil
+}
+
+// MysqlServerHealthyMetricConfig provides config for the mysql.server.healthy metric.
+type MysqlServerHealthyMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlServerHealthyMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MysqlSessionActiveCountMetricConfig provides config for the mysql.session.active.count metric.
+type MysqlSessionActiveCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlSessionActiveCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
 	return nil
 }
 
@@ -1307,7 +1868,7 @@ func (ms *MysqlSortsMetricConfig) Validate() error {
 		switch val {
 		case MysqlSortsMetricAttributeKeySorts:
 		default:
-			return fmt.Errorf("metric mysql.sorts doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.sorts", val, "kind")
 		}
 	}
 
@@ -1358,7 +1919,7 @@ func (ms *MysqlStatementEventCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlStatementEventCountMetricAttributeKeySchema, MysqlStatementEventCountMetricAttributeKeyDigest, MysqlStatementEventCountMetricAttributeKeyDigestText, MysqlStatementEventCountMetricAttributeKeyEventState:
 		default:
-			return fmt.Errorf("metric mysql.statement_event.count doesn't have an attribute %v, valid attributes: [schema, digest, digest_text, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.statement_event.count", val, "schema, digest, digest_text, kind")
 		}
 	}
 
@@ -1408,7 +1969,157 @@ func (ms *MysqlStatementEventWaitTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlStatementEventWaitTimeMetricAttributeKeySchema, MysqlStatementEventWaitTimeMetricAttributeKeyDigest, MysqlStatementEventWaitTimeMetricAttributeKeyDigestText:
 		default:
-			return fmt.Errorf("metric mysql.statement_event.wait.time doesn't have an attribute %v, valid attributes: [schema, digest, digest_text]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.statement_event.wait.time", val, "schema, digest, digest_text")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// MysqlTableAutoIncrementLimitMetricAttributeKey specifies the key of an attribute for the mysql.table.auto_increment.limit metric.
+type MysqlTableAutoIncrementLimitMetricAttributeKey string
+
+const (
+	MysqlTableAutoIncrementLimitMetricAttributeKeyTableName       MysqlTableAutoIncrementLimitMetricAttributeKey = "table"
+	MysqlTableAutoIncrementLimitMetricAttributeKeySchema          MysqlTableAutoIncrementLimitMetricAttributeKey = "schema"
+	MysqlTableAutoIncrementLimitMetricAttributeKeyMysqlColumnName MysqlTableAutoIncrementLimitMetricAttributeKey = "mysql.column.name"
+)
+
+// MysqlTableAutoIncrementLimitMetricConfig provides config for the mysql.table.auto_increment.limit metric.
+type MysqlTableAutoIncrementLimitMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                           `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MysqlTableAutoIncrementLimitMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MysqlTableAutoIncrementLimitMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MysqlTableAutoIncrementLimitMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MysqlTableAutoIncrementLimitMetricAttributeKeyTableName, MysqlTableAutoIncrementLimitMetricAttributeKeySchema, MysqlTableAutoIncrementLimitMetricAttributeKeyMysqlColumnName:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.auto_increment.limit", val, "table, schema, mysql.column.name")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// MysqlTableAutoIncrementUsageMetricAttributeKey specifies the key of an attribute for the mysql.table.auto_increment.usage metric.
+type MysqlTableAutoIncrementUsageMetricAttributeKey string
+
+const (
+	MysqlTableAutoIncrementUsageMetricAttributeKeyTableName       MysqlTableAutoIncrementUsageMetricAttributeKey = "table"
+	MysqlTableAutoIncrementUsageMetricAttributeKeySchema          MysqlTableAutoIncrementUsageMetricAttributeKey = "schema"
+	MysqlTableAutoIncrementUsageMetricAttributeKeyMysqlColumnName MysqlTableAutoIncrementUsageMetricAttributeKey = "mysql.column.name"
+)
+
+// MysqlTableAutoIncrementUsageMetricConfig provides config for the mysql.table.auto_increment.usage metric.
+type MysqlTableAutoIncrementUsageMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                           `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MysqlTableAutoIncrementUsageMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MysqlTableAutoIncrementUsageMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MysqlTableAutoIncrementUsageMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MysqlTableAutoIncrementUsageMetricAttributeKeyTableName, MysqlTableAutoIncrementUsageMetricAttributeKeySchema, MysqlTableAutoIncrementUsageMetricAttributeKeyMysqlColumnName:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.auto_increment.usage", val, "table, schema, mysql.column.name")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// MysqlTableAutoIncrementUtilizationMetricAttributeKey specifies the key of an attribute for the mysql.table.auto_increment.utilization metric.
+type MysqlTableAutoIncrementUtilizationMetricAttributeKey string
+
+const (
+	MysqlTableAutoIncrementUtilizationMetricAttributeKeyTableName       MysqlTableAutoIncrementUtilizationMetricAttributeKey = "table"
+	MysqlTableAutoIncrementUtilizationMetricAttributeKeySchema          MysqlTableAutoIncrementUtilizationMetricAttributeKey = "schema"
+	MysqlTableAutoIncrementUtilizationMetricAttributeKeyMysqlColumnName MysqlTableAutoIncrementUtilizationMetricAttributeKey = "mysql.column.name"
+)
+
+// MysqlTableAutoIncrementUtilizationMetricConfig provides config for the mysql.table.auto_increment.utilization metric.
+type MysqlTableAutoIncrementUtilizationMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                                 `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MysqlTableAutoIncrementUtilizationMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MysqlTableAutoIncrementUtilizationMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MysqlTableAutoIncrementUtilizationMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MysqlTableAutoIncrementUtilizationMetricAttributeKeyTableName, MysqlTableAutoIncrementUtilizationMetricAttributeKeySchema, MysqlTableAutoIncrementUtilizationMetricAttributeKeyMysqlColumnName:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.auto_increment.utilization", val, "table, schema, mysql.column.name")
 		}
 	}
 
@@ -1457,7 +2168,7 @@ func (ms *MysqlTableAverageRowLengthMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableAverageRowLengthMetricAttributeKeyTableName, MysqlTableAverageRowLengthMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric mysql.table.average_row_length doesn't have an attribute %v, valid attributes: [table, schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.average_row_length", val, "table, schema")
 		}
 	}
 
@@ -1507,7 +2218,7 @@ func (ms *MysqlTableIoWaitCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableIoWaitCountMetricAttributeKeyIoWaitsOperations, MysqlTableIoWaitCountMetricAttributeKeyTableName, MysqlTableIoWaitCountMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric mysql.table.io.wait.count doesn't have an attribute %v, valid attributes: [operation, table, schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.io.wait.count", val, "operation, table, schema")
 		}
 	}
 
@@ -1557,7 +2268,7 @@ func (ms *MysqlTableIoWaitTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableIoWaitTimeMetricAttributeKeyIoWaitsOperations, MysqlTableIoWaitTimeMetricAttributeKeyTableName, MysqlTableIoWaitTimeMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric mysql.table.io.wait.time doesn't have an attribute %v, valid attributes: [operation, table, schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.io.wait.time", val, "operation, table, schema")
 		}
 	}
 
@@ -1607,7 +2318,7 @@ func (ms *MysqlTableLockWaitReadCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableLockWaitReadCountMetricAttributeKeySchema, MysqlTableLockWaitReadCountMetricAttributeKeyTableName, MysqlTableLockWaitReadCountMetricAttributeKeyReadLockType:
 		default:
-			return fmt.Errorf("metric mysql.table.lock_wait.read.count doesn't have an attribute %v, valid attributes: [schema, table, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.lock_wait.read.count", val, "schema, table, kind")
 		}
 	}
 
@@ -1657,7 +2368,7 @@ func (ms *MysqlTableLockWaitReadTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableLockWaitReadTimeMetricAttributeKeySchema, MysqlTableLockWaitReadTimeMetricAttributeKeyTableName, MysqlTableLockWaitReadTimeMetricAttributeKeyReadLockType:
 		default:
-			return fmt.Errorf("metric mysql.table.lock_wait.read.time doesn't have an attribute %v, valid attributes: [schema, table, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.lock_wait.read.time", val, "schema, table, kind")
 		}
 	}
 
@@ -1707,7 +2418,7 @@ func (ms *MysqlTableLockWaitWriteCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableLockWaitWriteCountMetricAttributeKeySchema, MysqlTableLockWaitWriteCountMetricAttributeKeyTableName, MysqlTableLockWaitWriteCountMetricAttributeKeyWriteLockType:
 		default:
-			return fmt.Errorf("metric mysql.table.lock_wait.write.count doesn't have an attribute %v, valid attributes: [schema, table, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.lock_wait.write.count", val, "schema, table, kind")
 		}
 	}
 
@@ -1757,7 +2468,7 @@ func (ms *MysqlTableLockWaitWriteTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableLockWaitWriteTimeMetricAttributeKeySchema, MysqlTableLockWaitWriteTimeMetricAttributeKeyTableName, MysqlTableLockWaitWriteTimeMetricAttributeKeyWriteLockType:
 		default:
-			return fmt.Errorf("metric mysql.table.lock_wait.write.time doesn't have an attribute %v, valid attributes: [schema, table, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.lock_wait.write.time", val, "schema, table, kind")
 		}
 	}
 
@@ -1767,6 +2478,26 @@ func (ms *MysqlTableLockWaitWriteTimeMetricConfig) Validate() error {
 		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
 	}
 
+	return nil
+}
+
+// MysqlTableOpenMetricConfig provides config for the mysql.table.open metric.
+type MysqlTableOpenMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlTableOpenMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
 	return nil
 }
 
@@ -1806,7 +2537,7 @@ func (ms *MysqlTableRowsMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableRowsMetricAttributeKeyTableName, MysqlTableRowsMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric mysql.table.rows doesn't have an attribute %v, valid attributes: [table, schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.rows", val, "table, schema")
 		}
 	}
 
@@ -1856,7 +2587,7 @@ func (ms *MysqlTableSizeMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableSizeMetricAttributeKeyTableName, MysqlTableSizeMetricAttributeKeySchema, MysqlTableSizeMetricAttributeKeyTableSizeType:
 		default:
-			return fmt.Errorf("metric mysql.table.size doesn't have an attribute %v, valid attributes: [table, schema, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.size", val, "table, schema, kind")
 		}
 	}
 
@@ -1904,7 +2635,7 @@ func (ms *MysqlTableOpenCacheMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableOpenCacheMetricAttributeKeyCacheStatus:
 		default:
-			return fmt.Errorf("metric mysql.table_open_cache doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table_open_cache", val, "status")
 		}
 	}
 
@@ -1914,6 +2645,26 @@ func (ms *MysqlTableOpenCacheMetricConfig) Validate() error {
 		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
 	}
 
+	return nil
+}
+
+// MysqlThreadSlowLaunchMetricConfig provides config for the mysql.thread.slow_launch metric.
+type MysqlThreadSlowLaunchMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MysqlThreadSlowLaunchMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
 	return nil
 }
 
@@ -1952,7 +2703,7 @@ func (ms *MysqlThreadsMetricConfig) Validate() error {
 		switch val {
 		case MysqlThreadsMetricAttributeKeyThreads:
 		default:
-			return fmt.Errorf("metric mysql.threads doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.threads", val, "kind")
 		}
 	}
 
@@ -2000,7 +2751,7 @@ func (ms *MysqlTmpResourcesMetricConfig) Validate() error {
 		switch val {
 		case MysqlTmpResourcesMetricAttributeKeyTmpResource:
 		default:
-			return fmt.Errorf("metric mysql.tmp_resources doesn't have an attribute %v, valid attributes: [resource]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.tmp_resources", val, "resource")
 		}
 	}
 
@@ -2035,54 +2786,80 @@ func (ms *MysqlUptimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
 
 // MetricsConfig provides config for mysql metrics.
 type MetricsConfig struct {
-	MysqlBufferPoolDataPages     MysqlBufferPoolDataPagesMetricConfig     `mapstructure:"mysql.buffer_pool.data_pages"`
-	MysqlBufferPoolLimit         MysqlBufferPoolLimitMetricConfig         `mapstructure:"mysql.buffer_pool.limit"`
-	MysqlBufferPoolOperations    MysqlBufferPoolOperationsMetricConfig    `mapstructure:"mysql.buffer_pool.operations"`
-	MysqlBufferPoolPageFlushes   MysqlBufferPoolPageFlushesMetricConfig   `mapstructure:"mysql.buffer_pool.page_flushes"`
-	MysqlBufferPoolPages         MysqlBufferPoolPagesMetricConfig         `mapstructure:"mysql.buffer_pool.pages"`
-	MysqlBufferPoolUsage         MysqlBufferPoolUsageMetricConfig         `mapstructure:"mysql.buffer_pool.usage"`
-	MysqlClientNetworkIo         MysqlClientNetworkIoMetricConfig         `mapstructure:"mysql.client.network.io"`
-	MysqlCommands                MysqlCommandsMetricConfig                `mapstructure:"mysql.commands"`
-	MysqlConnectionCount         MysqlConnectionCountMetricConfig         `mapstructure:"mysql.connection.count"`
-	MysqlConnectionErrors        MysqlConnectionErrorsMetricConfig        `mapstructure:"mysql.connection.errors"`
-	MysqlDoubleWrites            MysqlDoubleWritesMetricConfig            `mapstructure:"mysql.double_writes"`
-	MysqlHandlers                MysqlHandlersMetricConfig                `mapstructure:"mysql.handlers"`
-	MysqlIndexIoWaitCount        MysqlIndexIoWaitCountMetricConfig        `mapstructure:"mysql.index.io.wait.count"`
-	MysqlIndexIoWaitTime         MysqlIndexIoWaitTimeMetricConfig         `mapstructure:"mysql.index.io.wait.time"`
-	MysqlJoins                   MysqlJoinsMetricConfig                   `mapstructure:"mysql.joins"`
-	MysqlLocks                   MysqlLocksMetricConfig                   `mapstructure:"mysql.locks"`
-	MysqlLogOperations           MysqlLogOperationsMetricConfig           `mapstructure:"mysql.log_operations"`
-	MysqlMaxUsedConnections      MysqlMaxUsedConnectionsMetricConfig      `mapstructure:"mysql.max_used_connections"`
-	MysqlMysqlxConnections       MysqlMysqlxConnectionsMetricConfig       `mapstructure:"mysql.mysqlx_connections"`
-	MysqlMysqlxWorkerThreads     MysqlMysqlxWorkerThreadsMetricConfig     `mapstructure:"mysql.mysqlx_worker_threads"`
-	MysqlOpenedResources         MysqlOpenedResourcesMetricConfig         `mapstructure:"mysql.opened_resources"`
-	MysqlOperations              MysqlOperationsMetricConfig              `mapstructure:"mysql.operations"`
-	MysqlPageOperations          MysqlPageOperationsMetricConfig          `mapstructure:"mysql.page_operations"`
-	MysqlPageSize                MysqlPageSizeMetricConfig                `mapstructure:"mysql.page_size"`
-	MysqlPreparedStatements      MysqlPreparedStatementsMetricConfig      `mapstructure:"mysql.prepared_statements"`
-	MysqlQueryClientCount        MysqlQueryClientCountMetricConfig        `mapstructure:"mysql.query.client.count"`
-	MysqlQueryCount              MysqlQueryCountMetricConfig              `mapstructure:"mysql.query.count"`
-	MysqlQuerySlowCount          MysqlQuerySlowCountMetricConfig          `mapstructure:"mysql.query.slow.count"`
-	MysqlReplicaSQLDelay         MysqlReplicaSQLDelayMetricConfig         `mapstructure:"mysql.replica.sql_delay"`
-	MysqlReplicaTimeBehindSource MysqlReplicaTimeBehindSourceMetricConfig `mapstructure:"mysql.replica.time_behind_source"`
-	MysqlRowLocks                MysqlRowLocksMetricConfig                `mapstructure:"mysql.row_locks"`
-	MysqlRowOperations           MysqlRowOperationsMetricConfig           `mapstructure:"mysql.row_operations"`
-	MysqlSorts                   MysqlSortsMetricConfig                   `mapstructure:"mysql.sorts"`
-	MysqlStatementEventCount     MysqlStatementEventCountMetricConfig     `mapstructure:"mysql.statement_event.count"`
-	MysqlStatementEventWaitTime  MysqlStatementEventWaitTimeMetricConfig  `mapstructure:"mysql.statement_event.wait.time"`
-	MysqlTableAverageRowLength   MysqlTableAverageRowLengthMetricConfig   `mapstructure:"mysql.table.average_row_length"`
-	MysqlTableIoWaitCount        MysqlTableIoWaitCountMetricConfig        `mapstructure:"mysql.table.io.wait.count"`
-	MysqlTableIoWaitTime         MysqlTableIoWaitTimeMetricConfig         `mapstructure:"mysql.table.io.wait.time"`
-	MysqlTableLockWaitReadCount  MysqlTableLockWaitReadCountMetricConfig  `mapstructure:"mysql.table.lock_wait.read.count"`
-	MysqlTableLockWaitReadTime   MysqlTableLockWaitReadTimeMetricConfig   `mapstructure:"mysql.table.lock_wait.read.time"`
-	MysqlTableLockWaitWriteCount MysqlTableLockWaitWriteCountMetricConfig `mapstructure:"mysql.table.lock_wait.write.count"`
-	MysqlTableLockWaitWriteTime  MysqlTableLockWaitWriteTimeMetricConfig  `mapstructure:"mysql.table.lock_wait.write.time"`
-	MysqlTableRows               MysqlTableRowsMetricConfig               `mapstructure:"mysql.table.rows"`
-	MysqlTableSize               MysqlTableSizeMetricConfig               `mapstructure:"mysql.table.size"`
-	MysqlTableOpenCache          MysqlTableOpenCacheMetricConfig          `mapstructure:"mysql.table_open_cache"`
-	MysqlThreads                 MysqlThreadsMetricConfig                 `mapstructure:"mysql.threads"`
-	MysqlTmpResources            MysqlTmpResourcesMetricConfig            `mapstructure:"mysql.tmp_resources"`
-	MysqlUptime                  MysqlUptimeMetricConfig                  `mapstructure:"mysql.uptime"`
+	MysqlBufferPoolDataPages                MysqlBufferPoolDataPagesMetricConfig                `mapstructure:"mysql.buffer_pool.data_pages"`
+	MysqlBufferPoolLimit                    MysqlBufferPoolLimitMetricConfig                    `mapstructure:"mysql.buffer_pool.limit"`
+	MysqlBufferPoolOperations               MysqlBufferPoolOperationsMetricConfig               `mapstructure:"mysql.buffer_pool.operations"`
+	MysqlBufferPoolPageFlushes              MysqlBufferPoolPageFlushesMetricConfig              `mapstructure:"mysql.buffer_pool.page_flushes"`
+	MysqlBufferPoolPages                    MysqlBufferPoolPagesMetricConfig                    `mapstructure:"mysql.buffer_pool.pages"`
+	MysqlBufferPoolUsage                    MysqlBufferPoolUsageMetricConfig                    `mapstructure:"mysql.buffer_pool.usage"`
+	MysqlClientNetworkIo                    MysqlClientNetworkIoMetricConfig                    `mapstructure:"mysql.client.network.io"`
+	MysqlCommands                           MysqlCommandsMetricConfig                           `mapstructure:"mysql.commands"`
+	MysqlConnectionCount                    MysqlConnectionCountMetricConfig                    `mapstructure:"mysql.connection.count"`
+	MysqlConnectionErrors                   MysqlConnectionErrorsMetricConfig                   `mapstructure:"mysql.connection.errors"`
+	MysqlDoubleWrites                       MysqlDoubleWritesMetricConfig                       `mapstructure:"mysql.double_writes"`
+	MysqlFileOpen                           MysqlFileOpenMetricConfig                           `mapstructure:"mysql.file.open"`
+	MysqlHandlers                           MysqlHandlersMetricConfig                           `mapstructure:"mysql.handlers"`
+	MysqlIndexIoWaitCount                   MysqlIndexIoWaitCountMetricConfig                   `mapstructure:"mysql.index.io.wait.count"`
+	MysqlIndexIoWaitTime                    MysqlIndexIoWaitTimeMetricConfig                    `mapstructure:"mysql.index.io.wait.time"`
+	MysqlInnodbDataFileIo                   MysqlInnodbDataFileIoMetricConfig                   `mapstructure:"mysql.innodb.data_file.io"`
+	MysqlInnodbHistoryListLength            MysqlInnodbHistoryListLengthMetricConfig            `mapstructure:"mysql.innodb.history_list.length"`
+	MysqlInnodbOperationPending             MysqlInnodbOperationPendingMetricConfig             `mapstructure:"mysql.innodb.operation.pending"`
+	MysqlInnodbRedoLogCheckpointAge         MysqlInnodbRedoLogCheckpointAgeMetricConfig         `mapstructure:"mysql.innodb.redo_log.checkpoint.age"`
+	MysqlInnodbRedoLogLsnCheckpoint         MysqlInnodbRedoLogLsnCheckpointMetricConfig         `mapstructure:"mysql.innodb.redo_log.lsn.checkpoint"`
+	MysqlInnodbRedoLogLsnCurrent            MysqlInnodbRedoLogLsnCurrentMetricConfig            `mapstructure:"mysql.innodb.redo_log.lsn.current"`
+	MysqlInnodbRowLockWaitCount             MysqlInnodbRowLockWaitCountMetricConfig             `mapstructure:"mysql.innodb.row_lock.wait.count"`
+	MysqlInnodbRowLockWaitDurationAvg       MysqlInnodbRowLockWaitDurationAvgMetricConfig       `mapstructure:"mysql.innodb.row_lock.wait.duration.avg"`
+	MysqlInnodbRowLockWaitDurationMax       MysqlInnodbRowLockWaitDurationMaxMetricConfig       `mapstructure:"mysql.innodb.row_lock.wait.duration.max"`
+	MysqlInnodbTransactionActiveCount       MysqlInnodbTransactionActiveCountMetricConfig       `mapstructure:"mysql.innodb.transaction.active.count"`
+	MysqlInnodbTransactionActiveDurationMax MysqlInnodbTransactionActiveDurationMaxMetricConfig `mapstructure:"mysql.innodb.transaction.active.duration.max"`
+	MysqlJoins                              MysqlJoinsMetricConfig                              `mapstructure:"mysql.joins"`
+	MysqlLocks                              MysqlLocksMetricConfig                              `mapstructure:"mysql.locks"`
+	MysqlLogOperations                      MysqlLogOperationsMetricConfig                      `mapstructure:"mysql.log_operations"`
+	MysqlMaxUsedConnections                 MysqlMaxUsedConnectionsMetricConfig                 `mapstructure:"mysql.max_used_connections"`
+	MysqlMyisamKeyCacheBlockUnused          MysqlMyisamKeyCacheBlockUnusedMetricConfig          `mapstructure:"mysql.myisam.key_cache.block.unused"`
+	MysqlMyisamKeyCacheBlockUsedMax         MysqlMyisamKeyCacheBlockUsedMaxMetricConfig         `mapstructure:"mysql.myisam.key_cache.block.used.max"`
+	MysqlMyisamKeyCacheDiskOperation        MysqlMyisamKeyCacheDiskOperationMetricConfig        `mapstructure:"mysql.myisam.key_cache.disk.operation"`
+	MysqlMyisamKeyCacheRequest              MysqlMyisamKeyCacheRequestMetricConfig              `mapstructure:"mysql.myisam.key_cache.request"`
+	MysqlMysqlxConnections                  MysqlMysqlxConnectionsMetricConfig                  `mapstructure:"mysql.mysqlx_connections"`
+	MysqlMysqlxWorkerThreads                MysqlMysqlxWorkerThreadsMetricConfig                `mapstructure:"mysql.mysqlx_worker_threads"`
+	MysqlOpenedResources                    MysqlOpenedResourcesMetricConfig                    `mapstructure:"mysql.opened_resources"`
+	MysqlOperations                         MysqlOperationsMetricConfig                         `mapstructure:"mysql.operations"`
+	MysqlPageOperations                     MysqlPageOperationsMetricConfig                     `mapstructure:"mysql.page_operations"`
+	MysqlPageSize                           MysqlPageSizeMetricConfig                           `mapstructure:"mysql.page_size"`
+	MysqlPreparedStatements                 MysqlPreparedStatementsMetricConfig                 `mapstructure:"mysql.prepared_statements"`
+	MysqlQueryClientCount                   MysqlQueryClientCountMetricConfig                   `mapstructure:"mysql.query.client.count"`
+	MysqlQueryCount                         MysqlQueryCountMetricConfig                         `mapstructure:"mysql.query.count"`
+	MysqlQueryExecutionTime                 MysqlQueryExecutionTimeMetricConfig                 `mapstructure:"mysql.query.execution.time"`
+	MysqlQuerySlowCount                     MysqlQuerySlowCountMetricConfig                     `mapstructure:"mysql.query.slow.count"`
+	MysqlReplicaSQLDelay                    MysqlReplicaSQLDelayMetricConfig                    `mapstructure:"mysql.replica.sql_delay"`
+	MysqlReplicaTempTableOpen               MysqlReplicaTempTableOpenMetricConfig               `mapstructure:"mysql.replica.temp_table.open"`
+	MysqlReplicaThreadRunning               MysqlReplicaThreadRunningMetricConfig               `mapstructure:"mysql.replica.thread.running"`
+	MysqlReplicaTimeBehindSource            MysqlReplicaTimeBehindSourceMetricConfig            `mapstructure:"mysql.replica.time_behind_source"`
+	MysqlRowLocks                           MysqlRowLocksMetricConfig                           `mapstructure:"mysql.row_locks"`
+	MysqlRowOperations                      MysqlRowOperationsMetricConfig                      `mapstructure:"mysql.row_operations"`
+	MysqlServerHealthy                      MysqlServerHealthyMetricConfig                      `mapstructure:"mysql.server.healthy"`
+	MysqlSessionActiveCount                 MysqlSessionActiveCountMetricConfig                 `mapstructure:"mysql.session.active.count"`
+	MysqlSorts                              MysqlSortsMetricConfig                              `mapstructure:"mysql.sorts"`
+	MysqlStatementEventCount                MysqlStatementEventCountMetricConfig                `mapstructure:"mysql.statement_event.count"`
+	MysqlStatementEventWaitTime             MysqlStatementEventWaitTimeMetricConfig             `mapstructure:"mysql.statement_event.wait.time"`
+	MysqlTableAutoIncrementLimit            MysqlTableAutoIncrementLimitMetricConfig            `mapstructure:"mysql.table.auto_increment.limit"`
+	MysqlTableAutoIncrementUsage            MysqlTableAutoIncrementUsageMetricConfig            `mapstructure:"mysql.table.auto_increment.usage"`
+	MysqlTableAutoIncrementUtilization      MysqlTableAutoIncrementUtilizationMetricConfig      `mapstructure:"mysql.table.auto_increment.utilization"`
+	MysqlTableAverageRowLength              MysqlTableAverageRowLengthMetricConfig              `mapstructure:"mysql.table.average_row_length"`
+	MysqlTableIoWaitCount                   MysqlTableIoWaitCountMetricConfig                   `mapstructure:"mysql.table.io.wait.count"`
+	MysqlTableIoWaitTime                    MysqlTableIoWaitTimeMetricConfig                    `mapstructure:"mysql.table.io.wait.time"`
+	MysqlTableLockWaitReadCount             MysqlTableLockWaitReadCountMetricConfig             `mapstructure:"mysql.table.lock_wait.read.count"`
+	MysqlTableLockWaitReadTime              MysqlTableLockWaitReadTimeMetricConfig              `mapstructure:"mysql.table.lock_wait.read.time"`
+	MysqlTableLockWaitWriteCount            MysqlTableLockWaitWriteCountMetricConfig            `mapstructure:"mysql.table.lock_wait.write.count"`
+	MysqlTableLockWaitWriteTime             MysqlTableLockWaitWriteTimeMetricConfig             `mapstructure:"mysql.table.lock_wait.write.time"`
+	MysqlTableOpen                          MysqlTableOpenMetricConfig                          `mapstructure:"mysql.table.open"`
+	MysqlTableRows                          MysqlTableRowsMetricConfig                          `mapstructure:"mysql.table.rows"`
+	MysqlTableSize                          MysqlTableSizeMetricConfig                          `mapstructure:"mysql.table.size"`
+	MysqlTableOpenCache                     MysqlTableOpenCacheMetricConfig                     `mapstructure:"mysql.table_open_cache"`
+	MysqlThreadSlowLaunch                   MysqlThreadSlowLaunchMetricConfig                   `mapstructure:"mysql.thread.slow_launch"`
+	MysqlThreads                            MysqlThreadsMetricConfig                            `mapstructure:"mysql.threads"`
+	MysqlTmpResources                       MysqlTmpResourcesMetricConfig                       `mapstructure:"mysql.tmp_resources"`
+	MysqlUptime                             MysqlUptimeMetricConfig                             `mapstructure:"mysql.uptime"`
 }
 
 func DefaultMetricsConfig() MetricsConfig {
@@ -2136,6 +2913,9 @@ func DefaultMetricsConfig() MetricsConfig {
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []MysqlDoubleWritesMetricAttributeKey{MysqlDoubleWritesMetricAttributeKeyDoubleWrites},
 		},
+		MysqlFileOpen: MysqlFileOpenMetricConfig{
+			Enabled: false,
+		},
 		MysqlHandlers: MysqlHandlersMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
@@ -2150,6 +2930,43 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []MysqlIndexIoWaitTimeMetricAttributeKey{MysqlIndexIoWaitTimeMetricAttributeKeyIoWaitsOperations, MysqlIndexIoWaitTimeMetricAttributeKeyTableName, MysqlIndexIoWaitTimeMetricAttributeKeySchema, MysqlIndexIoWaitTimeMetricAttributeKeyIndexName},
+		},
+		MysqlInnodbDataFileIo: MysqlInnodbDataFileIoMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []MysqlInnodbDataFileIoMetricAttributeKey{MysqlInnodbDataFileIoMetricAttributeKeyDiskIoDirection},
+		},
+		MysqlInnodbHistoryListLength: MysqlInnodbHistoryListLengthMetricConfig{
+			Enabled: false,
+		},
+		MysqlInnodbOperationPending: MysqlInnodbOperationPendingMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []MysqlInnodbOperationPendingMetricAttributeKey{MysqlInnodbOperationPendingMetricAttributeKeyOperations},
+		},
+		MysqlInnodbRedoLogCheckpointAge: MysqlInnodbRedoLogCheckpointAgeMetricConfig{
+			Enabled: false,
+		},
+		MysqlInnodbRedoLogLsnCheckpoint: MysqlInnodbRedoLogLsnCheckpointMetricConfig{
+			Enabled: false,
+		},
+		MysqlInnodbRedoLogLsnCurrent: MysqlInnodbRedoLogLsnCurrentMetricConfig{
+			Enabled: false,
+		},
+		MysqlInnodbRowLockWaitCount: MysqlInnodbRowLockWaitCountMetricConfig{
+			Enabled: false,
+		},
+		MysqlInnodbRowLockWaitDurationAvg: MysqlInnodbRowLockWaitDurationAvgMetricConfig{
+			Enabled: false,
+		},
+		MysqlInnodbRowLockWaitDurationMax: MysqlInnodbRowLockWaitDurationMaxMetricConfig{
+			Enabled: false,
+		},
+		MysqlInnodbTransactionActiveCount: MysqlInnodbTransactionActiveCountMetricConfig{
+			Enabled: false,
+		},
+		MysqlInnodbTransactionActiveDurationMax: MysqlInnodbTransactionActiveDurationMaxMetricConfig{
+			Enabled: false,
 		},
 		MysqlJoins: MysqlJoinsMetricConfig{
 			Enabled:             false,
@@ -2168,6 +2985,22 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		MysqlMaxUsedConnections: MysqlMaxUsedConnectionsMetricConfig{
 			Enabled: false,
+		},
+		MysqlMyisamKeyCacheBlockUnused: MysqlMyisamKeyCacheBlockUnusedMetricConfig{
+			Enabled: false,
+		},
+		MysqlMyisamKeyCacheBlockUsedMax: MysqlMyisamKeyCacheBlockUsedMaxMetricConfig{
+			Enabled: false,
+		},
+		MysqlMyisamKeyCacheDiskOperation: MysqlMyisamKeyCacheDiskOperationMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []MysqlMyisamKeyCacheDiskOperationMetricAttributeKey{MysqlMyisamKeyCacheDiskOperationMetricAttributeKeyMysqlMyisamKeyCacheOperationType},
+		},
+		MysqlMyisamKeyCacheRequest: MysqlMyisamKeyCacheRequestMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []MysqlMyisamKeyCacheRequestMetricAttributeKey{MysqlMyisamKeyCacheRequestMetricAttributeKeyMysqlMyisamKeyCacheOperationType},
 		},
 		MysqlMysqlxConnections: MysqlMysqlxConnectionsMetricConfig{
 			Enabled:             true,
@@ -2208,11 +3041,22 @@ func DefaultMetricsConfig() MetricsConfig {
 		MysqlQueryCount: MysqlQueryCountMetricConfig{
 			Enabled: false,
 		},
+		MysqlQueryExecutionTime: MysqlQueryExecutionTimeMetricConfig{
+			Enabled: false,
+		},
 		MysqlQuerySlowCount: MysqlQuerySlowCountMetricConfig{
 			Enabled: false,
 		},
 		MysqlReplicaSQLDelay: MysqlReplicaSQLDelayMetricConfig{
 			Enabled: false,
+		},
+		MysqlReplicaTempTableOpen: MysqlReplicaTempTableOpenMetricConfig{
+			Enabled: false,
+		},
+		MysqlReplicaThreadRunning: MysqlReplicaThreadRunningMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []MysqlReplicaThreadRunningMetricAttributeKey{MysqlReplicaThreadRunningMetricAttributeKeyMysqlReplicaThreadType, MysqlReplicaThreadRunningMetricAttributeKeyMysqlReplicaChannelName},
 		},
 		MysqlReplicaTimeBehindSource: MysqlReplicaTimeBehindSourceMetricConfig{
 			Enabled: false,
@@ -2226,6 +3070,12 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []MysqlRowOperationsMetricAttributeKey{MysqlRowOperationsMetricAttributeKeyRowOperations},
+		},
+		MysqlServerHealthy: MysqlServerHealthyMetricConfig{
+			Enabled: false,
+		},
+		MysqlSessionActiveCount: MysqlSessionActiveCountMetricConfig{
+			Enabled: false,
 		},
 		MysqlSorts: MysqlSortsMetricConfig{
 			Enabled:             true,
@@ -2241,6 +3091,21 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []MysqlStatementEventWaitTimeMetricAttributeKey{MysqlStatementEventWaitTimeMetricAttributeKeySchema, MysqlStatementEventWaitTimeMetricAttributeKeyDigest, MysqlStatementEventWaitTimeMetricAttributeKeyDigestText},
+		},
+		MysqlTableAutoIncrementLimit: MysqlTableAutoIncrementLimitMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []MysqlTableAutoIncrementLimitMetricAttributeKey{MysqlTableAutoIncrementLimitMetricAttributeKeyTableName, MysqlTableAutoIncrementLimitMetricAttributeKeySchema, MysqlTableAutoIncrementLimitMetricAttributeKeyMysqlColumnName},
+		},
+		MysqlTableAutoIncrementUsage: MysqlTableAutoIncrementUsageMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []MysqlTableAutoIncrementUsageMetricAttributeKey{MysqlTableAutoIncrementUsageMetricAttributeKeyTableName, MysqlTableAutoIncrementUsageMetricAttributeKeySchema, MysqlTableAutoIncrementUsageMetricAttributeKeyMysqlColumnName},
+		},
+		MysqlTableAutoIncrementUtilization: MysqlTableAutoIncrementUtilizationMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []MysqlTableAutoIncrementUtilizationMetricAttributeKey{MysqlTableAutoIncrementUtilizationMetricAttributeKeyTableName, MysqlTableAutoIncrementUtilizationMetricAttributeKeySchema, MysqlTableAutoIncrementUtilizationMetricAttributeKeyMysqlColumnName},
 		},
 		MysqlTableAverageRowLength: MysqlTableAverageRowLengthMetricConfig{
 			Enabled:             false,
@@ -2277,6 +3142,9 @@ func DefaultMetricsConfig() MetricsConfig {
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []MysqlTableLockWaitWriteTimeMetricAttributeKey{MysqlTableLockWaitWriteTimeMetricAttributeKeySchema, MysqlTableLockWaitWriteTimeMetricAttributeKeyTableName, MysqlTableLockWaitWriteTimeMetricAttributeKeyWriteLockType},
 		},
+		MysqlTableOpen: MysqlTableOpenMetricConfig{
+			Enabled: false,
+		},
 		MysqlTableRows: MysqlTableRowsMetricConfig{
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategySum,
@@ -2291,6 +3159,9 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []MysqlTableOpenCacheMetricAttributeKey{MysqlTableOpenCacheMetricAttributeKeyCacheStatus},
+		},
+		MysqlThreadSlowLaunch: MysqlThreadSlowLaunchMetricConfig{
+			Enabled: false,
 		},
 		MysqlThreads: MysqlThreadsMetricConfig{
 			Enabled:             true,
@@ -2329,12 +3200,16 @@ func (ec *EventConfig) Unmarshal(parser *confmap.Conf) error {
 
 // EventsConfig provides config for mysql events.
 type EventsConfig struct {
+	DbServerQueryPlan   EventConfig `mapstructure:"db.server.query_plan"`
 	DbServerQuerySample EventConfig `mapstructure:"db.server.query_sample"`
 	DbServerTopQuery    EventConfig `mapstructure:"db.server.top_query"`
 }
 
 func DefaultEventsConfig() EventsConfig {
 	return EventsConfig{
+		DbServerQueryPlan: EventConfig{
+			Enabled: false,
+		},
 		DbServerQuerySample: EventConfig{
 			Enabled: false,
 		},
@@ -2351,18 +3226,18 @@ type DbSystemNameResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2386,18 +3261,18 @@ type DbSystemVersionResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2421,23 +3296,93 @@ type MysqlInstanceEndpointResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
 
 func (rac *MysqlInstanceEndpointResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ServerAddressResourceAttributeConfig provides config for the server.address resource attribute.
+type ServerAddressResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *ServerAddressResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ServerPortResourceAttributeConfig provides config for the server.port resource attribute.
+type ServerPortResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *int64 `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *ServerPortResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -2456,18 +3401,18 @@ type ServiceInstanceIDResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2491,18 +3436,18 @@ type ServiceNameResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2526,18 +3471,18 @@ type ServiceNamespaceResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2559,6 +3504,8 @@ type ResourceAttributesConfig struct {
 	DbSystemName          DbSystemNameResourceAttributeConfig          `mapstructure:"db.system.name"`
 	DbSystemVersion       DbSystemVersionResourceAttributeConfig       `mapstructure:"db.system.version"`
 	MysqlInstanceEndpoint MysqlInstanceEndpointResourceAttributeConfig `mapstructure:"mysql.instance.endpoint"`
+	ServerAddress         ServerAddressResourceAttributeConfig         `mapstructure:"server.address"`
+	ServerPort            ServerPortResourceAttributeConfig            `mapstructure:"server.port"`
 	ServiceInstanceID     ServiceInstanceIDResourceAttributeConfig     `mapstructure:"service.instance.id"`
 	ServiceName           ServiceNameResourceAttributeConfig           `mapstructure:"service.name"`
 	ServiceNamespace      ServiceNamespaceResourceAttributeConfig      `mapstructure:"service.namespace"`
@@ -2573,6 +3520,12 @@ func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 			Enabled: false,
 		},
 		MysqlInstanceEndpoint: MysqlInstanceEndpointResourceAttributeConfig{
+			Enabled: true,
+		},
+		ServerAddress: ServerAddressResourceAttributeConfig{
+			Enabled: true,
+		},
+		ServerPort: ServerPortResourceAttributeConfig{
 			Enabled: true,
 		},
 		ServiceInstanceID: ServiceInstanceIDResourceAttributeConfig{
@@ -2600,6 +3553,12 @@ func (rac *ResourceAttributesConfig) applyOverrideValues(res pcommon.Resource) {
 	if rac.MysqlInstanceEndpoint.Enabled && rac.MysqlInstanceEndpoint.OverrideValue != nil {
 		res.Attributes().PutStr("mysql.instance.endpoint", *rac.MysqlInstanceEndpoint.OverrideValue)
 	}
+	if rac.ServerAddress.Enabled && rac.ServerAddress.OverrideValue != nil {
+		res.Attributes().PutStr("server.address", *rac.ServerAddress.OverrideValue)
+	}
+	if rac.ServerPort.Enabled && rac.ServerPort.OverrideValue != nil {
+		res.Attributes().PutInt("server.port", *rac.ServerPort.OverrideValue)
+	}
 	if rac.ServiceInstanceID.Enabled && rac.ServiceInstanceID.OverrideValue != nil {
 		res.Attributes().PutStr("service.instance.id", *rac.ServiceInstanceID.OverrideValue)
 	}
@@ -2622,11 +3581,6 @@ func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 		Metrics:            DefaultMetricsConfig(),
 		ResourceAttributes: DefaultResourceAttributesConfig(),
 	}
-}
-
-// Deprecated: Use NewDefaultMetricsBuilderConfig.
-func DefaultMetricsBuilderConfig() MetricsBuilderConfig {
-	return NewDefaultMetricsBuilderConfig()
 }
 
 // LogsBuilderConfig is a configuration for mysql logs builder.

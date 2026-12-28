@@ -14,10 +14,10 @@ import (
 	"github.com/microsoft/ApplicationInsights-Go/appinsights"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confighttp"
-	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	"go.opentelemetry.io/collector/exporter/xexporter"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/azuremonitorexporter/internal/metadata"
@@ -34,12 +34,14 @@ func NewFactory() exporter.Factory {
 	f := &factory{
 		loggerInitOnce: sync.Once{},
 	}
-	return exporter.NewFactory(
+	return xexporter.NewFactory(
 		metadata.Type,
 		createDefaultConfig,
-		exporter.WithTraces(f.createTracesExporter, metadata.TracesStability),
-		exporter.WithLogs(f.createLogsExporter, metadata.LogsStability),
-		exporter.WithMetrics(f.createMetricsExporter, metadata.MetricsStability))
+		xexporter.WithTraces(f.createTracesExporter, metadata.TracesStability),
+		xexporter.WithLogs(f.createLogsExporter, metadata.LogsStability),
+		xexporter.WithMetrics(f.createMetricsExporter, metadata.MetricsStability),
+		xexporter.WithDeprecatedTypeAlias(metadata.DeprecatedType),
+	)
 }
 
 // Implements the interface from go.opentelemetry.io/collector/exporter/factory.go
@@ -49,16 +51,12 @@ type factory struct {
 
 func createDefaultConfig() component.Config {
 	clientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	clientConfig.MaxIdleConns = 0
-	clientConfig.IdleConnTimeout = 0
-	clientConfig.ForceAttemptHTTP2 = false
 	return &Config{
 		ClientConfig:        clientConfig,
 		MaxBatchSize:        1024,
 		MaxBatchInterval:    10 * time.Second,
 		SpanEventsEnabled:   false,
-		QueueSettings:       configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings:       metadata.NewDefaultSendingQueueConfig(),
 		ShutdownTimeout:     1 * time.Second,
 		CustomEventsEnabled: false,
 		TagMappings: TagMappingsConfig{
@@ -80,15 +78,21 @@ func (f *factory) createTracesExporter(
 	}
 	ame := getOrCreateAzureMonitorExporter(cfg, set)
 	origComp := ame.Unwrap().(*azureMonitorExporter)
+	shutdown := newSharedShutdown(ame)
 
-	return exporterhelper.NewTraces(
+	exp, err := exporterhelper.NewTraces(
 		ctx,
 		set,
 		cfg,
 		origComp.consumeTraces,
 		exporterhelper.WithQueue(config.QueueSettings),
 		exporterhelper.WithStart(ame.Start),
-		exporterhelper.WithShutdown(ame.Shutdown))
+		exporterhelper.WithShutdown(shutdown),
+	)
+	if err != nil {
+		return nil, errors.Join(err, shutdown(ctx))
+	}
+	return exp, nil
 }
 
 func (f *factory) createLogsExporter(
@@ -103,15 +107,21 @@ func (f *factory) createLogsExporter(
 	}
 	ame := getOrCreateAzureMonitorExporter(cfg, set)
 	origComp := ame.Unwrap().(*azureMonitorExporter)
+	shutdown := newSharedShutdown(ame)
 
-	return exporterhelper.NewLogs(
+	exp, err := exporterhelper.NewLogs(
 		ctx,
 		set,
 		cfg,
 		origComp.consumeLogs,
 		exporterhelper.WithQueue(config.QueueSettings),
 		exporterhelper.WithStart(ame.Start),
-		exporterhelper.WithShutdown(ame.Shutdown))
+		exporterhelper.WithShutdown(shutdown),
+	)
+	if err != nil {
+		return nil, errors.Join(err, shutdown(ctx))
+	}
+	return exp, nil
 }
 
 func (f *factory) createMetricsExporter(
@@ -126,15 +136,21 @@ func (f *factory) createMetricsExporter(
 	}
 	ame := getOrCreateAzureMonitorExporter(cfg, set)
 	origComp := ame.Unwrap().(*azureMonitorExporter)
+	shutdown := newSharedShutdown(ame)
 
-	return exporterhelper.NewMetrics(
+	exp, err := exporterhelper.NewMetrics(
 		ctx,
 		set,
 		cfg,
 		origComp.consumeMetrics,
 		exporterhelper.WithQueue(config.QueueSettings),
 		exporterhelper.WithStart(ame.Start),
-		exporterhelper.WithShutdown(ame.Shutdown))
+		exporterhelper.WithShutdown(shutdown),
+	)
+	if err != nil {
+		return nil, errors.Join(err, shutdown(ctx))
+	}
+	return exp, nil
 }
 
 func getOrCreateAzureMonitorExporter(cfg component.Config, set exporter.Settings) *sharedcomponent.SharedComponent {
@@ -149,6 +165,26 @@ func getOrCreateAzureMonitorExporter(cfg component.Config, set exporter.Settings
 	})
 
 	return ame
+}
+
+// newSharedShutdown registers one more signal exporter as a user of the shared
+// exporter and returns that signal's Shutdown. The shared exporter, and the
+// transport channel it owns, only shuts down once its last user has. The
+// service stops each signal's exporter in turn, and each one flushes its queue
+// and batch into the channel before its Shutdown func runs.
+func newSharedShutdown(ame *sharedcomponent.SharedComponent) component.ShutdownFunc {
+	exp := ame.Unwrap().(*azureMonitorExporter)
+	exp.users.Add(1)
+	var once sync.Once
+	return func(ctx context.Context) error {
+		var err error
+		once.Do(func() {
+			if exp.users.Add(-1) == 0 {
+				err = ame.Shutdown(ctx)
+			}
+		})
+		return err
+	}
 }
 
 func (f *factory) initLogger(logger *zap.Logger) {

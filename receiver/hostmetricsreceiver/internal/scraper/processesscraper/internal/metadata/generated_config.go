@@ -43,7 +43,7 @@ func (ms *SystemProcessesCountMetricConfig) Validate() error {
 		switch val {
 		case SystemProcessesCountMetricAttributeKeyStatus:
 		default:
-			return fmt.Errorf("metric system.processes.count doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.processes.count", val, "status")
 		}
 	}
 
@@ -104,9 +104,4 @@ func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 	return MetricsBuilderConfig{
 		Metrics: DefaultMetricsConfig(),
 	}
-}
-
-// Deprecated: Use NewDefaultMetricsBuilderConfig.
-func DefaultMetricsBuilderConfig() MetricsBuilderConfig {
-	return NewDefaultMetricsBuilderConfig()
 }

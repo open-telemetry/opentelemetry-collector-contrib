@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"slices"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.uber.org/zap"
@@ -40,6 +41,15 @@ type Tracker interface {
 	TotalReaders() int
 	AddUnmatched(*os.File, *fingerprint.Fingerprint)
 	LookupArchive(context.Context) ([]*os.File, []*fingerprint.Fingerprint, []*reader.Metadata)
+
+	// TryReuseByPathMtime is called before opening and fingerprinting a path.
+	// If a previously tracked reader has LastObservedPath == path and
+	// LastObservedMtime == mtime, its metadata is promoted into the current
+	// generation (so it ages on the same schedule as if it had been processed)
+	// and the method returns true to signal the caller to skip this path.
+	// Callers should only invoke this when the skip_unmodified_files config
+	// option is enabled.
+	TryReuseByPathMtime(path string, mtime time.Time) bool
 }
 
 // fileTracker tracks known offsets for files that are being consumed by the manager.
@@ -47,6 +57,12 @@ type fileTracker struct {
 	set component.TelemetrySettings
 
 	maxBatchFiles int
+
+	// keepFilesOpen controls whether file handles are retained between poll cycles.
+	// It is resolved once when the tracker is built (see the manager's
+	// keepFilesOpenBetweenPolls) so that EndConsume does not depend on global state,
+	// which keeps tests parallelizable.
+	keepFilesOpen bool
 
 	currentPollFiles  *fileset.Fileset[*reader.Reader]
 	previousPollFiles *fileset.Fileset[*reader.Reader]
@@ -58,7 +74,7 @@ type fileTracker struct {
 	archive archive.Archive
 }
 
-func NewFileTracker(ctx context.Context, set component.TelemetrySettings, maxBatchFiles, pollsToArchive int, persister operator.Persister) Tracker {
+func NewFileTracker(ctx context.Context, set component.TelemetrySettings, maxBatchFiles, pollsToArchive int, persister operator.Persister, keepFilesOpen bool) Tracker {
 	knownFiles := make([]*fileset.Fileset[*reader.Metadata], 3)
 	for i := range knownFiles {
 		knownFiles[i] = fileset.New[*reader.Metadata](maxBatchFiles)
@@ -68,6 +84,7 @@ func NewFileTracker(ctx context.Context, set component.TelemetrySettings, maxBat
 	t := &fileTracker{
 		set:               set,
 		maxBatchFiles:     maxBatchFiles,
+		keepFilesOpen:     keepFilesOpen,
 		currentPollFiles:  fileset.New[*reader.Reader](maxBatchFiles),
 		previousPollFiles: fileset.New[*reader.Reader](maxBatchFiles),
 		knownFiles:        knownFiles,
@@ -106,6 +123,9 @@ func (t *fileTracker) AddUnmatched(file *os.File, fp *fingerprint.Fingerprint) {
 	// exclude duplicate fingerprints
 	if slices.ContainsFunc(t.unmatchedFps, fp.Equal) {
 		t.set.Logger.Debug("Skipping duplicate file", zap.String("path", file.Name()))
+		if err := file.Close(); err != nil {
+			t.set.Logger.Debug("problem closing file", zap.Error(err))
+		}
 		return
 	}
 	t.unmatchedFps = append(t.unmatchedFps, fp)
@@ -152,6 +172,43 @@ func (t *fileTracker) ClosePreviousFiles() (filesClosed int) {
 	return filesClosed
 }
 
+// EndConsume closes the files from the previous poll and promotes the current
+// poll's files to be the previous poll's files.
+//
+// When keepFilesOpen is true, the previous poll's files are closed first and then the
+// current poll's files are promoted while still open, so that we can detect and read
+// "lost" files, which have been moved out of the matching pattern. On Windows, files
+// are opened with FILE_SHARE_DELETE so they can still be moved or deleted while we hold
+// the handle; the handle is released on the next poll once the file is no
+// longer matched, so it is never held perpetually.
+//
+// When keepFilesOpen is false, the current poll's files are promoted and then closed
+// immediately, so no handles are held open between polls.
+func (t *fileTracker) EndConsume() (filesClosed int) {
+	spare := t.previousPollFiles
+	filesClosed = t.ClosePreviousFiles()
+
+	// t.currentPollFiles -> t.previousPollFiles
+	t.previousPollFiles = t.currentPollFiles
+	t.previousPollFiles.Reindex()
+
+	if !t.keepFilesOpen {
+		// Close the just-promoted files so nothing is kept open between polls.
+		filesClosed += t.ClosePreviousFiles()
+	}
+
+	if spare == nil {
+		t.currentPollFiles = fileset.New[*reader.Reader](t.maxBatchFiles)
+	} else {
+		spare.Reset()
+		t.currentPollFiles = spare
+	}
+
+	t.unmatchedFiles = t.unmatchedFiles[:0]
+	t.unmatchedFps = t.unmatchedFps[:0]
+	return filesClosed
+}
+
 func (t *fileTracker) EndPoll(ctx context.Context) {
 	// shift the filesets at end of every poll() call
 	// t.knownFiles[0] -> t.knownFiles[1] -> t.knownFiles[2]
@@ -170,6 +227,82 @@ func (t *fileTracker) TotalReaders() int {
 		total += t.knownFiles[i].Len()
 	}
 	return total
+}
+
+// TryReuseByPathMtime searches previousPollFiles and every knownFiles
+// generation for a reader whose LastObservedPath and LastObservedMtime match
+// the given arguments. On match, the metadata is removed from wherever it was
+// found and re-added to knownFiles[0] so it ages in lock-step with files that
+// were processed this poll. A matching previous-poll reader is closed (its
+// file handle released) and only its Metadata is promoted. Returns true iff a
+// match was found.
+//
+// Intentionally does NOT consult the internal archive: that store's purpose
+// is fingerprint-based resume-identity for readers that have aged out of the
+// active generation window, and path+mtime lookup there would conflate
+// path-based identity with fingerprint-based identity (e.g. an archived
+// pre-rotation entry could share both path and mtime with a current
+// post-rotation file).
+func (t *fileTracker) TryReuseByPathMtime(path string, mtime time.Time) bool {
+	if path == "" {
+		return false
+	}
+
+	// previousPollFiles: Readers kept across polls for reread detection.
+	if idx := indexOfPathMtimeReader(t.previousPollFiles.Get(), path, mtime); idx >= 0 {
+		matched := t.previousPollFiles.Get()[idx]
+		t.previousPollFiles.RemoveAt(idx)
+		// Release the file handle and retain only Metadata; promote to knownFiles[0].
+		t.knownFiles[0].Add(matched.Close())
+		return true
+	}
+
+	// knownFiles generations. If found in knownFiles[0] we just leave it in
+	// place (already in the freshest generation). Otherwise we remove from the
+	// older generation and re-add to [0] so it ages fresh from here.
+	for i := 0; i < len(t.knownFiles); i++ {
+		idx := indexOfPathMtimeMetadata(t.knownFiles[i].Get(), path, mtime)
+		if idx < 0 {
+			continue
+		}
+		if i == 0 {
+			return true
+		}
+		matched := t.knownFiles[i].Get()[idx]
+		t.knownFiles[i].RemoveAt(idx)
+		t.knownFiles[0].Add(matched)
+		return true
+	}
+
+	return false
+}
+
+// indexOfPathMtimeReader finds the first Reader whose Metadata matches the
+// path+mtime pair, or -1 if none.
+func indexOfPathMtimeReader(rs []*reader.Reader, path string, mtime time.Time) int {
+	for i, r := range rs {
+		if r.Metadata == nil {
+			continue
+		}
+		if r.LastObservedPath == path && r.LastObservedMtime.Equal(mtime) {
+			return i
+		}
+	}
+	return -1
+}
+
+// indexOfPathMtimeMetadata finds the first Metadata matching the path+mtime
+// pair, or -1 if none.
+func indexOfPathMtimeMetadata(ms []*reader.Metadata, path string, mtime time.Time) int {
+	for i, m := range ms {
+		if m == nil {
+			continue
+		}
+		if m.LastObservedPath == path && m.LastObservedMtime.Equal(mtime) {
+			return i
+		}
+	}
+	return -1
 }
 
 // noStateTracker only tracks the current polled files. Once the poll is
@@ -243,3 +376,7 @@ func (t *noStateTracker) AddUnmatched(file *os.File, fp *fingerprint.Fingerprint
 func (t *noStateTracker) LookupArchive(context.Context) ([]*os.File, []*fingerprint.Fingerprint, []*reader.Metadata) {
 	return t.unmatchedFiles, t.unmatchedFps, make([]*reader.Metadata, len(t.unmatchedFps))
 }
+
+// TryReuseByPathMtime always returns false for noStateTracker; there is no
+// persistent state to reuse across polls.
+func (*noStateTracker) TryReuseByPathMtime(string, time.Time) bool { return false }

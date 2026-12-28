@@ -9,8 +9,16 @@ status:
   codeowners:
     active: [aabmass, dashpole, braydonk, jsuereth, psx95, ridwanmsharif]
 
+sending_queue:
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true
+      min_size: 200
+      max_size: 200
+
 tests:
-  skip_lifecycle: true
   goleak:
     ignore:
       top:

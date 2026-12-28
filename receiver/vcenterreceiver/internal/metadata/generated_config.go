@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // VcenterClusterCPUEffectiveMetricConfig provides config for the vcenter.cluster.cpu.effective metric.
@@ -84,7 +84,7 @@ func (ms *VcenterClusterHostCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterHostCountMetricAttributeKeyHostEffective:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.host.count doesn't have an attribute %v, valid attributes: [effective]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.host.count", val, "effective")
 		}
 	}
 
@@ -172,7 +172,7 @@ func (ms *VcenterClusterVMCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterVMCountMetricAttributeKeyVMCountPowerState:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.vm.count doesn't have an attribute %v, valid attributes: [power_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.vm.count", val, "power_state")
 		}
 	}
 
@@ -260,7 +260,7 @@ func (ms *VcenterClusterVsanLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterVsanLatencyAvgMetricAttributeKeyVsanLatencyType:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.vsan.latency.avg doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.vsan.latency.avg", val, "type")
 		}
 	}
 
@@ -308,7 +308,7 @@ func (ms *VcenterClusterVsanOperationsMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterVsanOperationsMetricAttributeKeyVsanOperationType:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.vsan.operations doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.vsan.operations", val, "type")
 		}
 	}
 
@@ -356,7 +356,7 @@ func (ms *VcenterClusterVsanThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterVsanThroughputMetricAttributeKeyVsanThroughputDirection:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.vsan.throughput doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.vsan.throughput", val, "direction")
 		}
 	}
 
@@ -404,7 +404,7 @@ func (ms *VcenterDatacenterClusterCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatacenterClusterCountMetricAttributeKeyEntityStatus:
 		default:
-			return fmt.Errorf("metric vcenter.datacenter.cluster.count doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datacenter.cluster.count", val, "status")
 		}
 	}
 
@@ -492,7 +492,7 @@ func (ms *VcenterDatacenterDiskSpaceMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatacenterDiskSpaceMetricAttributeKeyDiskState:
 		default:
-			return fmt.Errorf("metric vcenter.datacenter.disk.space doesn't have an attribute %v, valid attributes: [disk_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datacenter.disk.space", val, "disk_state")
 		}
 	}
 
@@ -541,7 +541,7 @@ func (ms *VcenterDatacenterHostCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatacenterHostCountMetricAttributeKeyEntityStatus, VcenterDatacenterHostCountMetricAttributeKeyHostPowerState:
 		default:
-			return fmt.Errorf("metric vcenter.datacenter.host.count doesn't have an attribute %v, valid attributes: [status, power_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datacenter.host.count", val, "status, power_state")
 		}
 	}
 
@@ -610,7 +610,55 @@ func (ms *VcenterDatacenterVMCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatacenterVMCountMetricAttributeKeyEntityStatus, VcenterDatacenterVMCountMetricAttributeKeyVMCountPowerState:
 		default:
-			return fmt.Errorf("metric vcenter.datacenter.vm.count doesn't have an attribute %v, valid attributes: [status, power_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datacenter.vm.count", val, "status, power_state")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// VcenterDatastoreAlarmCountMetricAttributeKey specifies the key of an attribute for the vcenter.datastore.alarm.count metric.
+type VcenterDatastoreAlarmCountMetricAttributeKey string
+
+const (
+	VcenterDatastoreAlarmCountMetricAttributeKeyVcenterAlarmState VcenterDatastoreAlarmCountMetricAttributeKey = "vcenter.alarm.state"
+)
+
+// VcenterDatastoreAlarmCountMetricConfig provides config for the vcenter.datastore.alarm.count metric.
+type VcenterDatastoreAlarmCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                         `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []VcenterDatastoreAlarmCountMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *VcenterDatastoreAlarmCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *VcenterDatastoreAlarmCountMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case VcenterDatastoreAlarmCountMetricAttributeKeyVcenterAlarmState:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datastore.alarm.count", val, "vcenter.alarm.state")
 		}
 	}
 
@@ -658,7 +706,7 @@ func (ms *VcenterDatastoreDiskUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatastoreDiskUsageMetricAttributeKeyDiskState:
 		default:
-			return fmt.Errorf("metric vcenter.datastore.disk.usage doesn't have an attribute %v, valid attributes: [disk_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datastore.disk.usage", val, "disk_state")
 		}
 	}
 
@@ -688,6 +736,150 @@ func (ms *VcenterDatastoreDiskUtilizationMetricConfig) Unmarshal(parser *confmap
 	}
 
 	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// VcenterDatastoreMaintenanceStatusMetricAttributeKey specifies the key of an attribute for the vcenter.datastore.maintenance.status metric.
+type VcenterDatastoreMaintenanceStatusMetricAttributeKey string
+
+const (
+	VcenterDatastoreMaintenanceStatusMetricAttributeKeyVcenterDatastoreMaintenanceState VcenterDatastoreMaintenanceStatusMetricAttributeKey = "vcenter.datastore.maintenance.state"
+)
+
+// VcenterDatastoreMaintenanceStatusMetricConfig provides config for the vcenter.datastore.maintenance.status metric.
+type VcenterDatastoreMaintenanceStatusMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                                `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []VcenterDatastoreMaintenanceStatusMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *VcenterDatastoreMaintenanceStatusMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *VcenterDatastoreMaintenanceStatusMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case VcenterDatastoreMaintenanceStatusMetricAttributeKeyVcenterDatastoreMaintenanceState:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datastore.maintenance.status", val, "vcenter.datastore.maintenance.state")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// VcenterHostAlarmCountMetricAttributeKey specifies the key of an attribute for the vcenter.host.alarm.count metric.
+type VcenterHostAlarmCountMetricAttributeKey string
+
+const (
+	VcenterHostAlarmCountMetricAttributeKeyVcenterAlarmState VcenterHostAlarmCountMetricAttributeKey = "vcenter.alarm.state"
+)
+
+// VcenterHostAlarmCountMetricConfig provides config for the vcenter.host.alarm.count metric.
+type VcenterHostAlarmCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                    `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []VcenterHostAlarmCountMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *VcenterHostAlarmCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *VcenterHostAlarmCountMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case VcenterHostAlarmCountMetricAttributeKeyVcenterAlarmState:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.alarm.count", val, "vcenter.alarm.state")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// VcenterHostConnectionStatusMetricAttributeKey specifies the key of an attribute for the vcenter.host.connection.status metric.
+type VcenterHostConnectionStatusMetricAttributeKey string
+
+const (
+	VcenterHostConnectionStatusMetricAttributeKeyVcenterHostConnectionState VcenterHostConnectionStatusMetricAttributeKey = "vcenter.host.connection.state"
+)
+
+// VcenterHostConnectionStatusMetricConfig provides config for the vcenter.host.connection.status metric.
+type VcenterHostConnectionStatusMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                          `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []VcenterHostConnectionStatusMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *VcenterHostConnectionStatusMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *VcenterHostConnectionStatusMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case VcenterHostConnectionStatusMetricAttributeKeyVcenterHostConnectionState:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.connection.status", val, "vcenter.host.connection.state")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
 	return nil
 }
 
@@ -746,7 +938,7 @@ func (ms *VcenterHostCPUReservedMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostCPUReservedMetricAttributeKeyCPUReservationType:
 		default:
-			return fmt.Errorf("metric vcenter.host.cpu.reserved doesn't have an attribute %v, valid attributes: [cpu_reservation_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.cpu.reserved", val, "cpu_reservation_type")
 		}
 	}
 
@@ -835,7 +1027,7 @@ func (ms *VcenterHostDiskLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostDiskLatencyAvgMetricAttributeKeyDiskDirection, VcenterHostDiskLatencyAvgMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.disk.latency.avg doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.disk.latency.avg", val, "direction, object")
 		}
 	}
 
@@ -883,7 +1075,7 @@ func (ms *VcenterHostDiskLatencyMaxMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostDiskLatencyMaxMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.disk.latency.max doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.disk.latency.max", val, "object")
 		}
 	}
 
@@ -932,7 +1124,7 @@ func (ms *VcenterHostDiskThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostDiskThroughputMetricAttributeKeyDiskDirection, VcenterHostDiskThroughputMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.disk.throughput doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.disk.throughput", val, "direction, object")
 		}
 	}
 
@@ -945,6 +1137,46 @@ func (ms *VcenterHostDiskThroughputMetricConfig) Validate() error {
 	return nil
 }
 
+// VcenterHostMemoryActiveMetricConfig provides config for the vcenter.host.memory.active metric.
+type VcenterHostMemoryActiveMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *VcenterHostMemoryActiveMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// VcenterHostMemoryBalloonedMetricConfig provides config for the vcenter.host.memory.ballooned metric.
+type VcenterHostMemoryBalloonedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *VcenterHostMemoryBalloonedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // VcenterHostMemoryCapacityMetricConfig provides config for the vcenter.host.memory.capacity metric.
 type VcenterHostMemoryCapacityMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -952,6 +1184,26 @@ type VcenterHostMemoryCapacityMetricConfig struct {
 }
 
 func (ms *VcenterHostMemoryCapacityMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// VcenterHostMemoryGrantedMetricConfig provides config for the vcenter.host.memory.granted metric.
+type VcenterHostMemoryGrantedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *VcenterHostMemoryGrantedMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -1041,7 +1293,7 @@ func (ms *VcenterHostNetworkPacketDropRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkPacketDropRateMetricAttributeKeyThroughputDirection, VcenterHostNetworkPacketDropRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.packet.drop.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.packet.drop.rate", val, "direction, object")
 		}
 	}
 
@@ -1090,7 +1342,7 @@ func (ms *VcenterHostNetworkPacketErrorRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkPacketErrorRateMetricAttributeKeyThroughputDirection, VcenterHostNetworkPacketErrorRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.packet.error.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.packet.error.rate", val, "direction, object")
 		}
 	}
 
@@ -1139,7 +1391,7 @@ func (ms *VcenterHostNetworkPacketRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkPacketRateMetricAttributeKeyThroughputDirection, VcenterHostNetworkPacketRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.packet.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.packet.rate", val, "direction, object")
 		}
 	}
 
@@ -1188,7 +1440,7 @@ func (ms *VcenterHostNetworkThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkThroughputMetricAttributeKeyThroughputDirection, VcenterHostNetworkThroughputMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.throughput doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.throughput", val, "direction, object")
 		}
 	}
 
@@ -1236,7 +1488,7 @@ func (ms *VcenterHostNetworkUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkUsageMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.usage doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.usage", val, "object")
 		}
 	}
 
@@ -1246,6 +1498,74 @@ func (ms *VcenterHostNetworkUsageMetricConfig) Validate() error {
 		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
 	}
 
+	return nil
+}
+
+// VcenterHostPowerStatusMetricAttributeKey specifies the key of an attribute for the vcenter.host.power.status metric.
+type VcenterHostPowerStatusMetricAttributeKey string
+
+const (
+	VcenterHostPowerStatusMetricAttributeKeyHostPowerState VcenterHostPowerStatusMetricAttributeKey = "power_state"
+)
+
+// VcenterHostPowerStatusMetricConfig provides config for the vcenter.host.power.status metric.
+type VcenterHostPowerStatusMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                     `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []VcenterHostPowerStatusMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *VcenterHostPowerStatusMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *VcenterHostPowerStatusMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case VcenterHostPowerStatusMetricAttributeKeyHostPowerState:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.power.status", val, "power_state")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// VcenterHostUptimeMetricConfig provides config for the vcenter.host.uptime metric.
+type VcenterHostUptimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *VcenterHostUptimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
 	return nil
 }
 
@@ -1324,7 +1644,7 @@ func (ms *VcenterHostVsanLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostVsanLatencyAvgMetricAttributeKeyVsanLatencyType:
 		default:
-			return fmt.Errorf("metric vcenter.host.vsan.latency.avg doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.vsan.latency.avg", val, "type")
 		}
 	}
 
@@ -1372,7 +1692,7 @@ func (ms *VcenterHostVsanOperationsMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostVsanOperationsMetricAttributeKeyVsanOperationType:
 		default:
-			return fmt.Errorf("metric vcenter.host.vsan.operations doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.vsan.operations", val, "type")
 		}
 	}
 
@@ -1420,7 +1740,7 @@ func (ms *VcenterHostVsanThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostVsanThroughputMetricAttributeKeyVsanThroughputDirection:
 		default:
-			return fmt.Errorf("metric vcenter.host.vsan.throughput doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.vsan.throughput", val, "direction")
 		}
 	}
 
@@ -1528,7 +1848,7 @@ func (ms *VcenterResourcePoolMemoryGrantedMetricConfig) Validate() error {
 		switch val {
 		case VcenterResourcePoolMemoryGrantedMetricAttributeKeyMemoryGrantedType:
 		default:
-			return fmt.Errorf("metric vcenter.resource_pool.memory.granted doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.resource_pool.memory.granted", val, "type")
 		}
 	}
 
@@ -1616,7 +1936,7 @@ func (ms *VcenterResourcePoolMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterResourcePoolMemoryUsageMetricAttributeKeyMemoryUsageType:
 		default:
-			return fmt.Errorf("metric vcenter.resource_pool.memory.usage doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.resource_pool.memory.usage", val, "type")
 		}
 	}
 
@@ -1685,7 +2005,7 @@ func (ms *VcenterVMCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMCPUTimeMetricAttributeKeyCPUState, VcenterVMCPUTimeMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.cpu.time doesn't have an attribute %v, valid attributes: [cpu_state, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.cpu.time", val, "cpu_state, object")
 		}
 	}
 
@@ -1775,7 +2095,7 @@ func (ms *VcenterVMDiskLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMDiskLatencyAvgMetricAttributeKeyDiskDirection, VcenterVMDiskLatencyAvgMetricAttributeKeyDiskType, VcenterVMDiskLatencyAvgMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.disk.latency.avg doesn't have an attribute %v, valid attributes: [direction, disk_type, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.latency.avg", val, "direction, disk_type, object")
 		}
 	}
 
@@ -1823,7 +2143,7 @@ func (ms *VcenterVMDiskLatencyMaxMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMDiskLatencyMaxMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.disk.latency.max doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.latency.max", val, "object")
 		}
 	}
 
@@ -1872,7 +2192,7 @@ func (ms *VcenterVMDiskThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMDiskThroughputMetricAttributeKeyDiskDirection, VcenterVMDiskThroughputMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.disk.throughput doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.throughput", val, "direction, object")
 		}
 	}
 
@@ -1920,7 +2240,7 @@ func (ms *VcenterVMDiskUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMDiskUsageMetricAttributeKeyDiskState:
 		default:
-			return fmt.Errorf("metric vcenter.vm.disk.usage doesn't have an attribute %v, valid attributes: [disk_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.usage", val, "disk_state")
 		}
 	}
 
@@ -2109,7 +2429,7 @@ func (ms *VcenterVMNetworkBroadcastPacketRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkBroadcastPacketRateMetricAttributeKeyThroughputDirection, VcenterVMNetworkBroadcastPacketRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.broadcast.packet.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.broadcast.packet.rate", val, "direction, object")
 		}
 	}
 
@@ -2158,7 +2478,7 @@ func (ms *VcenterVMNetworkMulticastPacketRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkMulticastPacketRateMetricAttributeKeyThroughputDirection, VcenterVMNetworkMulticastPacketRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.multicast.packet.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.multicast.packet.rate", val, "direction, object")
 		}
 	}
 
@@ -2207,7 +2527,7 @@ func (ms *VcenterVMNetworkPacketDropRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkPacketDropRateMetricAttributeKeyThroughputDirection, VcenterVMNetworkPacketDropRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.packet.drop.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.packet.drop.rate", val, "direction, object")
 		}
 	}
 
@@ -2256,7 +2576,7 @@ func (ms *VcenterVMNetworkPacketRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkPacketRateMetricAttributeKeyThroughputDirection, VcenterVMNetworkPacketRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.packet.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.packet.rate", val, "direction, object")
 		}
 	}
 
@@ -2305,7 +2625,7 @@ func (ms *VcenterVMNetworkThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkThroughputMetricAttributeKeyThroughputDirection, VcenterVMNetworkThroughputMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.throughput doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.throughput", val, "direction, object")
 		}
 	}
 
@@ -2353,7 +2673,55 @@ func (ms *VcenterVMNetworkUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkUsageMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.usage doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.usage", val, "object")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// VcenterVMPowerStatusMetricAttributeKey specifies the key of an attribute for the vcenter.vm.power.status metric.
+type VcenterVMPowerStatusMetricAttributeKey string
+
+const (
+	VcenterVMPowerStatusMetricAttributeKeyVMCountPowerState VcenterVMPowerStatusMetricAttributeKey = "power_state"
+)
+
+// VcenterVMPowerStatusMetricConfig provides config for the vcenter.vm.power.status metric.
+type VcenterVMPowerStatusMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                   `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []VcenterVMPowerStatusMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *VcenterVMPowerStatusMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *VcenterVMPowerStatusMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case VcenterVMPowerStatusMetricAttributeKeyVMCountPowerState:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.power.status", val, "power_state")
 		}
 	}
 
@@ -2401,7 +2769,7 @@ func (ms *VcenterVMVsanLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMVsanLatencyAvgMetricAttributeKeyVsanLatencyType:
 		default:
-			return fmt.Errorf("metric vcenter.vm.vsan.latency.avg doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.vsan.latency.avg", val, "type")
 		}
 	}
 
@@ -2449,7 +2817,7 @@ func (ms *VcenterVMVsanOperationsMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMVsanOperationsMetricAttributeKeyVsanOperationType:
 		default:
-			return fmt.Errorf("metric vcenter.vm.vsan.operations doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.vsan.operations", val, "type")
 		}
 	}
 
@@ -2497,7 +2865,7 @@ func (ms *VcenterVMVsanThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMVsanThroughputMetricAttributeKeyVsanThroughputDirection:
 		default:
-			return fmt.Errorf("metric vcenter.vm.vsan.throughput doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.vsan.throughput", val, "direction")
 		}
 	}
 
@@ -2530,8 +2898,12 @@ type MetricsConfig struct {
 	VcenterDatacenterHostCount          VcenterDatacenterHostCountMetricConfig          `mapstructure:"vcenter.datacenter.host.count"`
 	VcenterDatacenterMemoryLimit        VcenterDatacenterMemoryLimitMetricConfig        `mapstructure:"vcenter.datacenter.memory.limit"`
 	VcenterDatacenterVMCount            VcenterDatacenterVMCountMetricConfig            `mapstructure:"vcenter.datacenter.vm.count"`
+	VcenterDatastoreAlarmCount          VcenterDatastoreAlarmCountMetricConfig          `mapstructure:"vcenter.datastore.alarm.count"`
 	VcenterDatastoreDiskUsage           VcenterDatastoreDiskUsageMetricConfig           `mapstructure:"vcenter.datastore.disk.usage"`
 	VcenterDatastoreDiskUtilization     VcenterDatastoreDiskUtilizationMetricConfig     `mapstructure:"vcenter.datastore.disk.utilization"`
+	VcenterDatastoreMaintenanceStatus   VcenterDatastoreMaintenanceStatusMetricConfig   `mapstructure:"vcenter.datastore.maintenance.status"`
+	VcenterHostAlarmCount               VcenterHostAlarmCountMetricConfig               `mapstructure:"vcenter.host.alarm.count"`
+	VcenterHostConnectionStatus         VcenterHostConnectionStatusMetricConfig         `mapstructure:"vcenter.host.connection.status"`
 	VcenterHostCPUCapacity              VcenterHostCPUCapacityMetricConfig              `mapstructure:"vcenter.host.cpu.capacity"`
 	VcenterHostCPUReserved              VcenterHostCPUReservedMetricConfig              `mapstructure:"vcenter.host.cpu.reserved"`
 	VcenterHostCPUUsage                 VcenterHostCPUUsageMetricConfig                 `mapstructure:"vcenter.host.cpu.usage"`
@@ -2539,7 +2911,10 @@ type MetricsConfig struct {
 	VcenterHostDiskLatencyAvg           VcenterHostDiskLatencyAvgMetricConfig           `mapstructure:"vcenter.host.disk.latency.avg"`
 	VcenterHostDiskLatencyMax           VcenterHostDiskLatencyMaxMetricConfig           `mapstructure:"vcenter.host.disk.latency.max"`
 	VcenterHostDiskThroughput           VcenterHostDiskThroughputMetricConfig           `mapstructure:"vcenter.host.disk.throughput"`
+	VcenterHostMemoryActive             VcenterHostMemoryActiveMetricConfig             `mapstructure:"vcenter.host.memory.active"`
+	VcenterHostMemoryBallooned          VcenterHostMemoryBalloonedMetricConfig          `mapstructure:"vcenter.host.memory.ballooned"`
 	VcenterHostMemoryCapacity           VcenterHostMemoryCapacityMetricConfig           `mapstructure:"vcenter.host.memory.capacity"`
+	VcenterHostMemoryGranted            VcenterHostMemoryGrantedMetricConfig            `mapstructure:"vcenter.host.memory.granted"`
 	VcenterHostMemoryUsage              VcenterHostMemoryUsageMetricConfig              `mapstructure:"vcenter.host.memory.usage"`
 	VcenterHostMemoryUtilization        VcenterHostMemoryUtilizationMetricConfig        `mapstructure:"vcenter.host.memory.utilization"`
 	VcenterHostNetworkPacketDropRate    VcenterHostNetworkPacketDropRateMetricConfig    `mapstructure:"vcenter.host.network.packet.drop.rate"`
@@ -2547,6 +2922,8 @@ type MetricsConfig struct {
 	VcenterHostNetworkPacketRate        VcenterHostNetworkPacketRateMetricConfig        `mapstructure:"vcenter.host.network.packet.rate"`
 	VcenterHostNetworkThroughput        VcenterHostNetworkThroughputMetricConfig        `mapstructure:"vcenter.host.network.throughput"`
 	VcenterHostNetworkUsage             VcenterHostNetworkUsageMetricConfig             `mapstructure:"vcenter.host.network.usage"`
+	VcenterHostPowerStatus              VcenterHostPowerStatusMetricConfig              `mapstructure:"vcenter.host.power.status"`
+	VcenterHostUptime                   VcenterHostUptimeMetricConfig                   `mapstructure:"vcenter.host.uptime"`
 	VcenterHostVsanCacheHitRate         VcenterHostVsanCacheHitRateMetricConfig         `mapstructure:"vcenter.host.vsan.cache.hit_rate"`
 	VcenterHostVsanCongestions          VcenterHostVsanCongestionsMetricConfig          `mapstructure:"vcenter.host.vsan.congestions"`
 	VcenterHostVsanLatencyAvg           VcenterHostVsanLatencyAvgMetricConfig           `mapstructure:"vcenter.host.vsan.latency.avg"`
@@ -2580,6 +2957,7 @@ type MetricsConfig struct {
 	VcenterVMNetworkPacketRate          VcenterVMNetworkPacketRateMetricConfig          `mapstructure:"vcenter.vm.network.packet.rate"`
 	VcenterVMNetworkThroughput          VcenterVMNetworkThroughputMetricConfig          `mapstructure:"vcenter.vm.network.throughput"`
 	VcenterVMNetworkUsage               VcenterVMNetworkUsageMetricConfig               `mapstructure:"vcenter.vm.network.usage"`
+	VcenterVMPowerStatus                VcenterVMPowerStatusMetricConfig                `mapstructure:"vcenter.vm.power.status"`
 	VcenterVMVsanLatencyAvg             VcenterVMVsanLatencyAvgMetricConfig             `mapstructure:"vcenter.vm.vsan.latency.avg"`
 	VcenterVMVsanOperations             VcenterVMVsanOperationsMetricConfig             `mapstructure:"vcenter.vm.vsan.operations"`
 	VcenterVMVsanThroughput             VcenterVMVsanThroughputMetricConfig             `mapstructure:"vcenter.vm.vsan.throughput"`
@@ -2659,6 +3037,11 @@ func DefaultMetricsConfig() MetricsConfig {
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []VcenterDatacenterVMCountMetricAttributeKey{VcenterDatacenterVMCountMetricAttributeKeyEntityStatus, VcenterDatacenterVMCountMetricAttributeKeyVMCountPowerState},
 		},
+		VcenterDatastoreAlarmCount: VcenterDatastoreAlarmCountMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []VcenterDatastoreAlarmCountMetricAttributeKey{VcenterDatastoreAlarmCountMetricAttributeKeyVcenterAlarmState},
+		},
 		VcenterDatastoreDiskUsage: VcenterDatastoreDiskUsageMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
@@ -2666,6 +3049,21 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		VcenterDatastoreDiskUtilization: VcenterDatastoreDiskUtilizationMetricConfig{
 			Enabled: true,
+		},
+		VcenterDatastoreMaintenanceStatus: VcenterDatastoreMaintenanceStatusMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []VcenterDatastoreMaintenanceStatusMetricAttributeKey{VcenterDatastoreMaintenanceStatusMetricAttributeKeyVcenterDatastoreMaintenanceState},
+		},
+		VcenterHostAlarmCount: VcenterHostAlarmCountMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []VcenterHostAlarmCountMetricAttributeKey{VcenterHostAlarmCountMetricAttributeKeyVcenterAlarmState},
+		},
+		VcenterHostConnectionStatus: VcenterHostConnectionStatusMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []VcenterHostConnectionStatusMetricAttributeKey{VcenterHostConnectionStatusMetricAttributeKeyVcenterHostConnectionState},
 		},
 		VcenterHostCPUCapacity: VcenterHostCPUCapacityMetricConfig{
 			Enabled: true,
@@ -2696,7 +3094,16 @@ func DefaultMetricsConfig() MetricsConfig {
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []VcenterHostDiskThroughputMetricAttributeKey{VcenterHostDiskThroughputMetricAttributeKeyDiskDirection, VcenterHostDiskThroughputMetricAttributeKeyObjectName},
 		},
+		VcenterHostMemoryActive: VcenterHostMemoryActiveMetricConfig{
+			Enabled: false,
+		},
+		VcenterHostMemoryBallooned: VcenterHostMemoryBalloonedMetricConfig{
+			Enabled: false,
+		},
 		VcenterHostMemoryCapacity: VcenterHostMemoryCapacityMetricConfig{
+			Enabled: false,
+		},
+		VcenterHostMemoryGranted: VcenterHostMemoryGrantedMetricConfig{
 			Enabled: false,
 		},
 		VcenterHostMemoryUsage: VcenterHostMemoryUsageMetricConfig{
@@ -2729,6 +3136,14 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []VcenterHostNetworkUsageMetricAttributeKey{VcenterHostNetworkUsageMetricAttributeKeyObjectName},
+		},
+		VcenterHostPowerStatus: VcenterHostPowerStatusMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []VcenterHostPowerStatusMetricAttributeKey{VcenterHostPowerStatusMetricAttributeKeyHostPowerState},
+		},
+		VcenterHostUptime: VcenterHostUptimeMetricConfig{
+			Enabled: false,
 		},
 		VcenterHostVsanCacheHitRate: VcenterHostVsanCacheHitRateMetricConfig{
 			Enabled: true,
@@ -2861,6 +3276,11 @@ func DefaultMetricsConfig() MetricsConfig {
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []VcenterVMNetworkUsageMetricAttributeKey{VcenterVMNetworkUsageMetricAttributeKeyObjectName},
 		},
+		VcenterVMPowerStatus: VcenterVMPowerStatusMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []VcenterVMPowerStatusMetricAttributeKey{VcenterVMPowerStatusMetricAttributeKeyVMCountPowerState},
+		},
 		VcenterVMVsanLatencyAvg: VcenterVMVsanLatencyAvgMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategyAvg,
@@ -2884,11 +3304,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2973,9 +3393,4 @@ func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 		Metrics:            DefaultMetricsConfig(),
 		ResourceAttributes: DefaultResourceAttributesConfig(),
 	}
-}
-
-// Deprecated: Use NewDefaultMetricsBuilderConfig.
-func DefaultMetricsBuilderConfig() MetricsBuilderConfig {
-	return NewDefaultMetricsBuilderConfig()
 }

@@ -20,7 +20,6 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/plogtest"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs/internal/metadata"
 )
 
 var testBuildInfo = component.BuildInfo{
@@ -882,64 +881,13 @@ func TestUnmarshalLogs_ResourceHealth(t *testing.T) {
 	}
 }
 
-func TestUnmarshalLogs_GateValidationError(t *testing.T) {
-	require.NoError(t, featuregate.GlobalRegistry().Set(metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.ID(), true))
-	defer func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.ID(), false))
-	}()
-
-	u := &ResourceLogsUnmarshaler{
-		Version: testBuildInfo.Version,
-		Logger:  zap.NewNop(),
-	}
-
-	data, err := os.ReadFile("testdata/cornercases/minimum.json")
-	require.NoError(t, err)
-
-	_, err = u.UnmarshalLogs(data)
-	require.ErrorContains(t, err, "pkg.translator.azurelogs.DontEmitV0LogConventions cannot be enabled without enabling pkg.translator.azurelogs.EmitV1LogConventions")
-}
-
-func TestUnmarshalLogs_StableGates(t *testing.T) {
-	require.NoError(t, featuregate.GlobalRegistry().Set(metadata.PkgTranslatorAzurelogsEmitV1LogConventionsFeatureGate.ID(), true))
-	require.NoError(t, featuregate.GlobalRegistry().Set(metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.ID(), true))
-	defer func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.ID(), false))
-		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.PkgTranslatorAzurelogsEmitV1LogConventionsFeatureGate.ID(), false))
-	}()
-
-	tests := map[string]struct {
-		logFilename      string
-		expectedFilename string
-	}{
-		"app_logs": {
-			logFilename:      "testdata/appservicelog/appservice_applogs.json",
-			expectedFilename: "testdata/appservicelog/appservice_applogs_stable_expected.yaml",
-		},
-		"minimum": {
-			logFilename:      "testdata/cornercases/minimum.json",
-			expectedFilename: "testdata/cornercases/minimum_stable_expected.yaml",
-		},
-	}
-
-	u := &ResourceLogsUnmarshaler{
-		Version: testBuildInfo.Version,
-		Logger:  zap.NewNop(),
-	}
-
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			data, err := os.ReadFile(test.logFilename)
-			require.NoError(t, err)
-
-			logs, err := u.UnmarshalLogs(data)
-			require.NoError(t, err)
-
-			// golden.WriteLogs(t, test.expectedFilename, logs)
-			expectedLogs, err := golden.ReadLogs(test.expectedFilename)
-			require.NoError(t, err)
-			require.NoError(t, plogtest.CompareLogs(expectedLogs, logs, plogtest.IgnoreResourceLogsOrder(), plogtest.IgnoreObservedTimestamp()))
-		})
+func TestStableFeatureGatesStayRegistered(t *testing.T) {
+	for _, id := range []string{
+		"pkg.translator.azurelogs.EmitV1LogConventions",
+		"pkg.translator.azurelogs.DontEmitV0LogConventions",
+	} {
+		require.NoError(t, featuregate.GlobalRegistry().Set(id, true))
+		require.ErrorContains(t, featuregate.GlobalRegistry().Set(id, false), "is stable, can not be disabled")
 	}
 }
 

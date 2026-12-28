@@ -6,11 +6,18 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 )
 
-var ProcessorFilterDefaultErrorModeIgnoreFeatureGate = featuregate.GlobalRegistry().MustRegister(
-	"processor.filter.defaultErrorModeIgnore",
-	featuregate.StageStable,
-	featuregate.WithRegisterDescription("Changes the default error_mode of the filter processor from propagate to ignore"),
-	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47232"),
-	featuregate.WithRegisterFromVersion("v0.150.0"),
-	featuregate.WithRegisterToVersion("v0.159.0"),
+var ProcessorFilterEnableExperimentalFunctionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"processor.filter.enableExperimentalFunctions",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("Allow the filter processor's experimental functions to be used in conditions. When disabled, experimental functions are rejected."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52995"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)
+
+var ProcessorFilterEnableProfilesFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"processor.filter.enableProfiles",
+	featuregate.StageBeta,
+	featuregate.WithRegisterDescription("Enables support for the profiles signal, including the `profile_conditions` and `profiles` configuration options."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52994"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
 )

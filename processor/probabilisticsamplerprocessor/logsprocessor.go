@@ -205,7 +205,8 @@ func newLogsProcessor(ctx context.Context, set processor.Settings, nextConsumer 
 		cfg,
 		nextConsumer,
 		lsp.processLogs,
-		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}))
+		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
+	)
 }
 
 func (lsp *logsProcessor) processLogs(ctx context.Context, logsData plog.Logs) (plog.Logs, error) {
@@ -252,12 +253,14 @@ func (lsp *logsProcessor) priorityFunc(logRec plog.LogRecord, rnd randomnessName
 func (lsp *logsProcessor) logRecordToPriorityThreshold(logRec plog.LogRecord) (sampling.Threshold, bool) {
 	if localPriority, ok := logRec.Attributes().Get(lsp.samplingPriority); ok {
 		// Potentially raise the sampling probability to minProb
-		minProb := 0.0
+		var minProb float64
 		switch localPriority.Type() {
 		case pcommon.ValueTypeDouble:
 			minProb = localPriority.Double() / 100.0
 		case pcommon.ValueTypeInt:
 			minProb = float64(localPriority.Int()) / 100.0
+		default:
+			return sampling.NeverSampleThreshold, false
 		}
 		if minProb != 0 {
 			if th, err := sampling.ProbabilityToThresholdWithPrecision(minProb, lsp.precision); err == nil {

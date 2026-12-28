@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/confmap"
-	otelconftelemetry "go.opentelemetry.io/collector/service/telemetry/otelconftelemetry"
 	otelconf "go.opentelemetry.io/contrib/otelconf/v0.3.0"
+	xotelconf "go.opentelemetry.io/contrib/otelconf/x"
 )
 
 func TestTelemetryResourceConfigUnmarshal(t *testing.T) {
@@ -20,7 +20,7 @@ func TestTelemetryResourceConfigUnmarshal(t *testing.T) {
 			"custom.attr":  "value",
 		})
 
-		var cfg otelconftelemetry.ResourceConfig
+		var cfg ResourceConfig
 		require.NoError(t, conf.Unmarshal(&cfg))
 		assert.Empty(t, cfg.Attributes)
 		assert.Equal(t, "my-service", cfg.LegacyAttributes["service.name"])
@@ -40,7 +40,7 @@ func TestTelemetryResourceConfigUnmarshal(t *testing.T) {
 			},
 		})
 
-		var cfg otelconftelemetry.ResourceConfig
+		var cfg ResourceConfig
 		require.NoError(t, conf.Unmarshal(&cfg))
 		require.NoError(t, confmap.Validate(&cfg))
 		require.NotNil(t, cfg.SchemaUrl)
@@ -54,7 +54,7 @@ func TestTelemetryResourceConfigUnmarshal(t *testing.T) {
 			"attributes_list": "ignored",
 		})
 
-		var cfg otelconftelemetry.ResourceConfig
+		var cfg ResourceConfig
 		require.NoError(t, conf.Unmarshal(&cfg))
 		require.ErrorContains(t, confmap.Validate(&cfg), "resource::attributes_list is not currently supported")
 	})
@@ -67,15 +67,55 @@ func TestTelemetryResourceConfigUnmarshal(t *testing.T) {
 			"legacy.attr": "value",
 		})
 
-		var cfg otelconftelemetry.ResourceConfig
+		var cfg ResourceConfig
 		require.NoError(t, conf.Unmarshal(&cfg))
 		require.ErrorContains(t, confmap.Validate(&cfg), "resource::attributes cannot be used together with legacy inline resource attributes")
 	})
+
+	t.Run("experimental detection", func(t *testing.T) {
+		conf := confmap.NewFromStringMap(map[string]any{
+			"detection/development": map[string]any{
+				"detectors": []any{
+					map[string]any{"host": map[string]any{}},
+				},
+			},
+		})
+
+		var cfg ResourceConfig
+		require.NoError(t, conf.Unmarshal(&cfg))
+		require.True(t, cfg.DetectionDevelopment.HasValue())
+		detection := cfg.DetectionDevelopment.Get()
+		require.Len(t, detection.Detectors, 1)
+		assert.NotNil(t, detection.Detectors[0].Host)
+	})
+}
+
+func TestTelemetryResourceConfigLoadDetectionDevelopment(t *testing.T) {
+	conf := confmap.NewFromStringMap(map[string]any{
+		"telemetry": map[string]any{
+			"resource": map[string]any{
+				"attributes": []any{
+					map[string]any{"name": "service.name", "value": "custom-supervisor"},
+				},
+				"detection/development": map[string]any{
+					"detectors": []any{
+						map[string]any{"host": map[string]any{}},
+					},
+				},
+			},
+		},
+	})
+
+	cfg := DefaultSupervisor()
+	require.NoError(t, conf.Unmarshal(&cfg))
+	require.True(t, cfg.Telemetry.Resource.DetectionDevelopment.HasValue())
+	assert.Equal(t, "custom-supervisor", cfg.Telemetry.Resource.Attributes[0].Value)
+	assert.Equal(t, xotelconf.ExperimentalHostResourceDetector{}, cfg.Telemetry.Resource.DetectionDevelopment.Get().Detectors[0].Host)
 }
 
 func TestTelemetryResourceConfigMarshal(t *testing.T) {
 	schemaURL := "https://opentelemetry.io/schemas/1.38.0"
-	cfg := otelconftelemetry.ResourceConfig{
+	cfg := ResourceConfig{
 		Resource: otelconf.Resource{
 			SchemaUrl: &schemaURL,
 			Attributes: []otelconf.AttributeNameValue{

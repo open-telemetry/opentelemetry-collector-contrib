@@ -35,15 +35,16 @@ const (
 const ErrAtLeastOneEntryFailedToProcess = "at least one entry in the push request failed to process"
 
 type lokiReceiver struct {
-	conf         *Config
-	nextConsumer consumer.Logs
-	settings     receiver.Settings
-	httpMux      *http.ServeMux
-	serverHTTP   *http.Server
-	serverGRPC   *grpc.Server
-	shutdownWG   sync.WaitGroup
-	httpAddr     string
-	grpcAddr     string
+	requestParser *internal.RequestParser
+	conf          *Config
+	nextConsumer  consumer.Logs
+	settings      receiver.Settings
+	httpMux       *http.ServeMux
+	serverHTTP    *http.Server
+	serverGRPC    *grpc.Server
+	shutdownWG    sync.WaitGroup
+	httpAddr      string
+	grpcAddr      string
 
 	obsrepGRPC *receiverhelper.ObsReport
 	obsrepHTTP *receiverhelper.ObsReport
@@ -74,7 +75,11 @@ func newLokiReceiver(conf *Config, nextConsumer consumer.Logs, settings receiver
 		return nil, err
 	}
 
-	if conf.HTTP != nil {
+	if conf.Protocols.HTTP != nil {
+		r.requestParser, err = internal.NewRequestParser()
+		if err != nil {
+			return nil, err
+		}
 		r.httpMux = http.NewServeMux()
 		r.httpMux.HandleFunc("/loki/api/v1/push", func(resp http.ResponseWriter, req *http.Request) {
 			if req.Method != http.MethodPost {
@@ -96,8 +101,8 @@ func newLokiReceiver(conf *Config, nextConsumer consumer.Logs, settings receiver
 
 func (r *lokiReceiver) startProtocolsServers(ctx context.Context, host component.Host) error {
 	var err error
-	if r.conf.HTTP != nil {
-		r.serverHTTP, err = r.conf.HTTP.ToServer(ctx, host.GetExtensions(), r.settings.TelemetrySettings, r.httpMux, confighttp.WithDecoder("snappy", func(body io.ReadCloser) (io.ReadCloser, error) { return body, nil }))
+	if r.conf.Protocols.HTTP != nil {
+		r.serverHTTP, err = r.conf.Protocols.HTTP.ToServer(ctx, host.GetExtensions(), r.settings.TelemetrySettings, r.httpMux, confighttp.WithDecoder("snappy", func(body io.ReadCloser) (io.ReadCloser, error) { return body, nil }))
 		if err != nil {
 			return fmt.Errorf("failed create http server error: %w", err)
 		}
@@ -107,8 +112,8 @@ func (r *lokiReceiver) startProtocolsServers(ctx context.Context, host component
 		}
 	}
 
-	if r.conf.GRPC != nil {
-		r.serverGRPC, err = r.conf.GRPC.ToServer(ctx, host.GetExtensions(), r.settings.TelemetrySettings)
+	if r.conf.Protocols.GRPC != nil {
+		r.serverGRPC, err = r.conf.Protocols.GRPC.ToServer(ctx, host.GetExtensions(), r.settings.TelemetrySettings)
 		if err != nil {
 			return fmt.Errorf("failed create grpc server error: %w", err)
 		}
@@ -125,8 +130,8 @@ func (r *lokiReceiver) startProtocolsServers(ctx context.Context, host component
 }
 
 func (r *lokiReceiver) startHTTPServer(ctx context.Context, host component.Host) error {
-	r.settings.Logger.Info("Starting HTTP server", zap.String("endpoint", r.conf.HTTP.NetAddr.Endpoint))
-	listener, err := r.conf.HTTP.ToListener(ctx)
+	r.settings.Logger.Info("Starting HTTP server", zap.String("endpoint", r.conf.Protocols.HTTP.NetAddr.Endpoint))
+	listener, err := r.conf.Protocols.HTTP.ToListener(ctx)
 	if err != nil {
 		return err
 	}
@@ -140,8 +145,8 @@ func (r *lokiReceiver) startHTTPServer(ctx context.Context, host component.Host)
 }
 
 func (r *lokiReceiver) startGRPCServer(ctx context.Context, host component.Host) error {
-	r.settings.Logger.Info("Starting GRPC server", zap.String("endpoint", r.conf.GRPC.NetAddr.Endpoint))
-	listener, err := r.conf.GRPC.NetAddr.Listen(ctx)
+	r.settings.Logger.Info("Starting GRPC server", zap.String("endpoint", r.conf.Protocols.GRPC.NetAddr.Endpoint))
+	listener, err := r.conf.Protocols.GRPC.NetAddr.Listen(ctx)
 	if err != nil {
 		return err
 	}
@@ -189,6 +194,13 @@ func (r *lokiReceiver) Shutdown(ctx context.Context) error {
 	return err
 }
 
+func (r *lokiReceiver) maxRequestBodySize() int64 {
+	if r.conf.Protocols.HTTP != nil && r.conf.Protocols.HTTP.MaxRequestBodySize > 0 {
+		return r.conf.Protocols.HTTP.MaxRequestBodySize
+	}
+	return internal.DefaultMaxRequestBodySize
+}
+
 func handleUnmatchedMethod(resp http.ResponseWriter) {
 	status := http.StatusMethodNotAllowed
 	writeResponse(resp, "text/plain", status, fmt.Appendf(nil, "%v method not allowed, supported: [POST]", status))
@@ -207,7 +219,7 @@ func writeResponse(w http.ResponseWriter, contentType string, statusCode int, ms
 }
 
 func handleLogs(resp http.ResponseWriter, req *http.Request, r *lokiReceiver) {
-	pushRequest, err := internal.ParseRequest(req)
+	pushRequest, err := r.requestParser.ParseRequest(req, r.maxRequestBodySize())
 	if err != nil {
 		http.Error(resp, err.Error(), http.StatusBadRequest)
 		return

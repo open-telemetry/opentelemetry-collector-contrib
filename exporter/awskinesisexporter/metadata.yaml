@@ -9,7 +9,9 @@ status:
   codeowners:
     active: [Aneurysm9, MovieStoreGuy]
 
-# TODO: Update the exporter to pass the tests
-tests:
-  skip_lifecycle: true
-
+sending_queue:
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true

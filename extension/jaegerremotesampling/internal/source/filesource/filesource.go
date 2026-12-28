@@ -30,7 +30,7 @@ var nullJSON = []byte("null")
 type samplingProvider struct {
 	logger *zap.Logger
 
-	storedStrategies atomic.Value // holds *storedStrategies
+	storedStrategies atomic.Pointer[storedStrategies]
 
 	cancelFunc context.CancelFunc
 
@@ -88,7 +88,7 @@ func NewFileSource(options Options, logger *zap.Logger) (source.Source, error) {
 
 // GetSamplingStrategy implements StrategyStore#GetSamplingStrategy.
 func (h *samplingProvider) GetSamplingStrategy(_ context.Context, serviceName string) (*api_v2.SamplingStrategyResponse, error) {
-	storedStrategies := h.storedStrategies.Load().(*storedStrategies)
+	storedStrategies := h.storedStrategies.Load()
 	serviceStrategies := storedStrategies.serviceStrategies
 	if strategy, ok := serviceStrategies[serviceName]; ok {
 		return strategy, nil
@@ -245,7 +245,8 @@ func (h *samplingProvider) parseStrategiesDeprecated(strategies *strategies) {
 		if merge {
 			opS.PerOperationStrategies = mergePerOperationSamplingStrategies(
 				opS.PerOperationStrategies,
-				newStore.defaultStrategy.OperationSampling.PerOperationStrategies)
+				newStore.defaultStrategy.OperationSampling.PerOperationStrategies,
+			)
 		}
 	}
 	h.storedStrategies.Store(newStore)
@@ -284,7 +285,8 @@ func (h *samplingProvider) parseStrategies(strategies *strategies) {
 		// If the service did have its own per-operation strategies, then merge them with the default ones.
 		opS.PerOperationStrategies = mergePerOperationSamplingStrategies(
 			opS.PerOperationStrategies,
-			newStore.defaultStrategy.OperationSampling.PerOperationStrategies)
+			newStore.defaultStrategy.OperationSampling.PerOperationStrategies,
+		)
 	}
 	h.storedStrategies.Store(newStore)
 }
@@ -344,8 +346,10 @@ func (h *samplingProvider) parseOperationStrategy(
 			fmt.Sprintf(
 				"Operation strategies only supports probabilistic sampling at the moment,"+
 					"'%s' defaulting to probabilistic sampling with probability %f",
-				strategy.Operation, parent.DefaultSamplingProbability),
-			zap.Any("strategy", strategy))
+				strategy.Operation, parent.DefaultSamplingProbability,
+			),
+			zap.Any("strategy", strategy),
+		)
 		return nil, false
 	}
 	return s, true

@@ -65,7 +65,7 @@ func TestScrape(t *testing.T) {
 
 func TestAllMetricsDisabledScrape(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	disableAllMetricEnabledFlags(&cfg.Metrics)
+	disableAllMetricEnabledFlags(&cfg.MetricsBuilderConfig.Metrics)
 
 	scraper := newIisReceiver(
 		receivertest.NewNopSettings(metadata.Type),
@@ -120,6 +120,32 @@ func TestScrapeFailure(t *testing.T) {
 	require.EqualError(t, log.Context[0].Interface.(error), expectedError)
 }
 
+func TestScrapeWarnsOnlyForNonIgnorableCounterErrors(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	scraper := newIisReceiver(settings, createDefaultConfig().(*Config), consumertest.NewNop())
+
+	transientErr := mockIgnorableError{errors.New("negative denominator")}
+	scrapeErr := errors.New("counter could not be scraped")
+	watchers := []watcherRecorder{
+		{watcher: &mockPerfCounter{watchErr: transientErr}},
+		{watcher: &mockPerfCounter{watchErr: scrapeErr}},
+	}
+	scraper.totalWatcherRecorders = watchers
+	scraper.siteWatcherRecorders = watchers
+
+	metrics, err := scraper.scrape(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, metrics.MetricCount())
+	entries := logs.All()
+	require.Len(t, entries, 2)
+	for _, entry := range entries {
+		require.Equal(t, zap.WarnLevel, entry.Level)
+		require.Equal(t, scrapeErr.Error(), entry.ContextMap()["error"])
+	}
+}
+
 func TestMaxQueueItemAgeScrapeFailure(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 
@@ -164,8 +190,8 @@ func TestMaxQueueItemAgeNegativeDenominatorScrapeFailure(t *testing.T) {
 		consumertest.NewNop(),
 	)
 
-	expectedError := "Failed to scrape counter \"counter\": A counter with a negative denominator value was detected.\r\n"
-	mockWatcher, err := newMockWatcherFactory(errors.New(expectedError))("", "", "")
+	expectedError := "A counter with a negative denominator value was detected.\r\n"
+	mockWatcher, err := newMockWatcherFactory(mockIgnorableError{errors.New(expectedError)})("", "", "")
 	require.NoError(t, err)
 	scraper.queueMaxAgeWatchers = []instanceWatcher{
 		{
@@ -214,20 +240,24 @@ func disableEnabledFieldsRecursively(v reflect.Value) {
 	}
 }
 
+type mockIgnorableError struct{ error }
+
+func (mockIgnorableError) IsIgnorable() bool { return true }
+
 type mockPerfCounter struct {
 	watchErr error
 	value    float64
 }
 
 func newMockWatcherFactory(watchErr error) func(string, string,
-	string) (winperfcounters.PerfCounterWatcher, error) {
-	return func(string, string, string) (winperfcounters.PerfCounterWatcher, error) {
+	string, ...winperfcounters.WatcherOption) (winperfcounters.PerfCounterWatcher, error) {
+	return func(string, string, string, ...winperfcounters.WatcherOption) (winperfcounters.PerfCounterWatcher, error) {
 		return &mockPerfCounter{watchErr: watchErr, value: 1}, nil
 	}
 }
 
-func newMockWatcherFactorFromPath(watchErr error, value float64) func(string) (winperfcounters.PerfCounterWatcher, error) {
-	return func(_ string) (winperfcounters.PerfCounterWatcher, error) {
+func newMockWatcherFactorFromPath(watchErr error, value float64) func(string, ...winperfcounters.WatcherOption) (winperfcounters.PerfCounterWatcher, error) {
+	return func(string, ...winperfcounters.WatcherOption) (winperfcounters.PerfCounterWatcher, error) {
 		return &mockPerfCounter{watchErr: watchErr, value: value}, nil
 	}
 }

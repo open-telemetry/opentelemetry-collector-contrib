@@ -16,11 +16,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/expr"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterconfig"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filtermatcher"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filtermetric"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterottl"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterset"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottldatapoint"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlmetric"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
@@ -55,7 +51,7 @@ func newFilterMetricProcessor(set processor.Settings, cfg *Config) (*filterMetri
 		}
 		var errs error
 		for _, cs := range cfg.MetricConditions {
-			consumer, parseErr := pc.ParseContextConditions(cs)
+			consumer, parseErr := pc.ParseContextConditions(cs.toCondition())
 			errs = multierr.Append(errs, parseErr)
 			fsp.consumers = append(fsp.consumers, consumer)
 		}
@@ -66,6 +62,18 @@ func newFilterMetricProcessor(set processor.Settings, cfg *Config) (*filterMetri
 	}
 
 	if cfg.Metrics.ResourceConditions != nil || cfg.Metrics.MetricConditions != nil || cfg.Metrics.DataPointConditions != nil {
+		var deprecatedKeys []string
+		if cfg.Metrics.ResourceConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "metrics.resource")
+		}
+		if cfg.Metrics.MetricConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "metrics.metric")
+		}
+		if cfg.Metrics.DataPointConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "metrics.datapoint")
+		}
+		warnDeprecatedConditions(set.Logger, "metric_conditions", deprecatedKeys)
+
 		if cfg.Metrics.ResourceConditions != nil {
 			fsp.skipResourceExpr, err = filterottl.NewBoolExprForResource(cfg.Metrics.ResourceConditions, cfg.resourceFunctions, cfg.ErrorMode, set.TelemetrySettings)
 			if err != nil {
@@ -89,50 +97,6 @@ func newFilterMetricProcessor(set processor.Settings, cfg *Config) (*filterMetri
 
 		return fsp, nil
 	}
-
-	fsp.skipResourceExpr, err = newSkipResExpr(cfg.Metrics.Include, cfg.Metrics.Exclude)
-	if err != nil {
-		return nil, err
-	}
-
-	fsp.skipMetricExpr, err = filtermetric.NewSkipExpr(cfg.Metrics.Include, cfg.Metrics.Exclude)
-	if err != nil {
-		return nil, err
-	}
-
-	includeMatchType := ""
-	var includeExpressions []string
-	var includeMetricNames []string
-	var includeResourceAttributes []filterconfig.Attribute
-	if cfg.Metrics.Include != nil {
-		includeMatchType = string(cfg.Metrics.Include.MatchType)
-		includeExpressions = cfg.Metrics.Include.Expressions
-		includeMetricNames = cfg.Metrics.Include.MetricNames
-		includeResourceAttributes = cfg.Metrics.Include.ResourceAttributes
-	}
-
-	excludeMatchType := ""
-	var excludeExpressions []string
-	var excludeMetricNames []string
-	var excludeResourceAttributes []filterconfig.Attribute
-	if cfg.Metrics.Exclude != nil {
-		excludeMatchType = string(cfg.Metrics.Exclude.MatchType)
-		excludeExpressions = cfg.Metrics.Exclude.Expressions
-		excludeMetricNames = cfg.Metrics.Exclude.MetricNames
-		excludeResourceAttributes = cfg.Metrics.Exclude.ResourceAttributes
-	}
-
-	set.Logger.Info(
-		"Metric filter configured",
-		zap.String("include match_type", includeMatchType),
-		zap.Strings("include expressions", includeExpressions),
-		zap.Strings("include metric names", includeMetricNames),
-		zap.Any("include metrics with resource attributes", includeResourceAttributes),
-		zap.String("exclude match_type", excludeMatchType),
-		zap.Strings("exclude expressions", excludeExpressions),
-		zap.Strings("exclude metric names", excludeMetricNames),
-		zap.Any("exclude metrics with resource attributes", excludeResourceAttributes),
-	)
 
 	return fsp, nil
 }
@@ -182,7 +146,7 @@ func (fmp *filterMetricProcessor) processSkipExpression(ctx context.Context, md 
 	var errs error
 	md.ResourceMetrics().RemoveIf(func(rm pmetric.ResourceMetrics) bool {
 		if fmp.skipResourceExpr != nil {
-			tCtx := ottlresource.NewTransformContextPtr(rm.Resource(), rm)
+			tCtx := ottlresource.NewTransformContext(rm.Resource(), rm)
 			skip, err := fmp.skipResourceExpr.Eval(ctx, tCtx)
 			tCtx.Close()
 			if err != nil {
@@ -199,7 +163,7 @@ func (fmp *filterMetricProcessor) processSkipExpression(ctx context.Context, md 
 		rm.ScopeMetrics().RemoveIf(func(smetrics pmetric.ScopeMetrics) bool {
 			smetrics.Metrics().RemoveIf(func(metric pmetric.Metric) bool {
 				if fmp.skipMetricExpr != nil {
-					tCtx := ottlmetric.NewTransformContextPtr(rm, smetrics, metric)
+					tCtx := ottlmetric.NewTransformContext(rm, smetrics, metric)
 					skip, err := fmp.skipMetricExpr.Eval(ctx, tCtx)
 					tCtx.Close()
 					if err != nil {
@@ -241,81 +205,10 @@ func (fmp *filterMetricProcessor) processSkipExpression(ctx context.Context, md 
 	return md, errs
 }
 
-func newSkipResExpr(include, exclude *filterconfig.MetricMatchProperties) (expr.BoolExpr[*ottlresource.TransformContext], error) {
-	if filtermetric.UseOTTLBridge.IsEnabled() {
-		mp := filterconfig.MatchConfig{}
-
-		if include != nil {
-			mp.Include = &filterconfig.MatchProperties{
-				Config: filterset.Config{
-					MatchType:    filterset.MatchType(include.MatchType),
-					RegexpConfig: include.RegexpConfig,
-				},
-				Resources: include.ResourceAttributes,
-			}
-		}
-
-		if exclude != nil {
-			mp.Exclude = &filterconfig.MatchProperties{
-				Config: filterset.Config{
-					MatchType:    filterset.MatchType(exclude.MatchType),
-					RegexpConfig: exclude.RegexpConfig,
-				},
-				Resources: exclude.ResourceAttributes,
-			}
-		}
-
-		return filterottl.NewResourceSkipExprBridge(&mp)
-	}
-
-	var matchers []expr.BoolExpr[*ottlresource.TransformContext]
-	inclExpr, err := newResExpr(include)
-	if err != nil {
-		return nil, err
-	}
-	if inclExpr != nil {
-		matchers = append(matchers, expr.Not(inclExpr))
-	}
-	exclExpr, err := newResExpr(exclude)
-	if err != nil {
-		return nil, err
-	}
-	if exclExpr != nil {
-		matchers = append(matchers, exclExpr)
-	}
-	return expr.Or(matchers...), nil
-}
-
-type resExpr filtermatcher.AttributesMatcher
-
-func (r resExpr) Eval(_ context.Context, tCtx *ottlresource.TransformContext) (bool, error) {
-	return filtermatcher.AttributesMatcher(r).Match(tCtx.GetResource().Attributes()), nil
-}
-
-func newResExpr(mp *filterconfig.MetricMatchProperties) (expr.BoolExpr[*ottlresource.TransformContext], error) {
-	if mp == nil {
-		return nil, nil
-	}
-	attributeMatcher, err := filtermatcher.NewAttributesMatcher(
-		filterset.Config{
-			MatchType:    filterset.MatchType(mp.MatchType),
-			RegexpConfig: mp.RegexpConfig,
-		},
-		mp.ResourceAttributes,
-	)
-	if err != nil {
-		return nil, err
-	}
-	if attributeMatcher == nil {
-		return nil, err
-	}
-	return resExpr(attributeMatcher), nil
-}
-
 func (fmp *filterMetricProcessor) handleNumberDataPoints(ctx context.Context, rm pmetric.ResourceMetrics, sm pmetric.ScopeMetrics, m pmetric.Metric, dps pmetric.NumberDataPointSlice) error {
 	var errs error
 	dps.RemoveIf(func(dp pmetric.NumberDataPoint) bool {
-		tCtx := ottldatapoint.NewTransformContextPtr(rm, sm, m, dp)
+		tCtx := ottldatapoint.NewTransformContext(rm, sm, m, dp)
 		defer tCtx.Close()
 		skip, err := fmp.skipDataPointExpr.Eval(ctx, tCtx)
 		if err != nil {
@@ -330,7 +223,7 @@ func (fmp *filterMetricProcessor) handleNumberDataPoints(ctx context.Context, rm
 func (fmp *filterMetricProcessor) handleHistogramDataPoints(ctx context.Context, rm pmetric.ResourceMetrics, sm pmetric.ScopeMetrics, m pmetric.Metric, dps pmetric.HistogramDataPointSlice) error {
 	var errs error
 	dps.RemoveIf(func(dp pmetric.HistogramDataPoint) bool {
-		tCtx := ottldatapoint.NewTransformContextPtr(rm, sm, m, dp)
+		tCtx := ottldatapoint.NewTransformContext(rm, sm, m, dp)
 		defer tCtx.Close()
 		skip, err := fmp.skipDataPointExpr.Eval(ctx, tCtx)
 		if err != nil {
@@ -345,7 +238,7 @@ func (fmp *filterMetricProcessor) handleHistogramDataPoints(ctx context.Context,
 func (fmp *filterMetricProcessor) handleExponentialHistogramDataPoints(ctx context.Context, rm pmetric.ResourceMetrics, sm pmetric.ScopeMetrics, m pmetric.Metric, dps pmetric.ExponentialHistogramDataPointSlice) error {
 	var errs error
 	dps.RemoveIf(func(dp pmetric.ExponentialHistogramDataPoint) bool {
-		tCtx := ottldatapoint.NewTransformContextPtr(rm, sm, m, dp)
+		tCtx := ottldatapoint.NewTransformContext(rm, sm, m, dp)
 		defer tCtx.Close()
 		skip, err := fmp.skipDataPointExpr.Eval(ctx, tCtx)
 		if err != nil {
@@ -360,7 +253,7 @@ func (fmp *filterMetricProcessor) handleExponentialHistogramDataPoints(ctx conte
 func (fmp *filterMetricProcessor) handleSummaryDataPoints(ctx context.Context, rm pmetric.ResourceMetrics, sm pmetric.ScopeMetrics, m pmetric.Metric, dps pmetric.SummaryDataPointSlice) error {
 	var errs error
 	dps.RemoveIf(func(dp pmetric.SummaryDataPoint) bool {
-		tCtx := ottldatapoint.NewTransformContextPtr(rm, sm, m, dp)
+		tCtx := ottldatapoint.NewTransformContext(rm, sm, m, dp)
 		defer tCtx.Close()
 		skip, err := fmp.skipDataPointExpr.Eval(ctx, tCtx)
 		if err != nil {

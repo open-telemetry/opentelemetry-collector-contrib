@@ -1,21 +1,52 @@
 type: resourcedetectionprocessor/docker
+sem_conv_version: 1.45.0
 
 parent: resourcedetection
 
+feature_gates:
+  - id: processor.resourcedetection.docker.EmitSemconvContainerAttributes
+    stage: alpha
+    description: >-
+      When enabled, container.name is reported without the leading slash the Docker API returns,
+      and container.image.name reports the image name rather than the image ID. The image ID
+      remains available as container.image.id.
+    from_version: v0.167.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48159
+
 resource_attributes:
+  container.image.id:
+    semantic_convention:
+      ref: container.md#container-image-id
+    description: The container image ID
+    type: string
+    enabled: false
   container.image.name:
+    semantic_convention:
+      ref: container.md#container-image-name
     description: The container image name
     type: string
     enabled: false
+  container.image.tags:
+    semantic_convention:
+      ref: container.md#container-image-tags
+    description: The container image tags
+    type: slice
+    enabled: false
   container.name:
+    semantic_convention:
+      ref: container.md#container-name
     description: The container name
     type: string
     enabled: false
   host.name:
+    semantic_convention:
+      ref: host.md#host-name
     description: The host.name
     type: string
     enabled: true
   os.type:
+    semantic_convention:
+      ref: os.md#os-type
     description: The os.type
     type: string
     enabled: true

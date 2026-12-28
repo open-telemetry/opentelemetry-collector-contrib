@@ -3,6 +3,7 @@
 | Status        |           |
 | ------------- |-----------|
 | Stability     | [alpha]: traces   |
+| Semantic Conventions Version | 1.40.0 |
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aprocessor%2Fgenainormalizer%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aprocessor%2Fgenainormalizer) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aprocessor%2Fgenainormalizer%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aprocessor%2Fgenainormalizer) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=processor_genainormalizer)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=processor_genainormalizer&displayType=list) |
@@ -20,6 +21,7 @@ The GenAI Normalizer Processor rewrites attributes on spans emitted by non-OTel 
 
 - `openinference` — [OpenInference](https://github.com/Arize-ai/openinference) instrumentation
 - `openllmetry` — [OpenLLMetry (Traceloop)](https://github.com/traceloop/openllmetry) instrumentation
+- `spring_ai` — [Spring AI](https://github.com/spring-projects/spring-ai) observations exported through the Micrometer tracing bridge
 
 Any other `name` is a [user-defined source](#user-defined-sources): the entry's `mappings` and `value_mappings` drive the normalization.
 
@@ -36,7 +38,7 @@ Each entry in `sources` accepts the following fields:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `name` | string | _required_ | Source identifier. Built-in names (`openinference`, `openllmetry`) use pre-defined mapping tables. Any other name is a user-defined source. Names must be unique across `sources`. |
+| `name` | string | _required_ | Source identifier. Built-in names (`openinference`, `openllmetry`, `spring_ai`) use pre-defined mapping tables. Any other name is a user-defined source. Names must be unique across `sources`. |
 | `remove_originals` | bool | `false` | Delete source attributes after mapping. |
 | `overwrite` | bool | `false` | When `true`, overwrite the target attribute if it already exists. When `false`, skip the mapping. |
 | `mappings` | map\[string]string | _required for user-defined sources, rejected on built-ins_ | Source-attribute → target-attribute rename table. See [User-defined sources](#user-defined-sources). |
@@ -146,7 +148,7 @@ processors:
 
 ## User-defined sources
 
-Any `name` that is not a built-in (`openinference`, `openllmetry`) is a user-defined source. The entry's `mappings` and `value_mappings` drive the normalization. User-defined sources reuse the same `remove_originals`, `overwrite`, and type-coercion semantics as the built-in sources.
+Any `name` that is not a built-in (`openinference`, `openllmetry`, `spring_ai`) is a user-defined source. The entry's `mappings` and `value_mappings` drive the normalization. User-defined sources reuse the same `remove_originals`, `overwrite`, and type-coercion semantics as the built-in sources.
 
 | Field | Type | Description |
 |---|---|---|
@@ -212,8 +214,16 @@ Supported OpenInference message fields:
 - `llm.{input,output}_messages.N.message.tool_calls.M.tool_call.function.name`
 - `llm.{input,output}_messages.N.message.tool_calls.M.tool_call.function.arguments`
 - `llm.{input,output}_messages.N.message.tool_call_id`
+- `llm.{input,output}_messages.N.message.contents.M.message_content.type`
+- `llm.{input,output}_messages.N.message.contents.M.message_content.text`
 
-**Not supported:** multimodal content arrays (`llm.{input,output}_messages.N.message.contents.M.message_content.*`). OpenInference's indexed content array format for images, audio, and other modalities is not reconstructed. Only the flat `message.content` string field is handled. Multimodal spans pass through with the original flattened attributes intact.
+##### Indexed content arrays
+
+Some instrumentors never set the flat `message.content` string. Provider APIs that model content as a list (AWS Bedrock's `converse` takes `content` as an array even for plain text) emit the indexed array form for every message.
+
+Text entries are reconstructed into `parts` in source order, one part per block. An entry counts as text when `message_content.type` is `text`, or when `message_content.text` is set and no type is declared. When both forms are present, the flat `message.content` string wins.
+
+**Still not supported:** non-text entries (`message_content.image`, audio, `reasoning`, other modalities). They carry their payload in fields the processor does not read and are skipped, so a message with only non-text entries still yields `"parts": []`.
 
 ##### Role inference
 
@@ -231,10 +241,10 @@ The following part types are defined in the [GenAI input messages schema](https:
 
 | Part type | Applies to | Reason not produced |
 |-----------|------------|---------------------|
-| `blob` | input & output | Multimodal — OpenInference uses the `message.contents.M.message_content.*` indexed array, which is not reconstructed (see multimodal limitation above) |
-| `file` | input & output | Same multimodal limitation |
-| `uri` | input & output | Same multimodal limitation |
-| `reasoning` | input & output | OpenInference carries reasoning inside the `message.contents` indexed array (type `"reasoning"`), not as a top-level message field; blocked by the same multimodal limitation |
+| `blob` | input & output | Non-text entries in the `message.contents` indexed array are not reconstructed (see above) |
+| `file` | input & output | Same limitation |
+| `uri` | input & output | Same limitation |
+| `reasoning` | input & output | OpenInference carries reasoning inside the `message.contents` indexed array (type `"reasoning"`), not as a top-level message field; blocked by the same limitation |
 | `server_tool_call` (incl. nested `GenericServerToolCall`) | input & output | OpenInference does not model server-side tool calls (e.g. `code_interpreter`, `web_search`) as flattened span attributes |
 | `server_tool_call_response` (incl. nested `GenericServerToolCallResponse`) | input & output | Same — no OpenInference source attributes exist for server tool responses |
 | `compaction` | input & output | OpenInference does not emit compaction/context-window summary data |
@@ -311,7 +321,7 @@ Attribute renames:
 | `llm.response.stop_reason` | `gen_ai.response.finish_reasons` | string wrapped into a single-element string[] |
 | `llm.request.type` | `gen_ai.operation.name` | with value mapping, see below |
 | `traceloop.span.kind` | `gen_ai.operation.name` | with value mapping, see below |
-| `traceloop.entity.name` | `gen_ai.agent.name` | |
+| `traceloop.entity.name` | `gen_ai.agent.name` | Only for `workflow` and `agent` spans |
 | `traceloop.entity.input` | `gen_ai.input.messages` | source-shape preserved ([Type handling](#type-handling)) |
 | `traceloop.entity.output` | `gen_ai.output.messages` | source-shape preserved ([Type handling](#type-handling)) |
 
@@ -321,6 +331,36 @@ OpenLLMetry instrumentation typically emits one of each collision pair (`llm.res
 
 See [`internal/openllmetry/mappings.go`](./internal/openllmetry/mappings.go) for the canonical map. Source reference: [OpenLLMetry semantic conventions](https://github.com/traceloop/openllmetry/blob/1ebfd1b77cfcfede74a40f28dbb0d9709bcff365/packages/opentelemetry-semantic-conventions-ai/opentelemetry/semconv_ai/__init__.py).
 
+### `spring_ai`
+
+Spring AI writes most `gen_ai.*` attributes under their OTel names already, but the Micrometer tracing bridge records every value as a string.
+
+Attribute renames:
+
+| Source attribute | Target attribute | Notes |
+|---|---|---|
+| `spring.ai.tool.definition.name` | `gen_ai.tool.name` | |
+| `spring.ai.tool.definition.description` | `gen_ai.tool.description` | |
+| `spring.ai.tool.type` | `gen_ai.tool.type` | |
+| `spring.ai.tool.call.id` | `gen_ai.tool.call.id` | |
+| `spring.ai.tool.call.arguments` | `gen_ai.tool.call.arguments` | |
+| `spring.ai.tool.call.result` | `gen_ai.tool.call.result` | |
+| `spring.ai.chat.client.conversation.id` | `gen_ai.conversation.id` | only present when the application passes `ChatMemory.CONVERSATION_ID` |
+| `gen_ai.request.embedding.dimensions` | `gen_ai.embeddings.dimension.count` | parsed as int |
+
+In-place changes:
+
+These apply to every span that carries the keys, regardless of which instrumentation produced it.
+
+- String values of `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens` and `gen_ai.request.max_tokens` are parsed as int, and `gen_ai.request.temperature`, `top_p`, `top_k`, `frequency_penalty` and `presence_penalty` as double. `gen_ai.request.stream` is parsed as bool. Unparsable values are left unchanged.
+- `gen_ai.response.finish_reasons` and `gen_ai.request.stop_sequences` arrive as a string such as `["stop", "tool_use"]`, with each element quoted but not escaped, and are split into a `string[]` with the elements unchanged. An element that itself contains `", "` is split in two. A value not in this shape is wrapped into a single-element `string[]`.
+- `gen_ai.system` is copied to `gen_ai.provider.name`, except for `spring_ai`, which Spring AI sets on its own chat client, advisor and tool spans. `bedrock_converse`, `vertex_ai` and `google_genai` become `aws.bedrock`, `gcp.vertex_ai` and `gcp.gen_ai`. With `remove_originals`, `gen_ai.system` is removed once copied.
+- For `gen_ai.system` `anthropic` and `bedrock_converse`, the cache read and cache creation tokens are added to `gen_ai.usage.input_tokens`. Spring AI reports the provider's count, which excludes them, while the semantic conventions include them. This only happens while `input_tokens` is still a string, so a span is not counted twice.
+
+These Spring AI values have no OTel counterpart and pass through unchanged: the `framework` operation name on chat client and advisor spans, the `image`, `text_to_speech` and `transcription` operation names, and `gen_ai.usage.total_tokens`, which stays a string.
+
+See [`internal/springai`](./internal/springai) for the implementation. Source reference: [Spring AI tool observations](https://github.com/spring-projects/spring-ai/tree/cba03cdd219d9ee45d30c691349bfc733f6d1110/spring-ai-model/src/main/java/org/springframework/ai/tool/observation).
+
 ### Value transformations
 
 When a built-in mapping lands on `gen_ai.operation.name`, the string value is normalized to the OTel GenAI enum. Built-in lookups are case-insensitive; user-defined `value_mappings` are exact-match.
@@ -329,20 +369,20 @@ When a built-in mapping lands on `gen_ai.operation.name`, the string value is no
 |---|---|---|---|
 | `openinference` | `openinference.span.kind` | `LLM` | `chat` |
 | `openinference` | `openinference.span.kind` | `EMBEDDING` | `embeddings` |
-| `openinference` | `openinference.span.kind` | `CHAIN` | `invoke_agent` |
 | `openinference` | `openinference.span.kind` | `RETRIEVER` | `retrieval` |
 | `openinference` | `openinference.span.kind` | `RERANKER` | `retrieval` |
 | `openinference` | `openinference.span.kind` | `TOOL` | `execute_tool` |
 | `openinference` | `openinference.span.kind` | `AGENT` | `invoke_agent` |
-| `openinference` | `openinference.span.kind` | `PROMPT` | `text_completion` |
 | `openllmetry` | `traceloop.span.kind` | `workflow` | `invoke_workflow` |
-| `openllmetry` | `traceloop.span.kind` | `task` | `invoke_agent` |
 | `openllmetry` | `traceloop.span.kind` | `agent` | `invoke_agent` |
 | `openllmetry` | `traceloop.span.kind` | `tool` | `execute_tool` |
 | `openllmetry` | `llm.request.type` | `completion` | `text_completion` |
 | `openllmetry` | `llm.request.type` | `chat` | `chat` |
 | `openllmetry` | `llm.request.type` | `rerank` | `retrieval` |
 | `openllmetry` | `llm.request.type` | `embedding` | `embeddings` |
+| `spring_ai` | `gen_ai.operation.name` | `embedding` | `embeddings` |
+
+`CHAIN` and `PROMPT` OpenInference spans and OpenLLMetry `task` spans are not GenAI operations, so normalization leaves their original kind attributes intact without creating `gen_ai.operation.name`. OpenLLMetry entity names are mapped to `gen_ai.agent.name` only on `agent` and `workflow` spans.
 
 When a mapped attribute lands on `gen_ai.response.finish_reasons` with a string source value, the value is wrapped into a single-element `string[]` to match the OTel GenAI spec type.
 

@@ -1,78 +1,68 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build (!remove_all_resourcedetection_detectors || enable_detector_heroku) && !omit_detector_heroku
+
 package heroku // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/heroku"
 
 import (
 	"context"
-	"os"
+	"errors"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/processor"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	herokudetector "go.opentelemetry.io/contrib/detectors/heroku"
+	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/heroku/internal/metadata"
-)
-
-const (
-	// TypeStr is type of detector.
-	TypeStr = "heroku"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/sdkbridge"
 )
 
 // NewDetector returns a detector which can detect resource attributes on Heroku
-func NewDetector(set processor.Settings, dcfg internal.DetectorConfig) (internal.Detector, error) {
+func NewDetector(set processor.Settings, dcfg internal.DetectorConfig, failOnMissingMetadata bool) (internal.Detector, error) {
 	cfg := dcfg.(Config)
 	return &detector{
-		logger: set.Logger,
-		rb:     metadata.NewResourceBuilder(cfg.ResourceAttributes),
+		detector:              herokudetector.NewResourceDetector(),
+		logger:                set.Logger,
+		resourceAttributes:    cfg.ResourceAttributes,
+		failOnMissingMetadata: failOnMissingMetadata,
 	}, nil
 }
 
+// detector delegates detection to the upstream SDK detector so that the attributes
+// reported here match the ones the collector's own telemetry reports.
 type detector struct {
-	logger *zap.Logger
-	rb     *metadata.ResourceBuilder
+	detector              sdkresource.Detector
+	logger                *zap.Logger
+	resourceAttributes    metadata.ResourceAttributesConfig
+	failOnMissingMetadata bool
 }
 
 // Detect detects heroku metadata and returns a resource with the available ones
-func (d *detector) Detect(_ context.Context) (resource pcommon.Resource, schemaURL string, err error) {
-	dynoIDMissing := false
-	if dynoID, ok := os.LookupEnv("HEROKU_DYNO_ID"); ok {
-		d.rb.SetServiceInstanceID(dynoID)
-	} else {
-		dynoIDMissing = true
-	}
-
-	herokuAppIDMissing := false
-	if v, ok := os.LookupEnv("HEROKU_APP_ID"); ok {
-		d.rb.SetHerokuAppID(v)
-	} else {
-		herokuAppIDMissing = true
-	}
-	if dynoIDMissing {
-		if herokuAppIDMissing {
-			d.logger.Debug("Heroku metadata is missing. Please check metadata is enabled.")
-		} else {
-			// some heroku deployments will enable some of the metadata.
-			d.logger.Debug("Partial Heroku metadata is missing. Please check metadata is supported.")
+func (d *detector) Detect(ctx context.Context) (pcommon.Resource, string, error) {
+	// A partial result, where only one of HEROKU_DYNO_ID and HEROKU_APP_ID is set, is kept:
+	// some Heroku deployments only enable part of the dyno metadata.
+	res, schemaURL, err := sdkbridge.Detect(ctx, d.detector)
+	if err != nil {
+		d.logger.Debug("Heroku metadata unavailable", zap.Error(err))
+		if d.failOnMissingMetadata {
+			return pcommon.NewResource(), "", err
 		}
-	}
-	if !herokuAppIDMissing {
-		d.rb.SetCloudProvider(conventions.CloudProviderHeroku.Value.AsString())
-	}
-	if v, ok := os.LookupEnv("HEROKU_APP_NAME"); ok {
-		d.rb.SetServiceName(v)
-	}
-	if v, ok := os.LookupEnv("HEROKU_RELEASE_CREATED_AT"); ok {
-		d.rb.SetHerokuReleaseCreationTimestamp(v)
-	}
-	if v, ok := os.LookupEnv("HEROKU_RELEASE_VERSION"); ok {
-		d.rb.SetServiceVersion(v)
-	}
-	if v, ok := os.LookupEnv("HEROKU_SLUG_COMMIT"); ok {
-		d.rb.SetHerokuReleaseCommit(v)
+		return pcommon.NewResource(), "", nil
 	}
 
-	return d.rb.Emit(), conventions.SchemaURL, nil
+	// The SDK detector reports an empty resource when neither HEROKU_DYNO_ID nor
+	// HEROKU_APP_ID is set.
+	if res.Attributes().Len() == 0 {
+		d.logger.Debug("Heroku metadata is missing. Please check metadata is enabled.")
+		if d.failOnMissingMetadata {
+			return pcommon.NewResource(), "", errors.New("heroku metadata unavailable: HEROKU_DYNO_ID and HEROKU_APP_ID env vars not set")
+		}
+		return pcommon.NewResource(), "", nil
+	}
+
+	sdkbridge.RemoveDisabledAttributes(res, d.resourceAttributes)
+	return res, schemaURL, nil
 }

@@ -8,19 +8,34 @@ This data is only available inside the OpenTelemetry Collector and is not includ
 
 The following paths are supported.
 
-| path                               | field accessed                                                                                                            | type                                                                    |
-|------------------------------------|---------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
-| otelcol.client.addr                | the remote address string from the client info                                                                            | string                                                                  |
-| otelcol.client.metadata            | client metadata attached to the request via `go.opentelemetry.io/collector/client`                                        | pcommon.Map                                                             |
-| otelcol.client.metadata[""]        | the value for a specific metadata key                                                                                     | string or nil                                                           |
-| otelcol.client.auth.attributes     | map of all auth attributes values extracted from `client.Info.Auth`. Unsupported value types are mapped as empty string   | pcommon.Map                                                             |
-| otelcol.client.auth.attributes[""] | the value for a specific auth attribute key                                                                               | string, bool, int64, float64, pcommon.Map, pcommon.Slice, []byte or nil |
-| otelcol.grpc.metadata              | incoming gRPC metadata from the context                                                                                   | pcommon.Map                                                             |
-| otelcol.grpc.metadata[""]          | values slice for a specific incoming gRPC metadata key                                                                    | string or nil                                                           |
+| path                                      | field accessed                                                                                                          | type                                                                    |
+|-------------------------------------------|-------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
+| otelcol.client.addr                       | the remote address string from the client info                                                                          | string                                                                  |
+| otelcol.client.metadata                   | client metadata attached to the request via `go.opentelemetry.io/collector/client`                                      | pcommon.Map                                                             |
+| otelcol.client.metadata[""]               | the value for a specific metadata key                                                                                   | string or nil                                                           |
+| otelcol.client.auth.attributes            | map of all auth attributes values extracted from `client.Info.Auth`. Unsupported value types are mapped as empty string | pcommon.Map                                                             |
+| otelcol.client.auth.attributes[""]        | the value for a specific auth attribute key                                                                             | string, bool, int64, float64, pcommon.Map, pcommon.Slice, []byte or nil |
+| otelcol.grpc.metadata                     | incoming gRPC metadata from the context                                                                                 | pcommon.Map                                                             |
+| otelcol.grpc.metadata[""]                 | values slice for a specific incoming gRPC metadata key                                                                  | string or nil                                                           |
+| otelcol.telemetry.resource.attributes     | a copy of the attributes of the Collector's own telemetry resource (`component.TelemetrySettings.Resource`)             | pcommon.Map                                                             |
+| otelcol.telemetry.resource.attributes[""] | the value for a specific Collector resource attribute key                                                               | string, bool, int64, float64, pcommon.Map, pcommon.Slice, []byte or nil |
+| otelcol.telemetry.resource.schema_url     | the schema URL for the Collector's telemetry resource (`component.TelemetrySettings.ResourceSchemaURL`)                 | string                                                                  |
 
 
 > [!NOTE]
 This context is read-only; any attempt to set these paths returns an error.
+
+Unlike the `client` and `grpc` paths, the `otelcol.telemetry.resource.*` values are not read from the request context.
+They come from the `component.TelemetrySettings` passed when the parser is created, are captured at that moment, and are read-only.
+The `otelcol.telemetry.resource.*` paths require the `pkg.ottl.otelcol.enableResourcePaths` feature gate to be enabled; see the [`pkg/ottl` README](../../README.md#pkgottlotelcolenableresourcepaths). When the gate is disabled, statements using them fail to parse.
+Statements using them also fail to parse if the component's `component.TelemetrySettings` do not contain an initialized resource.
+Values returned for `otelcol.telemetry.resource.attributes` and for map or slice attributes are copies, so functions that modify their argument cannot change the Collector's resource.
+
+Example:
+
+```yaml
+- set(log.attributes["collector.instance.id"], otelcol.telemetry.resource.attributes["service.instance.id"])
+```
 
 ## Security and best practices
 
@@ -67,6 +82,8 @@ Treat the following (and similar) keys as sensitive. Do not copy their values in
 | `x-auth-token`, `x-access-token` | Access tokens                         |
 | `proxy-authorization`            | Proxy credentials                     |
 
+Collector resource attributes (`otelcol.telemetry.resource.attributes`) may contain host identifiers such as `host.name` or `host.id`; the same allowlisting advice applies when copying them into telemetry.
+
 This applies to **`otelcol.client.metadata["key"]`** and **`otelcol.grpc.metadata["key"]`**. 
 For **`otelcol.client.auth.attributes`**, treat the **entire** map as sensitive unless you know the auth extension only exposes non-secret attributes. 
 HTTP header names are often normalized to lowercase; consider that when allowlisting or blocklisting.
@@ -93,6 +110,6 @@ HTTP header names are often normalized to lowercase; consider that when allowlis
 
 ## Feature gate
 
-The `otelcol` context is temporally controlled by the **`ottl.contexts.enableOTelColContext`** [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates).
-This gate is **enabled by default**, so all components using OTTL have access to `otelcol.*` paths unless you explicitly disable it.
-The feature gate is expected to be removed in a future release once the feature is stable; after that, the `otelcol` context will always be available with no opt-in.
+The `otelcol` context was controlled by the **`ottl.contexts.enableOTelColContext`** [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates).
+The gate is now **stable** and can no longer be disabled, so all components using OTTL always have access to `otelcol.*` paths.
+The feature gate will be removed in a future release.

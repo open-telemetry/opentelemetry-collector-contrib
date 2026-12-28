@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -22,6 +24,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/adapter"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlqueryreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlqueryreceiver/internal/metadata"
 )
 
@@ -40,6 +43,7 @@ type logsReceiver struct {
 	storageClient storage.Client
 	obsrecv       *receiverhelper.ObsReport
 	host          component.Host
+	dbAuth        *dbAuthResolver
 }
 
 func newLogsReceiver(
@@ -58,8 +62,8 @@ func newLogsReceiver(
 	}
 
 	var dataSource string
-	if config.DataSource != "" {
-		dataSource = config.DataSource
+	if config.Config.DataSource != "" {
+		dataSource = string(config.Config.DataSource)
 	} else {
 		dataSource, err = sqlquery.BuildDataSourceString(config.Config)
 		if err != nil {
@@ -67,17 +71,22 @@ func newLogsReceiver(
 		}
 	}
 
+	dbAuth := newDBAuthResolver(config.DBAuth)
 	receiver := &logsReceiver{
 		config:   config,
 		settings: settings,
 		createConnection: func() (*sql.DB, error) {
-			return sqlOpenerFunc(config.Driver, dataSource)
+			if !config.DBAuth.IsEmpty() {
+				return internal.NewPostgreSQLCredentialDB(config.Config, config.MaxOpenConn, dbAuth.getProvider), nil
+			}
+			return sqlOpenerFunc(config.Config.Driver, dataSource)
 		},
 		createClient:      createClient,
 		nextConsumer:      nextConsumer,
 		shutdownRequested: make(chan struct{}),
 		id:                settings.ID,
 		obsrecv:           obsr,
+		dbAuth:            dbAuth,
 	}
 
 	return receiver, nil
@@ -91,9 +100,12 @@ func (receiver *logsReceiver) Start(ctx context.Context, host component.Host) er
 	receiver.settings.Logger.Debug("starting...")
 	receiver.isStarted = true
 	receiver.host = host
+	if err := receiver.dbAuth.resolve(host); err != nil {
+		return fmt.Errorf("resolve db_auth provider: %w", err)
+	}
 
 	var err error
-	receiver.storageClient, err = adapter.GetStorageClient(ctx, host, receiver.config.StorageID, receiver.settings.ID)
+	receiver.storageClient, err = adapter.GetStorageClient(ctx, host, receiver.config.Config.StorageID, receiver.settings.ID)
 	if err != nil {
 		return fmt.Errorf("error connecting to storage: %w", err)
 	}
@@ -116,7 +128,7 @@ func (receiver *logsReceiver) Start(ctx context.Context, host component.Host) er
 
 func (receiver *logsReceiver) createQueryReceivers() error {
 	receiver.queryReceivers = nil
-	for i, query := range receiver.config.Queries {
+	for i, query := range receiver.config.Config.Queries {
 		if len(query.Logs) == 0 {
 			continue
 		}
@@ -127,7 +139,7 @@ func (receiver *logsReceiver) createQueryReceivers() error {
 			receiver.createConnection,
 			receiver.createClient,
 			receiver.settings.Logger,
-			receiver.config.Telemetry,
+			receiver.config.Config.Telemetry,
 			receiver.storageClient,
 		)
 		receiver.queryReceivers = append(receiver.queryReceivers, queryReceiver)
@@ -136,7 +148,7 @@ func (receiver *logsReceiver) createQueryReceivers() error {
 }
 
 func (receiver *logsReceiver) startCollecting() {
-	initialDelay := receiver.config.InitialDelay
+	initialDelay := receiver.config.Config.InitialDelay
 
 	go func() {
 		if initialDelay > 0 {
@@ -150,7 +162,7 @@ func (receiver *logsReceiver) startCollecting() {
 			}
 		}
 
-		collectionIntervalTicker := time.NewTicker(receiver.config.CollectionInterval)
+		collectionIntervalTicker := time.NewTicker(receiver.config.Config.CollectionInterval)
 
 		for {
 			select {
@@ -176,9 +188,9 @@ func (receiver *logsReceiver) collect() {
 			// Bound the query execution with the configured timeout so that a
 			// locked table or otherwise slow query does not block collection
 			// indefinitely. A non-positive timeout means no deadline.
-			if receiver.config.Timeout > 0 {
+			if receiver.config.Config.Timeout > 0 {
 				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, receiver.config.Timeout)
+				ctx, cancel = context.WithTimeout(ctx, receiver.config.Config.Timeout)
 				defer cancel()
 			}
 			logs, err := queryReceiver.collect(ctx)
@@ -215,7 +227,7 @@ func (receiver *logsReceiver) collect() {
 		err := receiver.nextConsumer.ConsumeLogs(context.Background(), allLogs)
 		receiver.obsrecv.EndLogsOp(ctx, metadata.Type.String(), logRecordCount, err)
 		if err != nil {
-			receiver.settings.Logger.Error("failed to send logs: %w", zap.Error(err))
+			receiver.settings.Logger.Error("failed to send logs", zap.Error(err))
 		}
 	}
 }
@@ -360,7 +372,13 @@ func (queryReceiver *logsQueryReceiver) storeTrackingValue(ctx context.Context, 
 	if queryReceiver.query.TrackingColumn == "" {
 		return nil
 	}
-	queryReceiver.trackingValue = row[queryReceiver.query.TrackingColumn]
+	trackingValue, found := row[queryReceiver.query.TrackingColumn]
+	if !found {
+		// Keep the previous tracking value. Overwriting it with an empty value
+		// would make the next query re-read already processed rows.
+		return trackingColumnNotFoundError(row, queryReceiver.query.TrackingColumn)
+	}
+	queryReceiver.trackingValue = trackingValue
 	if queryReceiver.storageClient != nil {
 		err := queryReceiver.storageClient.Set(ctx, queryReceiver.trackingValueStorageKey, []byte(queryReceiver.trackingValue))
 		if err != nil {
@@ -368,6 +386,23 @@ func (queryReceiver *logsQueryReceiver) storeTrackingValue(ctx context.Context, 
 		}
 	}
 	return nil
+}
+
+// trackingColumnNotFoundError reports a tracking column that is missing from the row, either because the
+// result set does not contain it or because its value is NULL. Columns whose names differ only in letter
+// case are listed to help fix the configuration, as column names are matched case-sensitively.
+func trackingColumnNotFoundError(row sqlquery.StringMap, trackingColumn string) error {
+	var differentCase []string
+	for columnName := range row {
+		if strings.EqualFold(columnName, trackingColumn) {
+			differentCase = append(differentCase, columnName)
+		}
+	}
+	if len(differentCase) == 0 {
+		return fmt.Errorf("storeTrackingValue: tracking_column '%s' not found in result set or its value is NULL", trackingColumn)
+	}
+	slices.Sort(differentCase)
+	return fmt.Errorf("storeTrackingValue: tracking_column '%s' not found in result set or its value is NULL, column names are case-sensitive and the result set contains %q", trackingColumn, differentCase)
 }
 
 func rowToLog(row sqlquery.StringMap, config sqlquery.LogsCfg, logRecord plog.LogRecord) error {

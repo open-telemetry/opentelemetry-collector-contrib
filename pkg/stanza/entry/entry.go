@@ -36,7 +36,10 @@ var zeroE = &Entry{}
 
 // New will create a new log entry with current timestamp and an empty body.
 func New() *Entry {
-	e := entriesPool.Get().(*Entry)
+	e, _ := entriesPool.Get().(*Entry)
+	if e == nil {
+		e = &Entry{}
+	}
 	*e = *zeroE
 	e.ObservedTimestamp = timeNow()
 	return e
@@ -55,7 +58,7 @@ func (entry *Entry) AddAttribute(key, value string) {
 	entry.Attributes[key] = value
 }
 
-// AddResourceKey wil add a key/value pair to the entry's resource.
+// AddResourceKey will add a key/value pair to the entry's resource.
 func (entry *Entry) AddResourceKey(key, value string) {
 	if entry.Resource == nil {
 		entry.Resource = make(map[string]any)

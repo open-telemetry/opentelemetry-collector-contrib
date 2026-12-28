@@ -10,7 +10,6 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confighttp"
-	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
@@ -24,7 +23,8 @@ func NewFactory() exporter.Factory {
 		metadata.Type,
 		createDefaultConfig,
 		exporter.WithLogs(createLogsExporter, metadata.LogsStability),
-		exporter.WithTraces(createTracesExporter, metadata.TracesStability))
+		exporter.WithTraces(createTracesExporter, metadata.TracesStability),
+	)
 }
 
 func createDefaultConfig() component.Config {
@@ -40,7 +40,7 @@ func createDefaultConfig() component.Config {
 		EventLabels:     []string{"attr1", "attr2"},
 		TimeoutSettings: exporterhelper.NewDefaultTimeoutConfig(),
 		BackoffConfig:   configretry.NewDefaultBackOffConfig(),
-		QueueSettings:   configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings:   metadata.NewDefaultSendingQueueConfig(),
 		ClientConfig:    clientConfig,
 	}
 }
@@ -50,7 +50,8 @@ func createTracesExporter(ctx context.Context, set exporter.Settings, config com
 
 	if cfg.ClientConfig.Endpoint == "" {
 		return nil, errors.New(
-			"exporter config requires a non-empty \"endpoint\"")
+			"exporter config requires a non-empty \"endpoint\"",
+		)
 	}
 	return newTracesExporter(ctx, cfg, set)
 }
@@ -60,7 +61,8 @@ func createLogsExporter(ctx context.Context, set exporter.Settings, config compo
 
 	if cfg.ClientConfig.Endpoint == "" {
 		return nil, errors.New(
-			"exporter config requires a non-empty \"endpoint\"")
+			"exporter config requires a non-empty \"endpoint\"",
+		)
 	}
 	return newLogsExporter(ctx, cfg, set)
 }

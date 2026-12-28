@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/exporter"
@@ -53,7 +52,7 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 		BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-		QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 		ClientConfig:     configkafka.NewDefaultClientConfig(),
 		Producer:         configkafka.NewDefaultProducerConfig(),
 		Logs: SignalConfig{
@@ -75,6 +74,9 @@ func createDefaultConfig() component.Config {
 		PartitionMetricsByResourceAttributes: defaultPartitionMetricsByResourceAttributesEnabled,
 		PartitionLogsByResourceAttributes:    defaultPartitionLogsByResourceAttributesEnabled,
 		PartitionLogsByTraceID:               defaultPartitionLogsByTraceIDEnabled,
+		PartitionAwareBatching: PartitionAwareBatchingConfig{
+			TopicCacheSize: defaultPartitionAwareTopicCacheSize,
+		},
 		RecordPartitioner: RecordPartitionerConfig{
 			StickyKey: &StickyKeyPartitionerConfig{
 				Hasher: HasherSaramaCompat,
@@ -88,7 +90,7 @@ func createTracesExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Traces, error) {
-	oCfg := *(cfg.(*Config)) // Clone the config
+	oCfg := *cfg.(*Config) // Clone the config
 	exp := newTracesExporter(oCfg, set)
 
 	if metadata.ExporterKafkaUseRequestTypeFeatureGate.IsEnabled() {
@@ -126,7 +128,7 @@ func createMetricsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Metrics, error) {
-	oCfg := *(cfg.(*Config)) // Clone the config
+	oCfg := *cfg.(*Config) // Clone the config
 	exp := newMetricsExporter(oCfg, set)
 
 	if metadata.ExporterKafkaUseRequestTypeFeatureGate.IsEnabled() {
@@ -164,7 +166,7 @@ func createLogsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Logs, error) {
-	oCfg := *(cfg.(*Config)) // Clone the config
+	oCfg := *cfg.(*Config) // Clone the config
 	exp := newLogsExporter(oCfg, set)
 
 	if metadata.ExporterKafkaUseRequestTypeFeatureGate.IsEnabled() {
@@ -202,7 +204,7 @@ func createProfilesExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (xexporter.Profiles, error) {
-	oCfg := *(cfg.(*Config)) // Clone the config
+	oCfg := *cfg.(*Config) // Clone the config
 	exp := newProfilesExporter(oCfg, set)
 
 	if metadata.ExporterKafkaUseRequestTypeFeatureGate.IsEnabled() {

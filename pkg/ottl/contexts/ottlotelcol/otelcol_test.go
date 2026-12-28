@@ -8,14 +8,33 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/cachetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/pathtest"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/ottltest"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/internal/metadata"
 )
 
+func newResourceTelemetrySettings() component.TelemetrySettings {
+	set := componenttest.NewNopTelemetrySettings()
+	res := pcommon.NewResource()
+	res.Attributes().PutStr("service.name", "collector")
+	res.Attributes().PutStr("k", "orig")
+	set.Resource = res
+	set.ResourceSchemaURL = "https://example.com/schema"
+	return set
+}
+
 func Test_newPathGetSetter(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
+	set := newResourceTelemetrySettings()
+	resourceAttrs := pcommon.NewMap()
+	set.Resource.Attributes().CopyTo(resourceAttrs)
+
 	newCache := pcommon.NewMap()
 	newCache.PutStr("temp", "value")
 
@@ -41,7 +60,7 @@ func Test_newPathGetSetter(t *testing.T) {
 				N: "cache",
 				KeySlice: []ottl.Key[*TransformContext]{
 					&pathtest.Key[*TransformContext]{
-						S: ottltest.Strp("temp"),
+						S: new("temp"),
 					},
 				},
 			},
@@ -81,7 +100,7 @@ func Test_newPathGetSetter(t *testing.T) {
 					N: "metadata",
 					KeySlice: []ottl.Key[*TransformContext]{
 						&pathtest.Key[*TransformContext]{
-							S: ottltest.Strp("key"),
+							S: new("key"),
 						},
 					},
 				},
@@ -115,7 +134,7 @@ func Test_newPathGetSetter(t *testing.T) {
 						N: "attributes",
 						KeySlice: []ottl.Key[*TransformContext]{
 							&pathtest.Key[*TransformContext]{
-								S: ottltest.Strp("key"),
+								S: new("key"),
 							},
 						},
 					},
@@ -145,13 +164,63 @@ func Test_newPathGetSetter(t *testing.T) {
 					N: "metadata",
 					KeySlice: []ottl.Key[*TransformContext]{
 						&pathtest.Key[*TransformContext]{
-							S: ottltest.Strp("key"),
+							S: new("key"),
 						},
 					},
 				},
 			},
 			orig:         nil,
 			newVal:       nil,
+			wantErrOnSet: true,
+		},
+		{
+			name: "telemetry.resource.attributes",
+			path: &pathtest.Path[*TransformContext]{
+				N: "telemetry",
+				NextPath: &pathtest.Path[*TransformContext]{
+					N: "resource",
+					NextPath: &pathtest.Path[*TransformContext]{
+						N: "attributes",
+					},
+				},
+			},
+			orig:         resourceAttrs,
+			newVal:       pcommon.NewMap(),
+			wantErrOnSet: true,
+		},
+		{
+			name: `telemetry.resource.attributes["service.name"]`,
+			path: &pathtest.Path[*TransformContext]{
+				N: "telemetry",
+				NextPath: &pathtest.Path[*TransformContext]{
+					N: "resource",
+					NextPath: &pathtest.Path[*TransformContext]{
+						N: "attributes",
+						KeySlice: []ottl.Key[*TransformContext]{
+							&pathtest.Key[*TransformContext]{
+								S: new("service.name"),
+							},
+						},
+					},
+				},
+			},
+			orig:         "collector",
+			newVal:       "other",
+			wantErrOnSet: true,
+		},
+		{
+			name: "telemetry.resource.schema_url",
+			path: &pathtest.Path[*TransformContext]{
+				N: "telemetry",
+				NextPath: &pathtest.Path[*TransformContext]{
+					N: "resource",
+					NextPath: &pathtest.Path[*TransformContext]{
+						N: "schema_url",
+					},
+				},
+			},
+			orig:         "https://example.com/schema",
+			newVal:       "https://example.com/other",
 			wantErrOnSet: true,
 		},
 	}
@@ -170,10 +239,10 @@ func Test_newPathGetSetter(t *testing.T) {
 			cacheGetter := func(tCtx *TransformContext) pcommon.Map {
 				return tCtx.cache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, set)(tt.path)
 			assert.NoError(t, err)
 
-			tCtx := NewTransformContextPtr()
+			tCtx := NewTransformContext()
 			defer tCtx.Close()
 			got, err := accessor.Get(t.Context(), tCtx)
 			assert.NoError(t, err)
@@ -187,4 +256,19 @@ func Test_newPathGetSetter(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_WithCache(t *testing.T) {
+	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
+		Name:                 ContextName,
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
+		NewTransformContext:  NewTransformContext,
+		WithCache:            WithCache,
+		LocalCache: func(tCtx *TransformContext) pcommon.Map {
+			return tCtx.cache
+		},
+		ExternalCache: func(tCtx *TransformContext) *pcommon.Map {
+			return tCtx.externalCache
+		},
+	})
 }

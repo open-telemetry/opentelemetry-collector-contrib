@@ -186,7 +186,7 @@ func mergeNumberDataPoints(dpsMap map[string]pmetric.NumberDataPointSlice, agg A
 			for i := 1; i < dps.Len(); i++ {
 				switch agg {
 				case Sum, Mean:
-					dp.SetIntValue(dp.IntValue() + dps.At(i).IntValue())
+					dp.SetIntValue(dp.IntValue() + intVal(dps.At(i)))
 				case Max:
 					if dp.IntValue() < intVal(dps.At(i)) {
 						dp.SetIntValue(intVal(dps.At(i)))
@@ -254,7 +254,14 @@ func mergeHistogramDataPoints(dpsMap map[string]pmetric.HistogramDataPointSlice,
 				continue
 			}
 			dp.SetCount(dp.Count() + dps.At(i).Count())
-			dp.SetSum(dp.Sum() + dps.At(i).Sum())
+			// Sum is optional: only keep an aggregate sum while every merged
+			// datapoint carries one. Once any contributor lacks a sum the total
+			// is unknowable, so drop it rather than treating absent as zero.
+			if dp.HasSum() && dps.At(i).HasSum() {
+				dp.SetSum(dp.Sum() + dps.At(i).Sum())
+			} else {
+				dp.RemoveSum()
+			}
 			if dp.HasMin() && dp.Min() > dps.At(i).Min() {
 				dp.SetMin(dps.At(i).Min())
 			}
@@ -285,7 +292,14 @@ func mergeExponentialHistogramDataPoints(dpsMap map[string]pmetric.ExponentialHi
 				continue
 			}
 			dp.SetCount(dp.Count() + dps.At(i).Count())
-			dp.SetSum(dp.Sum() + dps.At(i).Sum())
+			// Sum is optional on histogram datapoints. Keep the aggregated sum only
+			// while every merged datapoint carries one; if any is missing a sum, the
+			// total would be incomplete, so drop it entirely.
+			if dp.HasSum() && dps.At(i).HasSum() {
+				dp.SetSum(dp.Sum() + dps.At(i).Sum())
+			} else {
+				dp.RemoveSum()
+			}
 			dp.SetZeroCount(dp.ZeroCount() + dps.At(i).ZeroCount())
 			if dp.HasMin() && dp.Min() > dps.At(i).Min() {
 				dp.SetMin(dps.At(i).Min())

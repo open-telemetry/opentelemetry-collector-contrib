@@ -5,14 +5,19 @@ package fileexporter
 
 import (
 	"io"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/DeRuina/timberjack"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/exporter/exportertest"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/fileexporter/internal/metadata"
 )
@@ -23,6 +28,27 @@ func TestCreateDefaultConfig(t *testing.T) {
 	assert.NoError(t, componenttest.CheckConfigStruct(cfg))
 }
 
+type nopComponent struct {
+	component.StartFunc
+	component.ShutdownFunc
+}
+
+func TestCreateWithUnexpectedSharedComponent(t *testing.T) {
+	cfg := createDefaultConfig()
+	sc := exporters.GetOrAdd(cfg, func() component.Component { return nopComponent{} })
+	t.Cleanup(func() { require.NoError(t, sc.Shutdown(t.Context())) })
+	set := exportertest.NewNopSettings(metadata.Type)
+
+	_, err := createTracesExporter(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "unexpected shared component type")
+	_, err = createMetricsExporter(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "unexpected shared component type")
+	_, err = createLogsExporter(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "unexpected shared component type")
+	_, err = createProfilesExporter(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "unexpected shared component type")
+}
+
 func TestCreateMetricsError(t *testing.T) {
 	cfg := &Config{
 		FormatType: formatTypeJSON,
@@ -30,7 +56,8 @@ func TestCreateMetricsError(t *testing.T) {
 	e, err := createMetricsExporter(
 		t.Context(),
 		exportertest.NewNopSettings(metadata.Type),
-		cfg)
+		cfg,
+	)
 	require.NoError(t, err)
 	err = e.Start(t.Context(), componenttest.NewNopHost())
 	assert.Error(t, err)
@@ -44,7 +71,8 @@ func TestCreateMetrics(t *testing.T) {
 	exp, err := createMetricsExporter(
 		t.Context(),
 		exportertest.NewNopSettings(metadata.Type),
-		cfg)
+		cfg,
+	)
 	assert.NoError(t, err)
 	require.NotNil(t, exp)
 	assert.NoError(t, exp.Shutdown(t.Context()))
@@ -58,7 +86,8 @@ func TestCreateTraces(t *testing.T) {
 	exp, err := createTracesExporter(
 		t.Context(),
 		exportertest.NewNopSettings(metadata.Type),
-		cfg)
+		cfg,
+	)
 	assert.NoError(t, err)
 	require.NotNil(t, exp)
 	assert.NoError(t, exp.Shutdown(t.Context()))
@@ -71,7 +100,8 @@ func TestCreateTracesError(t *testing.T) {
 	e, err := createTracesExporter(
 		t.Context(),
 		exportertest.NewNopSettings(metadata.Type),
-		cfg)
+		cfg,
+	)
 	require.NoError(t, err)
 	err = e.Start(t.Context(), componenttest.NewNopHost())
 	assert.Error(t, err)
@@ -85,7 +115,8 @@ func TestCreateLogs(t *testing.T) {
 	exp, err := createLogsExporter(
 		t.Context(),
 		exportertest.NewNopSettings(metadata.Type),
-		cfg)
+		cfg,
+	)
 	assert.NoError(t, err)
 	require.NotNil(t, exp)
 	assert.NoError(t, exp.Shutdown(t.Context()))
@@ -98,7 +129,8 @@ func TestCreateLogsError(t *testing.T) {
 	e, err := createLogsExporter(
 		t.Context(),
 		exportertest.NewNopSettings(metadata.Type),
-		cfg)
+		cfg,
+	)
 	require.NoError(t, err)
 	err = e.Start(t.Context(), componenttest.NewNopHost())
 	assert.Error(t, err)
@@ -112,7 +144,8 @@ func TestCreateProfiles(t *testing.T) {
 	exp, err := createProfilesExporter(
 		t.Context(),
 		exportertest.NewNopSettings(metadata.Type),
-		cfg)
+		cfg,
+	)
 	assert.NoError(t, err)
 	require.NotNil(t, exp)
 	assert.NoError(t, exp.Shutdown(t.Context()))
@@ -125,7 +158,8 @@ func TestCreateProfilesError(t *testing.T) {
 	e, err := createProfilesExporter(
 		t.Context(),
 		exportertest.NewNopSettings(metadata.Type),
-		cfg)
+		cfg,
+	)
 	require.NoError(t, err)
 	err = e.Start(t.Context(), componenttest.NewNopHost())
 	assert.Error(t, err)
@@ -196,12 +230,31 @@ func TestNewFileWriter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := newFileWriter(tt.args.cfg.Path, tt.args.cfg.Append, tt.args.cfg.Rotation, tt.args.cfg.FlushInterval, nil, "", 0)
+			got, err := newFileWriter(tt.args.cfg.Path, tt.args.cfg.Append, tt.args.cfg.Rotation, tt.args.cfg.FlushInterval, nil, "", 0, zap.NewNop())
 			defer func() {
 				assert.NoError(t, got.file.Close())
 			}()
 			assert.NoError(t, err)
 			tt.validate(t, got)
 		})
+	}
+}
+
+func TestTruncateRegularFile(t *testing.T) {
+	dir := t.TempDir()
+
+	regular := filepath.Join(dir, "regular.log")
+	require.NoError(t, os.WriteFile(regular, []byte("old data"), 0o600))
+	require.NoError(t, truncateRegularFile(regular))
+	content, err := os.ReadFile(regular)
+	require.NoError(t, err)
+	assert.Empty(t, content)
+
+	assert.NoError(t, truncateRegularFile(filepath.Join(dir, "missing.log")))
+	assert.NoError(t, truncateRegularFile(dir))
+
+	if runtime.GOOS != "windows" {
+		// os.Truncate rejects device files; O_TRUNC used to ignore them.
+		assert.NoError(t, truncateRegularFile("/dev/null"))
 	}
 }

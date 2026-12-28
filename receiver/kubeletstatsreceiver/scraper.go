@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -47,6 +48,7 @@ type kubeletScraper struct {
 	nodeInformer          cache.SharedInformer
 	stopCh                chan struct{}
 	m                     sync.RWMutex
+	cpuUsageCalculator    *kubelet.CPUUsageCalculator
 
 	// A struct that keeps Node's information
 	nodeInfo *kubelet.NodeInfo
@@ -82,8 +84,9 @@ func newKubeletScraper(
 			metricsConfig.Metrics.K8sPodMemoryRequestUtilization.Enabled ||
 			metricsConfig.Metrics.K8sContainerMemoryLimitUtilization.Enabled ||
 			metricsConfig.Metrics.K8sContainerMemoryRequestUtilization.Enabled,
-		stopCh:   make(chan struct{}),
-		nodeInfo: &kubelet.NodeInfo{},
+		stopCh:             make(chan struct{}),
+		nodeInfo:           &kubelet.NodeInfo{},
+		cpuUsageCalculator: kubelet.NewCPUUsageCalculator(),
 	}
 
 	if metricsConfig.Metrics.K8sContainerCPUNodeUtilization.Enabled ||
@@ -100,20 +103,21 @@ func newKubeletScraper(
 	)
 }
 
-func (r *kubeletScraper) scrape(context.Context) (pmetric.Metrics, error) {
-	summary, err := r.statsProvider.StatsSummary()
+func (r *kubeletScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
+	summary, err := r.statsProvider.StatsSummary(ctx)
 	if err != nil {
-		r.logger.Error("call to /stats/summary endpoint failed", zap.Error(err))
-		return pmetric.Metrics{}, err
+		return pmetric.Metrics{}, fmt.Errorf("call to /stats/summary endpoint failed: %w", err)
 	}
 
 	var podsMetadata *v1.PodList
+	var podsErr error
 	// fetch metadata only when extra metadata labels are needed
 	if len(r.extraMetadataLabels) > 0 || r.needsResources {
-		podsMetadata, err = r.metadataProvider.Pods()
-		if err != nil {
-			r.logger.Error("call to /pods endpoint failed", zap.Error(err))
-			return pmetric.Metrics{}, err
+		podsMetadata, podsErr = r.metadataProvider.Pods(ctx)
+		if podsErr != nil {
+			// Keep going without pod metadata: metrics that don't depend on it
+			// are still emitted and the failure is reported as a partial error.
+			podsMetadata = nil
 		}
 	}
 
@@ -124,10 +128,15 @@ func (r *kubeletScraper) scrape(context.Context) (pmetric.Metrics, error) {
 
 	metaD := kubelet.NewMetadata(r.extraMetadataLabels, podsMetadata, nodeInfo, r.detailedPVCLabelsSetter())
 
-	mds := kubelet.MetricsData(r.logger, summary, metaD, r.metricGroupsToCollect, r.allNetworkInterfaces, r.mbs)
+	mds := kubelet.MetricsData(r.logger, summary, metaD, r.metricGroupsToCollect, r.allNetworkInterfaces, r.mbs, r.cpuUsageCalculator)
 	md := pmetric.NewMetrics()
 	for i := range mds {
 		mds[i].ResourceMetrics().MoveAndAppendTo(md.ResourceMetrics())
+	}
+	if podsErr != nil {
+		// The number of data points that could not be enriched or were skipped
+		// is unknown, so count the failed /pods call as one.
+		return md, scrapererror.NewPartialScrapeError(fmt.Errorf("call to /pods endpoint failed: %w", podsErr), 1)
 	}
 	return md, nil
 }

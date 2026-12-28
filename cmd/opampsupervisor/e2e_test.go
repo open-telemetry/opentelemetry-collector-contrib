@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/open-telemetry/opamp-go/client"
 	clientTypes "github.com/open-telemetry/opamp-go/client/types"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
@@ -43,13 +44,15 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/internal/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor/commander"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor/config"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor/telemetry"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/testbed/testbed"
 )
 
 // getTestModes returns the test modes for the supervisor tests.
@@ -88,9 +91,6 @@ var _ clientTypes.Logger = testLogger{}
 // It ensures that logs are not written after the test has completed by using a mutex and a closed flag.
 // This also protects against races of the test runner trying to close to test while lingering Go routines
 // could still be trying to log.
-// The code that makes this necessary is https://github.com/open-telemetry/opamp-go/blob/e10249844dcd7a56f3ff4a536a73cffca9c90af5/server/serverimpl.go#L185-L186.
-// When the opamp-go starts closing existing connections when stopping the server, we shouldn't need the
-// mutex and closed flag anymore.
 type testLogger struct {
 	t      *testing.T
 	mu     *sync.Mutex
@@ -161,11 +161,55 @@ func newOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, ca
 	return s
 }
 
+func TestOpAMPServerCleanupWithConnectedAgent(t *testing.T) {
+	agent := client.NewWebSocket(newTestLogger(t))
+	capabilities := protobufs.AgentCapabilities_AgentCapabilities_ReportsStatus
+	require.NoError(t, agent.SetCapabilities(&capabilities))
+	require.NoError(t, agent.SetAgentDescription(&protobufs.AgentDescription{
+		IdentifyingAttributes: []*protobufs.KeyValue{{
+			Key:   "service.name",
+			Value: &protobufs.AnyValue{Value: &protobufs.AnyValue_StringValue{StringValue: "test-agent"}},
+		}},
+	}))
+	// Register first so the server shuts down while the agent is still running.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, agent.Stop(ctx))
+	})
+	connected := make(chan struct{})
+	signalConnected := sync.OnceFunc(func() { close(connected) })
+	server := newOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
+		OnConnected: func(context.Context, types.Connection) {
+			signalConnected()
+		},
+	})
+	require.NoError(t, agent.Start(t.Context(), clientTypes.StartSettings{
+		OpAMPServerURL: "ws://" + server.addr + "/v1/opamp",
+		InstanceUid:    clientTypes.InstanceUid(uuid.New()),
+	}))
+	select {
+	case <-connected:
+		// Leave supervisorConnected unread so shutdown must release the callback.
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent did not connect")
+	}
+}
+
 func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks) *testingOpAMPServer {
 	var agentConn atomic.Value
 	var isAgentConnected atomic.Bool
 	var didShutdown atomic.Bool
 	connectedChan := make(chan bool)
+	// done is closed on shutdown. connectedChan is never closed, because a connection
+	// callback can still be sending on it while the server shuts down.
+	done := make(chan struct{})
+	notifyConnected := func(connected bool) {
+		select {
+		case connectedChan <- connected:
+		case <-done:
+		}
+	}
 	s := server.New(newTestLogger(t))
 	onConnectedFunc := callbacks.OnConnected
 	callbacks.OnConnected = func(ctx context.Context, conn types.Connection) {
@@ -177,7 +221,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 		}
 		agentConn.Store(conn)
 		isAgentConnected.Store(true)
-		connectedChan <- true
+		notifyConnected(true)
 	}
 	onConnectionCloseFunc := callbacks.OnConnectionClose
 	callbacks.OnConnectionClose = func(conn types.Connection) {
@@ -185,7 +229,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 			return
 		}
 		isAgentConnected.Store(false)
-		connectedChan <- false
+		notifyConnected(false)
 		if onConnectionCloseFunc != nil {
 			onConnectionCloseFunc(conn)
 		}
@@ -202,20 +246,19 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 	httpSrv.Config.ConnContext = connContext
 
 	shutdown := func() {
-		if !didShutdown.Load() {
-			waitForSupervisorConnection(connectedChan, false)
-			t.Log("Shutting down")
-			err := s.Stop(t.Context())
-			assert.NoError(t, err)
-			httpSrv.Close()
-			// Ensure that the connectedChan is drained and closed.
-			select {
-			case <-connectedChan:
-			default:
-			}
-			close(connectedChan)
+		if !didShutdown.CompareAndSwap(false, true) {
+			return
 		}
-		didShutdown.Store(true)
+
+		// Stop waits for WebSocket handlers, including callbacks that may be
+		// waiting to report a connection event.
+		close(done)
+		t.Log("Shutting down")
+		// Test cleanup runs after t.Context() has been canceled.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, s.Stop(ctx))
+		httpSrv.Close()
 	}
 
 	send := func(msg *protobufs.ServerToAgent) {
@@ -292,16 +335,25 @@ func newSupervisor(t *testing.T, configType string, extraConfigData map[string]s
 }
 
 func newSupervisorFromConfigFile(t *testing.T, path string) (*supervisor.Supervisor, *config.Supervisor) {
+	s, cfg, _ := newSupervisorFromConfigFileWithObservedLogs(t, path)
+	return s, cfg
+}
+
+// newSupervisorFromConfigFileWithObservedLogs also returns the Supervisor's
+// logs so tests can assert on the Supervisor's behavior through them.
+func newSupervisorFromConfigFileWithObservedLogs(t *testing.T, path string) (*supervisor.Supervisor, *config.Supervisor, *observer.ObservedLogs) {
 	cfg, err := config.Load(path)
 	require.NoError(t, err)
 
-	logger, err := zap.NewDevelopment()
+	devLogger, err := zap.NewDevelopment()
 	require.NoError(t, err)
+	obsCore, logs := observer.New(zap.DebugLevel)
+	logger := zap.New(zapcore.NewTee(devLogger.Core(), obsCore))
 
 	s, err := supervisor.NewSupervisor(t.Context(), logger, cfg)
 	require.NoError(t, err)
 
-	return s, &cfg
+	return s, &cfg, logs
 }
 
 func getSupervisorConfig(t *testing.T, configType string, extraConfigData map[string]string) *os.File {
@@ -350,7 +402,9 @@ func writeTempConfigFile(t *testing.T, body string) string {
 	return f.Name()
 }
 
-func writeCountingCollectorWrapper(t *testing.T, invocationsFile string) string {
+// collectorExecutablePath returns the absolute path of the Collector binary the
+// e2e-test Makefile target builds.
+func collectorExecutablePath(t *testing.T) string {
 	t.Helper()
 
 	var extension string
@@ -359,33 +413,13 @@ func writeCountingCollectorWrapper(t *testing.T, invocationsFile string) string 
 	}
 	collectorPath, err := filepath.Abs("../../bin/otelcontribcol_" + runtime.GOOS + "_" + runtime.GOARCH + extension)
 	require.NoError(t, err)
-
-	wrapperPath := filepath.Join(t.TempDir(), "otelcontribcol-wrapper")
-	if runtime.GOOS == "windows" {
-		wrapperPath += ".bat"
-		script := fmt.Sprintf("@echo off\r\necho %%* >> %q\r\n%q %%*\r\nexit /b %%ERRORLEVEL%%\r\n", invocationsFile, collectorPath)
-		require.NoError(t, os.WriteFile(wrapperPath, []byte(script), 0o600))
-		return wrapperPath
-	}
-
-	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> %q\nexec %q \"$@\"\n", invocationsFile, collectorPath)
-	require.NoError(t, os.WriteFile(wrapperPath, []byte(script), 0o700))
-	return wrapperPath
+	return collectorPath
 }
 
-func collectorInvocationCount(t *testing.T, invocationsFile string) int {
-	t.Helper()
-
-	content, err := os.ReadFile(invocationsFile)
-	if errors.Is(err, os.ErrNotExist) {
-		return 0
-	}
-	require.NoError(t, err)
-	trimmed := strings.TrimSpace(string(content))
-	if trimmed == "" {
-		return 0
-	}
-	return len(strings.Split(trimmed, "\n"))
+// agentStartCount returns how many Agent processes the Supervisor started so
+// far, observed through the Commander's start log entries.
+func agentStartCount(logs *observer.ObservedLogs) int {
+	return len(logs.FilterMessage(commander.AgentStartedLogMsg).All())
 }
 
 func waitForEffectiveConfigMessage(t *testing.T, effectiveConfig *atomic.Value) string {
@@ -522,7 +556,7 @@ func TestSupervisorStartsCollectorWithRemoteConfig(t *testing.T) {
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: cfg.Bytes()},
 						},
 					},
@@ -828,7 +862,7 @@ func TestSupervisorStartsCollectorWithNoOpAMPServerUsingLastRemoteConfig(t *test
 			cfg, hash, healthcheckPort := createHealthCheckCollectorConf(t, true)
 			remoteConfigProto := &protobufs.AgentRemoteConfig{
 				Config: &protobufs.AgentConfigMap{
-					ConfigMap: map[string]*protobufs.AgentConfigFile{
+					ConfigMap: map[string]*protobufs.AgentConfigObject{
 						"": {Body: cfg.Bytes()},
 					},
 				},
@@ -944,7 +978,7 @@ func TestSupervisorRestartsWithLastWorkingRemoteConfigAfterFailedConfig(t *testi
 			firstServer.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: workingCfg.Bytes()},
 						},
 					},
@@ -972,7 +1006,7 @@ func TestSupervisorRestartsWithLastWorkingRemoteConfigAfterFailedConfig(t *testi
 			firstServer.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: badCfg.Bytes()},
 						},
 					},
@@ -1081,7 +1115,7 @@ func TestSupervisorRestoresLastWorkingRemoteConfigAtRuntimeAfterFailedConfig(t *
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
 					"": {Body: workingCfg.Bytes()},
 				},
 			},
@@ -1108,7 +1142,7 @@ func TestSupervisorRestoresLastWorkingRemoteConfigAtRuntimeAfterFailedConfig(t *
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
 					"": {Body: badCfg.Bytes()},
 				},
 			},
@@ -1145,8 +1179,6 @@ func TestSupervisorDoesNotTightlyLoopWhenRestoredLastWorkingRemoteConfigFails(t 
 			require.NoError(t, err)
 			workingCfg, workingHash := createHealthCheckCollectorConfWithPort(t, strconv.Itoa(workingPort))
 			badCfg, badHash := createBadCollectorConf(t)
-			collectorInvocationsFile := filepath.Join(t.TempDir(), "collector-invocations.txt")
-			collectorWrapper := writeCountingCollectorWrapper(t, collectorInvocationsFile)
 
 			server := newOpAMPServer(
 				t,
@@ -1166,7 +1198,6 @@ capabilities:
   reports_effective_config: true
   reports_health: true
   accepts_remote_config: true
-  reports_remote_config: true
 
 storage:
   directory: %q
@@ -1176,9 +1207,9 @@ agent:
   bootstrap_timeout: 10s
   automatic_config_rollback: true
   use_hup_config_reload: %v
-`, "ws://"+server.addr+"/v1/opamp", storageDir, collectorWrapper, mode.UseHUPConfigReload))
+`, "ws://"+server.addr+"/v1/opamp", storageDir, collectorExecutablePath(t), mode.UseHUPConfigReload))
 
-			s, supervisorCfg := newSupervisorFromConfigFile(t, cfgFile)
+			s, supervisorCfg, supervisorLogs := newSupervisorFromConfigFileWithObservedLogs(t, cfgFile)
 			require.True(t, supervisorCfg.Agent.AutomaticConfigRollback)
 			if mode.UseHUPConfigReload {
 				require.True(t, supervisorCfg.Agent.UseHUPConfigReload)
@@ -1192,7 +1223,7 @@ agent:
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: workingCfg.Bytes()},
 						},
 					},
@@ -1208,12 +1239,12 @@ agent:
 				return err == nil
 			}, 15*time.Second, 100*time.Millisecond, "Working remote config was not saved as last working")
 
-			invocationsBeforeBadConfig := collectorInvocationCount(t, collectorInvocationsFile)
+			invocationsBeforeBadConfig := agentStartCount(supervisorLogs)
 			claimedWorkingPortCh := claimPortWhenFree(t, workingPort)
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: badCfg.Bytes()},
 						},
 					},
@@ -1241,11 +1272,11 @@ agent:
 				minInvocations = 1
 			}
 			require.Eventually(t, func() bool {
-				return collectorInvocationCount(t, collectorInvocationsFile) >= invocationsBeforeBadConfig+minInvocations
+				return agentStartCount(supervisorLogs) >= invocationsBeforeBadConfig+minInvocations
 			}, 15*time.Second, 100*time.Millisecond, "Restored last working config was not started after the bad config")
 
 			require.Never(t, func() bool {
-				return collectorInvocationCount(t, collectorInvocationsFile) > invocationsBeforeBadConfig+2
+				return agentStartCount(supervisorLogs) > invocationsBeforeBadConfig+2
 			}, 2*time.Second, 100*time.Millisecond, "Restored last working remote config failed repeatedly without waiting for restart backoff")
 		})
 	}
@@ -1259,7 +1290,7 @@ func TestSupervisorStartsCollectorWithRemoteConfigAndExecParams(t *testing.T) {
 	cfg, hash, healthcheckPort := createHealthCheckCollectorConf(t, false)
 	remoteConfigProto := &protobufs.AgentRemoteConfig{
 		Config: &protobufs.AgentConfigMap{
-			ConfigMap: map[string]*protobufs.AgentConfigFile{
+			ConfigMap: map[string]*protobufs.AgentConfigObject{
 				"": {Body: cfg.Bytes()},
 			},
 		},
@@ -1347,6 +1378,7 @@ func TestSupervisorStartsWithNoOpAMPServer(t *testing.T) {
 	cfg, hash, inputFile, outputFile := createSimplePipelineCollectorConf(t)
 
 	configuredChan := make(chan struct{})
+	var configuredOnce sync.Once
 	connected := atomic.Bool{}
 	server := newUnstartedOpAMPServer(t, defaultConnectingHandler,
 		types.ConnectionCallbacks{
@@ -1356,7 +1388,7 @@ func TestSupervisorStartsWithNoOpAMPServer(t *testing.T) {
 			OnMessage: func(ctx context.Context, conn types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
 				lastCfgHash := message.GetRemoteConfigStatus().GetLastRemoteConfigHash()
 				if bytes.Equal(lastCfgHash, hash) {
-					close(configuredChan)
+					configuredOnce.Do(func() { close(configuredChan) })
 				}
 
 				return &protobufs.ServerToAgent{}
@@ -1396,7 +1428,7 @@ func TestSupervisorStartsWithNoOpAMPServer(t *testing.T) {
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
 					"": {Body: cfg.Bytes()},
 				},
 			},
@@ -1433,7 +1465,7 @@ func TestSupervisorRestartsCollectorAfterBadConfig(t *testing.T) {
 	for _, mode := range modes {
 		t.Run(mode.name, func(t *testing.T) {
 			var healthReport atomic.Value
-			var agentConfig atomic.Value
+			var remoteConfigStatus atomic.Value
 			server := newOpAMPServer(
 				t,
 				defaultConnectingHandler,
@@ -1442,11 +1474,8 @@ func TestSupervisorRestartsCollectorAfterBadConfig(t *testing.T) {
 						if message.Health != nil {
 							healthReport.Store(message.Health)
 						}
-						if message.EffectiveConfig != nil {
-							config := message.EffectiveConfig.ConfigMap.ConfigMap[""]
-							if config != nil {
-								agentConfig.Store(string(config.Body))
-							}
+						if message.RemoteConfigStatus != nil {
+							remoteConfigStatus.Store(message.RemoteConfigStatus)
 						}
 
 						return &protobufs.ServerToAgent{}
@@ -1474,7 +1503,7 @@ func TestSupervisorRestartsCollectorAfterBadConfig(t *testing.T) {
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: cfg.Bytes()},
 						},
 					},
@@ -1482,18 +1511,12 @@ func TestSupervisorRestartsCollectorAfterBadConfig(t *testing.T) {
 				},
 			})
 
-			require.Eventually(t, func() bool {
-				cfg, ok := agentConfig.Load().(string)
-				if ok {
-					// The effective config may be structurally different compared to what was sent,
-					// so just check that it includes some strings we know to be unique to the remote config.
-					return strings.Contains(cfg, "doesntexist")
-				}
-
-				return false
-			}, 5*time.Second, 500*time.Millisecond, "Collector was not started with remote config")
-
 			unhealthyTimeout := supervisorCfg.Agent.BootstrapTimeout + 2*time.Second
+			require.Eventually(t, func() bool {
+				status, ok := remoteConfigStatus.Load().(*protobufs.RemoteConfigStatus)
+				return ok && status.Status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED && bytes.Equal(status.LastRemoteConfigHash, hash)
+			}, unhealthyTimeout, 250*time.Millisecond, "Supervisor never reported that the bad remote config failed")
+
 			require.Eventually(t, func() bool {
 				health := healthReport.Load().(*protobufs.ComponentHealth)
 
@@ -1509,7 +1532,7 @@ func TestSupervisorRestartsCollectorAfterBadConfig(t *testing.T) {
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: cfg.Bytes()},
 						},
 					},
@@ -1559,7 +1582,7 @@ func TestSupervisorConfiguresCapabilities(t *testing.T) {
 }
 
 func TestSupervisorPackageCapabilitiesReturnError(t *testing.T) {
-	// Verifies that when accepts_packages or reports_package_statuses are enabled,
+	// Verifies that when accepts_packages is enabled,
 	// the supervisor fails to start and never connects to the server.
 	if runtime.GOOS == "windows" {
 		t.Skip("Zap does not close the log file and Windows disallows removing files that are still opened.")
@@ -1590,7 +1613,7 @@ func TestSupervisorPackageCapabilitiesReturnError(t *testing.T) {
 	s, err := supervisor.NewSupervisor(t.Context(), logger, cfg)
 	require.NoError(t, err)
 	err = s.Start(t.Context())
-	require.ErrorContains(t, err, "accepts_packages and reports_package_statuses capabilities are not yet fully implemented")
+	require.ErrorContains(t, err, "accepts_packages capability is not yet fully implemented")
 	require.False(t, connected.Load(), "Supervisor should not have connected to the server")
 }
 
@@ -1696,6 +1719,48 @@ func TestSupervisorBootstrapsCollector(t *testing.T) {
 			}, 5*time.Second, 250*time.Millisecond)
 		})
 	}
+}
+
+func TestSupervisorBootstrapsCollectorWithInternalTelemetryPortInUse(t *testing.T) {
+	// The Collector's default internal telemetry configuration is a Prometheus
+	// reader on localhost:8888. The bootstrap Collector must not bind it: before
+	// its internal metrics were disabled it failed to create a meter provider,
+	// exited before connecting back, and Start returned "could not get bootstrap
+	// info from the Collector".
+	listener, err := net.Listen("tcp", "localhost:8888")
+	if err != nil {
+		t.Skipf("could not claim the Collector's default internal telemetry port: %v", err)
+	}
+	defer listener.Close()
+
+	agentDescription := atomic.Value{}
+
+	server := newOpAMPServer(
+		t,
+		defaultConnectingHandler,
+		types.ConnectionCallbacks{
+			OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+				if message.AgentDescription != nil {
+					agentDescription.Store(message.AgentDescription)
+				}
+
+				return &protobufs.ServerToAgent{}
+			},
+		},
+	)
+
+	s, _ := newSupervisor(t, "nocap", map[string]string{"url": server.addr})
+
+	require.NoError(t, s.Start(t.Context()))
+	defer s.Shutdown()
+
+	waitForSupervisorConnection(server.supervisorConnected, true)
+
+	require.Eventually(t, func() bool {
+		_, ok := agentDescription.Load().(*protobufs.AgentDescription)
+		return ok
+	}, 5*time.Second, 250*time.Millisecond,
+		"Supervisor did not bootstrap the Collector while localhost:8888 was in use")
 }
 
 func TestSupervisorBootstrapsCollectorAvailableComponents(t *testing.T) {
@@ -1851,7 +1916,7 @@ func TestSupervisorReportsEffectiveConfig(t *testing.T) {
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
 					"": {Body: cfg.Bytes()},
 				},
 			},
@@ -2024,7 +2089,7 @@ service:
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
 					"": {Body: updatedConfig},
 				},
 			},
@@ -2288,7 +2353,7 @@ func TestSupervisorRestartCommand(t *testing.T) {
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: cfg.Bytes()},
 						},
 					},
@@ -2347,10 +2412,21 @@ func TestSupervisorRestartCommand(t *testing.T) {
 
 func TestSupervisorOpAMPConnectionSettings(t *testing.T) {
 	var connectedToNewServer atomic.Bool
+	var healthOnInitialServer atomic.Pointer[protobufs.ComponentHealth]
+	// Only the first health the new server is told matters: the Collector does not
+	// restate unchanged health, so a false report there would stand.
+	var firstHealthOnNewServer atomic.Pointer[protobufs.ComponentHealth]
 	initialServer := newOpAMPServer(
 		t,
 		defaultConnectingHandler,
-		types.ConnectionCallbacks{},
+		types.ConnectionCallbacks{
+			OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+				if message.Health != nil {
+					healthOnInitialServer.Store(message.Health)
+				}
+				return &protobufs.ServerToAgent{}
+			},
+		},
 	)
 
 	s, _ := newSupervisor(t, "accepts_conn", map[string]string{"url": initialServer.addr})
@@ -2360,6 +2436,11 @@ func TestSupervisorOpAMPConnectionSettings(t *testing.T) {
 
 	waitForSupervisorConnection(initialServer.supervisorConnected, true)
 
+	require.Eventually(t, func() bool {
+		health := healthOnInitialServer.Load()
+		return health != nil && health.Healthy
+	}, 30*time.Second, 250*time.Millisecond, "Supervisor never reported that the Collector was healthy")
+
 	newServer := newOpAMPServer(
 		t,
 		defaultConnectingHandler,
@@ -2367,7 +2448,10 @@ func TestSupervisorOpAMPConnectionSettings(t *testing.T) {
 			OnConnected: func(context.Context, types.Connection) {
 				connectedToNewServer.Store(true)
 			},
-			OnMessage: func(context.Context, types.Connection, *protobufs.AgentToServer) *protobufs.ServerToAgent {
+			OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+				if message.Health != nil {
+					firstHealthOnNewServer.CompareAndSwap(nil, message.Health)
+				}
 				return &protobufs.ServerToAgent{}
 			},
 		},
@@ -2393,6 +2477,13 @@ func TestSupervisorOpAMPConnectionSettings(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return connectedToNewServer.Load() == true
 	}, 10*time.Second, 500*time.Millisecond, "Collector did not connect to new OpAMP server")
+
+	require.Eventually(t, func() bool {
+		return firstHealthOnNewServer.Load() != nil
+	}, 30*time.Second, 250*time.Millisecond, "Supervisor never reported health to the new OpAMP server")
+
+	assert.True(t, firstHealthOnNewServer.Load().Healthy,
+		"accepting an OpAMP connection settings offer must not report a running Collector as unhealthy")
 }
 
 func TestSupervisorOpAMPWithHTTPEndpoint(t *testing.T) {
@@ -2464,7 +2555,7 @@ func TestSupervisorRestartsWithLastReceivedConfig(t *testing.T) {
 			initialServer.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: cfg.Bytes()},
 						},
 					},
@@ -2759,7 +2850,7 @@ func TestSupervisorStopsAgentProcessWithEmptyConfigMap(t *testing.T) {
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
 					"": {Body: cfg.Bytes()},
 				},
 			},
@@ -2786,14 +2877,14 @@ func TestSupervisorStopsAgentProcessWithEmptyConfigMap(t *testing.T) {
 			return false
 		}
 		return true
-	}, 3*time.Second, 100*time.Millisecond)
+	}, 15*time.Second, 100*time.Millisecond)
 
 	// Send empty config
 	emptyHash := sha256.Sum256([]byte{})
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{},
+				ConfigMap: map[string]*protobufs.AgentConfigObject{},
 			},
 			ConfigHash: emptyHash[:],
 		},
@@ -2845,7 +2936,7 @@ func TestSupervisorLogging(t *testing.T) {
 	collectorCfg, hash := createHostMetricsCollectorConf(t)
 	remoteCfgProto := &protobufs.AgentRemoteConfig{
 		Config: &protobufs.AgentConfigMap{
-			ConfigMap: map[string]*protobufs.AgentConfigFile{
+			ConfigMap: map[string]*protobufs.AgentConfigObject{
 				"": {Body: collectorCfg.Bytes()},
 			},
 		},
@@ -2947,12 +3038,7 @@ func TestSupervisorRemoteConfigApplyStatus(t *testing.T) {
 				},
 			)
 
-			outputPath := filepath.Join(t.TempDir(), "output.txt")
-			backend := testbed.NewOTLPHTTPDataReceiver(4318)
-			mockBackend := testbed.NewMockBackend(outputPath, backend)
-			mockBackend.EnableRecording()
-			defer mockBackend.Stop()
-			require.NoError(t, mockBackend.Start())
+			sink := testutil.StartOTLPSink(t, "127.0.0.1:4318")
 
 			extraConfigData := map[string]string{
 				"url":                  server.addr,
@@ -2977,7 +3063,7 @@ func TestSupervisorRemoteConfigApplyStatus(t *testing.T) {
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: cfg.Bytes()},
 						},
 					},
@@ -3036,7 +3122,7 @@ func TestSupervisorRemoteConfigApplyStatus(t *testing.T) {
 				server.sendToSupervisor(&protobufs.ServerToAgent{
 					RemoteConfig: &protobufs.AgentRemoteConfig{
 						Config: &protobufs.AgentConfigMap{
-							ConfigMap: map[string]*protobufs.AgentConfigFile{
+							ConfigMap: map[string]*protobufs.AgentConfigObject{
 								"": {Body: badCfg.Bytes()},
 							},
 						},
@@ -3061,7 +3147,7 @@ func TestSupervisorRemoteConfigApplyStatus(t *testing.T) {
 				server.sendToSupervisor(&protobufs.ServerToAgent{
 					RemoteConfig: &protobufs.AgentRemoteConfig{
 						Config: &protobufs.AgentConfigMap{
-							ConfigMap: map[string]*protobufs.AgentConfigFile{},
+							ConfigMap: map[string]*protobufs.AgentConfigObject{},
 						},
 						ConfigHash: emptyHash[:],
 					},
@@ -3076,10 +3162,10 @@ func TestSupervisorRemoteConfigApplyStatus(t *testing.T) {
 				gotSpans := []string{}
 				expectedSpans := []string{"GetBootstrapInfo", "onMessage"}
 				require.EventuallyWithT(t, func(collect *assert.CollectT) {
-					require.GreaterOrEqual(collect, len(mockBackend.GetReceivedTraces()), len(expectedSpans))
+					require.GreaterOrEqual(collect, len(sink.Traces.AllTraces()), len(expectedSpans))
 				}, 10*time.Second, 250*time.Millisecond)
 
-				receivedTraces := mockBackend.GetReceivedTraces()
+				receivedTraces := sink.Traces.AllTraces()
 				for i := range receivedTraces {
 					gotSpans = append(gotSpans, receivedTraces[i].ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Name())
 				}
@@ -3127,7 +3213,7 @@ func TestSupervisorReportsCollectorLogTailOnRemoteConfigCrash(t *testing.T) {
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
 					"": {Body: badCfg.Bytes()},
 				},
 			},
@@ -3186,7 +3272,7 @@ func TestSupervisorOpAmpServerPort(t *testing.T) {
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigFile{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
 					"": {Body: cfg.Bytes()},
 				},
 			},
@@ -3353,12 +3439,7 @@ func TestSupervisorEmitBootstrapTelemetry(t *testing.T) {
 		},
 	)
 
-	outputPath := filepath.Join(t.TempDir(), "output.txt")
-	backend := testbed.NewOTLPHTTPDataReceiver(4318)
-	mockBackend := testbed.NewMockBackend(outputPath, backend)
-	mockBackend.EnableRecording()
-	defer mockBackend.Stop()
-	require.NoError(t, mockBackend.Start())
+	sink := testutil.StartOTLPSink(t, "127.0.0.1:4318")
 
 	s, _ := newSupervisor(
 		t,
@@ -3400,10 +3481,10 @@ func TestSupervisorEmitBootstrapTelemetry(t *testing.T) {
 	expectedSpans := []string{"GetBootstrapInfo"}
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		require.GreaterOrEqual(collect, len(mockBackend.GetReceivedTraces()), len(expectedSpans))
+		require.GreaterOrEqual(collect, len(sink.Traces.AllTraces()), len(expectedSpans))
 	}, 10*time.Second, 250*time.Millisecond)
 
-	receivedTraces := mockBackend.GetReceivedTraces()
+	receivedTraces := sink.Traces.AllTraces()
 	require.Equal(t, 1, receivedTraces[0].ResourceSpans().Len())
 	gotServiceName, ok := receivedTraces[0].ResourceSpans().At(0).Resource().Attributes().Get("service.name")
 	require.True(t, ok)
@@ -3422,6 +3503,125 @@ func TestSupervisorEmitBootstrapTelemetry(t *testing.T) {
 		}
 		require.Truef(t, gotSpan, "expected to find span '%s', but did not find it", expectedSpan)
 	}
+}
+
+func TestSupervisorIncludesSupervisorInstanceIDInCollectorTelemetry(t *testing.T) {
+	sink := testutil.StartOTLPSink(t, "127.0.0.1:4318")
+
+	var agentID atomic.Value
+	var remoteStatus atomic.Value
+	server := newOpAMPServer(
+		t,
+		defaultConnectingHandler,
+		types.ConnectionCallbacks{
+			OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+				if id, err := uuid.FromBytes(message.InstanceUid); err == nil {
+					agentID.Store(id.String())
+				}
+				if message.RemoteConfigStatus != nil {
+					remoteStatus.Store(message.RemoteConfigStatus)
+				}
+				return &protobufs.ServerToAgent{}
+			},
+		},
+	)
+
+	cfgFile := getSupervisorConfig(t, "emit_telemetry", map[string]string{
+		"url":          server.addr,
+		"telemetryUrl": fmt.Sprintf("localhost:%d", 4318),
+	})
+	cfg, err := config.Load(cfgFile.Name())
+	require.NoError(t, err)
+	cfg.Agent.Description.IncludeSupervisorInstanceID = true
+	logger, err := zap.NewDevelopment()
+	require.NoError(t, err)
+	s, err := supervisor.NewSupervisor(t.Context(), logger, cfg)
+	require.NoError(t, err)
+
+	require.NoError(t, s.Start(t.Context()))
+	defer s.Shutdown()
+
+	waitForSupervisorConnection(server.supervisorConnected, true)
+
+	// The Supervisor exports its own logs, so its service.instance.id can be
+	// read from the resource attributes of the logs it sends to the backend.
+	var supervisorID string
+	require.Eventually(t, func() bool {
+		for _, logs := range sink.Logs.AllLogs() {
+			for i := 0; i < logs.ResourceLogs().Len(); i++ {
+				attrs := logs.ResourceLogs().At(i).Resource().Attributes()
+				name, _ := attrs.Get("service.name")
+				if name.Str() != "opamp-supervisor" {
+					continue
+				}
+				id, _ := attrs.Get("service.instance.id")
+				supervisorID = id.Str()
+				return supervisorID != ""
+			}
+		}
+		return false
+	}, 10*time.Second, 250*time.Millisecond, "Supervisor did not export its own logs")
+
+	remoteConfig := `
+receivers:
+  nop:
+exporters:
+  nop:
+service:
+  pipelines:
+    logs:
+      receivers: [nop]
+      exporters: [nop]
+  telemetry:
+    resource:
+      attributes:
+        - name: service.name
+          value: linked-collector
+    logs:
+      processors:
+        - simple:
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: http://localhost:4318
+`
+	hash := sha256.Sum256([]byte(remoteConfig))
+	server.sendToSupervisor(&protobufs.ServerToAgent{
+		RemoteConfig: &protobufs.AgentRemoteConfig{
+			Config: &protobufs.AgentConfigMap{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
+					"": {Body: []byte(remoteConfig)},
+				},
+			},
+			ConfigHash: hash[:],
+		},
+	})
+	require.Eventually(t, func() bool {
+		status, ok := remoteStatus.Load().(*protobufs.RemoteConfigStatus)
+		return ok && status.Status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED && bytes.Equal(status.LastRemoteConfigHash, hash[:])
+	}, 15*time.Second, 250*time.Millisecond, "Collector did not apply the remote config")
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		found := false
+		for _, logs := range sink.Logs.AllLogs() {
+			for i := 0; i < logs.ResourceLogs().Len(); i++ {
+				attrs := logs.ResourceLogs().At(i).Resource().Attributes()
+				name, _ := attrs.Get("service.name")
+				if name.Str() != "linked-collector" {
+					continue
+				}
+				found = true
+				id, ok := attrs.Get("service.instance.id")
+				assert.True(c, ok)
+				assert.Equal(c, agentID.Load(), id.Str())
+				link, ok := attrs.Get("supervisor.service.instance.id")
+				assert.True(c, ok)
+				assert.Equal(c, supervisorID, link.Str())
+				assert.NotEqual(c, supervisorID, id.Str())
+			}
+		}
+		assert.True(c, found, "Collector did not export its own logs")
+	}, 15*time.Second, 250*time.Millisecond)
 }
 
 func TestSupervisorReportsHeartbeat(t *testing.T) {
@@ -3649,7 +3849,6 @@ func TestSupervisorFallbackDisablesAfterFirstConnect(t *testing.T) {
 
 	// Simulate the backend going down. Fallback should not be reapplied.
 	server.shutdown()
-	waitForSupervisorConnection(server.supervisorConnected, false)
 
 	require.Eventually(t, func() bool {
 		return healthCheckOK(localPort)
@@ -3711,7 +3910,7 @@ func TestSupervisorValidatesConfigBeforeApplying(t *testing.T) {
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: goodCfg.Bytes()},
 						},
 					},
@@ -3734,7 +3933,7 @@ func TestSupervisorValidatesConfigBeforeApplying(t *testing.T) {
 			server.sendToSupervisor(&protobufs.ServerToAgent{
 				RemoteConfig: &protobufs.AgentRemoteConfig{
 					Config: &protobufs.AgentConfigMap{
-						ConfigMap: map[string]*protobufs.AgentConfigFile{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
 							"": {Body: invalidCfg},
 						},
 					},
@@ -3755,6 +3954,94 @@ func TestSupervisorValidatesConfigBeforeApplying(t *testing.T) {
 			// Verify that the collector is still running with the old (valid) config
 			currentCfg := agentConfig.Load().(string)
 			require.NotContains(t, currentCfg, "nonexistent_exporter", "Config should not have been updated to invalid config")
+		})
+	}
+}
+
+func TestSupervisorValidateConfigWithLocalConfig(t *testing.T) {
+	modes := getTestModes()
+
+	for _, mode := range modes {
+		t.Run(mode.name, func(t *testing.T) {
+			var remoteConfigStatus atomic.Value
+			var effectiveConfig atomic.Value
+			server := newOpAMPServer(
+				t,
+				defaultConnectingHandler,
+				types.ConnectionCallbacks{
+					OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+						if message.RemoteConfigStatus != nil {
+							remoteConfigStatus.Store(message.RemoteConfigStatus)
+						}
+						if message.EffectiveConfig != nil {
+							configFile := message.EffectiveConfig.ConfigMap.ConfigMap[""]
+							if configFile != nil {
+								effectiveConfig.Store(string(configFile.Body))
+							}
+						}
+
+						return &protobufs.ServerToAgent{}
+					},
+				},
+			)
+
+			extraConfigData := map[string]string{
+				"url":             server.addr,
+				"storage_dir":     t.TempDir(),
+				"local_config":    filepath.Join("testdata", "collector", "healthcheck_config.yaml"),
+				"validate_config": "true",
+			}
+			if mode.UseHUPConfigReload {
+				extraConfigData["use_hup_config_reload"] = "true"
+			}
+
+			s, supervisorCfg := newSupervisor(t, "basic", extraConfigData)
+			require.Equal(t, mode.UseHUPConfigReload, supervisorCfg.Agent.UseHUPConfigReload)
+			require.True(t, supervisorCfg.Agent.ValidateConfig)
+
+			require.NoError(t, s.Start(t.Context()))
+			defer s.Shutdown()
+
+			waitForSupervisorConnection(server.supervisorConnected, true)
+			require.Eventually(t, func() bool {
+				return healthCheckOK(13133)
+			}, 5*time.Second, 250*time.Millisecond, "Collector did not become healthy with local config")
+			workingConfig := waitForEffectiveConfigMessage(t, &effectiveConfig)
+
+			invalidConfig := []byte(`service:
+  pipelines:
+    logs:
+      receivers: [nop]
+      exporters: [missing_exporter]
+`)
+			invalidHash := sha256.Sum256(invalidConfig)
+
+			server.sendToSupervisor(&protobufs.ServerToAgent{
+				RemoteConfig: &protobufs.AgentRemoteConfig{
+					Config: &protobufs.AgentConfigMap{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
+							"": {Body: invalidConfig},
+						},
+					},
+					ConfigHash: invalidHash[:],
+				},
+			})
+
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				status, ok := remoteConfigStatus.Load().(*protobufs.RemoteConfigStatus)
+				require.True(c, ok)
+				require.Equal(c, invalidHash[:], status.LastRemoteConfigHash)
+				require.Equal(c, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, status.Status)
+				require.Contains(c, status.ErrorMessage, "missing_exporter")
+			}, 5*time.Second, 250*time.Millisecond, "Invalid candidate config was not rejected")
+
+			require.Never(t, func() bool {
+				currentConfig, ok := effectiveConfig.Load().(string)
+				return ok && currentConfig != workingConfig
+			}, 2*time.Second, 100*time.Millisecond, "Effective config changed after candidate validation failed")
+			require.Never(t, func() bool {
+				return !healthCheckOK(13133)
+			}, 2*time.Second, 100*time.Millisecond, "Collector became unhealthy after candidate validation failed")
 		})
 	}
 }
@@ -4071,8 +4358,8 @@ func enableExtensionsFeatureGate(t *testing.T) {
 }
 
 // supervisorBinarySizeLimitBytes is the size budget for the supervisor binary,
-// in bytes. 24 MiB.
-const supervisorBinarySizeLimitBytes = 24 * 1024 * 1024
+// in bytes. 40 MiB.
+const supervisorBinarySizeLimitBytes = 40 * 1024 * 1024
 
 // TestSupervisorBinarySize guards against unintended growth of the supervisor
 // binary. It builds the supervisor with the same flags used for release

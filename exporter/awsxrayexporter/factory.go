@@ -8,6 +8,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/exporter"
+	"go.opentelemetry.io/collector/exporter/exporterhelper"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awsxrayexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil"
@@ -19,11 +20,13 @@ func NewFactory() exporter.Factory {
 	return exporter.NewFactory(
 		metadata.Type,
 		createDefaultConfig,
-		exporter.WithTraces(createTracesExporter, metadata.TracesStability))
+		exporter.WithTraces(createTracesExporter, metadata.TracesStability),
+	)
 }
 
 func createDefaultConfig() component.Config {
 	return &Config{
+		TimeoutSettings:         exporterhelper.NewDefaultTimeoutConfig(),
 		AWSSessionSettings:      awsutil.CreateDefaultSessionConfig(),
 		skipTimestampValidation: metadata.ExporterAwsxraySkiptimestampvalidationFeatureGate.IsEnabled(),
 	}

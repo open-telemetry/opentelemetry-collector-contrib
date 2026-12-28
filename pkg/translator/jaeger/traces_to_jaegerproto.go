@@ -7,10 +7,13 @@ import (
 	"github.com/jaegertracing/jaeger-idl/model/v1"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/tracetranslator"
 	idutils "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/core/xidutils"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/jaeger/internal/metadata"
 )
 
 // ProtoFromTraces translates internal trace data into the Jaeger Proto for GRPC.
@@ -111,6 +114,15 @@ func appendTagsFromAttributes(dest []model.KeyValue, attrs pcommon.Map) []model.
 		return dest
 	}
 	for key, attr := range attrs.All() {
+		if key == string(conventionsv125.HTTPStatusCodeKey) || key == string(conventions.HTTPResponseStatusCodeKey) {
+			if !metadata.PkgTranslatorJaegerDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
+				dest = append(dest, attributeToJaegerProtoTag(string(conventionsv125.HTTPStatusCodeKey), attr))
+			}
+			if metadata.PkgTranslatorJaegerEmitV1HTTPConventionsFeatureGate.IsEnabled() {
+				dest = append(dest, attributeToJaegerProtoTag(string(conventions.HTTPResponseStatusCodeKey), attr))
+			}
+			continue
+		}
 		dest = append(dest, attributeToJaegerProtoTag(key, attr))
 	}
 	return dest
@@ -346,6 +358,8 @@ func getTagFromStatusCode(statusCode ptrace.StatusCode) (model.KeyValue, bool) {
 			VType: model.ValueType_STRING,
 			VStr:  statusOk,
 		}, true
+	case ptrace.StatusCodeUnset:
+		// Unset status does not produce a tag.
 	}
 	return model.KeyValue{}, false
 }
@@ -410,7 +424,7 @@ func getTagsFromInstrumentationLibrary(il pcommon.InstrumentationScope) ([]model
 }
 
 func refTypeFromLink(link ptrace.SpanLink) model.SpanRefType {
-	refTypeAttr, ok := link.Attributes().Get(string(conventions.OpenTracingRefTypeKey))
+	refTypeAttr, ok := link.Attributes().Get(string(conventionsv144.OpenTracingRefTypeKey))
 	if !ok {
 		return model.SpanRefType_FOLLOWS_FROM
 	}
@@ -418,7 +432,7 @@ func refTypeFromLink(link ptrace.SpanLink) model.SpanRefType {
 }
 
 func strToJRefType(attr string) model.SpanRefType {
-	if attr == conventions.OpenTracingRefTypeChildOf.Value.AsString() {
+	if attr == conventionsv144.OpenTracingRefTypeChildOf.Value.AsString() {
 		return model.ChildOf
 	}
 	// There are only 2 types of SpanRefType we assume that everything

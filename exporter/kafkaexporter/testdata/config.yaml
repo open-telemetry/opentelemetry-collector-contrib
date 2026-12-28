@@ -1,4 +1,5 @@
 kafka:
+  signal_header: true
   logs:
     topic: spans
   metrics:
@@ -17,6 +18,9 @@ kafka:
   partition_traces_by_id: true
   partition_metrics_by_resource_attributes: true
   partition_logs_by_resource_attributes: true
+  partition_aware_batching:
+    enabled: true
+    topic_cache_size: 500
   sending_queue:
     enabled: true
     num_consumers: 2

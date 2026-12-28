@@ -156,6 +156,7 @@ The following general labels are supported:
 | `os:windows`              | `os:windows`              |
 | `waiting for author`      | `waiting-for-author`      |
 | `waiting-for-code-owners` | `waiting-for-code-owners` |
+| `waiting-for-approvers`   | `waiting-for-approvers`   |
 | `bug`                     | `bug`                     |
 | `priority:p0`             | `priority:p0`             |
 | `priority:p1`             | `priority:p1`             |
@@ -195,13 +196,18 @@ Example approve comment:
 
 ### CI Scope Detection
 
-Scope detection for the `build-and-test` workflow is handled by `.github/workflows/scripts/compute-ci-scope.sh`, which inspects the PR's `git diff` and emits a `matrix` JSON array of either named test groups (for full runs) or bucketed module paths (for scoped runs). The script can be run locally to preview the scope a PR would produce:
+Scope detection for the `build-and-test` workflow is handled by `.github/workflows/scripts/compute-ci-scope.sh`, which inspects the PR's `git diff` and emits a `matrix` JSON array of either named test groups (for full runs) or bucketed module paths (for scoped runs). The workflow computes the matrix once for Linux x64, Linux ARM64, and Windows. The script can be run locally to preview the scope a PR would produce:
 
 ```
 bash .github/workflows/scripts/compute-ci-scope.sh
 ```
 
-The workflow honors a `ci:full` label on the pull request. Adding this label forces the full CI matrices regardless of what files changed; toggling it on or off on an open PR retriggers the workflow with the new scope.
+On PRs targeting `main`, CI runs Windows unit tests when a scoped module contains
+Windows-specific Go source or when CI selects the full matrix. The `ci:full` label
+selects the full matrix on the next push or reopen, regardless of what files changed.
+
+To request Windows unit tests on the current PR commit, add the `Run Windows` label
+and select **Re-run all jobs**. The scope job reads the current label on a rerun.
 
 ## Portable Code
 

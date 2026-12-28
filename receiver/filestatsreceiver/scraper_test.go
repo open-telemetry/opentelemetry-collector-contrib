@@ -15,6 +15,23 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filestatsreceiver/internal/metadata"
 )
 
+type fileInfoWithoutSystemData struct{ os.FileInfo }
+
+func (fileInfoWithoutSystemData) Sys() any { return nil }
+
+func TestCollectStatsWithoutSystemData(t *testing.T) {
+	info, err := os.Stat(t.TempDir())
+	require.NoError(t, err)
+	cfg := newDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.FileAtime.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.FileCtime.Enabled = true
+	s := newScraper(cfg, receivertest.NewNopSettings(metadata.Type))
+
+	collectStats(0, fileInfoWithoutSystemData{info}, s.mb, s.logger)
+
+	require.Zero(t, s.mb.Emit().MetricCount())
+}
+
 func Test_Scrape(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := newDefaultConfig().(*Config)
@@ -51,9 +68,9 @@ func Test_Scrape_All(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := newDefaultConfig().(*Config)
 	cfg.Include = filepath.Join(tmpDir, "*.log")
-	cfg.Metrics.FileAtime.Enabled = true
-	cfg.Metrics.FileCtime.Enabled = true
-	cfg.Metrics.FileCount.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.FileAtime.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.FileCtime.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.FileCount.Enabled = true
 
 	s := newScraper(cfg, receivertest.NewNopSettings(metadata.Type))
 	metrics, err := s.scrape(t.Context())
@@ -104,10 +121,10 @@ func Test_Scrape_FileCount_IncludeAttribute(t *testing.T) {
 	cfg := newDefaultConfig().(*Config)
 	cfg.Include = filepath.Join(tmpDir, "*.log")
 	// Isolate file.count by disabling the default per-file metrics.
-	cfg.Metrics.FileMtime.Enabled = false
-	cfg.Metrics.FileSize.Enabled = false
-	cfg.Metrics.FileCount.Enabled = true
-	cfg.Metrics.FileCount.EnabledAttributes = []metadata.FileCountMetricAttributeKey{
+	cfg.MetricsBuilderConfig.Metrics.FileMtime.Enabled = false
+	cfg.MetricsBuilderConfig.Metrics.FileSize.Enabled = false
+	cfg.MetricsBuilderConfig.Metrics.FileCount.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.FileCount.EnabledAttributes = []metadata.FileCountMetricAttributeKey{
 		metadata.FileCountMetricAttributeKeyFileInclude,
 	}
 

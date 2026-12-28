@@ -88,6 +88,10 @@ All telemetry signals have batching capability configurable with the following f
 --batch-size=1000 #Defaults to 100
 ```
 
+```console
+--batch-timeout=5s #Defaults to 1s, sends a batch that is not full after this long. 0 uses the default
+```
+
 Once the OpenTelemetry Collector instance is up and running, run `telemetrygen` for your desired telemetry:
 
 ### Traces
@@ -155,3 +159,39 @@ telemetrygen metrics --otlp-insecure --duration inf --rate 0.1
 To send metrics in secure connection, see [examples/secure-tracing](../../examples/secure-tracing/)
 
 Check `telemetrygen metrics --help` for all the options.
+
+## Attributes
+
+Custom attributes can be added at two different levels, using two different flags:
+
+| Flag | Sets | Applied to |
+| ---- | ---- | ---------- |
+| `--otlp-attributes` | Resource attributes | The OTLP resource, once per run. They describe the entity producing the telemetry and are shared by every span, metric data point and log record. |
+| `--telemetry-attributes` | Span, metric data point and log record attributes | Each generated telemetry item individually. |
+
+Because `service.name` is a resource attribute, `--otlp-attributes service.name="my-service"` overrides the `--service` flag.
+
+Both flags accept the same value formats: `key="value"`, `key=true`, `key=false`, `key=<integer>`, `key=["value1", "value2", ...]` for slices and `key={a="x", b=1, ...}` for maps.
+
+All items of a slice must have the same type. Map accepts nested maps and slices. Both flags may be repeated to set multiple attributes
+
+String values must keep their double quotes when they reach `telemetrygen`, so escape them (or wrap the whole argument in single quotes) to prevent the shell from removing them:
+
+```console
+telemetrygen traces --otlp-insecure --traces 1 \
+  --otlp-attributes service.name=\"my-service\" \
+  --otlp-attributes host.name=\"host-1\" \
+  --telemetry-attributes http.request.method=\"GET\" \
+  --telemetry-attributes http.response.status_code=200
+```
+
+This generates a resource carrying `service.name` and `host.name`, and spans that each carry `http.request.method` and `http.response.status_code`.
+
+Map values must be wrapped in single quotes, otherwise the shell expands the braces:
+
+```console
+telemetrygen logs --otlp-insecure --logs 1 \
+  --telemetry-attributes 'metadata={foo="bar",labels={some_label="test"},hosts=["host_a","host_b"]}'
+```
+
+This generates log records carrying a nested `metadata` map attribute, which can be accessed in OTTL as e.g. `attributes["metadata"]["labels"]["some_label"]`.

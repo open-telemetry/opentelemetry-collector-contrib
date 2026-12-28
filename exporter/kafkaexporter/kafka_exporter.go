@@ -14,6 +14,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -21,6 +22,9 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
+	"go.opentelemetry.io/collector/pipeline"
+	"go.opentelemetry.io/collector/pipeline/xpipeline"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkaclient"
@@ -30,7 +34,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/kafka"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/batchpersignal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/topic"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatautil"
 )
 
 type messenger[T any] interface {
@@ -38,6 +41,13 @@ type messenger[T any] interface {
 	// where the key is the partition key, and the value is the pdata
 	// type (plog.Logs, etc.)
 	partitionData(T) iter.Seq2[[]byte, T]
+
+	partitionAwareRecords(
+		context.Context,
+		T,
+		*partitionAwarePartitioner,
+		func(kgo.Record),
+	) (bool, error)
 
 	// marshalData marshals a pdata type into zero or more messages,
 	// invoking yield once per message with its key and value.
@@ -68,15 +78,17 @@ type kafkaExporter[T any] struct {
 	newMessenger func(host component.Host) (messenger[T], error)
 	messenger    messenger[T]
 	producer     *kafkaclient.FranzSyncProducer
+	partitioner  *partitionAwarePartitioner
 	recordsPool  sync.Pool
 }
 
 func newKafkaExporter[T any](
 	config Config,
 	set exporter.Settings,
+	signal pipeline.Signal,
 	newMessenger func(component.Host) (messenger[T], error),
 ) *kafkaExporter[T] {
-	return &kafkaExporter[T]{
+	exporter := kafkaExporter[T]{
 		cfg:          config,
 		set:          set,
 		logger:       set.Logger,
@@ -87,6 +99,13 @@ func newKafkaExporter[T any](
 			},
 		},
 	}
+	if config.SignalHeader {
+		exporter.cfg.RecordHeaders = append(slices.Clone(config.RecordHeaders), kafkaclient.RecordHeader{
+			Name:  kafka.SignalHeaderKey,
+			Value: configopaque.String(signal.String()),
+		})
+	}
+	return &exporter
 }
 
 func (e *kafkaExporter[T]) Start(ctx context.Context, host component.Host) (err error) {
@@ -100,9 +119,16 @@ func (e *kafkaExporter[T]) Start(ctx context.Context, host component.Host) (err 
 		return err
 	}
 
-	partitionerOpt, err := buildPartitionerOpt(e.cfg.RecordPartitioner, host)
+	partitioner, err := buildPartitioner(e.cfg.RecordPartitioner, host)
 	if err != nil {
 		return fmt.Errorf("failed to configure record partitioner: %w", err)
+	}
+	if e.cfg.PartitionAwareBatching.Enabled {
+		e.partitioner = newPartitionAwarePartitioner(
+			partitioner,
+			e.cfg.PartitionAwareBatching.TopicCacheSize,
+		)
+		partitioner = e.partitioner
 	}
 
 	clientCtx, clientCancel := context.WithCancel(context.Background())
@@ -115,7 +141,7 @@ func (e *kafkaExporter[T]) Start(ctx context.Context, host component.Host) (err 
 		e.logger,
 		kgo.WithContext(clientCtx),
 		kgo.WithHooks(kafkaclient.NewFranzProducerMetrics(tb), kafkaclient.NewStatusReporter(host)),
-		partitionerOpt,
+		kgo.RecordPartitioner(partitioner),
 	)
 	if err != nil {
 		clientCancel()
@@ -144,40 +170,20 @@ func (e *kafkaExporter[T]) Close(ctx context.Context) (err error) {
 }
 
 func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
-	buf := e.recordsPool.Get().(*recordsBuffer)
+	buf, ok := e.recordsPool.Get().(*recordsBuffer)
+	if !ok {
+		buf = &recordsBuffer{}
+	}
 	buf.space = buf.space[:0]
 	defer func() {
 		clear(buf.space)
 		clear(buf.pointers)
 		e.recordsPool.Put(buf)
 	}()
-	metadataKey := e.messenger.getMessageKey(ctx)
-	for partitionKey, data := range e.messenger.partitionData(data) {
-		topic := e.messenger.getTopic(ctx, data)
-		err := e.messenger.marshalData(data, func(key, value []byte) {
-			// Marshalers may set the key, but a non-nil partition key
-			// from partitionData takes precedence. The metadata-derived key
-			// is mutually exclusive with partition_* flags (validated at config
-			// time), so it applies when partitionData yields nil.
-			if partitionKey != nil {
-				key = partitionKey
-			} else if metadataKey != nil {
-				key = metadataKey
-			}
-			buf.space = append(buf.space, kgo.Record{
-				Topic: topic,
-				Key:   key,
-				Value: value,
-			})
-		})
-		if err != nil {
-			err = fmt.Errorf("error exporting to topic %q: %w", topic, err)
-			e.logger.Error("kafka records marshal data failed",
-				zap.String("topic", topic),
-				zap.Error(err),
-			)
-			return consumererror.NewPermanent(err)
-		}
+	if err := e.convertData(ctx, data, func(record kgo.Record) {
+		buf.space = append(buf.space, record)
+	}); err != nil {
+		return err
 	}
 	// Build the pointer slice from space. We do this once here rather
 	// than in lockstep with each append, since append may reallocate
@@ -192,8 +198,7 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 			zap.Int("records", len(buf.pointers)),
 			zap.Error(err),
 		)
-		var msgTooLarge *kafkaclient.MessageTooLargeError
-		if errors.As(err, &msgTooLarge) {
+		if msgTooLarge, ok := errors.AsType[*kafkaclient.MessageTooLargeError](err); ok {
 			e.logger.Error("kafka record exceeds max message size",
 				zap.Int("actual_message_bytes", msgTooLarge.RecordBytes),
 				zap.Int("max_message_bytes", msgTooLarge.MaxMessageBytes),
@@ -210,6 +215,54 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 	return nil
 }
 
+func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(kgo.Record)) error {
+	if e.partitioner != nil {
+		batched, err := e.messenger.partitionAwareRecords(
+			ctx,
+			data,
+			e.partitioner,
+			yield,
+		)
+		if err != nil {
+			e.logger.Error("kafka records marshal data failed", zap.Error(err))
+			return consumererror.NewPermanent(err)
+		}
+		if batched {
+			return nil
+		}
+	}
+
+	metadataKey := e.messenger.getMessageKey(ctx)
+	for partitionKey, sub := range e.messenger.partitionData(data) {
+		topic := e.messenger.getTopic(ctx, sub)
+		err := e.messenger.marshalData(sub, func(key, value []byte) {
+			// Marshalers may set the key, but a non-nil partition key
+			// from partitionData takes precedence. The metadata-derived key
+			// is mutually exclusive with partition_* flags (validated at config
+			// time), so it applies when partitionData yields nil.
+			if partitionKey != nil {
+				key = partitionKey
+			} else if metadataKey != nil {
+				key = metadataKey
+			}
+			yield(kgo.Record{
+				Topic: topic,
+				Key:   key,
+				Value: value,
+			})
+		})
+		if err != nil {
+			err = fmt.Errorf("error exporting to topic %q: %w", topic, err)
+			e.logger.Error("kafka records marshal data failed",
+				zap.String("topic", topic),
+				zap.Error(err),
+			)
+			return consumererror.NewPermanent(err)
+		}
+	}
+	return nil
+}
+
 func newTracesExporter(config Config, set exporter.Settings) *kafkaExporter[ptrace.Traces] {
 	// Jaeger encodings do their own partitioning, so disable trace ID
 	// partitioning when they are configured.
@@ -217,7 +270,7 @@ func newTracesExporter(config Config, set exporter.Settings) *kafkaExporter[ptra
 	case "jaeger_proto", "jaeger_json":
 		config.PartitionTracesByID = false
 	}
-	return newKafkaExporter(config, set, func(host component.Host) (messenger[ptrace.Traces], error) {
+	return newKafkaExporter(config, set, pipeline.SignalTraces, func(host component.Host) (messenger[ptrace.Traces], error) {
 		marshaler, err := getTracesMarshaler(config.Traces.Encoding, host)
 		if err != nil {
 			return nil, err
@@ -239,7 +292,7 @@ func (e *kafkaTracesMessenger) marshalData(td ptrace.Traces, yield func(key, val
 }
 
 func (e *kafkaTracesMessenger) getTopic(ctx context.Context, td ptrace.Traces) string {
-	return getTopic[ptrace.ResourceSpans](ctx, e.config.Traces, e.config.TopicFromAttribute, td.ResourceSpans())
+	return getTopic[ptrace.ResourceSpans](ctx, e.config.Traces, e.config.TopicFromAttribute, td.ResourceSpans().All())
 }
 
 func (e *kafkaTracesMessenger) getMessageKey(ctx context.Context) []byte {
@@ -280,7 +333,7 @@ func (e *kafkaTracesMessenger) partitionData(td ptrace.Traces) iter.Seq2[[]byte,
 }
 
 func newLogsExporter(config Config, set exporter.Settings) *kafkaExporter[plog.Logs] {
-	return newKafkaExporter(config, set, func(host component.Host) (messenger[plog.Logs], error) {
+	return newKafkaExporter(config, set, pipeline.SignalLogs, func(host component.Host) (messenger[plog.Logs], error) {
 		marshaler, err := getLogsMarshaler(config.Logs.Encoding, host)
 		if err != nil {
 			return nil, err
@@ -302,7 +355,7 @@ func (e *kafkaLogsMessenger) marshalData(ld plog.Logs, yield func(key, value []b
 }
 
 func (e *kafkaLogsMessenger) getTopic(ctx context.Context, ld plog.Logs) string {
-	return getTopic[plog.ResourceLogs](ctx, e.config.Logs, e.config.TopicFromAttribute, ld.ResourceLogs())
+	return getTopic[plog.ResourceLogs](ctx, e.config.Logs, e.config.TopicFromAttribute, ld.ResourceLogs().All())
 }
 
 func (e *kafkaLogsMessenger) getMessageKey(ctx context.Context) []byte {
@@ -319,7 +372,7 @@ func (e *kafkaLogsMessenger) partitionData(ld plog.Logs) iter.Seq2[[]byte, plog.
 			for _, resourceLogs := range ld.ResourceLogs().All() {
 				var key []byte
 				if e.config.PartitionLogsByResourceAttributes {
-					hash := pdatautil.MapHash(resourceLogs.Resource().Attributes())
+					hash := xhash.MapHash(resourceLogs.Resource().Attributes())
 					key = hash[:]
 				}
 				resourceLogs.CopyTo(target)
@@ -350,7 +403,7 @@ func (e *kafkaLogsMessenger) partitionData(ld plog.Logs) iter.Seq2[[]byte, plog.
 }
 
 func newMetricsExporter(config Config, set exporter.Settings) *kafkaExporter[pmetric.Metrics] {
-	return newKafkaExporter(config, set, func(host component.Host) (messenger[pmetric.Metrics], error) {
+	return newKafkaExporter(config, set, pipeline.SignalMetrics, func(host component.Host) (messenger[pmetric.Metrics], error) {
 		marshaler, err := getMetricsMarshaler(config.Metrics.Encoding, host)
 		if err != nil {
 			return nil, err
@@ -372,7 +425,7 @@ func (e *kafkaMetricsMessenger) marshalData(md pmetric.Metrics, yield func(key, 
 }
 
 func (e *kafkaMetricsMessenger) getTopic(ctx context.Context, md pmetric.Metrics) string {
-	return getTopic[pmetric.ResourceMetrics](ctx, e.config.Metrics, e.config.TopicFromAttribute, md.ResourceMetrics())
+	return getTopic[pmetric.ResourceMetrics](ctx, e.config.Metrics, e.config.TopicFromAttribute, md.ResourceMetrics().All())
 }
 
 func (e *kafkaMetricsMessenger) getMessageKey(ctx context.Context) []byte {
@@ -392,7 +445,7 @@ func (e *kafkaMetricsMessenger) partitionData(md pmetric.Metrics) iter.Seq2[[]by
 		for _, resourceMetrics := range md.ResourceMetrics().All() {
 			var key []byte
 			if e.config.PartitionMetricsByResourceAttributes {
-				hash := pdatautil.MapHash(resourceMetrics.Resource().Attributes())
+				hash := xhash.MapHash(resourceMetrics.Resource().Attributes())
 				key = hash[:]
 			}
 			resourceMetrics.CopyTo(target)
@@ -407,7 +460,7 @@ func (e *kafkaMetricsMessenger) partitionData(md pmetric.Metrics) iter.Seq2[[]by
 }
 
 func newProfilesExporter(config Config, set exporter.Settings) *kafkaExporter[pprofile.Profiles] {
-	return newKafkaExporter(config, set, func(host component.Host) (messenger[pprofile.Profiles], error) {
+	return newKafkaExporter(config, set, xpipeline.SignalProfiles, func(host component.Host) (messenger[pprofile.Profiles], error) {
 		marshaler, err := getProfilesMarshaler(config.Profiles.Encoding, host)
 		if err != nil {
 			return nil, err
@@ -424,12 +477,21 @@ type kafkaProfilesMessenger struct {
 	marshaler marshaler.ProfilesMarshaler
 }
 
+func (*kafkaProfilesMessenger) partitionAwareRecords(
+	context.Context,
+	pprofile.Profiles,
+	*partitionAwarePartitioner,
+	func(kgo.Record),
+) (bool, error) {
+	return false, nil
+}
+
 func (e *kafkaProfilesMessenger) marshalData(ld pprofile.Profiles, yield func(key, value []byte)) error {
 	return e.marshaler.MarshalProfiles(ld, yield)
 }
 
 func (e *kafkaProfilesMessenger) getTopic(ctx context.Context, ld pprofile.Profiles) string {
-	return getTopic[pprofile.ResourceProfiles](ctx, e.config.Profiles, e.config.TopicFromAttribute, ld.ResourceProfiles())
+	return getTopic[pprofile.ResourceProfiles](ctx, e.config.Profiles, e.config.TopicFromAttribute, ld.ResourceProfiles().All())
 }
 
 func (e *kafkaProfilesMessenger) getMessageKey(ctx context.Context) []byte {
@@ -456,11 +518,6 @@ func (e *kafkaProfilesMessenger) partitionData(pd pprofile.Profiles) iter.Seq2[[
 	}
 }
 
-type resourceSlice[T any] interface {
-	Len() int
-	At(int) T
-}
-
 type resource interface {
 	Resource() pcommon.Resource
 }
@@ -477,20 +534,33 @@ func getMessageKey(ctx context.Context, signalCfg SignalConfig) []byte {
 func getTopic[T resource](ctx context.Context,
 	signalCfg SignalConfig,
 	topicFromAttribute string,
-	resources resourceSlice[T],
+	resources iter.Seq2[int, T],
+) string {
+	return resolveTopic(ctx, signalCfg, func() string {
+		if topicFromAttribute == "" {
+			return ""
+		}
+		for _, resource := range resources {
+			if value, ok := resource.Resource().Attributes().Get(topicFromAttribute); ok && value.Str() != "" {
+				return value.Str()
+			}
+		}
+		return ""
+	})
+}
+
+func resolveTopic(
+	ctx context.Context,
+	signalCfg SignalConfig,
+	attributeTopic func() string,
 ) string {
 	if k := signalCfg.TopicFromMetadataKey; k != "" {
 		if topic := client.FromContext(ctx).Metadata.Get(k); len(topic) > 0 {
 			return topic[0]
 		}
 	}
-	if topicFromAttribute != "" {
-		for i := 0; i < resources.Len(); i++ {
-			rv, ok := resources.At(i).Resource().Attributes().Get(topicFromAttribute)
-			if ok && rv.Str() != "" {
-				return rv.Str()
-			}
-		}
+	if topic := attributeTopic(); topic != "" {
+		return topic
 	}
 	if topic, ok := topic.FromContext(ctx); ok {
 		return topic

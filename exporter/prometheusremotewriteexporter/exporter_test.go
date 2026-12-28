@@ -5,12 +5,15 @@ package prometheusremotewriteexporter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +28,7 @@ import (
 	writev2 "github.com/prometheus/prometheus/prompb/io/prometheus/write/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
@@ -35,6 +39,7 @@ import (
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
@@ -56,7 +61,7 @@ func Test_NewPRWExporter(t *testing.T) {
 		BackOffConfig:   configretry.BackOffConfig{},
 		Namespace:       "",
 		ExternalLabels:  map[string]string{},
-		ClientConfig:    confighttp.NewDefaultClientConfig(),
+		HTTP:            confighttp.NewDefaultClientConfig(),
 		TargetInfo: TargetInfo{
 			Enabled: true,
 		},
@@ -120,7 +125,7 @@ func Test_NewPRWExporter(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg.ClientConfig.Endpoint = tt.endpoint
+			cfg.HTTP.Endpoint = tt.endpoint
 			cfg.ExternalLabels = tt.externalLabels
 			cfg.Namespace = tt.namespace
 			cfg.RemoteWriteQueue.NumConsumers = 1
@@ -213,7 +218,7 @@ func Test_Start(t *testing.T) {
 			cfg.ExternalLabels = tt.externalLabels
 			cfg.Namespace = tt.namespace
 			cfg.RemoteWriteQueue.NumConsumers = 1
-			cfg.ClientConfig = tt.clientSettings
+			cfg.HTTP = tt.clientSettings
 			cfg.RemoteWriteProtoMsg = remoteapi.WriteV1MessageType
 
 			prwe, err := newPRWExporter(cfg, tt.set)
@@ -343,6 +348,185 @@ func Test_export(t *testing.T) {
 	}
 }
 
+// TestExportReleasesTimeSeriesWhileSending checks that the time series of a request can be reclaimed
+// once the request is encoded, while the endpoint has not answered yet: a slow endpoint must not
+// make every in-flight batch hold its translated time series.
+func TestExportReleasesTimeSeriesWhileSending(t *testing.T) {
+	received := make(chan struct{}, 1)
+	unblock := make(chan struct{})
+	server := newFlakyServer(t, func(_ int64, _ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		received <- struct{}{}
+		<-unblock
+	})
+	// The timeouts are longer than the wait below, so that the request is still being sent.
+	prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Minute, time.Minute))
+	// Cleanups run last in first out: unblock the handler before the shutdown and the server close.
+	release := sync.OnceFunc(func() { close(unblock) })
+	t.Cleanup(release)
+
+	released := make(chan struct{})
+	tsMap := map[string]*prompb.TimeSeries{}
+	for i := range 100 {
+		labels := []prompb.Label{{Name: "__name__", Value: "metric"}, {Name: "series", Value: strconv.Itoa(i)}}
+		if i == 0 {
+			runtime.AddCleanup(&labels[0], func(ch chan struct{}) { close(ch) }, released)
+		}
+		tsMap[strconv.Itoa(i)] = &prompb.TimeSeries{Labels: labels, Samples: []prompb.Sample{{Value: 1, Timestamp: 1}}}
+	}
+	errCh := make(chan error, 1)
+	go func(tsMap map[string]*prompb.TimeSeries) {
+		errCh <- prwe.handleExport(t.Context(), tsMap, nil)
+	}(tsMap)
+	tsMap = nil //nolint:ineffassign,wastedassign // drop the reference of the test
+
+	select {
+	case <-received:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request was not sent")
+	}
+	deadline := time.After(10 * time.Second)
+	for waiting := true; waiting; {
+		runtime.GC()
+		select {
+		case <-released:
+			waiting = false
+		case <-deadline:
+			t.Fatal("the time series were not reclaimed while the request was being sent")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+
+	release()
+	require.NoError(t, <-errCh)
+}
+
+// TestExportKeepsRequests checks that export leaves the slice of requests as it is: the WAL owns the
+// slice that it exports.
+func TestExportKeepsRequests(t *testing.T) {
+	server := newFlakyServer(t, func(_ int64, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, time.Second))
+
+	requests := []*prompb.WriteRequest{{}, {}, {}}
+	want := slices.Clone(requests)
+	require.NoError(t, prwe.export(t.Context(), requests))
+	for i := range want {
+		assert.Same(t, want[i], requests[i])
+	}
+	assert.Equal(t, int64(len(want)), server.attempts.Load())
+}
+
+// TestEncodeBuffers checks that an exporter keeps an encoding buffer for every goroutine that can
+// encode a request at the same time, and no more than GOMAXPROCS of them.
+func TestEncodeBuffers(t *testing.T) {
+	procs := runtime.GOMAXPROCS(0)
+	for _, tt := range []struct {
+		name            string
+		multipleWorkers bool
+		queueDisabled   bool
+		wal             bool
+		numConsumers    int
+		parallelism     int
+		want            int
+	}{
+		{name: "one worker", numConsumers: 1, parallelism: 1, want: 1},
+		{name: "GOMAXPROCS workers", numConsumers: 1, parallelism: procs, want: procs},
+		{name: "more workers than GOMAXPROCS", numConsumers: 1, parallelism: procs + 1, want: procs},
+		{name: "single consumer without the feature gate", numConsumers: 4, parallelism: 1, want: 1},
+		{name: "every consumer with the feature gate", multipleWorkers: true, numConsumers: 4, parallelism: 2, want: min(8, procs)},
+		{name: "no queue with the feature gate", multipleWorkers: true, queueDisabled: true, numConsumers: 4, parallelism: 2, want: min(2, procs)},
+		{name: "WAL with the feature gate", multipleWorkers: true, wal: true, numConsumers: 4, parallelism: 2, want: min(2, procs)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterEnableMultipleWorkersFeatureGate, tt.multipleWorkers)()
+			cfg := createDefaultConfig().(*Config)
+			cfg.RemoteWriteQueue.Enabled = !tt.queueDisabled
+			cfg.RemoteWriteQueue.NumConsumers = tt.numConsumers
+			cfg.MaxBatchRequestParallelism = &tt.parallelism
+			if tt.wal {
+				cfg.WAL = configoptional.Some(WALConfig{Directory: t.TempDir()})
+			}
+			prwe, err := newPRWExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, cap(prwe.encodeBuffers))
+			assert.Len(t, prwe.encodeBuffers, cap(prwe.encodeBuffers))
+		})
+	}
+}
+
+// TestEncodeRequestWaitsForBuffer checks that encodeRequest gives its buffer back, and that it gives
+// up with the cause of the context when the context ends while every buffer is in use.
+func TestEncodeRequestWaitsForBuffer(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	parallelism := 1
+	cfg.MaxBatchRequestParallelism = &parallelism
+	prwe, err := newPRWExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+	require.NoError(t, err)
+
+	req := &prompb.WriteRequest{Timeseries: []prompb.TimeSeries{{
+		Labels:  []prompb.Label{{Name: "__name__", Value: "test_metric"}},
+		Samples: []prompb.Sample{{Value: 1, Timestamp: 1}},
+	}}}
+	pb, err := proto.Marshal(req)
+	require.NoError(t, err)
+
+	payload, err := prwe.encodeRequest(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, snappy.Encode(nil, pb), payload)
+	require.Len(t, prwe.encodeBuffers, 1, "the buffer is given back")
+
+	buf := <-prwe.encodeBuffers
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cause := errors.New("stopped")
+	cancel(cause)
+	_, err = prwe.encodeRequest(ctx, req)
+	require.ErrorIs(t, err, cause)
+	assert.False(t, consumererror.IsPermanent(err))
+	prwe.encodeBuffers <- buf
+}
+
+// unmarshalableRequest is a request that fails to serialize.
+type unmarshalableRequest struct{ err error }
+
+func (*unmarshalableRequest) Size() int { return 1 }
+
+func (r *unmarshalableRequest) MarshalToSizedBuffer([]byte) (int, error) { return 0, r.err }
+
+// TestEncodeRequestPermanentError checks that encodeRequest fails with a permanent error for a
+// request that cannot be serialized, and still gives its buffer back.
+func TestEncodeRequestPermanentError(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	parallelism := 1
+	cfg.MaxBatchRequestParallelism = &parallelism
+	prwe, err := newPRWExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+	require.NoError(t, err)
+
+	errMarshal := errors.New("marshal failed")
+	_, err = prwe.encodeRequest(t.Context(), &unmarshalableRequest{err: errMarshal})
+	require.ErrorIs(t, err, errMarshal)
+	assert.True(t, consumererror.IsPermanent(err))
+	require.Len(t, prwe.encodeBuffers, 1, "the buffer is given back")
+}
+
+// TestExportStopsWaitingForBuffer checks that an export that ends while every encoding buffer is in
+// use fails with an error that is not permanent, so that the batch can be retried.
+func TestExportStopsWaitingForBuffer(t *testing.T) {
+	server := newFlakyServer(t, func(_ int64, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	cfg := retryTestConfig(server.URL, time.Second, time.Second)
+	parallelism := 1
+	cfg.MaxBatchRequestParallelism = &parallelism
+	prwe := newTestPRWExporter(t, cfg)
+
+	buf := <-prwe.encodeBuffers
+	defer func() { prwe.encodeBuffers <- buf }()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	err := prwe.export(ctx, []*prompb.WriteRequest{{}})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, consumererror.IsPermanent(err))
+	assert.Zero(t, server.attempts.Load())
+}
+
 func TestNoMetricsNoError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
@@ -361,7 +545,7 @@ func runExportPipeline(ts *prompb.TimeSeries, endpoint *url.URL) error {
 	}
 
 	cfg := createDefaultConfig().(*Config)
-	cfg.ClientConfig.Endpoint = endpoint.String()
+	cfg.HTTP.Endpoint = endpoint.String()
 	cfg.RemoteWriteQueue.NumConsumers = 1
 	cfg.BackOffConfig = configretry.BackOffConfig{
 		Enabled:         true,
@@ -395,6 +579,12 @@ func runExportPipeline(ts *prompb.TimeSeries, endpoint *url.URL) error {
 // Test_PushMetrics checks the number of TimeSeries received by server and the number of metrics dropped is the same as
 // expected
 func Test_PushMetrics(t *testing.T) {
+	rw2Gate := metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate
+	originalRW2Enabled := rw2Gate.IsEnabled()
+	t.Cleanup(func() {
+		assert.Equal(t, originalRW2Enabled, rw2Gate.IsEnabled(), "RW2 feature gate must be restored after the subtests")
+	})
+
 	invalidTypeBatch := testdata.GenerateMetricsMetricTypeInvalid()
 
 	// success cases
@@ -564,11 +754,21 @@ func Test_PushMetrics(t *testing.T) {
 			httpResponseCode:   http.StatusAccepted,
 		},
 		{
-			name:               "exponential_histogram_no_sum_case",
-			metrics:            exponentialNoSumHistogramBatch,
-			reqTestFunc:        checkFunc,
-			expectedTimeSeries: 1,
-			httpResponseCode:   http.StatusAccepted,
+			name:                       "exponential_histogram_no_sum_case",
+			metrics:                    exponentialNoSumHistogramBatch,
+			reqTestFunc:                checkFunc,
+			expectedTimeSeries:         0,
+			expectedFailedTranslations: 1,
+			httpResponseCode:           http.StatusAccepted,
+		},
+		{
+			name:                       "exponential_histogram_no_sum_case_rw2",
+			metrics:                    exponentialNoSumHistogramBatch,
+			reqTestFunc:                checkFunc,
+			expectedTimeSeries:         0,
+			expectedFailedTranslations: 1,
+			httpResponseCode:           http.StatusAccepted,
+			enableSendingRW2:           true,
 		},
 		{
 			name:               "histogram_case",
@@ -728,7 +928,10 @@ func Test_PushMetrics(t *testing.T) {
 					t.Skip("test not supported when using WAL")
 				}
 				t.Run(tt.name, func(t *testing.T) {
-					t.Parallel()
+					// RW2 cases mutate a global feature gate and must run serially.
+					if !tt.enableSendingRW2 {
+						t.Parallel()
+					}
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						if tt.reqTestFunc != nil {
 							tt.reqTestFunc(t, r, tt.expectedTimeSeries, tt.isStaleMarker, tt.enableSendingRW2)
@@ -751,7 +954,7 @@ func Test_PushMetrics(t *testing.T) {
 					clientConfig.WriteBufferSize = 512 * 1024
 					cfg := &Config{
 						Namespace:         "",
-						ClientConfig:      clientConfig,
+						HTTP:              clientConfig,
 						MaxBatchSizeBytes: 3000000,
 						RemoteWriteQueue:  RemoteWriteQueue{NumConsumers: 1},
 						TargetInfo: TargetInfo{
@@ -762,9 +965,7 @@ func Test_PushMetrics(t *testing.T) {
 
 					if tt.enableSendingRW2 {
 						cfg.RemoteWriteProtoMsg = remoteapi.WriteV2MessageType
-						oldValue := metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate.IsEnabled()
-						testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate, tt.enableSendingRW2)
-						defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate, oldValue)
+						defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate, tt.enableSendingRW2)()
 					} else {
 						cfg.RemoteWriteProtoMsg = remoteapi.WriteV1MessageType
 					}
@@ -786,7 +987,8 @@ func Test_PushMetrics(t *testing.T) {
 								sdkmetric.Stream{
 									Aggregation: sdkmetric.AggregationDrop{},
 								},
-							))),
+							),
+						)),
 					)
 					t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.Background())) }) //nolint:usetesting
 					set := metadatatest.NewSettings(tel)
@@ -949,6 +1151,96 @@ func Test_validateAndSanitizeExternalLabels(t *testing.T) {
 	}
 }
 
+func Test_validateAndSanitizeExternalLabels_TranslationStrategy(t *testing.T) {
+	tests := []struct {
+		name           string
+		strategy       translationStrategy
+		inputLabels    map[string]string
+		expectedLabels map[string]string
+	}{
+		{
+			name:     "NoTranslation preserves dots in external label keys",
+			strategy: noTranslation,
+			inputLabels: map[string]string{
+				"app.kubernetes.io/name": "test-app",
+				"service.name":           "my-service",
+			},
+			expectedLabels: map[string]string{
+				"app.kubernetes.io/name": "test-app",
+				"service.name":           "my-service",
+			},
+		},
+		{
+			name:     "NoUTF8EscapingWithSuffixes preserves dots in external label keys",
+			strategy: noUTF8EscapingWithSuffixes,
+			inputLabels: map[string]string{
+				"app.kubernetes.io/name": "test-app",
+				"service.name":           "my-service",
+			},
+			expectedLabels: map[string]string{
+				"app.kubernetes.io/name": "test-app",
+				"service.name":           "my-service",
+			},
+		},
+		{
+			name:     "UnderscoreEscapingWithSuffixes escapes dots to underscores",
+			strategy: underscoreEscapingWithSuffixes,
+			inputLabels: map[string]string{
+				"app.kubernetes.io/name": "test-app",
+				"service.name":           "my-service",
+			},
+			expectedLabels: map[string]string{
+				"app_kubernetes_io_name": "test-app",
+				"service_name":           "my-service",
+			},
+		},
+		{
+			name:     "UnderscoreEscapingWithoutSuffixes escapes dots to underscores",
+			strategy: underscoreEscapingWithoutSuffixes,
+			inputLabels: map[string]string{
+				"app.kubernetes.io/name": "test-app",
+				"service.name":           "my-service",
+			},
+			expectedLabels: map[string]string{
+				"app_kubernetes_io_name": "test-app",
+				"service_name":           "my-service",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.TranslationStrategy = tt.strategy
+			cfg.ExternalLabels = tt.inputLabels
+
+			newLabels, err := validateAndSanitizeExternalLabels(cfg)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedLabels, newLabels)
+		})
+	}
+}
+
+func Test_validateAndSanitizeExternalLabelsPreservesUnderscores(t *testing.T) {
+	for _, strategy := range []translationStrategy{"", underscoreEscapingWithSuffixes, underscoreEscapingWithoutSuffixes, noUTF8EscapingWithSuffixes, noTranslation} {
+		t.Run(string(strategy), func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.TranslationStrategy = strategy
+			cfg.ExternalLabels = map[string]string{
+				"app__component": "backend",
+				"_custom_label":  "val",
+			}
+
+			newLabels, err := validateAndSanitizeExternalLabels(cfg)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{
+				"app__component": "backend",
+				"_custom_label":  "val",
+			}, newLabels)
+		})
+	}
+}
+
 // Ensures that when we attach the Write-Ahead-Log(WAL) to the exporter,
 // that it successfully writes the serialized prompb.WriteRequests to the WAL,
 // and that we can retrieve those exact requests back from the WAL, when the
@@ -981,7 +1273,7 @@ func TestWALOnExporterRoundTrip(t *testing.T) {
 	clientConfig.Endpoint = prweServer.URL
 	cfg := &Config{
 		Namespace:        "test_ns",
-		ClientConfig:     clientConfig,
+		HTTP:             clientConfig,
 		RemoteWriteQueue: RemoteWriteQueue{NumConsumers: 1},
 		WAL: configoptional.Some(WALConfig{
 			Directory:  tempDir,
@@ -1116,6 +1408,9 @@ func assertNonPermanentError(t assert.TestingT, err error, _ ...any) bool {
 }
 
 func TestRetries(t *testing.T) {
+	deadlineExceededContext, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+
 	tts := []struct {
 		name             string
 		serverErrorCount int // number of times server should return error
@@ -1183,6 +1478,17 @@ func TestRetries(t *testing.T) {
 			canceledContext(),
 		},
 		{
+			"test deadline exceeded context should return non-permanent error",
+			4,
+			0,
+			http.StatusInternalServerError,
+			false,
+			true,
+			assert.Error,
+			assertNonPermanentError,
+			deadlineExceededContext,
+		},
+		{
 			"test 5xx with retry disabled returns non-permanent error",
 			4,
 			1,
@@ -1239,10 +1545,7 @@ func TestRetries(t *testing.T) {
 				settings:  testTel.NewTelemetrySettings(),
 				telemetry: telemetry,
 			}
-			buf := bufferPool.Get().(*buffer)
-			defer bufferPool.Put(buf)
-
-			reqBuf, errMarshal := buf.MarshalAndEncode(&prompb.WriteRequest{})
+			reqBuf, errMarshal := (&buffer{}).MarshalAndEncode(&prompb.WriteRequest{})
 			if errMarshal != nil {
 				require.NoError(t, errMarshal)
 				return
@@ -1350,8 +1653,7 @@ func benchmarkExecute(b *testing.B, numSample int) {
 	b.ResetTimer()
 
 	for _, req := range reqs {
-		buf := bufferPool.Get().(*buffer)
-		reqBuf, errMarshal := buf.MarshalAndEncode(req)
+		reqBuf, errMarshal := (&buffer{}).MarshalAndEncode(req)
 		if errMarshal != nil {
 			require.NoError(b, errMarshal)
 			return
@@ -1359,7 +1661,6 @@ func benchmarkExecute(b *testing.B, numSample int) {
 		if err = exporter.execute(ctx, reqBuf); err != nil {
 			b.Fatal(err)
 		}
-		bufferPool.Put(buf)
 	}
 }
 
@@ -1369,6 +1670,114 @@ func BenchmarkPushMetrics(b *testing.B) {
 			benchmarkPushMetrics(b, numMetrics, 1)
 		})
 	}
+}
+
+// TestIncludeMetadataKeys verifies that keys listed in
+// include_metadata_keys are read from the client metadata
+// context and forwarded as HTTP headers on every outbound remote write request.
+func TestIncludeMetadataKeys(t *testing.T) {
+	// Capture headers received by the mock remote write server.
+	var (
+		mu              sync.Mutex
+		receivedHeaders http.Header
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		receivedHeaders = r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	clientConfig := confighttp.NewDefaultClientConfig()
+	clientConfig.Endpoint = server.URL
+	cfg := &Config{
+		HTTP:             clientConfig,
+		RemoteWriteQueue: RemoteWriteQueue{NumConsumers: 1},
+		IncludeMetadataKeys: []string{
+			"target-id",
+			"target-type",
+		},
+		TargetInfo:          TargetInfo{Enabled: true},
+		BackOffConfig:       configretry.NewDefaultBackOffConfig(),
+		RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+	}
+
+	set := exportertest.NewNopSettings(metadata.Type)
+	prwe, err := newPRWExporter(cfg, set)
+	require.NoError(t, err)
+	require.NoError(t, prwe.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, prwe.Shutdown(context.Background())) }) //nolint:usetesting
+
+	// Build a context carrying the metadata keys that should be forwarded.
+	ctx := client.NewContext(t.Context(), client.Info{
+		Metadata: client.NewMetadata(map[string][]string{
+			"target-id":   {"my-project-123"},
+			"target-type": {"server-type"},
+		}),
+	})
+
+	// execute() requires a snappy-encoded protobuf body. An empty WriteRequest
+	// is valid enough for the mock server to accept.
+	emptyBuf, err := (&buffer{}).MarshalAndEncode(&prompb.WriteRequest{})
+	require.NoError(t, err)
+
+	require.NoError(t, prwe.execute(ctx, emptyBuf))
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, "my-project-123", receivedHeaders.Get("target-id"),
+		"target-id header should be forwarded from client metadata")
+	assert.Equal(t, "server-type", receivedHeaders.Get("target-type"),
+		"target-type header should be forwarded from client metadata")
+}
+
+// TestIncludeMetadataKeysAbsentWhenNotConfigured verifies that no extra headers
+// are added when include_metadata_keys is empty (the default).
+func TestIncludeMetadataKeysAbsentWhenNotConfigured(t *testing.T) {
+	var (
+		mu              sync.Mutex
+		receivedHeaders http.Header
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		receivedHeaders = r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	clientConfig := confighttp.NewDefaultClientConfig()
+	clientConfig.Endpoint = server.URL
+	cfg := &Config{
+		HTTP:                clientConfig,
+		RemoteWriteQueue:    RemoteWriteQueue{NumConsumers: 1},
+		TargetInfo:          TargetInfo{Enabled: true},
+		BackOffConfig:       configretry.NewDefaultBackOffConfig(),
+		RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+	}
+
+	set := exportertest.NewNopSettings(metadata.Type)
+	prwe, err := newPRWExporter(cfg, set)
+	require.NoError(t, err)
+	require.NoError(t, prwe.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, prwe.Shutdown(context.Background())) }) //nolint:usetesting
+
+	ctx := client.NewContext(t.Context(), client.Info{
+		Metadata: client.NewMetadata(map[string][]string{
+			"target-id": {"my-project-123"},
+		}),
+	})
+
+	emptyBuf, err := (&buffer{}).MarshalAndEncode(&prompb.WriteRequest{})
+	require.NoError(t, err)
+
+	require.NoError(t, prwe.execute(ctx, emptyBuf))
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Empty(t, receivedHeaders.Get("target-id"),
+		"target-id should not be forwarded when not listed in include_metadata_keys")
 }
 
 func BenchmarkPushMetricsVaryingMetrics(b *testing.B) {
@@ -1399,7 +1808,7 @@ func benchmarkPushMetrics(b *testing.B, numMetrics, numConsumers int) {
 	clientConfig.WriteBufferSize = 512 * 1024
 	cfg := &Config{
 		Namespace:         "",
-		ClientConfig:      clientConfig,
+		HTTP:              clientConfig,
 		MaxBatchSizeBytes: 3000,
 		RemoteWriteQueue:  RemoteWriteQueue{NumConsumers: numConsumers},
 		BackOffConfig:     retrySettings,
@@ -1435,5 +1844,162 @@ func benchmarkPushMetrics(b *testing.B, numMetrics, numConsumers int) {
 	for _, m := range metrics {
 		err := exporter.PushMetrics(ctx, m)
 		require.NoError(b, err)
+	}
+}
+
+func TestIsPayloadRejection(t *testing.T) {
+	for _, tt := range []struct {
+		status int
+		want   bool
+	}{
+		{status: http.StatusBadRequest, want: true},
+		{status: http.StatusConflict, want: true},
+		{status: http.StatusRequestEntityTooLarge, want: true},
+		{status: http.StatusUnprocessableEntity, want: true},
+		{status: http.StatusUnauthorized, want: false},
+		{status: http.StatusForbidden, want: false},
+		{status: http.StatusNotFound, want: false},
+		{status: http.StatusRequestTimeout, want: false},
+		{status: http.StatusUnsupportedMediaType, want: false},
+		{status: http.StatusTooManyRequests, want: false},
+	} {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			assert.Equal(t, tt.want, isPayloadRejection(tt.status))
+		})
+	}
+}
+
+func TestWriteRequestSampleCount(t *testing.T) {
+	series := func(samples, histograms int) prompb.TimeSeries {
+		ts := prompb.TimeSeries{Labels: []prompb.Label{{Name: "__name__", Value: "m"}}}
+		for i := range samples {
+			ts.Samples = append(ts.Samples, prompb.Sample{Value: 1, Timestamp: int64(i)})
+		}
+		for i := range histograms {
+			ts.Histograms = append(ts.Histograms, prompb.Histogram{Timestamp: int64(i)})
+		}
+		return ts
+	}
+
+	tests := []struct {
+		name string
+		req  *prompb.WriteRequest
+		want int
+	}{
+		{name: "request with no series", req: &prompb.WriteRequest{}, want: 0},
+		{
+			name: "samples only",
+			req:  &prompb.WriteRequest{Timeseries: []prompb.TimeSeries{series(3, 0)}},
+			want: 3,
+		},
+		{
+			name: "native histograms are samples too",
+			req:  &prompb.WriteRequest{Timeseries: []prompb.TimeSeries{series(0, 2)}},
+			want: 2,
+		},
+		{
+			name: "mixed across several series",
+			req:  &prompb.WriteRequest{Timeseries: []prompb.TimeSeries{series(2, 1), series(1, 4)}},
+			want: 8,
+		},
+		{
+			name: "exemplars are not counted",
+			req: &prompb.WriteRequest{Timeseries: []prompb.TimeSeries{{
+				Samples:   []prompb.Sample{{Value: 1}},
+				Exemplars: []prompb.Exemplar{{Value: 1}, {Value: 2}},
+			}}},
+			want: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, writeRequestSampleCount(tt.req))
+		})
+	}
+}
+
+func TestDefaultTranslationStrategyIncludesSuffixes(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		strategy translationStrategy
+		wantName string
+	}{
+		{
+			name:     "empty translation strategy defaults to UnderscoreEscapingWithSuffixes",
+			strategy: "",
+			wantName: "requests_bytes_total",
+		},
+		{
+			name:     "UnderscoreEscapingWithoutSuffixes omits unit and type suffixes",
+			strategy: underscoreEscapingWithoutSuffixes,
+			wantName: "requests",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mu       sync.Mutex
+				received *prompb.WriteRequest
+			)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				decoded, err := snappy.Decode(nil, body)
+				assert.NoError(t, err)
+				var req prompb.WriteRequest
+				assert.NoError(t, proto.Unmarshal(decoded, &req))
+				mu.Lock()
+				received = &req
+				mu.Unlock()
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			clientConfig := confighttp.NewDefaultClientConfig()
+			clientConfig.Endpoint = server.URL
+			cfg := &Config{
+				HTTP:                clientConfig,
+				MaxBatchSizeBytes:   3000000,
+				RemoteWriteQueue:    RemoteWriteQueue{NumConsumers: 1},
+				TranslationStrategy: tt.strategy,
+				RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+			}
+
+			prwe, err := newPRWExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+			require.NoError(t, err)
+			require.NoError(t, prwe.Start(t.Context(), componenttest.NewNopHost()))
+			t.Cleanup(func() { require.NoError(t, prwe.Shutdown(context.Background())) }) //nolint:usetesting
+
+			md := pmetric.NewMetrics()
+			m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+			m.SetName("requests")
+			m.SetUnit("By")
+			sum := m.SetEmptySum()
+			sum.SetIsMonotonic(true)
+			sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+			dp := sum.DataPoints().AppendEmpty()
+			dp.SetIntValue(42)
+			dp.SetTimestamp(pcommon.NewTimestampFromTime(time.Now()))
+
+			require.NoError(t, prwe.PushMetrics(t.Context(), md))
+			mu.Lock()
+			got := received
+			mu.Unlock()
+			require.NotNil(t, got)
+			require.Len(t, got.Timeseries, 1)
+
+			var gotName string
+			for _, lbl := range got.Timeseries[0].Labels {
+				if lbl.Name == "__name__" {
+					gotName = lbl.Value
+					break
+				}
+			}
+			assert.Equal(t, tt.wantName, gotName)
+		})
 	}
 }

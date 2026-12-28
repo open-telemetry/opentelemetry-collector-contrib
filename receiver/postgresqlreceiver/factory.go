@@ -21,15 +21,15 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/postgresqlreceiver/internal/metadata"
 )
 
-// newCache creates a new cache with the given size.
+// newCache creates a cache with one entry per statement.
 // If the size is less or equal to 0, it will be set to 1.
 // It will never return an error.
-func newCache(size int) *lru.Cache[string, float64] {
+func newCache(size int) *lru.Cache[string, statementSnapshot] {
 	if size <= 0 {
 		size = 1
 	}
 	// lru will only return error when the size is less than 0
-	cache, _ := lru.New[string, float64](size)
+	cache, _ := lru.New[string, statementSnapshot](size)
 	return cache
 }
 
@@ -53,9 +53,11 @@ func NewFactory() receiver.Factory {
 func createDefaultConfig() component.Config {
 	cfg := scraperhelper.NewDefaultControllerConfig()
 	cfg.CollectionInterval = 10 * time.Second
+	cfg.Timeout = time.Minute
 
 	return &Config{
 		ControllerConfig: cfg,
+		ConnectDatabase:  "postgres",
 		AddrConfig: confignet.AddrConfig{
 			Endpoint:  "localhost:5432",
 			Transport: confignet.TransportTypeTCP,
@@ -70,12 +72,13 @@ func createDefaultConfig() component.Config {
 			MaxRowsPerQuery: 1000,
 		},
 		TopQueryCollection: TopQueryCollection{
-			CollectionInterval:     time.Minute,
-			TopNQuery:              200,
-			MaxRowsPerQuery:        1000,
-			MaxExplainEachInterval: 1000,
-			QueryPlanCacheSize:     1000,
-			QueryPlanCacheTTL:      time.Hour,
+			CollectionInterval:      time.Minute,
+			TopNQuery:               200,
+			MaxRowsPerQuery:         1000,
+			MaxExplainEachInterval:  1000,
+			QueryPlanCacheSize:      1000,
+			QueryPlanCacheTTL:       time.Hour,
+			ExplainFunctionCacheTTL: 5 * time.Minute,
 		},
 	}
 }
@@ -88,18 +91,15 @@ func createMetricsReceiver(
 ) (receiver.Metrics, error) {
 	cfg := rConf.(*Config)
 
-	var clientFactory postgreSQLClientFactory
-	if metadata.ReceiverPostgresqlConnectionPoolFeatureGate.IsEnabled() {
-		clientFactory = newPoolClientFactory(cfg)
-	} else {
-		clientFactory = newDefaultClientFactory(cfg)
-	}
+	clientFactory := newClientFactory(cfg)
 
-	ns, err := newPostgreSQLScraper(params, cfg, clientFactory, newCache(1), newTTLCache[string](1, time.Second))
+	// metrics collection does not need the caches, so they are size 1 placeholders. The
+	// zero TTL matters: any other value starts a goroutine that wakes up every TTL/100.
+	ns, err := newPostgreSQLScraper(params, cfg, clientFactory, newCache(1), newTTLCache[string](1, 0))
 	if err != nil {
 		return nil, err
 	}
-	s, err := scraper.NewMetrics(ns.scrape, scraper.WithShutdown(ns.shutdown))
+	s, err := scraper.NewMetrics(ns.scrape, scraper.WithStart(ns.start), scraper.WithShutdown(ns.shutdown))
 	if err != nil {
 		return nil, err
 	}
@@ -119,25 +119,21 @@ func createLogsReceiver(
 ) (receiver.Logs, error) {
 	cfg := receiverCfg.(*Config)
 
-	var clientFactory postgreSQLClientFactory
-	if metadata.ReceiverPostgresqlConnectionPoolFeatureGate.IsEnabled() {
-		clientFactory = newPoolClientFactory(cfg)
-	} else {
-		clientFactory = newDefaultClientFactory(cfg)
-	}
+	clientFactory := newClientFactory(cfg)
 
 	opts := make([]scraperhelper.ControllerOption, 0)
 
-	if cfg.Events.DbServerQuerySample.Enabled {
+	if cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled {
 		// query sample collection does not need cache, but we do not want to make it
-		// nil, so create one size 1 cache as a placeholder.
-		ns, err := newPostgreSQLScraper(params, cfg, clientFactory, newCache(1), newTTLCache[string](1, time.Second))
+		// nil, so create one size 1 cache as a placeholder. The zero TTL matters: any
+		// other value starts a goroutine that wakes up every TTL/100.
+		ns, err := newPostgreSQLScraper(params, cfg, clientFactory, newCache(1), newTTLCache[string](1, 0))
 		if err != nil {
 			return nil, err
 		}
 		s, err := scraper.NewLogs(func(ctx context.Context) (plog.Logs, error) {
 			return ns.scrapeQuerySamples(ctx, cfg.QuerySampleCollection.MaxRowsPerQuery)
-		}, scraper.WithShutdown(ns.shutdown))
+		}, scraper.WithStart(ns.start), scraper.WithShutdown(ns.shutdown))
 		if err != nil {
 			return nil, err
 		}
@@ -145,19 +141,19 @@ func createLogsReceiver(
 			scraper.NewFactory(metadata.Type, nil,
 				scraper.WithLogs(func(context.Context, scraper.Settings, component.Config) (scraper.Logs, error) {
 					return s, nil
-				}, component.StabilityLevelAlpha)), nil)
+				}, component.StabilityLevelAlpha)), nil,
+		)
 		opts = append(opts, opt)
 	}
 
-	if cfg.Events.DbServerTopQuery.Enabled {
-		// we have 10 updated only attributes. so we set the cache size accordingly.
-		ns, err := newPostgreSQLScraper(params, cfg, clientFactory, newCache(int(cfg.TopNQuery*10*2)), newTTLCache[string](cfg.QueryPlanCacheSize, cfg.QueryPlanCacheTTL))
+	if cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled {
+		ns, err := newTopQueryScraper(params, cfg, clientFactory)
 		if err != nil {
 			return nil, err
 		}
 		s, err := scraper.NewLogs(func(ctx context.Context) (plog.Logs, error) {
-			return ns.scrapeTopQuery(ctx, cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopNQuery, cfg.MaxExplainEachInterval, cfg.TopQueryCollection.CollectionInterval)
-		}, scraper.WithShutdown(ns.shutdown))
+			return ns.scrapeTopQuery(ctx, cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, cfg.TopQueryCollection.CollectionInterval)
+		}, scraper.WithStart(ns.start), scraper.WithShutdown(ns.shutdown))
 		if err != nil {
 			return nil, err
 		}
@@ -165,11 +161,19 @@ func createLogsReceiver(
 			scraper.NewFactory(metadata.Type, nil,
 				scraper.WithLogs(func(context.Context, scraper.Settings, component.Config) (scraper.Logs, error) {
 					return s, nil
-				}, component.StabilityLevelAlpha)), nil)
+				}, component.StabilityLevelAlpha)), nil,
+		)
 		opts = append(opts, opt)
 	}
 
 	return scraperhelper.NewLogsController(
 		&cfg.ControllerConfig, params, logsConsumer, opts...,
 	)
+}
+
+func newTopQueryScraper(params receiver.Settings, cfg *Config, clientFactory postgreSQLClientFactory) (*postgreSQLScraper, error) {
+	// Deltas are calculated for every fetched statement before selecting the top queries.
+	return newPostgreSQLScraper(params, cfg, clientFactory,
+		newCache(int(cfg.TopQueryCollection.MaxRowsPerQuery*2)),
+		newTTLCache[string](cfg.TopQueryCollection.QueryPlanCacheSize, cfg.TopQueryCollection.QueryPlanCacheTTL))
 }

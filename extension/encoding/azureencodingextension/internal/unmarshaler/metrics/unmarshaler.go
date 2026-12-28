@@ -4,7 +4,6 @@
 package metrics // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension/internal/unmarshaler/metrics"
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
 	"strings"
@@ -15,7 +14,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension/internal/constants"
@@ -37,15 +36,15 @@ var timeGrains = map[string]int64{
 // azureMetricRecord represents a single Azure Metric following
 // the common schema does not exist (yet):
 type azureMetricRecord struct {
-	Time       string  `json:"time"`
-	ResourceID string  `json:"resourceId"`
-	MetricName string  `json:"metricName"`
-	TimeGrain  string  `json:"timeGrain"`
-	Total      float64 `json:"total"`
-	Count      float64 `json:"count"`
-	Minimum    float64 `json:"minimum"`
-	Maximum    float64 `json:"maximum"`
-	Average    float64 `json:"average"`
+	Time       string   `json:"time"`
+	ResourceID string   `json:"resourceId"`
+	MetricName string   `json:"metricName"`
+	TimeGrain  string   `json:"timeGrain"`
+	Total      *float64 `json:"total"`
+	Count      *float64 `json:"count"`
+	Minimum    *float64 `json:"minimum"`
+	Maximum    *float64 `json:"maximum"`
+	Average    *float64 `json:"average"`
 	// Fields below are available only via DCR, not via Diagnostic Settings
 	Unit       string         `json:"unit"`
 	Dimensions map[string]any `json:"dimension"`
@@ -73,12 +72,11 @@ func (r ResourceMetricsUnmarshaler) UnmarshalMetrics(buf []byte) (pmetric.Metric
 
 	switch batchFormat {
 	// ND JSON is a specific case...
-	// We will use bufio.Scanner trick to read it line by line
+	// We read it line by line; lines can be as long as the input
 	// as unmarshal each line as a Metric Record
 	case unmarshaler.FormatNDJSON:
-		scanner := bufio.NewScanner(bytes.NewReader(buf))
-		for scanner.Scan() {
-			r.unmarshalRecord(allResourceScopeMetrics, scanner.Bytes())
+		for line := range bytes.Lines(buf) {
+			r.unmarshalRecord(allResourceScopeMetrics, unmarshaler.TrimLineEnding(line))
 		}
 	// Both formats are valid JSON and can be parsed directly
 	// `gojson.Path.Extract` is a bit faster and use ~25% less bytes per operation
@@ -111,7 +109,7 @@ func (r ResourceMetricsUnmarshaler) UnmarshalMetrics(buf []byte) (pmetric.Metric
 	case unmarshaler.FormatUnknown:
 		return pmetric.NewMetrics(), nil
 	default:
-		return pmetric.NewMetrics(), fmt.Errorf("unrecognized batch format: %q", batchFormat)
+		return pmetric.NewMetrics(), fmt.Errorf("unrecognized batch format: %d", batchFormat)
 	}
 
 	m := pmetric.NewMetrics()
@@ -178,23 +176,29 @@ func (r ResourceMetricsUnmarshaler) unmarshalRecord(allResourceScopeMetrics map[
 
 	metrics := scopeMetrics.Metrics()
 	for _, agg := range r.aggregations {
+		var value *float64
+		switch agg {
+		case AggregationTotal:
+			value = azureMetric.Total
+		case AggregationCount:
+			value = azureMetric.Count
+		case AggregationMinimum:
+			value = azureMetric.Minimum
+		case AggregationMaximum:
+			value = azureMetric.Maximum
+		case AggregationAverage:
+			value = azureMetric.Average
+		}
+		if value == nil {
+			continue
+		}
+
 		m := metrics.AppendEmpty()
 		m.SetName(strings.ToLower(fmt.Sprintf("%s_%s", strings.ReplaceAll(azureMetric.MetricName, " ", "_"), agg)))
 		dp := m.SetEmptyGauge().DataPoints().AppendEmpty()
 		dp.SetStartTimestamp(startTimestamp)
 		dp.SetTimestamp(timestamp)
-		switch agg {
-		case AggregationTotal:
-			dp.SetDoubleValue(azureMetric.Total)
-		case AggregationCount:
-			dp.SetDoubleValue(azureMetric.Count)
-		case AggregationMinimum:
-			dp.SetDoubleValue(azureMetric.Minimum)
-		case AggregationMaximum:
-			dp.SetDoubleValue(azureMetric.Maximum)
-		case AggregationAverage:
-			dp.SetDoubleValue(azureMetric.Average)
-		}
+		dp.SetDoubleValue(*value)
 		// Only for records exported via DCRs
 		if azureMetric.Unit != "" {
 			m.SetUnit(azureMetric.Unit)

@@ -6,6 +6,7 @@
 package sqlserverreceiver
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/multierr"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
@@ -124,6 +126,32 @@ var (
 	dbInstance                    = "db-instance"
 )
 
+type mockIgnorableError struct{ error }
+
+func (mockIgnorableError) IsIgnorable() bool { return true }
+
+func TestRecordersPerDatabaseSkipsIgnorableErrors(t *testing.T) {
+	transientErr := mockIgnorableError{errors.New("negative denominator")}
+	scrapeErr := errors.New("counter could not be scraped")
+	transientWatcher := &mockPerfCounterWatcher{}
+	transientWatcher.On("ScrapeData").Return(nil, transientErr).Once()
+	failingWatcher := &mockPerfCounterWatcher{}
+	failingWatcher.On("ScrapeData").Return(nil, scrapeErr).Once()
+	workingWatcher := &mockPerfCounterWatcher{}
+	workingWatcher.On("ScrapeData").Return([]winperfcounters.CounterValue{{InstanceName: dbInstance, Value: 2}}, nil).Once()
+
+	watcherRecorders := []watcherRecorder{
+		{watcher: transientWatcher},
+		{watcher: failingWatcher},
+		{watcher: workingWatcher, counterName: sqlCompilationsCounter},
+	}
+
+	recorders, compilations, _, err := recordersPerDatabase(watcherRecorders)
+	require.Equal(t, []error{scrapeErr}, multierr.Errors(err))
+	require.Len(t, recorders[dbInstance], 1)
+	require.Equal(t, float64(2), compilations[dbInstance])
+}
+
 func TestScrape(t *testing.T) {
 	t.Run("default", func(t *testing.T) {
 		factory := NewFactory()
@@ -151,7 +179,8 @@ func TestScrape(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NoError(t, pmetrictest.CompareMetrics(expectedMetrics, scrapeData,
-			pmetrictest.IgnoreMetricDataPointsOrder(), pmetrictest.IgnoreStartTimestamp(), pmetrictest.IgnoreTimestamp()))
+			pmetrictest.IgnoreMetricDataPointsOrder(), pmetrictest.IgnoreStartTimestamp(), pmetrictest.IgnoreTimestamp(),
+			pmetrictest.IgnoreResourceAttributeValue("service.instance.id")))
 	})
 
 	t.Run("named", func(t *testing.T) {
@@ -160,6 +189,9 @@ func TestScrape(t *testing.T) {
 		cfg.MetricsBuilderConfig = metadata.MetricsBuilderConfig{
 			Metrics: metadata.DefaultMetricsConfig(),
 			ResourceAttributes: metadata.ResourceAttributesConfig{
+				ServiceInstanceID: metadata.ServiceInstanceIDResourceAttributeConfig{
+					Enabled: true,
+				},
 				ServiceName: metadata.ServiceNameResourceAttributeConfig{
 					Enabled: true,
 				},

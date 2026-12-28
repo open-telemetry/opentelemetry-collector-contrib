@@ -6,15 +6,58 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/strmatch"
 )
+
+// PostgresqlArchiverArchivedMetricConfig provides config for the postgresql.archiver.archived metric.
+type PostgresqlArchiverArchivedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *PostgresqlArchiverArchivedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// PostgresqlArchiverFailedMetricConfig provides config for the postgresql.archiver.failed metric.
+type PostgresqlArchiverFailedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *PostgresqlArchiverFailedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
 
 // PostgresqlBackendsMetricAttributeKey specifies the key of an attribute for the postgresql.backends metric.
 type PostgresqlBackendsMetricAttributeKey string
 
 const (
-	PostgresqlBackendsMetricAttributeKeyDbNamespace PostgresqlBackendsMetricAttributeKey = "db.namespace"
+	PostgresqlBackendsMetricAttributeKeyDbNamespace                    PostgresqlBackendsMetricAttributeKey = "db.namespace"
+	PostgresqlBackendsMetricAttributeKeyPostgresqlBackendType          PostgresqlBackendsMetricAttributeKey = "postgresql.backend.type"
+	PostgresqlBackendsMetricAttributeKeyPostgresqlBackendState         PostgresqlBackendsMetricAttributeKey = "postgresql.backend.state"
+	PostgresqlBackendsMetricAttributeKeyPostgresqlBackendWaitEventType PostgresqlBackendsMetricAttributeKey = "postgresql.backend.wait_event.type"
 )
 
 // PostgresqlBackendsMetricConfig provides config for the postgresql.backends metric.
@@ -43,9 +86,9 @@ func (ms *PostgresqlBackendsMetricConfig) Unmarshal(parser *confmap.Conf) error 
 func (ms *PostgresqlBackendsMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case PostgresqlBackendsMetricAttributeKeyDbNamespace:
+		case PostgresqlBackendsMetricAttributeKeyDbNamespace, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendType, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendState, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendWaitEventType:
 		default:
-			return fmt.Errorf("metric postgresql.backends doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.backends", val, "db.namespace, postgresql.backend.type, postgresql.backend.state, postgresql.backend.wait_event.type")
 		}
 	}
 
@@ -113,7 +156,7 @@ func (ms *PostgresqlBgwriterBuffersWritesMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBgwriterBuffersWritesMetricAttributeKeyBgBufferSource:
 		default:
-			return fmt.Errorf("metric postgresql.bgwriter.buffers.writes doesn't have an attribute %v, valid attributes: [source]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.bgwriter.buffers.writes", val, "source")
 		}
 	}
 
@@ -161,7 +204,7 @@ func (ms *PostgresqlBgwriterCheckpointCountMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBgwriterCheckpointCountMetricAttributeKeyBgCheckpointType:
 		default:
-			return fmt.Errorf("metric postgresql.bgwriter.checkpoint.count doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.bgwriter.checkpoint.count", val, "type")
 		}
 	}
 
@@ -209,7 +252,7 @@ func (ms *PostgresqlBgwriterDurationMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBgwriterDurationMetricAttributeKeyBgDurationType:
 		default:
-			return fmt.Errorf("metric postgresql.bgwriter.duration doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.bgwriter.duration", val, "type")
 		}
 	}
 
@@ -277,7 +320,7 @@ func (ms *PostgresqlBlksHitMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBlksHitMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.blks_hit doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.blks_hit", val, "db.namespace")
 		}
 	}
 
@@ -325,7 +368,7 @@ func (ms *PostgresqlBlksReadMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBlksReadMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.blks_read doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.blks_read", val, "db.namespace")
 		}
 	}
 
@@ -375,7 +418,7 @@ func (ms *PostgresqlBlocksReadMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBlocksReadMetricAttributeKeySource, PostgresqlBlocksReadMetricAttributeKeyDbNamespace, PostgresqlBlocksReadMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.blocks_read doesn't have an attribute %v, valid attributes: [source, db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.blocks_read", val, "source, db.namespace, db.collection.name")
 		}
 	}
 
@@ -423,7 +466,7 @@ func (ms *PostgresqlCommitsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlCommitsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.commits doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.commits", val, "db.namespace")
 		}
 	}
 
@@ -480,9 +523,10 @@ func (ms *PostgresqlDatabaseCountMetricConfig) Unmarshal(parser *confmap.Conf) e
 type PostgresqlDatabaseLocksMetricAttributeKey string
 
 const (
-	PostgresqlDatabaseLocksMetricAttributeKeyRelation PostgresqlDatabaseLocksMetricAttributeKey = "relation"
-	PostgresqlDatabaseLocksMetricAttributeKeyMode     PostgresqlDatabaseLocksMetricAttributeKey = "mode"
-	PostgresqlDatabaseLocksMetricAttributeKeyLockType PostgresqlDatabaseLocksMetricAttributeKey = "lock_type"
+	PostgresqlDatabaseLocksMetricAttributeKeyRelation    PostgresqlDatabaseLocksMetricAttributeKey = "relation"
+	PostgresqlDatabaseLocksMetricAttributeKeyMode        PostgresqlDatabaseLocksMetricAttributeKey = "mode"
+	PostgresqlDatabaseLocksMetricAttributeKeyLockType    PostgresqlDatabaseLocksMetricAttributeKey = "lock_type"
+	PostgresqlDatabaseLocksMetricAttributeKeyDbNamespace PostgresqlDatabaseLocksMetricAttributeKey = "db.namespace"
 )
 
 // PostgresqlDatabaseLocksMetricConfig provides config for the postgresql.database.locks metric.
@@ -511,9 +555,9 @@ func (ms *PostgresqlDatabaseLocksMetricConfig) Unmarshal(parser *confmap.Conf) e
 func (ms *PostgresqlDatabaseLocksMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case PostgresqlDatabaseLocksMetricAttributeKeyRelation, PostgresqlDatabaseLocksMetricAttributeKeyMode, PostgresqlDatabaseLocksMetricAttributeKeyLockType:
+		case PostgresqlDatabaseLocksMetricAttributeKeyRelation, PostgresqlDatabaseLocksMetricAttributeKeyMode, PostgresqlDatabaseLocksMetricAttributeKeyLockType, PostgresqlDatabaseLocksMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.database.locks doesn't have an attribute %v, valid attributes: [relation, mode, lock_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.database.locks", val, "relation, mode, lock_type, db.namespace")
 		}
 	}
 
@@ -561,7 +605,7 @@ func (ms *PostgresqlDbSizeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlDbSizeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.db_size doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.db_size", val, "db.namespace")
 		}
 	}
 
@@ -609,7 +653,7 @@ func (ms *PostgresqlDeadlocksMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlDeadlocksMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.deadlocks doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.deadlocks", val, "db.namespace")
 		}
 	}
 
@@ -658,7 +702,7 @@ func (ms *PostgresqlFunctionCallsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlFunctionCallsMetricAttributeKeyFunction, PostgresqlFunctionCallsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.function.calls doesn't have an attribute %v, valid attributes: [function, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.function.calls", val, "function, db.namespace")
 		}
 	}
 
@@ -708,7 +752,7 @@ func (ms *PostgresqlIndexScansMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlIndexScansMetricAttributeKeyDbNamespace, PostgresqlIndexScansMetricAttributeKeyDbCollectionName, PostgresqlIndexScansMetricAttributeKeyPostgresqlIndexName:
 		default:
-			return fmt.Errorf("metric postgresql.index.scans doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name, postgresql.index.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.index.scans", val, "db.namespace, db.collection.name, postgresql.index.name")
 		}
 	}
 
@@ -758,7 +802,7 @@ func (ms *PostgresqlIndexSizeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlIndexSizeMetricAttributeKeyDbNamespace, PostgresqlIndexSizeMetricAttributeKeyDbCollectionName, PostgresqlIndexSizeMetricAttributeKeyPostgresqlIndexName:
 		default:
-			return fmt.Errorf("metric postgresql.index.size doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name, postgresql.index.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.index.size", val, "db.namespace, db.collection.name, postgresql.index.name")
 		}
 	}
 
@@ -808,7 +852,7 @@ func (ms *PostgresqlOperationsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlOperationsMetricAttributeKeyOperation, PostgresqlOperationsMetricAttributeKeyDbNamespace, PostgresqlOperationsMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.operations doesn't have an attribute %v, valid attributes: [operation, db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.operations", val, "operation, db.namespace, db.collection.name")
 		}
 	}
 
@@ -857,7 +901,55 @@ func (ms *PostgresqlQueryConflictsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlQueryConflictsMetricAttributeKeyPostgresqlConflictType, PostgresqlQueryConflictsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.query.conflicts doesn't have an attribute %v, valid attributes: [postgresql.conflict.type, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.query.conflicts", val, "postgresql.conflict.type, db.namespace")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// PostgresqlQueryExecutionTimeMetricAttributeKey specifies the key of an attribute for the postgresql.query.execution.time metric.
+type PostgresqlQueryExecutionTimeMetricAttributeKey string
+
+const (
+	PostgresqlQueryExecutionTimeMetricAttributeKeyDbNamespace PostgresqlQueryExecutionTimeMetricAttributeKey = "db.namespace"
+)
+
+// PostgresqlQueryExecutionTimeMetricConfig provides config for the postgresql.query.execution.time metric.
+type PostgresqlQueryExecutionTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                           `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlQueryExecutionTimeMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlQueryExecutionTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlQueryExecutionTimeMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlQueryExecutionTimeMetricAttributeKeyDbNamespace:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.query.execution.time", val, "db.namespace")
 		}
 	}
 
@@ -905,7 +997,7 @@ func (ms *PostgresqlReplicationDataDelayMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlReplicationDataDelayMetricAttributeKeyReplicationClient:
 		default:
-			return fmt.Errorf("metric postgresql.replication.data_delay doesn't have an attribute %v, valid attributes: [replication_client]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.replication.data_delay", val, "replication_client")
 		}
 	}
 
@@ -953,7 +1045,7 @@ func (ms *PostgresqlRollbacksMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlRollbacksMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.rollbacks doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.rollbacks", val, "db.namespace")
 		}
 	}
 
@@ -1003,7 +1095,7 @@ func (ms *PostgresqlRowsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlRowsMetricAttributeKeyState, PostgresqlRowsMetricAttributeKeyDbNamespace, PostgresqlRowsMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.rows doesn't have an attribute %v, valid attributes: [state, db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.rows", val, "state, db.namespace, db.collection.name")
 		}
 	}
 
@@ -1052,7 +1144,7 @@ func (ms *PostgresqlSequentialScansMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlSequentialScansMetricAttributeKeyDbNamespace, PostgresqlSequentialScansMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.sequential_scans doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.sequential_scans", val, "db.namespace, db.collection.name")
 		}
 	}
 
@@ -1100,7 +1192,7 @@ func (ms *PostgresqlTableCountMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTableCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.table.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.table.count", val, "db.namespace")
 		}
 	}
 
@@ -1149,7 +1241,7 @@ func (ms *PostgresqlTableSizeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTableSizeMetricAttributeKeyDbNamespace, PostgresqlTableSizeMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.table.size doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.table.size", val, "db.namespace, db.collection.name")
 		}
 	}
 
@@ -1198,7 +1290,7 @@ func (ms *PostgresqlTableVacuumCountMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTableVacuumCountMetricAttributeKeyDbNamespace, PostgresqlTableVacuumCountMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.table.vacuum.count doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.table.vacuum.count", val, "db.namespace, db.collection.name")
 		}
 	}
 
@@ -1246,7 +1338,7 @@ func (ms *PostgresqlTempIoMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTempIoMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.temp.io doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.temp.io", val, "db.namespace")
 		}
 	}
 
@@ -1294,7 +1386,7 @@ func (ms *PostgresqlTempFilesMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTempFilesMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.temp_files doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.temp_files", val, "db.namespace")
 		}
 	}
 
@@ -1342,7 +1434,7 @@ func (ms *PostgresqlTupDeletedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupDeletedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_deleted doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_deleted", val, "db.namespace")
 		}
 	}
 
@@ -1390,7 +1482,7 @@ func (ms *PostgresqlTupFetchedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupFetchedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_fetched doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_fetched", val, "db.namespace")
 		}
 	}
 
@@ -1438,7 +1530,7 @@ func (ms *PostgresqlTupInsertedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupInsertedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_inserted doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_inserted", val, "db.namespace")
 		}
 	}
 
@@ -1486,7 +1578,7 @@ func (ms *PostgresqlTupReturnedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupReturnedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_returned doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_returned", val, "db.namespace")
 		}
 	}
 
@@ -1534,7 +1626,7 @@ func (ms *PostgresqlTupUpdatedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupUpdatedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_updated doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_updated", val, "db.namespace")
 		}
 	}
 
@@ -1582,7 +1674,7 @@ func (ms *PostgresqlVectorInsertDurationMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorInsertDurationMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.insert.duration doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.insert.duration", val, "db.namespace")
 		}
 	}
 
@@ -1630,7 +1722,7 @@ func (ms *PostgresqlVectorInsertRowsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorInsertRowsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.insert.rows doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.insert.rows", val, "db.namespace")
 		}
 	}
 
@@ -1679,7 +1771,7 @@ func (ms *PostgresqlVectorSearchCallsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorSearchCallsMetricAttributeKeyPostgresqlDistanceFunctionName, PostgresqlVectorSearchCallsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.search.calls doesn't have an attribute %v, valid attributes: [postgresql.distance.function.name, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.search.calls", val, "postgresql.distance.function.name, db.namespace")
 		}
 	}
 
@@ -1728,7 +1820,7 @@ func (ms *PostgresqlVectorSearchDurationMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorSearchDurationMetricAttributeKeyPostgresqlDistanceFunctionName, PostgresqlVectorSearchDurationMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.search.duration doesn't have an attribute %v, valid attributes: [postgresql.distance.function.name, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.search.duration", val, "postgresql.distance.function.name, db.namespace")
 		}
 	}
 
@@ -1777,7 +1869,7 @@ func (ms *PostgresqlVectorSearchRowsReturnedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorSearchRowsReturnedMetricAttributeKeyPostgresqlDistanceFunctionName, PostgresqlVectorSearchRowsReturnedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.search.rows_returned doesn't have an attribute %v, valid attributes: [postgresql.distance.function.name, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.search.rows_returned", val, "postgresql.distance.function.name, db.namespace")
 		}
 	}
 
@@ -1846,7 +1938,7 @@ func (ms *PostgresqlWalDelayMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlWalDelayMetricAttributeKeyWalOperationLag, PostgresqlWalDelayMetricAttributeKeyReplicationClient:
 		default:
-			return fmt.Errorf("metric postgresql.wal.delay doesn't have an attribute %v, valid attributes: [operation, replication_client]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.wal.delay", val, "operation, replication_client")
 		}
 	}
 
@@ -1895,7 +1987,7 @@ func (ms *PostgresqlWalLagMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlWalLagMetricAttributeKeyWalOperationLag, PostgresqlWalLagMetricAttributeKeyReplicationClient:
 		default:
-			return fmt.Errorf("metric postgresql.wal.lag doesn't have an attribute %v, valid attributes: [operation, replication_client]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.wal.lag", val, "operation, replication_client")
 		}
 	}
 
@@ -1910,6 +2002,8 @@ func (ms *PostgresqlWalLagMetricConfig) Validate() error {
 
 // MetricsConfig provides config for postgresql metrics.
 type MetricsConfig struct {
+	PostgresqlArchiverArchived         PostgresqlArchiverArchivedMetricConfig         `mapstructure:"postgresql.archiver.archived"`
+	PostgresqlArchiverFailed           PostgresqlArchiverFailedMetricConfig           `mapstructure:"postgresql.archiver.failed"`
 	PostgresqlBackends                 PostgresqlBackendsMetricConfig                 `mapstructure:"postgresql.backends"`
 	PostgresqlBgwriterBuffersAllocated PostgresqlBgwriterBuffersAllocatedMetricConfig `mapstructure:"postgresql.bgwriter.buffers.allocated"`
 	PostgresqlBgwriterBuffersWrites    PostgresqlBgwriterBuffersWritesMetricConfig    `mapstructure:"postgresql.bgwriter.buffers.writes"`
@@ -1930,6 +2024,7 @@ type MetricsConfig struct {
 	PostgresqlIndexSize                PostgresqlIndexSizeMetricConfig                `mapstructure:"postgresql.index.size"`
 	PostgresqlOperations               PostgresqlOperationsMetricConfig               `mapstructure:"postgresql.operations"`
 	PostgresqlQueryConflicts           PostgresqlQueryConflictsMetricConfig           `mapstructure:"postgresql.query.conflicts"`
+	PostgresqlQueryExecutionTime       PostgresqlQueryExecutionTimeMetricConfig       `mapstructure:"postgresql.query.execution.time"`
 	PostgresqlReplicationDataDelay     PostgresqlReplicationDataDelayMetricConfig     `mapstructure:"postgresql.replication.data_delay"`
 	PostgresqlRollbacks                PostgresqlRollbacksMetricConfig                `mapstructure:"postgresql.rollbacks"`
 	PostgresqlRows                     PostgresqlRowsMetricConfig                     `mapstructure:"postgresql.rows"`
@@ -1956,6 +2051,12 @@ type MetricsConfig struct {
 
 func DefaultMetricsConfig() MetricsConfig {
 	return MetricsConfig{
+		PostgresqlArchiverArchived: PostgresqlArchiverArchivedMetricConfig{
+			Enabled: false,
+		},
+		PostgresqlArchiverFailed: PostgresqlArchiverFailedMetricConfig{
+			Enabled: false,
+		},
 		PostgresqlBackends: PostgresqlBackendsMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
@@ -2011,7 +2112,7 @@ func DefaultMetricsConfig() MetricsConfig {
 		PostgresqlDatabaseLocks: PostgresqlDatabaseLocksMetricConfig{
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategyAvg,
-			EnabledAttributes:   []PostgresqlDatabaseLocksMetricAttributeKey{PostgresqlDatabaseLocksMetricAttributeKeyRelation, PostgresqlDatabaseLocksMetricAttributeKeyMode, PostgresqlDatabaseLocksMetricAttributeKeyLockType},
+			EnabledAttributes:   []PostgresqlDatabaseLocksMetricAttributeKey{PostgresqlDatabaseLocksMetricAttributeKeyRelation, PostgresqlDatabaseLocksMetricAttributeKeyMode, PostgresqlDatabaseLocksMetricAttributeKeyLockType, PostgresqlDatabaseLocksMetricAttributeKeyDbNamespace},
 		},
 		PostgresqlDbSize: PostgresqlDbSizeMetricConfig{
 			Enabled:             true,
@@ -2047,6 +2148,11 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []PostgresqlQueryConflictsMetricAttributeKey{PostgresqlQueryConflictsMetricAttributeKeyPostgresqlConflictType, PostgresqlQueryConflictsMetricAttributeKeyDbNamespace},
+		},
+		PostgresqlQueryExecutionTime: PostgresqlQueryExecutionTimeMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []PostgresqlQueryExecutionTimeMetricAttributeKey{PostgresqlQueryExecutionTimeMetricAttributeKeyDbNamespace},
 		},
 		PostgresqlReplicationDataDelay: PostgresqlReplicationDataDelayMetricConfig{
 			Enabled:             true,
@@ -2180,12 +2286,16 @@ func (ec *EventConfig) Unmarshal(parser *confmap.Conf) error {
 
 // EventsConfig provides config for postgresql events.
 type EventsConfig struct {
+	DbServerQueryPlan   EventConfig `mapstructure:"db.server.query_plan"`
 	DbServerQuerySample EventConfig `mapstructure:"db.server.query_sample"`
 	DbServerTopQuery    EventConfig `mapstructure:"db.server.top_query"`
 }
 
 func DefaultEventsConfig() EventsConfig {
 	return EventsConfig{
+		DbServerQueryPlan: EventConfig{
+			Enabled: false,
+		},
 		DbServerQuerySample: EventConfig{
 			Enabled: false,
 		},
@@ -2195,6 +2305,41 @@ func DefaultEventsConfig() EventsConfig {
 	}
 }
 
+// DbSystemVersionResourceAttributeConfig provides config for the db.system.version resource attribute.
+type DbSystemVersionResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *DbSystemVersionResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // PostgresqlDatabaseNameResourceAttributeConfig provides config for the postgresql.database.name resource attribute.
 type PostgresqlDatabaseNameResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
@@ -2202,18 +2347,18 @@ type PostgresqlDatabaseNameResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2237,18 +2382,18 @@ type PostgresqlIndexNameResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2272,18 +2417,18 @@ type PostgresqlSchemaNameResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2307,18 +2452,18 @@ type PostgresqlTableNameResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2342,18 +2487,18 @@ type ServerAddressResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2377,18 +2522,18 @@ type ServerPortResourceAttributeConfig struct {
 	OverrideValue *int64 `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2412,18 +2557,18 @@ type ServiceInstanceIDResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2447,18 +2592,18 @@ type ServiceNameResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2482,18 +2627,18 @@ type ServiceNamespaceResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2512,6 +2657,7 @@ func (rac *ServiceNamespaceResourceAttributeConfig) Unmarshal(parser *confmap.Co
 
 // ResourceAttributesConfig provides config for postgresql resource attributes.
 type ResourceAttributesConfig struct {
+	DbSystemVersion        DbSystemVersionResourceAttributeConfig        `mapstructure:"db.system.version"`
 	PostgresqlDatabaseName PostgresqlDatabaseNameResourceAttributeConfig `mapstructure:"postgresql.database.name"`
 	PostgresqlIndexName    PostgresqlIndexNameResourceAttributeConfig    `mapstructure:"postgresql.index.name"`
 	PostgresqlSchemaName   PostgresqlSchemaNameResourceAttributeConfig   `mapstructure:"postgresql.schema.name"`
@@ -2525,6 +2671,9 @@ type ResourceAttributesConfig struct {
 
 func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 	return ResourceAttributesConfig{
+		DbSystemVersion: DbSystemVersionResourceAttributeConfig{
+			Enabled: false,
+		},
 		PostgresqlDatabaseName: PostgresqlDatabaseNameResourceAttributeConfig{
 			Enabled: true,
 		},
@@ -2559,6 +2708,9 @@ func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 // For each enabled resource attribute with a non-nil OverrideValue,
 // the override replaces any existing value in the resource.
 func (rac *ResourceAttributesConfig) applyOverrideValues(res pcommon.Resource) {
+	if rac.DbSystemVersion.Enabled && rac.DbSystemVersion.OverrideValue != nil {
+		res.Attributes().PutStr("db.system.version", *rac.DbSystemVersion.OverrideValue)
+	}
 	if rac.PostgresqlDatabaseName.Enabled && rac.PostgresqlDatabaseName.OverrideValue != nil {
 		res.Attributes().PutStr("postgresql.database.name", *rac.PostgresqlDatabaseName.OverrideValue)
 	}
@@ -2599,11 +2751,6 @@ func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 		Metrics:            DefaultMetricsConfig(),
 		ResourceAttributes: DefaultResourceAttributesConfig(),
 	}
-}
-
-// Deprecated: Use NewDefaultMetricsBuilderConfig.
-func DefaultMetricsBuilderConfig() MetricsBuilderConfig {
-	return NewDefaultMetricsBuilderConfig()
 }
 
 // LogsBuilderConfig is a configuration for postgresql logs builder.

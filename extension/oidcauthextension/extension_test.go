@@ -4,6 +4,7 @@
 package oidcauthextension
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -15,6 +16,8 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -498,34 +501,159 @@ func TestOIDCProviderForConfigWithTLS(t *testing.T) {
 	assert.NotNil(t, e.providerContainers[oidcServer.URL].transport)
 }
 
-func TestOIDCLoadIssuerCAFromPath(t *testing.T) {
-	// prepare
-	cert := x509.Certificate{
-		SerialNumber: big.NewInt(9447457), // some number
-		IsCA:         true,
+func TestOIDCProviderTrustsEveryCertificateInIssuerCAFile(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		signer       int
+		wantStartErr bool
+	}{
+		{name: "signer is the first of three", signer: 0},
+		{name: "signer is the second of three", signer: 1},
+		{name: "signer is the last of three", signer: 2},
+		{name: "signer is not in the file", signer: signerNotInBundle, wantStartErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			caPath, serverCert := newCABundle(t, 3, tc.signer)
+			oidcServer, err := newOIDCServer()
+			require.NoError(t, err)
+			oidcServer.TLS = &tls.Config{Certificates: []tls.Certificate{serverCert}}
+			oidcServer.StartTLS()
+			t.Cleanup(oidcServer.Close)
+
+			ext := newTestExtension(t, &Config{Providers: []ProviderCfg{{
+				IssuerURL:    oidcServer.URL,
+				IssuerCAPath: caPath,
+				Audience:     "unit-test",
+			}}})
+			t.Cleanup(func() { require.NoError(t, ext.Shutdown(context.WithoutCancel(t.Context()))) })
+			err = ext.Start(t.Context(), componenttest.NewNopHost())
+			if tc.wantStartErr {
+				require.ErrorContains(t, err, "certificate signed by unknown authority")
+				return
+			}
+			require.NoError(t, err)
+
+			payload, err := json.Marshal(map[string]any{
+				"sub": "jdoe@example.com",
+				"iss": oidcServer.URL,
+				"aud": "unit-test",
+				"exp": time.Now().Add(time.Minute).Unix(),
+			})
+			require.NoError(t, err)
+			token, err := oidcServer.token(payload)
+			require.NoError(t, err)
+			_, err = ext.(extensionauth.Server).Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + token}})
+			require.NoError(t, err)
+		})
 	}
-	priv, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+}
 
-	x509Cert, err := x509.CreateCertificate(rand.Reader, &cert, &cert, &priv.PublicKey, priv)
-	require.NoError(t, err)
-
-	file, err := os.CreateTemp(os.TempDir(), "cert")
-	require.NoError(t, err)
-	defer os.Remove(file.Name())
-
-	err = pem.Encode(file, &pem.Block{
-		Type:  "CERTIFICATE",
-		Bytes: x509Cert,
-	})
-	require.NoError(t, err)
+func TestOIDCLoadIssuerCAFromPath(t *testing.T) {
+	t.Parallel()
+	// prepare: a file with two CA certificates
+	var rawCA []byte
+	expected := x509.NewCertPool()
+	for _, name := range []string{"CA A", "CA B"} {
+		cert, _ := newTestCA(t, name)
+		rawCA = append(rawCA, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})...)
+		expected.AddCert(cert)
+	}
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(caPath, rawCA, 0o600))
 
 	// test
-	loaded, err := getIssuerCACertFromPath(file.Name())
+	loaded, err := getIssuerCAPoolFromPath(caPath)
 
 	// verify
-	assert.NoError(t, err)
-	assert.Equal(t, cert.SerialNumber, loaded.SerialNumber)
+	require.NoError(t, err)
+	assert.True(t, expected.Equal(loaded), "the pool must hold every certificate of the file")
+}
+
+func TestOIDCLoadIssuerCAFromPathBlockFormats(t *testing.T) {
+	t.Parallel()
+	caA, key := newTestCA(t, "CA A")
+	caB, _ := newTestCA(t, "CA B")
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	_, keyParseErr := x509.ParseCertificate(keyDER)
+	require.Error(t, keyParseErr)
+	// OpenSSL appends its trust settings after the certificate in a TRUSTED CERTIFICATE block.
+	caBWithTrust := append(append([]byte{}, caB.Raw...), 0x30, 0x00)
+
+	for _, tc := range []struct {
+		name      string
+		blocks    []*pem.Block
+		want      []*x509.Certificate // nil: an error is expected
+		wantCause error
+	}{
+		{
+			name:   "legacy X509 CERTIFICATE label",
+			blocks: []*pem.Block{{Type: "X509 CERTIFICATE", Bytes: caA.Raw}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "CERTIFICATE block with headers",
+			blocks: []*pem.Block{{Type: "CERTIFICATE", Headers: map[string]string{"Comment": "test"}, Bytes: caA.Raw}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "TRUSTED CERTIFICATE without trust settings",
+			blocks: []*pem.Block{{Type: "TRUSTED CERTIFICATE", Bytes: caA.Raw}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "legacy label followed by a CERTIFICATE block",
+			blocks: []*pem.Block{{Type: "X509 CERTIFICATE", Bytes: caA.Raw}, {Type: "CERTIFICATE", Bytes: caB.Raw}},
+			want:   []*x509.Certificate{caA, caB},
+		},
+		{
+			name:   "CERTIFICATE followed by a private key",
+			blocks: []*pem.Block{{Type: "CERTIFICATE", Bytes: caA.Raw}, {Type: "PRIVATE KEY", Bytes: keyDER}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "private key followed by a CERTIFICATE",
+			blocks: []*pem.Block{{Type: "PRIVATE KEY", Bytes: keyDER}, {Type: "CERTIFICATE", Bytes: caA.Raw}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "TRUSTED CERTIFICATE with trust settings is not trusted",
+			blocks: []*pem.Block{{Type: "CERTIFICATE", Bytes: caA.Raw}, {Type: "TRUSTED CERTIFICATE", Bytes: caBWithTrust}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:      "private key only",
+			blocks:    []*pem.Block{{Type: "PRIVATE KEY", Bytes: keyDER}},
+			wantCause: keyParseErr,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var rawCA []byte
+			for _, block := range tc.blocks {
+				rawCA = append(rawCA, pem.EncodeToMemory(block)...)
+			}
+			caPath := filepath.Join(t.TempDir(), "ca.pem")
+			require.NoError(t, os.WriteFile(caPath, rawCA, 0o600))
+
+			loaded, err := getIssuerCAPoolFromPath(caPath)
+
+			if tc.want == nil {
+				require.ErrorContains(t, err, fmt.Sprintf("%q", caPath), "the error must name the file")
+				require.ErrorContains(t, err, tc.wantCause.Error(), "the error must keep why the block is not a certificate")
+				assert.Nil(t, loaded)
+				return
+			}
+			require.NoError(t, err)
+			expected := x509.NewCertPool()
+			for _, cert := range tc.want {
+				expected.AddCert(cert)
+			}
+			assert.True(t, expected.Equal(loaded), "the pool must hold exactly the certificates of the file")
+		})
+	}
 }
 
 func TestOIDCFailedToLoadIssuerCAFromPathEmptyCert(t *testing.T) {
@@ -535,7 +663,7 @@ func TestOIDCFailedToLoadIssuerCAFromPathEmptyCert(t *testing.T) {
 	defer os.Remove(file.Name())
 
 	// test
-	loaded, err := getIssuerCACertFromPath(file.Name()) // the file exists, but the contents isn't a cert
+	loaded, err := getIssuerCAPoolFromPath(file.Name()) // the file exists, but the contents isn't a cert
 
 	// verify
 	assert.Error(t, err)
@@ -544,7 +672,7 @@ func TestOIDCFailedToLoadIssuerCAFromPathEmptyCert(t *testing.T) {
 
 func TestOIDCFailedToLoadIssuerCAFromPathMissingFile(t *testing.T) {
 	// test
-	loaded, err := getIssuerCACertFromPath("some-non-existing-file")
+	loaded, err := getIssuerCAPoolFromPath("some-non-existing-file")
 
 	// verify
 	assert.Error(t, err)
@@ -570,7 +698,8 @@ func TestOIDCFailedToLoadIssuerCAFromPathInvalidContent(t *testing.T) {
 	err = e.processProviderConfig(t.Context(), *config.getLegacyProviderConfig())
 
 	// verify
-	assert.Error(t, err)
+	require.ErrorContains(t, err, fmt.Sprintf("%q", file.Name()), "the error must name the file")
+	assert.NotContains(t, err.Error(), "%!", "the error text must not contain a misused format verb")
 	assert.Empty(t, e.providerContainers)
 }
 
@@ -621,6 +750,51 @@ func TestProviderNotReachable(t *testing.T) {
 
 	err = p.Shutdown(t.Context())
 	assert.NoError(t, err)
+}
+
+func TestCustomHTTPTimeout(t *testing.T) {
+	oidcServer, err := newOIDCServer()
+	require.NoError(t, err)
+	oidcServer.Start()
+	defer oidcServer.Close()
+
+	config := &Config{
+		Providers: []ProviderCfg{
+			{
+				IssuerURL:   oidcServer.URL,
+				Audience:    "unit-test",
+				HTTPTimeout: 30 * time.Second,
+			},
+		},
+	}
+	p := newTestExtension(t, config)
+
+	err = p.Start(t.Context(), componenttest.NewNopHost())
+	require.NoError(t, err)
+
+	ext := p.(*oidcExtension)
+	pc := ext.providerContainers[oidcServer.URL]
+	assert.Equal(t, 30*time.Second, pc.client.Timeout)
+}
+
+func TestDefaultHTTPTimeout(t *testing.T) {
+	oidcServer, err := newOIDCServer()
+	require.NoError(t, err)
+	oidcServer.Start()
+	defer oidcServer.Close()
+
+	config := &Config{
+		IssuerURL: oidcServer.URL,
+		Audience:  "unit-test",
+	}
+	p := newTestExtension(t, config)
+
+	err = p.Start(t.Context(), componenttest.NewNopHost())
+	require.NoError(t, err)
+
+	ext := p.(*oidcExtension)
+	pc := ext.providerContainers[oidcServer.URL]
+	assert.Equal(t, 5*time.Second, pc.client.Timeout)
 }
 
 func TestFailedToVerifyToken(t *testing.T) {
@@ -771,15 +945,121 @@ func TestOIDCAuthenticationPublicKeysFileHotReload(t *testing.T) {
 			// Update JWKS file with server2's key
 			updateJWKSFile(t, jwksFile, oidcServer2.privateKey.Public())
 
-			// Wait for file watcher to detect the change
-			time.Sleep(100 * time.Millisecond)
-
-			// Token should now succeed
-			ctx, err := srvAuth.Authenticate(t.Context(), map[string][]string{"authorization": {fmt.Sprintf("Bearer %s", token)}})
-			assert.NoError(t, err)
-			assert.NotNil(t, ctx)
+			// Token should now succeed once the file watcher detects the change and
+			// reloads the keys. Poll instead of using a fixed sleep, since the watcher
+			// is asynchronous and reload timing varies across platforms.
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				ctx, err := srvAuth.Authenticate(t.Context(), map[string][]string{"authorization": {fmt.Sprintf("Bearer %s", token)}})
+				assert.NoError(c, err)
+				assert.NotNil(c, ctx)
+			}, 5*time.Second, 10*time.Millisecond)
 		})
 	}
+}
+
+// TestOIDCAuthenticationPublicKeysFileSymlinkRotation reproduces the
+// Kubernetes "projected secret" key rotation pattern (advisory
+// GHSA-xpvr-wrwx-rm99): the configured PublicKeysFile is a symlink to
+// "..data/<file>", and "..data" is itself a symlink that is atomically
+// retargeted on rotation. The leaf file path itself is never written or
+// renamed, so a watcher that only matches the exact configured path
+// will miss the rotation and keep accepting tokens signed by revoked
+// keys until the collector restarts.
+func TestOIDCAuthenticationPublicKeysFileSymlinkRotation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// This test models the Kubernetes/kubelet projected-secret rotation,
+		// which atomically retargets the "..data" directory symlink via
+		// rename(2). Windows cannot rename over an existing directory symlink
+		// (os.Rename fails with "Access is denied"), so the atomic-rotation
+		// scenario this test exercises does not apply on Windows.
+		t.Skip("projected-secret symlink rotation is a POSIX-only scenario")
+	}
+
+	// prepare two OIDC servers, each with their own signing key
+	oidcServer1, err := newOIDCServer()
+	require.NoError(t, err)
+	oidcServer1.Start()
+	defer oidcServer1.Close()
+
+	oidcServer2, err := newOIDCServer()
+	require.NoError(t, err)
+	oidcServer2.Start()
+	defer oidcServer2.Close()
+
+	// Lay out a projected-secret style directory:
+	//   <root>/..2026_a/jwks.json   (key A)
+	//   <root>/..2026_b/jwks.json   (key B)
+	//   <root>/..data -> ..2026_a
+	//   <root>/jwks.json -> ..data/jwks.json
+	root := t.TempDir()
+	writeJWKS := func(dir string, pubKey crypto.PublicKey) {
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		jwks := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: pubKey}}}
+		data, marshalErr := json.Marshal(jwks)
+		require.NoError(t, marshalErr)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "jwks.json"), data, 0o600))
+	}
+	writeJWKS(filepath.Join(root, "..2026_a"), oidcServer1.privateKey.Public())
+	writeJWKS(filepath.Join(root, "..2026_b"), oidcServer2.privateKey.Public())
+	require.NoError(t, os.Symlink("..2026_a", filepath.Join(root, "..data")))
+	require.NoError(t, os.Symlink("..data/jwks.json", filepath.Join(root, "jwks.json")))
+
+	jwksFile := filepath.Join(root, "jwks.json")
+
+	cfg := &Config{
+		Providers: []ProviderCfg{
+			{
+				IssuerURL:      oidcServer1.URL,
+				Audience:       "unit-test",
+				PublicKeysFile: jwksFile,
+			},
+		},
+	}
+	p := newTestExtension(t, cfg)
+
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+
+	srvAuth, ok := p.(extensionauth.Server)
+	require.True(t, ok)
+
+	makeToken := func(server *oidcServer) string {
+		payload, marshalErr := json.Marshal(map[string]any{
+			"sub": "jdoe@example.com",
+			"iss": oidcServer1.URL, // single configured issuer
+			"aud": "unit-test",
+			"exp": time.Now().Add(time.Minute).Unix(),
+		})
+		require.NoError(t, marshalErr)
+		token, tokenErr := server.token(payload)
+		require.NoError(t, tokenErr)
+		return token
+	}
+
+	tokenA := makeToken(oidcServer1)
+	tokenB := makeToken(oidcServer2)
+
+	// Before rotation: tokenA (signed by key A) is accepted; tokenB is not.
+	_, err = srvAuth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + tokenA}})
+	require.NoError(t, err)
+	_, err = srvAuth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + tokenB}})
+	require.Error(t, err)
+
+	// Atomically rotate ..data from ..2026_a to ..2026_b, mirroring how
+	// the kubelet rotates a projected secret. The leaf file (jwks.json)
+	// is never touched.
+	tmpLink := filepath.Join(root, "..data_new")
+	require.NoError(t, os.Symlink("..2026_b", tmpLink))
+	require.NoError(t, os.Rename(tmpLink, filepath.Join(root, "..data")))
+
+	// Wait for the file watcher to detect the change.
+	require.Eventually(t, func() bool {
+		_, authErr := srvAuth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + tokenB}})
+		return authErr == nil
+	}, 2*time.Second, 25*time.Millisecond, "tokenB (new key) should be accepted after symlink rotation")
+
+	// And tokenA (signed by the revoked key) must now be rejected.
+	_, err = srvAuth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + tokenA}})
+	require.Error(t, err, "tokenA (revoked key) must be rejected after symlink rotation")
 }
 
 func TestOIDCAuthenticationInvalidPublicKeysFile(t *testing.T) {

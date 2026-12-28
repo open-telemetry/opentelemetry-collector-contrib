@@ -799,3 +799,19 @@ func TestAttrPutHostPortIf(t *testing.T) {
 		})
 	}
 }
+
+func TestTrimLineEnding(t *testing.T) {
+	for in, want := range map[string]string{
+		"":        "",
+		"a":       "a",
+		"a\n":     "a",
+		"a\r\n":   "a",
+		"a\r":     "a",
+		"\n":      "",
+		"a\r\r\n": "a\r",
+		"a\n\n":   "a\n",
+		"\r\na":   "\r\na",
+	} {
+		assert.Equal(t, want, string(TrimLineEnding([]byte(in))), "input %q", in)
+	}
+}

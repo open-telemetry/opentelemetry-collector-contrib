@@ -71,7 +71,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of db row operations.
             name: postgresql.operations
             sum:
@@ -106,7 +106,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -126,7 +126,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
-            unit: "1"
+            unit: "{row}"
           - description: The number of sequential scans.
             name: postgresql.sequential_scans
             sum:
@@ -137,7 +137,7 @@ resourceMetrics:
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
             unit: '{sequential_scan}'
-          - description: Disk space used by a table.
+          - description: Total disk space used by a table, including its indexes and TOAST data.
             name: postgresql.table.size
             sum:
               aggregationTemporality: 2
@@ -231,7 +231,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of db row operations.
             name: postgresql.operations
             sum:
@@ -266,7 +266,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -286,7 +286,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
-            unit: "1"
+            unit: "{row}"
           - description: The number of sequential scans.
             name: postgresql.sequential_scans
             sum:
@@ -297,7 +297,7 @@ resourceMetrics:
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
             unit: '{sequential_scan}'
-          - description: Disk space used by a table.
+          - description: Total disk space used by a table, including its indexes and TOAST data.
             name: postgresql.table.size
             sum:
               aggregationTemporality: 2
@@ -326,7 +326,7 @@ resourceMetrics:
             stringValue: otel
     scopeMetrics:
       - metrics:
-          - description: The number of backends.
+          - description: The number of backend processes associated with each database, optionally broken down by backend type, connection state and wait event type. Counts all backend types, including non-client backends such as autovacuum and parallel workers.
             name: postgresql.backends
             sum:
               aggregationTemporality: 2
@@ -334,7 +334,7 @@ resourceMetrics:
                 - asInt: "1"
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
-            unit: "1"
+            unit: "{process}"
           - description: Number of times disk blocks were found already in the buffer cache. 
             name: postgresql.blks_hit
             sum:
@@ -364,7 +364,77 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{commit}"
+          - description: The number of database locks, including those held by the receiver's own connections.
+            gauge:
+              dataPoints:
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_class_relname_nsp_index
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_class_tblspc_relfilenode_index
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_locks
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_class
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_class_oid_index
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+            name: postgresql.database.locks
+            unit: '{lock}'
           - description: The database disk usage.
             name: postgresql.db_size
             sum:
@@ -393,7 +463,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{rollback}"
           - description: Number of user tables in a database.
             name: postgresql.table.count
             sum:
@@ -616,7 +686,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of db row operations.
             name: postgresql.operations
             sum:
@@ -651,7 +721,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -671,7 +741,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
-            unit: "1"
+            unit: "{row}"
           - description: The number of sequential scans.
             name: postgresql.sequential_scans
             sum:
@@ -682,7 +752,7 @@ resourceMetrics:
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
             unit: '{sequential_scan}'
-          - description: Disk space used by a table.
+          - description: Total disk space used by a table, including its indexes and TOAST data.
             name: postgresql.table.size
             sum:
               aggregationTemporality: 2
@@ -776,7 +846,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of db row operations.
             name: postgresql.operations
             sum:
@@ -811,7 +881,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -831,7 +901,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
-            unit: "1"
+            unit: "{row}"
           - description: The number of sequential scans.
             name: postgresql.sequential_scans
             sum:
@@ -842,7 +912,7 @@ resourceMetrics:
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
             unit: '{sequential_scan}'
-          - description: Disk space used by a table.
+          - description: Total disk space used by a table, including its indexes and TOAST data.
             name: postgresql.table.size
             sum:
               aggregationTemporality: 2
@@ -871,7 +941,7 @@ resourceMetrics:
             stringValue: otel2
     scopeMetrics:
       - metrics:
-          - description: The number of backends.
+          - description: The number of backend processes associated with each database, optionally broken down by backend type, connection state and wait event type. Counts all backend types, including non-client backends such as autovacuum and parallel workers.
             name: postgresql.backends
             sum:
               aggregationTemporality: 2
@@ -879,7 +949,7 @@ resourceMetrics:
                 - asInt: "1"
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
-            unit: "1"
+            unit: "{process}"
           - description: Number of times disk blocks were found already in the buffer cache. 
             name: postgresql.blks_hit
             sum:
@@ -909,7 +979,90 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{commit}"
+          - description: The number of database locks, including those held by the receiver's own connections.
+            gauge:
+              dataPoints:
+                - asInt: "1"
+                  attributes:
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                    - key: mode
+                      value:
+                        stringValue: RowExclusiveLock
+                    - key: relation
+                      value:
+                        stringValue: test1
+                  startTimeUnixNano: "1000000"
+                  timeUnixNano: "2000000"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_class_relname_nsp_index
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_class_tblspc_relfilenode_index
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_locks
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_class
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+                - asInt: "1"
+                  attributes:
+                    - key: relation
+                      value:
+                        stringValue: pg_class_oid_index
+                    - key: mode
+                      value:
+                        stringValue: AccessShareLock
+                    - key: lock_type
+                      value:
+                        stringValue: relation
+                  startTimeUnixNano: "1706802402706723341"
+                  timeUnixNano: "1706802461712893428"
+            name: postgresql.database.locks
+            unit: '{lock}'
           - description: The database disk usage.
             name: postgresql.db_size
             sum:
@@ -938,7 +1091,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{rollback}"
           - description: Number of user tables in a database.
             name: postgresql.table.count
             sum:
@@ -1256,7 +1409,7 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
               isMonotonic: true
-            unit: "1"
+            unit: "{event}"
           - description: Configured maximum number of client connections allowed
             gauge:
               dataPoints:
@@ -1274,74 +1427,35 @@ resourceMetrics:
                   startTimeUnixNano: "1706802402706723341"
                   timeUnixNano: "1706802461712893428"
             unit: '{databases}'
-          - description: The number of database locks.
+          - description: The number of database locks, including those held by the receiver's own connections.
             gauge:
               dataPoints:
                 - asInt: "1"
                   attributes:
-                    - key: relation
-                      value:
-                        stringValue: pg_class_relname_nsp_index
-                    - key: mode
-                      value:
-                        stringValue: AccessShareLock
                     - key: lock_type
                       value:
-                        stringValue: relation
-                  startTimeUnixNano: "1706802402706723341"
-                  timeUnixNano: "1706802461712893428"
+                        stringValue: transactionid
+                    - key: mode
+                      value:
+                        stringValue: ExclusiveLock
+                    - key: relation
+                      value:
+                        stringValue: ""
+                  startTimeUnixNano: "1000000"
+                  timeUnixNano: "2000000"
                 - asInt: "1"
                   attributes:
-                    - key: relation
-                      value:
-                        stringValue: pg_class_tblspc_relfilenode_index
-                    - key: mode
-                      value:
-                        stringValue: AccessShareLock
                     - key: lock_type
                       value:
-                        stringValue: relation
-                  startTimeUnixNano: "1706802402706723341"
-                  timeUnixNano: "1706802461712893428"
-                - asInt: "1"
-                  attributes:
-                    - key: relation
-                      value:
-                        stringValue: pg_locks
+                        stringValue: virtualxid
                     - key: mode
                       value:
-                        stringValue: AccessShareLock
-                    - key: lock_type
-                      value:
-                        stringValue: relation
-                  startTimeUnixNano: "1706802402706723341"
-                  timeUnixNano: "1706802461712893428"
-                - asInt: "1"
-                  attributes:
+                        stringValue: ExclusiveLock
                     - key: relation
                       value:
-                        stringValue: pg_class
-                    - key: mode
-                      value:
-                        stringValue: AccessShareLock
-                    - key: lock_type
-                      value:
-                        stringValue: relation
-                  startTimeUnixNano: "1706802402706723341"
-                  timeUnixNano: "1706802461712893428"
-                - asInt: "1"
-                  attributes:
-                    - key: relation
-                      value:
-                        stringValue: pg_class_oid_index
-                    - key: mode
-                      value:
-                        stringValue: AccessShareLock
-                    - key: lock_type
-                      value:
-                        stringValue: relation
-                  startTimeUnixNano: "1706802402706723341"
-                  timeUnixNano: "1706802461712893428"
+                        stringValue: ""
+                  startTimeUnixNano: "1000000"
+                  timeUnixNano: "2000000"
             name: postgresql.database.locks
             unit: '{lock}'
         scope:

@@ -38,12 +38,13 @@ func createDefaultConfig() component.Config {
 	scfg.Timeout = defaultMaxSearchWaitTime
 
 	return &Config{
-		IdxEndpoint:          httpCfg,
-		SHEndpoint:           httpCfg,
-		CMEndpoint:           httpCfg,
-		ControllerConfig:     scfg,
-		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
-		VersionInfo:          false,
+		IdxEndpoint:                  httpCfg,
+		SHEndpoint:                   httpCfg,
+		CMEndpoint:                   httpCfg,
+		ControllerConfig:             scfg,
+		MetricsBuilderConfig:         metadata.NewDefaultMetricsBuilderConfig(),
+		VersionInfo:                  false,
+		EnableHealthFeatureRecursion: false,
 	}
 }
 
@@ -67,7 +68,8 @@ func createMetricsReceiver(
 
 	s, err := scraper.NewMetrics(
 		splunkScraper.scrape,
-		scraper.WithStart(splunkScraper.start))
+		scraper.WithStart(splunkScraper.start),
+	)
 	if err != nil {
 		return nil, err
 	}

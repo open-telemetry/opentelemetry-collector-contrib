@@ -39,5 +39,14 @@ redaction:
   # information, while it is valuable when integrating and testing a new
   # configuration. Possible values are `debug`, `info`, and `silent`.
   summary: debug
+  trace_skip_conditions:
+    - resource.attributes["service.name"] == "payments"
 
 redaction/empty:
+
+redaction/masking_string:
+  # masking_string is the string that replaces the values being masked.
+  # If not set, the masked values will be replaced with "****".
+  # If hash_function is set, this value must not be set
+  masking_string: "[REDACTED]"
+

@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 const (
@@ -114,14 +114,14 @@ func (m *metricPingRttAvg) init() {
 	m.data.SetEmptyGauge()
 }
 
-func (m *metricPingRttAvg) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+func (m *metricPingRttAvg) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64) {
 	if !m.config.Enabled {
 		return
 	}
 	dp := m.data.Gauge().DataPoints().AppendEmpty()
 	dp.SetStartTimestamp(start)
 	dp.SetTimestamp(ts)
-	dp.SetIntValue(val)
+	dp.SetDoubleValue(val)
 }
 
 // updateCapacity saves max length of data point slices that will be used for the slice capacity.
@@ -164,14 +164,14 @@ func (m *metricPingRttMax) init() {
 	m.data.SetEmptyGauge()
 }
 
-func (m *metricPingRttMax) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+func (m *metricPingRttMax) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64) {
 	if !m.config.Enabled {
 		return
 	}
 	dp := m.data.Gauge().DataPoints().AppendEmpty()
 	dp.SetStartTimestamp(start)
 	dp.SetTimestamp(ts)
-	dp.SetIntValue(val)
+	dp.SetDoubleValue(val)
 }
 
 // updateCapacity saves max length of data point slices that will be used for the slice capacity.
@@ -214,14 +214,14 @@ func (m *metricPingRttMin) init() {
 	m.data.SetEmptyGauge()
 }
 
-func (m *metricPingRttMin) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+func (m *metricPingRttMin) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64) {
 	if !m.config.Enabled {
 		return
 	}
 	dp := m.data.Gauge().DataPoints().AppendEmpty()
 	dp.SetStartTimestamp(start)
 	dp.SetTimestamp(ts)
-	dp.SetIntValue(val)
+	dp.SetDoubleValue(val)
 }
 
 // updateCapacity saves max length of data point slices that will be used for the slice capacity.
@@ -264,14 +264,14 @@ func (m *metricPingRttStddev) init() {
 	m.data.SetEmptyGauge()
 }
 
-func (m *metricPingRttStddev) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+func (m *metricPingRttStddev) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64) {
 	if !m.config.Enabled {
 		return
 	}
 	dp := m.data.Gauge().DataPoints().AppendEmpty()
 	dp.SetStartTimestamp(start)
 	dp.SetTimestamp(ts)
-	dp.SetIntValue(val)
+	dp.SetDoubleValue(val)
 }
 
 // updateCapacity saves max length of data point slices that will be used for the slice capacity.
@@ -308,8 +308,8 @@ type MetricsBuilder struct {
 	metricsCapacity                int                  // maximum observed number of metrics per resource.
 	metricsBuffer                  pmetric.Metrics      // accumulates metrics data before emitting.
 	buildInfo                      component.BuildInfo  // contains version information.
-	resourceAttributeIncludeFilter map[string]filter.Filter
-	resourceAttributeExcludeFilter map[string]filter.Filter
+	resourceAttributeIncludeFilter map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter map[string]strmatch.Matcher
 	metricPingLossRatio            metricPingLossRatio
 	metricPingRttAvg               metricPingRttAvg
 	metricPingRttMax               metricPingRttMax
@@ -345,20 +345,20 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricPingRttMax:               newMetricPingRttMax(mbc.Metrics.PingRttMax),
 		metricPingRttMin:               newMetricPingRttMin(mbc.Metrics.PingRttMin),
 		metricPingRttStddev:            newMetricPingRttStddev(mbc.Metrics.PingRttStddev),
-		resourceAttributeIncludeFilter: make(map[string]filter.Filter),
-		resourceAttributeExcludeFilter: make(map[string]filter.Filter),
+		resourceAttributeIncludeFilter: make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter: make(map[string]strmatch.Matcher),
 	}
 	if mbc.ResourceAttributes.NetPeerIP.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["net.peer.ip"] = filter.CreateFilter(mbc.ResourceAttributes.NetPeerIP.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["net.peer.ip"] = strmatch.New(mbc.ResourceAttributes.NetPeerIP.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.NetPeerIP.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["net.peer.ip"] = filter.CreateFilter(mbc.ResourceAttributes.NetPeerIP.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["net.peer.ip"] = strmatch.New(mbc.ResourceAttributes.NetPeerIP.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.NetPeerName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["net.peer.name"] = filter.CreateFilter(mbc.ResourceAttributes.NetPeerName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["net.peer.name"] = strmatch.New(mbc.ResourceAttributes.NetPeerName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.NetPeerName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["net.peer.name"] = filter.CreateFilter(mbc.ResourceAttributes.NetPeerName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["net.peer.name"] = strmatch.New(mbc.ResourceAttributes.NetPeerName.MetricsExclude)
 	}
 
 	for _, op := range options {
@@ -471,22 +471,22 @@ func (mb *MetricsBuilder) RecordPingLossRatioDataPoint(ts pcommon.Timestamp, val
 }
 
 // RecordPingRttAvgDataPoint adds a data point to ping.rtt.avg metric.
-func (mb *MetricsBuilder) RecordPingRttAvgDataPoint(ts pcommon.Timestamp, val int64) {
+func (mb *MetricsBuilder) RecordPingRttAvgDataPoint(ts pcommon.Timestamp, val float64) {
 	mb.metricPingRttAvg.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordPingRttMaxDataPoint adds a data point to ping.rtt.max metric.
-func (mb *MetricsBuilder) RecordPingRttMaxDataPoint(ts pcommon.Timestamp, val int64) {
+func (mb *MetricsBuilder) RecordPingRttMaxDataPoint(ts pcommon.Timestamp, val float64) {
 	mb.metricPingRttMax.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordPingRttMinDataPoint adds a data point to ping.rtt.min metric.
-func (mb *MetricsBuilder) RecordPingRttMinDataPoint(ts pcommon.Timestamp, val int64) {
+func (mb *MetricsBuilder) RecordPingRttMinDataPoint(ts pcommon.Timestamp, val float64) {
 	mb.metricPingRttMin.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordPingRttStddevDataPoint adds a data point to ping.rtt.stddev metric.
-func (mb *MetricsBuilder) RecordPingRttStddevDataPoint(ts pcommon.Timestamp, val int64) {
+func (mb *MetricsBuilder) RecordPingRttStddevDataPoint(ts pcommon.Timestamp, val float64) {
 	mb.metricPingRttStddev.recordDataPoint(mb.startTime, ts, val)
 }
 

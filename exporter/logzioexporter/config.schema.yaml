@@ -1,4 +1,5 @@
-description: Config contains Logz.io specific configuration such as Account TracesToken, Region, etc.
+description: Config contains Logz.io specific configuration such as Account TracesToken,
+  Region, etc.
 type: object
 properties:
   account_token:
@@ -14,9 +15,10 @@ properties:
     type: integer
   region:
     type: string
+  retry_on_failure:
+    $ref: go.opentelemetry.io/collector/config/configretry.back_off_config
   sending_queue:
     x-optional: true
     $ref: go.opentelemetry.io/collector/exporter/exporterhelper.queue_batch_config
 allOf:
   - $ref: go.opentelemetry.io/collector/config/confighttp.client_config
-  - $ref: go.opentelemetry.io/collector/config/configretry.back_off_config

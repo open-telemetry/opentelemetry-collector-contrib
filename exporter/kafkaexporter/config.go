@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkaclient"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/kafka"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/configkafka"
 )
 
@@ -24,6 +25,9 @@ var _ component.Config = (*Config)(nil)
 var (
 	errRecordPartitionerMultipleSet = errors.New("at most one record_partitioner strategy may be configured")
 	errRecordPartitionerMissing     = errors.New("no partitioner type configured")
+	errPartitionAwareRequiresKey    = errors.New("partition_aware_batching requires at least one partition_* option")
+	errPartitionAwareRequiresSticky = errors.New("partition_aware_batching requires the sticky_key record partitioner")
+	errPartitionAwareCacheSize      = errors.New("partition_aware_batching::topic_cache_size must be greater than zero")
 )
 
 var errLogsPartitionExclusive = errors.New(
@@ -44,9 +48,22 @@ var (
 )
 
 const (
-	HasherSaramaCompat = "sarama_compat"
-	HasherMurmur2      = "murmur2"
+	HasherSaramaCompat                  = "sarama_compat"
+	HasherMurmur2                       = "murmur2"
+	defaultPartitionAwareTopicCacheSize = 1000
 )
+
+// PartitionAwareBatchingConfig configures batching by destination Kafka partition.
+type PartitionAwareBatchingConfig struct {
+	// Enabled groups telemetry by destination topic and partition before marshaling.
+	Enabled bool `mapstructure:"enabled"`
+
+	// TopicCacheSize bounds the number of observed topic partition counts retained.
+	TopicCacheSize int `mapstructure:"topic_cache_size"`
+
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
 
 // RecordPartitionerConfig configures the strategy used to assign Kafka records to partitions.
 // At most one field should be set.
@@ -129,11 +146,11 @@ func (c *RecordPartitionerConfig) Unmarshal(conf *confmap.Conf) error {
 
 // Config defines configuration for Kafka exporter.
 type Config struct {
-	TimeoutSettings           exporterhelper.TimeoutConfig                             `mapstructure:",squash"` // squash ensures fields are correctly decoded in embedded struct.
-	QueueBatchConfig          configoptional.Optional[exporterhelper.QueueBatchConfig] `mapstructure:"sending_queue"`
-	configretry.BackOffConfig `mapstructure:"retry_on_failure"`
-	configkafka.ClientConfig  `mapstructure:",squash"`
-	Producer                  configkafka.ProducerConfig `mapstructure:"producer"`
+	TimeoutSettings  exporterhelper.TimeoutConfig                             `mapstructure:",squash"` // squash ensures fields are correctly decoded in embedded struct.
+	QueueBatchConfig configoptional.Optional[exporterhelper.QueueBatchConfig] `mapstructure:"sending_queue"`
+	BackOffConfig    configretry.BackOffConfig                                `mapstructure:"retry_on_failure"`
+	ClientConfig     configkafka.ClientConfig                                 `mapstructure:",squash"`
+	Producer         configkafka.ProducerConfig                               `mapstructure:"producer"`
 
 	// Logs holds configuration about how logs should be sent to Kafka.
 	Logs SignalConfig `mapstructure:"logs"`
@@ -152,6 +169,9 @@ type Config struct {
 
 	// RecordHeaders sets static headers on every outgoing Kafka record.
 	RecordHeaders []kafkaclient.RecordHeader `mapstructure:"record_headers"`
+
+	// SignalHeader adds the "otelcol.signal" header to every outgoing Kafka record.
+	SignalHeader bool `mapstructure:"signal_header"`
 
 	// TopicFromAttribute is the name of the attribute to use as the topic name.
 	TopicFromAttribute string `mapstructure:"topic_from_attribute"`
@@ -180,6 +200,9 @@ type Config struct {
 	// attributes are not used for the key when this option is enabled.
 	PartitionLogsByTraceID bool `mapstructure:"partition_logs_by_trace_id"`
 
+	// PartitionAwareBatching configures grouping by destination Kafka partition.
+	PartitionAwareBatching PartitionAwareBatchingConfig `mapstructure:"partition_aware_batching"`
+
 	// RecordPartitioner configures how Kafka records are assigned to partitions.
 	// The default ("sarama_compatible") retains the legacy Sarama-compatible hashing
 	// behavior. Set to "sticky", "round_robin", or "least_backup" to use one of the
@@ -203,8 +226,32 @@ func (c *Config) Validate() error {
 	if err := c.RecordPartitioner.Validate(); err != nil {
 		return fmt.Errorf("record_partitioner: %w", err)
 	}
+	if c.PartitionAwareBatching.Enabled {
+		if c.PartitionAwareBatching.TopicCacheSize <= 0 {
+			return errPartitionAwareCacheSize
+		}
+		if !c.PartitionTracesByID &&
+			!c.PartitionMetricsByResourceAttributes &&
+			!c.PartitionLogsByResourceAttributes &&
+			!c.PartitionLogsByTraceID {
+			return errPartitionAwareRequiresKey
+		}
+		if c.RecordPartitioner.StickyKey == nil {
+			return errPartitionAwareRequiresSticky
+		}
+	}
 	if err := validateBatchPartitionerKeys(c); err != nil {
 		return err
+	}
+	if c.SignalHeader {
+		if slices.Contains(c.IncludeMetadataKeys, kafka.SignalHeaderKey) {
+			return fmt.Errorf("%q is reserved when signal_header is enabled", kafka.SignalHeaderKey)
+		}
+		for _, header := range c.RecordHeaders {
+			if header.Name == kafka.SignalHeaderKey {
+				return fmt.Errorf("%q is reserved when signal_header is enabled", kafka.SignalHeaderKey)
+			}
+		}
 	}
 	return nil
 }

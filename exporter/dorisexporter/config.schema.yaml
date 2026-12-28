@@ -14,7 +14,9 @@ $defs:
 type: object
 properties:
   create_history_days:
-    description: The number of days in the history partition that was created when the table was created; ignored if create_schema is false. If history_days is not 0, create_history_days needs to be less than or equal to history_days.
+    description: The number of days in the history partition that was created when
+      the table was created; ignored if create_schema is false. If history_days is
+      not 0, create_history_days needs to be less than or equal to history_days.
     type: integer
     x-customType: int32
   create_schema:
@@ -24,7 +26,8 @@ properties:
     description: Database is the database name.
     type: string
   history_days:
-    description: Data older than these days will be deleted; ignored if create_schema is false. If set to 0, historical data will not be deleted.
+    description: Data older than these days will be deleted; ignored if create_schema
+      is false. If set to 0, historical data will not be deleted.
     type: integer
     x-customType: int32
   label_prefix:
@@ -37,18 +40,25 @@ properties:
     description: LogResponse is whether to log the response of doris stream load.
     type: boolean
   mysql_endpoint:
-    description: MySQLEndpoint is the mysql protocol address to create the schema; ignored if create_schema is false.
+    description: MySQLEndpoint is the mysql protocol address to create the schema;
+      ignored if create_schema is false.
     type: string
   password:
     description: Password is the authentication password.
     $ref: go.opentelemetry.io/collector/config/configopaque.string
   replication_num:
-    description: ReplicationNum is the number of replicas of the table; ignored if create_schema is false.
+    description: ReplicationNum is the number of replicas of the table; ignored if
+      create_schema is false.
     type: integer
     x-customType: int32
+  retry_on_failure:
+    $ref: go.opentelemetry.io/collector/config/configretry.back_off_config
   sending_queue:
     x-optional: true
     $ref: go.opentelemetry.io/collector/exporter/exporterhelper.queue_batch_config
+  table:
+    description: TableNames is the table name for logs, traces and metrics.
+    $ref: table
   timezone:
     description: Timezone is the timezone of the doris.
     type: string
@@ -57,5 +67,3 @@ properties:
     type: string
 allOf:
   - $ref: go.opentelemetry.io/collector/config/confighttp.client_config
-  - $ref: go.opentelemetry.io/collector/config/configretry.back_off_config
-  - $ref: table

@@ -8,14 +8,11 @@ description: |
 status:
   class: extension
   stability:
-    beta: [extension]
+    deprecated: [extension]
+  deprecation:
+    extension:
+      migration: "This extension has dependencies which rely on go 1.26 which will no longer be supported when the next version is available. It is being deprecated and removed."
+      date: "2026-11-27"
   distributions: [contrib]
   codeowners:
     active: [jamesmoessis, MovieStoreGuy]
-
-# TODO: Update the extension to make the tests pass
-tests:
-  skip_lifecycle: true
-  skip_shutdown: true
-  goleak:
-    skip: true

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	remoteapi "github.com/prometheus/client_golang/exp/api/remote"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,8 +17,8 @@ import (
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
-	"go.opentelemetry.io/collector/confmap/xconfmap"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter/internal/metadata"
@@ -26,9 +26,8 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/resourcetotelemetry"
 )
 
+// TestLoadConfig subtests mutate global feature gates and must run serially.
 func TestLoadConfig(t *testing.T) {
-	t.Parallel()
-
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)
 
@@ -50,20 +49,26 @@ func TestLoadConfig(t *testing.T) {
 		{Name: "X-Scope-OrgID", Value: "234"},
 	}
 	tests := []struct {
-		id               component.ID
-		expected         component.Config
-		errorMessage     string
-		enableSendingRW2 bool
+		id                             component.ID
+		expected                       component.Config
+		errorMessage                   string
+		enableSendingRW2               bool
+		disableResourceToTelemetryGate bool
 	}{
 		{
-			id:       component.NewIDWithName(metadata.Type, ""),
-			expected: createDefaultConfig(),
+			id: component.NewIDWithName(metadata.Type, ""),
+			expected: func() *Config {
+				cfg := createDefaultConfig().(*Config)
+				cfg.ClientConfig = confighttp.ClientConfig{}
+				return cfg
+			}(),
 		},
 		{
-			id: component.NewIDWithName(metadata.Type, "2"),
+			id:                             component.NewIDWithName(metadata.Type, "2"),
+			disableResourceToTelemetryGate: true,
 			expected: &Config{
 				MaxBatchSizeBytes:          3000000,
-				MaxBatchRequestParallelism: toPtr(10),
+				MaxBatchRequestParallelism: new(10),
 				TimeoutSettings:            exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig: configretry.BackOffConfig{
 					Enabled:             true,
@@ -78,11 +83,13 @@ func TestLoadConfig(t *testing.T) {
 					QueueSize:    2000,
 					NumConsumers: 10,
 				},
-				AddMetricSuffixes:           false,
-				Namespace:                   "test-space",
-				ExternalLabels:              map[string]string{"key1": "value1", "key2": "value2"},
-				ClientConfig:                clientConfigWithHeaders,
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{Enabled: true},
+				TranslationStrategy: underscoreEscapingWithSuffixes,
+				Namespace:           "test-space",
+				ExternalLabels:      map[string]string{"key1": "value1", "key2": "value2"},
+				ClientConfig:        confighttp.ClientConfig{},
+				HTTP:                clientConfigWithHeaders,
+				//nolint:staticcheck // test deprecated field
+				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				TargetInfo: TargetInfo{
 					Enabled: true,
 				},
@@ -109,9 +116,9 @@ func TestLoadConfig(t *testing.T) {
 					NumConsumers: 5,
 				},
 				ExternalLabels:      map[string]string{},
-				AddMetricSuffixes:   true,
 				TranslationStrategy: "NoTranslation",
-				ClientConfig: func() confighttp.ClientConfig {
+				ClientConfig:        confighttp.ClientConfig{},
+				HTTP: func() confighttp.ClientConfig {
 					cc := confighttp.NewDefaultClientConfig()
 					cc.Endpoint = "localhost:8888"
 					cc.WriteBufferSize = 512 * 1024
@@ -159,17 +166,75 @@ func TestLoadConfig(t *testing.T) {
 			errorMessage: "translation strategy NoTranslation requires Prometheus Remote Write 2.0",
 		},
 		{
+			id:           component.NewIDWithName(metadata.Type, "reserved_metadata_keys"),
+			errorMessage: "include_metadata_keys entry \"content-type\" collides with a reserved remote write header",
+		},
+		{
 			id:           component.NewIDWithName(metadata.Type, "negative_max_batch_size_bytes"),
 			errorMessage: "max_batch_size_bytes must be greater than 0",
+		},
+		{
+			id:           component.NewIDWithName(metadata.Type, "negative_wal_segment_cache_size"),
+			errorMessage: "wal.segment_cache_size can't be negative",
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "include_metadata_keys"),
+			expected: &Config{
+				MaxBatchSizeBytes:          3000000,
+				MaxBatchRequestParallelism: nil,
+				TimeoutSettings:            exporterhelper.NewDefaultTimeoutConfig(),
+				BackOffConfig: configretry.BackOffConfig{
+					Enabled:             true,
+					InitialInterval:     50 * time.Millisecond,
+					RandomizationFactor: 0.5,
+					Multiplier:          1.5,
+					MaxInterval:         30 * time.Second,
+					MaxElapsedTime:      5 * time.Minute,
+				},
+				RemoteWriteQueue: RemoteWriteQueue{
+					Enabled:      true,
+					QueueSize:    1000,
+					NumConsumers: 5,
+				},
+				IncludeMetadataKeys: []string{"target-id", "x-org-id"},
+				ExternalLabels:      map[string]string{},
+				TranslationStrategy: underscoreEscapingWithSuffixes,
+				ClientConfig:        confighttp.ClientConfig{},
+				HTTP: func() confighttp.ClientConfig {
+					cc := confighttp.NewDefaultClientConfig()
+					cc.Endpoint = "localhost:8888"
+					cc.WriteBufferSize = 512 * 1024
+					cc.Timeout = 5 * time.Second
+					return cc
+				}(),
+				RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+				TargetInfo: TargetInfo{
+					Enabled: true,
+				},
+			},
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "resource_constant_labels"),
+			expected: func() component.Config {
+				cfg := createDefaultConfig().(*Config)
+				cfg.ClientConfig = confighttp.ClientConfig{}
+				cfg.HTTP.Endpoint = "localhost:8888"
+				cfg.ResourceConstantLabels = resourcetotelemetry.Config{
+					Included: []string{"service*"},
+					Excluded: []string{"service.attr1"},
+				}
+				return cfg
+			}(),
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.id.String(), func(t *testing.T) {
 			if tt.enableSendingRW2 {
-				oldValue := metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate.IsEnabled()
-				testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate, true)
-				defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate, oldValue)
+				defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate, true)()
+			}
+			if tt.disableResourceToTelemetryGate {
+				defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate, false)()
 			}
 
 			factory := NewFactory()
@@ -180,13 +245,27 @@ func TestLoadConfig(t *testing.T) {
 			require.NoError(t, sub.Unmarshal(cfg))
 
 			if tt.expected == nil {
-				assert.ErrorContains(t, xconfmap.Validate(cfg), tt.errorMessage)
+				assert.ErrorContains(t, confmap.Validate(cfg), tt.errorMessage)
 				return
 			}
-			assert.NoError(t, xconfmap.Validate(cfg))
+			assert.NoError(t, confmap.Validate(cfg))
 			assert.Equal(t, tt.expected, cfg)
 		})
 	}
+}
+
+func TestWALSegmentCacheSizeConfig(t *testing.T) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "wal_segment_cache_size").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+
+	require.True(t, cfg.(*Config).WAL.HasValue())
+	assert.Equal(t, 10, cfg.(*Config).WAL.Get().SegmentCacheSize)
 }
 
 func TestDisabledQueue(t *testing.T) {
@@ -215,6 +294,217 @@ func TestDisabledTargetInfo(t *testing.T) {
 	assert.False(t, cfg.(*Config).TargetInfo.Enabled)
 }
 
-func toPtr[T any](val T) *T {
-	return &val
+func TestHTTPOverridesFlatConfig(t *testing.T) {
+	flatEndpoint := "http://flat.example.com"
+	httpEndpoint := "http://http.example.com"
+	flatTimeout := 15 * time.Second
+	httpTimeout := 10 * time.Second
+
+	testCases := []struct {
+		name                string
+		featureGateEnabled  bool
+		conf                map[string]any
+		wantErr             string
+		wantEndpoint        string
+		wantTimeout         time.Duration
+		wantExporterTimeout time.Duration
+		checkExporterZero   bool
+		checkDefaults       bool
+	}{
+		{
+			name:               "gate disabled, http block set overrides flat",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"endpoint": flatEndpoint,
+				"timeout":  flatTimeout.String(),
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint: httpEndpoint,
+			// The top-level timeout configures the exporter timeout of each attempt, and http.timeout
+			// follows it when it is not set.
+			wantTimeout:         flatTimeout,
+			wantExporterTimeout: flatTimeout,
+			checkDefaults:       true,
+		},
+		{
+			name:               "gate disabled, http.timeout set without timeout",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+					"timeout":  httpTimeout.String(),
+				},
+			},
+			wantEndpoint: httpEndpoint,
+			wantTimeout:  httpTimeout,
+			// The exporter timeout follows http.timeout when only http.timeout is set.
+			wantExporterTimeout: httpTimeout,
+		},
+		{
+			name:               "gate disabled, timeout and http.timeout both set",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"timeout": flatTimeout.String(),
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+					"timeout":  httpTimeout.String(),
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         httpTimeout,
+			wantExporterTimeout: flatTimeout,
+		},
+		{
+			name:               "gate disabled, neither timeout set",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         getDefaultHTTPClientConfig().Timeout,
+			wantExporterTimeout: exporterhelper.NewDefaultTimeoutConfig().Timeout,
+		},
+		{
+			name:               "gate disabled, timeout 0 leaves http.timeout at its default",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"timeout": "0s",
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         getDefaultHTTPClientConfig().Timeout,
+			wantExporterTimeout: 0,
+			checkExporterZero:   true,
+		},
+		{
+			name:               "gate disabled, http.timeout 0 leaves timeout at its default",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+					"timeout":  "0s",
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         0,
+			wantExporterTimeout: exporterhelper.NewDefaultTimeoutConfig().Timeout,
+		},
+		{
+			name:               "gate enabled, timeout is not a flat HTTP setting",
+			featureGateEnabled: true,
+			conf: map[string]any{
+				"timeout": flatTimeout.String(),
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         flatTimeout,
+			wantExporterTimeout: flatTimeout,
+		},
+		{
+			name:               "gate disabled, http block unset keeps flat",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"endpoint": flatEndpoint,
+				"timeout":  flatTimeout.String(),
+			},
+			wantEndpoint: flatEndpoint,
+			wantTimeout:  flatTimeout,
+		},
+		{
+			name:               "gate enabled, http block set without flat",
+			featureGateEnabled: true,
+			conf: map[string]any{
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+					"timeout":  httpTimeout.String(),
+				},
+			},
+			wantEndpoint:  httpEndpoint,
+			wantTimeout:   httpTimeout,
+			checkDefaults: true,
+		},
+		{
+			name:               "gate enabled, flat settings rejected even when http is set",
+			featureGateEnabled: true,
+			conf: map[string]any{
+				"endpoint": flatEndpoint,
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+					"timeout":  httpTimeout.String(),
+				},
+			},
+			wantErr: "top-level HTTP client settings are not allowed",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate, tc.featureGateEnabled)()
+
+			cfg := createDefaultConfig().(*Config)
+			err := confmap.NewFromStringMap(tc.conf).Unmarshal(cfg)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantEndpoint, cfg.HTTP.Endpoint)
+			require.Equal(t, tc.wantTimeout, cfg.HTTP.Timeout)
+			if tc.wantExporterTimeout != 0 || tc.checkExporterZero {
+				require.Equal(t, tc.wantExporterTimeout, cfg.TimeoutSettings.Timeout)
+			}
+			if tc.checkDefaults {
+				require.Equal(t, getDefaultHTTPClientConfig().WriteBufferSize, cfg.HTTP.WriteBufferSize)
+			}
+		})
+	}
+}
+
+func TestResourceConstantLabelsValidation(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
+		Included: []string{"service*"},
+	}
+	require.NoError(t, cfg.Validate())
+
+	invalidCfg := createDefaultConfig().(*Config)
+	invalidCfg.ResourceConstantLabels.Enabled = true //nolint:staticcheck // testing deprecated field rejection
+	require.ErrorContains(t, invalidCfg.Validate(), "enabled and exclude_service_attributes are not supported under resource_constant_labels")
+
+	cfg = createDefaultConfig().(*Config)
+	cfg.ResourceToTelemetrySettings.Enabled = true //nolint:staticcheck // ignore deprecated field
+	require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheusremotewrite.DisableResourceToTelemetryConversion feature gate")
+
+	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate, false)()
+	require.NoError(t, cfg.Validate())
+
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
+		Included: []string{"service*"},
+	}
+	require.ErrorContains(t, cfg.Validate(), "cannot configure both resource_to_telemetry_conversion and resource_constant_labels")
+
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
+	require.NoError(t, cfg.Validate())
+}
+
+func TestUnmarshal_AddMetricSuffixesRejected(t *testing.T) {
+	t.Parallel()
+
+	cfg := createDefaultConfig().(*Config)
+	cm := confmap.NewFromStringMap(map[string]any{
+		"http": map[string]any{
+			"endpoint": "http://localhost:8888",
+		},
+		"add_metric_suffixes": false,
+	})
+	err := cm.Unmarshal(cfg)
+	require.ErrorContains(t, err, "add_metric_suffixes")
 }
