@@ -4,7 +4,7 @@
 change_type: telemetry
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
-component: pkg/fileconsumer
+component: receiver/file_log
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
 note: "Fix `otelcol_fileconsumer_open_files` staying too high when `skip_unmodified_files` is enabled."
