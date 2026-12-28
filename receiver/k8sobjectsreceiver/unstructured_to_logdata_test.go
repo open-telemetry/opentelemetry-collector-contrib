@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/featuregate"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/watch"
@@ -282,5 +284,118 @@ func TestUnstructuredListToLogData(t *testing.T) {
 		pullEventLogRecordScope := logEntryFromPulledEvent.ResourceLogs().At(0).ScopeLogs().At(0).Scope()
 		assert.Equal(t, metadata.ScopeName, pullEventLogRecordScope.Name())
 		assert.Equal(t, version, pullEventLogRecordScope.Version())
+	})
+}
+
+func TestWatchObjectsToLogDataDontEmitLegacyEventAttributes(t *testing.T) {
+	config := &K8sObjectsConfig{
+		gvr: &schema.GroupVersionResource{
+			Group:    "events.k8s.io",
+			Version:  "v1",
+			Resource: "events",
+		},
+	}
+	observedAt := time.Now()
+	version := "0.1"
+	event := &watch.Event{
+		Type: watch.Added,
+		Object: &unstructured.Unstructured{
+			Object: map[string]any{
+				"kind":       "Event",
+				"apiVersion": "events.k8s.io/v1",
+				"metadata": map[string]any{
+					"name":      "web-0.18a1b2c3d4e5f607",
+					"namespace": "my-namespace",
+				},
+			},
+		},
+	}
+
+	t.Run("gate disabled emits legacy event attributes", func(t *testing.T) {
+		require.False(t, metadata.ReceiverK8sObjectsDontEmitLegacyEventAttributesFeatureGate.IsEnabled())
+
+		logs, err := watchObjectsToLogData(event, observedAt, config, version)
+		require.NoError(t, err)
+		require.Equal(t, 1, logs.LogRecordCount())
+
+		record := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+		attrs := record.Attributes()
+
+		eventDomain, ok := attrs.Get("event.domain")
+		require.True(t, ok)
+		assert.Equal(t, "k8s", eventDomain.AsString())
+
+		eventName, ok := attrs.Get("event.name")
+		require.True(t, ok)
+		assert.Equal(t, "web-0.18a1b2c3d4e5f607", eventName.AsString())
+
+		k8sResourceName, ok := attrs.Get("k8s.resource.name")
+		require.True(t, ok)
+		assert.Equal(t, "events", k8sResourceName.AsString())
+		assert.Empty(t, record.EventName())
+	})
+
+	t.Run("gate enabled omits legacy event attributes", func(t *testing.T) {
+		id := metadata.ReceiverK8sObjectsDontEmitLegacyEventAttributesFeatureGate.ID()
+		require.NoError(t, featuregate.GlobalRegistry().Set(id, true))
+		t.Cleanup(func() { _ = featuregate.GlobalRegistry().Set(id, false) })
+
+		logs, err := watchObjectsToLogData(event, observedAt, config, version)
+		require.NoError(t, err)
+		require.Equal(t, 1, logs.LogRecordCount())
+
+		rl := logs.ResourceLogs().At(0)
+		k8sNamespace, ok := rl.Resource().Attributes().Get("k8s.namespace.name")
+		require.True(t, ok)
+		assert.Equal(t, "my-namespace", k8sNamespace.AsString())
+
+		record := rl.ScopeLogs().At(0).LogRecords().At(0)
+		attrs := record.Attributes()
+
+		_, hasEventDomain := attrs.Get("event.domain")
+		assert.False(t, hasEventDomain)
+		_, hasEventName := attrs.Get("event.name")
+		assert.False(t, hasEventName)
+		assert.Empty(t, record.EventName())
+
+		k8sResourceName, ok := attrs.Get("k8s.resource.name")
+		require.True(t, ok)
+		assert.Equal(t, "events", k8sResourceName.AsString())
+
+		bodyMap := record.Body().Map()
+		objVal, ok := bodyMap.Get("object")
+		require.True(t, ok)
+		metaVal, ok := objVal.Map().Get("metadata")
+		require.True(t, ok)
+		nameVal, ok := metaVal.Map().Get("name")
+		require.True(t, ok)
+		assert.Equal(t, "web-0.18a1b2c3d4e5f607", nameVal.AsString())
+	})
+
+	t.Run("gate enabled handles object without metadata", func(t *testing.T) {
+		id := metadata.ReceiverK8sObjectsDontEmitLegacyEventAttributesFeatureGate.ID()
+		require.NoError(t, featuregate.GlobalRegistry().Set(id, true))
+		t.Cleanup(func() { _ = featuregate.GlobalRegistry().Set(id, false) })
+
+		minimalEvent := &watch.Event{
+			Type: watch.Added,
+			Object: &unstructured.Unstructured{
+				Object: map[string]any{
+					"kind":       "Event",
+					"apiVersion": "events.k8s.io/v1",
+				},
+			},
+		}
+
+		logs, err := watchObjectsToLogData(minimalEvent, observedAt, config, version)
+		require.NoError(t, err)
+		require.Equal(t, 1, logs.LogRecordCount())
+
+		record := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+		_, hasEventDomain := record.Attributes().Get("event.domain")
+		assert.False(t, hasEventDomain)
+		_, hasEventName := record.Attributes().Get("event.name")
+		assert.False(t, hasEventName)
+		assert.Empty(t, record.EventName())
 	})
 }

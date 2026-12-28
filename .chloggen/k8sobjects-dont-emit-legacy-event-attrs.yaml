@@ -1,0 +1,7 @@
+change_type: bug_fix
+component: receiver/k8s_objects
+note: Add `receiver.k8s_objects.dontEmitLegacyEventAttributes` feature gate to stop emitting legacy `event.domain` and `event.name` attributes in watch mode.
+issues: [53963]
+subtext: |
+  When enabled, watch mode omits the legacy `event.domain` and high-cardinality `event.name` (`metadata.name`) log record attributes while preserving the object metadata in the log body.
+change_logs: [user]

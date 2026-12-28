@@ -1442,3 +1442,72 @@ func TestDropManagedFields(t *testing.T) {
 		})
 	}
 }
+
+func TestWatchModeDontEmitLegacyEventAttributes(t *testing.T) {
+	forEachObserver(t, func(t *testing.T) {
+		id := metadata.ReceiverK8sObjectsDontEmitLegacyEventAttributesFeatureGate.ID()
+		require.NoError(t, featuregate.GlobalRegistry().Set(id, true))
+		t.Cleanup(func() { _ = featuregate.GlobalRegistry().Set(id, false) })
+
+		mockClient := newMockDynamicClient()
+		mockClient.createPods(
+			generatePod("pod1", "default", map[string]any{"environment": "production"}, "1"),
+		)
+
+		rCfg := createDefaultConfig().(*Config)
+		rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+		rCfg.makeDiscoveryClient = getMockDiscoveryClient
+		rCfg.IncludeInitialState = true
+		rCfg.ErrorMode = PropagateError
+		rCfg.Objects = []*K8sObjectsConfig{
+			{
+				Name:       "pods",
+				Mode:       k8sinventory.WatchMode,
+				Namespaces: []string{"default"},
+			},
+		}
+
+		consumer := newMockLogConsumer()
+		r, err := newReceiver(
+			receivertest.NewNopSettings(metadata.Type),
+			rCfg,
+			consumer,
+		)
+		require.NoError(t, err)
+		require.NotNil(t, r)
+
+		ctx := t.Context()
+		require.NoError(t, r.Start(ctx, componenttest.NewNopHost()))
+		t.Cleanup(func() { assert.NoError(t, r.Shutdown(ctx)) })
+
+		require.Eventually(t, func() bool {
+			return consumer.Count() >= 1
+		}, 5*time.Second, 10*time.Millisecond)
+
+		logs := consumer.Logs()
+		require.NotEmpty(t, logs)
+
+		for _, log := range logs {
+			for i := 0; i < log.ResourceLogs().Len(); i++ {
+				rl := log.ResourceLogs().At(i)
+				for j := 0; j < rl.ScopeLogs().Len(); j++ {
+					sl := rl.ScopeLogs().At(j)
+					for k := 0; k < sl.LogRecords().Len(); k++ {
+						record := sl.LogRecords().At(k)
+						attrs := record.Attributes()
+
+						_, hasEventDomain := attrs.Get("event.domain")
+						assert.False(t, hasEventDomain)
+						_, hasEventName := attrs.Get("event.name")
+						assert.False(t, hasEventName)
+						assert.Empty(t, record.EventName())
+
+						resName, hasResName := attrs.Get("k8s.resource.name")
+						assert.True(t, hasResName)
+						assert.Equal(t, "pods", resName.AsString())
+					}
+				}
+			}
+		}
+	})
+}
