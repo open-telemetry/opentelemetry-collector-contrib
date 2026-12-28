@@ -139,9 +139,9 @@ func verifyExportTracesJSON(t *testing.T, exporter *tracesJSONExporter, testSche
 	require.Equal(t, expectedTrace, actualTrace)
 }
 
-// putComplexAttributes puts attribute values that json_complex_attributes_as_strings stores as JSON strings.
+// putNestedAttributes puts attribute values that json_nested_attributes_as_strings stores as JSON strings.
 // Without the option, "a" and "a.b" both write the path "a.b" and fail the insert.
-func putComplexAttributes(m pcommon.Map) {
+func putNestedAttributes(m pcommon.Map) {
 	args := m.PutEmptyMap("gen_ai.tool.call.arguments")
 	args.PutStr("command", "ls")
 	args.PutEmptyMap("opts").PutInt("n", 1)
@@ -157,9 +157,9 @@ func putComplexAttributes(m pcommon.Map) {
 	m.PutStr("a.b", "x")
 }
 
-// verifyComplexAttributesJSON checks that each attribute set by putComplexAttributes is stored as one path.
+// verifyNestedAttributesJSON checks that each attribute set by putNestedAttributes is stored as one path.
 // otherKey is the attribute the test data already holds, it is left out of the paths and keys.
-func verifyComplexAttributesJSON(t *testing.T, db driver.Conn, table, column, otherKey string) {
+func verifyNestedAttributesJSON(t *testing.T, db driver.Conn, table, column, otherKey string) {
 	type attributes struct {
 		Paths         []string `ch:"Paths"`
 		Keys          []string `ch:"Keys"`
@@ -201,26 +201,26 @@ func verifyComplexAttributesJSON(t *testing.T, db driver.Conn, table, column, ot
 	require.Equal(t, expected, actual)
 }
 
-func testTracesJSONExporterComplexAttributesAsStrings(t *testing.T, endpoint string) {
+func testTracesJSONExporterNestedAttributesAsStrings(t *testing.T, endpoint string) {
 	exporter := newTestTracesJSONExporter(t, endpoint, false, func(config *Config) {
 		config.ConnectionParams["output_format_native_write_json_as_string"] = "1"
-		config.TracesTableName = "otel_traces_json_complex_attributes_as_strings"
-		config.JSONComplexAttributesAsStrings = true
+		config.TracesTableName = "otel_traces_json_nested_attributes_as_strings"
+		config.JSONNestedAttributesAsStrings = true
 	})
 	tableName := fmt.Sprintf("%q.%q", exporter.cfg.database(), exporter.cfg.TracesTableName)
 	require.NoError(t, exporter.db.Exec(t.Context(), "TRUNCATE "+tableName))
 
 	traces := simpleTraces(1)
 	rs := traces.ResourceSpans().At(0)
-	putComplexAttributes(rs.Resource().Attributes())
+	putNestedAttributes(rs.Resource().Attributes())
 	span := rs.ScopeSpans().At(0).Spans().At(0)
-	putComplexAttributes(span.Attributes())
+	putNestedAttributes(span.Attributes())
 	span.Events().At(0).Attributes().PutEmptySlice("messages").AppendEmpty().SetEmptyMap().PutStr("role", "assistant")
 	span.Links().At(0).Attributes().PutEmptyMap("m").PutStr("k", "v")
 	require.NoError(t, exporter.pushTraceData(t.Context(), traces))
 
-	verifyComplexAttributesJSON(t, exporter.db, tableName, "ResourceAttributes", "service.name")
-	verifyComplexAttributesJSON(t, exporter.db, tableName, "SpanAttributes", "service.name")
+	verifyNestedAttributesJSON(t, exporter.db, tableName, "ResourceAttributes", "service.name")
+	verifyNestedAttributesJSON(t, exporter.db, tableName, "SpanAttributes", "service.name")
 
 	row := exporter.db.QueryRow(t.Context(), "SELECT Events.Attributes, Links.Attributes FROM "+tableName)
 	require.NoError(t, row.Err())

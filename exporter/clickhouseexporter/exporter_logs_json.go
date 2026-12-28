@@ -140,14 +140,14 @@ func (e *logsJSONExporter) pushLogsData(ctx context.Context, ld plog.Logs) error
 		resURL := logs.SchemaUrl()
 		resAttr := res.Attributes()
 		serviceName := internal.GetServiceName(resAttr)
-		resAttrBytes, resAttrErr := internal.AttributesToJSON(resAttr, e.cfg.JSONComplexAttributesAsStrings)
+		resAttrBytes, resAttrErr := internal.AttributesToJSON(resAttr, e.cfg.JSONNestedAttributesAsStrings)
 		if resAttrErr != nil {
 			return fmt.Errorf("failed to marshal json log resource attributes: %w", resAttrErr)
 		}
 
 		var resAttrKeys []string
 		if e.schemaFeatures.AttributeKeys {
-			resAttrKeys = internal.UniqueAttributeKeys(resAttr, e.cfg.JSONComplexAttributesAsStrings)
+			resAttrKeys = internal.UniqueAttributeKeys(resAttr, e.cfg.JSONNestedAttributesAsStrings)
 		}
 
 		slLen := logs.ScopeLogs().Len()
@@ -159,21 +159,21 @@ func (e *logsJSONExporter) pushLogsData(ctx context.Context, ld plog.Logs) error
 			scopeVersion := scopeLogScope.Version()
 			scopeLogRecords := scopeLog.LogRecords()
 			scopeAttr := scopeLogScope.Attributes()
-			scopeAttrBytes, scopeAttrErr := internal.AttributesToJSON(scopeAttr, e.cfg.JSONComplexAttributesAsStrings)
+			scopeAttrBytes, scopeAttrErr := internal.AttributesToJSON(scopeAttr, e.cfg.JSONNestedAttributesAsStrings)
 			if scopeAttrErr != nil {
 				return fmt.Errorf("failed to marshal json log scope attributes: %w", scopeAttrErr)
 			}
 
 			var scopeAttrKeys []string
 			if e.schemaFeatures.AttributeKeys {
-				scopeAttrKeys = internal.UniqueAttributeKeys(scopeAttr, e.cfg.JSONComplexAttributesAsStrings)
+				scopeAttrKeys = internal.UniqueAttributeKeys(scopeAttr, e.cfg.JSONNestedAttributesAsStrings)
 			}
 
 			slrLen := scopeLogRecords.Len()
 			for k := range slrLen {
 				r := scopeLogRecords.At(k)
 				logAttr := r.Attributes()
-				logAttrBytes, logAttrErr := internal.AttributesToJSON(logAttr, e.cfg.JSONComplexAttributesAsStrings)
+				logAttrBytes, logAttrErr := internal.AttributesToJSON(logAttr, e.cfg.JSONNestedAttributesAsStrings)
 				if logAttrErr != nil {
 					return fmt.Errorf("failed to marshal json log attributes: %w", logAttrErr)
 				}
@@ -203,7 +203,7 @@ func (e *logsJSONExporter) pushLogsData(ctx context.Context, ld plog.Logs) error
 				)
 
 				if e.schemaFeatures.AttributeKeys {
-					logAttrKeys := internal.UniqueAttributeKeys(logAttr, e.cfg.JSONComplexAttributesAsStrings)
+					logAttrKeys := internal.UniqueAttributeKeys(logAttr, e.cfg.JSONNestedAttributesAsStrings)
 					columnValues = append(columnValues, resAttrKeys, scopeAttrKeys, logAttrKeys)
 				}
 

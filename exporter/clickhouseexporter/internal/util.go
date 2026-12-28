@@ -4,6 +4,7 @@
 package internal // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/clickhouseexporter/internal"
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -31,27 +32,46 @@ func AttributesToMap(attributes pcommon.Map) column.IterableOrderedMap {
 }
 
 // AttributesToJSON marshals attributes into a JSON object.
-// If complexAsStrings is true, maps and slices holding maps or slices are written as their JSON string,
+// If nestedAsStrings is true, maps and slices holding maps or slices are written as their JSON string,
 // so each attribute is stored as a single path of a JSON column.
-func AttributesToJSON(m pcommon.Map, complexAsStrings bool) ([]byte, error) {
-	if !complexAsStrings {
+func AttributesToJSON(m pcommon.Map, nestedAsStrings bool) ([]byte, error) {
+	if !nestedAsStrings {
 		return json.Marshal(m.AsRaw())
 	}
 
+	var (
+		buf bytes.Buffer
+		enc *json.Encoder
+		err error
+	)
 	raw := make(map[string]any, m.Len())
 	m.Range(func(k string, v pcommon.Value) bool {
-		if isComplexValue(v) {
-			raw[k] = v.AsString()
-		} else {
+		if !isNestedValue(v) {
 			raw[k] = v.AsRaw()
+			return true
 		}
+
+		// Same encoding as Value.AsString, which drops encoding errors such as a nested NaN.
+		if enc == nil {
+			enc = json.NewEncoder(&buf)
+			enc.SetEscapeHTML(false)
+		}
+		buf.Reset()
+		if err = enc.Encode(v.AsRaw()); err != nil {
+			return false
+		}
+		buf.Truncate(buf.Len() - 1) // Encode appends a newline.
+		raw[k] = buf.String()
 		return true
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	return json.Marshal(raw)
 }
 
-func isComplexValue(v pcommon.Value) bool {
+func isNestedValue(v pcommon.Value) bool {
 	switch v.Type() {
 	case pcommon.ValueTypeMap:
 		return true
@@ -68,9 +88,9 @@ func isComplexValue(v pcommon.Value) bool {
 }
 
 // UniqueAttributeKeys returns the sorted, unique keys of attributes as they are stored by AttributesToJSON.
-// Nested map keys are flattened into paths, unless complexAsStrings is true.
-func UniqueAttributeKeys(m pcommon.Map, complexAsStrings bool) []string {
-	if !complexAsStrings {
+// Nested map keys are flattened into paths, unless nestedAsStrings is true.
+func UniqueAttributeKeys(m pcommon.Map, nestedAsStrings bool) []string {
+	if !nestedAsStrings {
 		return UniqueFlattenedAttributes(m)
 	}
 

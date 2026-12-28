@@ -112,17 +112,17 @@ func TestLoadConfig(t *testing.T) {
 		expected: jsonCfg,
 	})
 
-	jsonComplexAttributesAsStringsCfg := createDefaultConfig()
-	jsonComplexAttributesAsStringsCfg.(*Config).Endpoint = defaultEndpoint
-	jsonComplexAttributesAsStringsCfg.(*Config).JSON = true
-	jsonComplexAttributesAsStringsCfg.(*Config).JSONComplexAttributesAsStrings = true
+	jsonNestedAttributesAsStringsCfg := createDefaultConfig()
+	jsonNestedAttributesAsStringsCfg.(*Config).Endpoint = defaultEndpoint
+	jsonNestedAttributesAsStringsCfg.(*Config).JSON = true
+	jsonNestedAttributesAsStringsCfg.(*Config).JSONNestedAttributesAsStrings = true
 
 	tests = append(tests, struct {
 		id       component.ID
 		expected component.Config
 	}{
-		id:       component.NewIDWithName(metadata.Type, "json-complex-attributes-as-strings"),
-		expected: jsonComplexAttributesAsStringsCfg,
+		id:       component.NewIDWithName(metadata.Type, "json-nested-attributes-as-strings"),
+		expected: jsonNestedAttributesAsStringsCfg,
 	})
 
 	batchCfg := withDefaultConfig(func(cfg *Config) {

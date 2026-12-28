@@ -588,7 +588,7 @@ All `Map` columns have been replaced with `JSON`.
 ClickHouse v25+ is recommended for reliable JSON support.
 
 By default, a map attribute value, or an array holding maps, is stored as nested paths under the attribute key.
-Set `json_complex_attributes_as_strings: true` to store each such value as its JSON string instead,
+Set `json_nested_attributes_as_strings: true` to store each such value as its JSON string instead,
 so every attribute is a single path, as in the `Map` columns. Scalars and arrays of scalars keep their types,
 and the `*AttributesKeys` columns list attribute keys instead of nested paths.
 
@@ -596,7 +596,7 @@ and the `*AttributesKeys` columns list attribute keys instead of nested paths.
 exporters:
   clickhouse:
     json: true
-    json_complex_attributes_as_strings: true
+    json_nested_attributes_as_strings: true
 ```
 
 The fields inside a stored value can be queried with the `JSONExtract*` functions:

@@ -128,14 +128,14 @@ func (e *tracesJSONExporter) pushTraceData(ctx context.Context, td ptrace.Traces
 		res := spans.Resource()
 		resAttr := res.Attributes()
 		serviceName := internal.GetServiceName(resAttr)
-		resAttrBytes, resAttrErr := internal.AttributesToJSON(resAttr, e.cfg.JSONComplexAttributesAsStrings)
+		resAttrBytes, resAttrErr := internal.AttributesToJSON(resAttr, e.cfg.JSONNestedAttributesAsStrings)
 		if resAttrErr != nil {
 			return fmt.Errorf("failed to marshal json trace resource attributes: %w", resAttrErr)
 		}
 
 		var resAttrKeys []string
 		if e.schemaFeatures.AttributeKeys {
-			resAttrKeys = internal.UniqueAttributeKeys(resAttr, e.cfg.JSONComplexAttributesAsStrings)
+			resAttrKeys = internal.UniqueAttributeKeys(resAttr, e.cfg.JSONNestedAttributesAsStrings)
 		}
 
 		ssRootLen := spans.ScopeSpans().Len()
@@ -152,16 +152,16 @@ func (e *tracesJSONExporter) pushTraceData(ctx context.Context, td ptrace.Traces
 				spanStatus := span.Status()
 				spanDurationNanos := span.EndTimestamp() - span.StartTimestamp()
 				spanAttr := span.Attributes()
-				spanAttrBytes, spanAttrErr := internal.AttributesToJSON(spanAttr, e.cfg.JSONComplexAttributesAsStrings)
+				spanAttrBytes, spanAttrErr := internal.AttributesToJSON(spanAttr, e.cfg.JSONNestedAttributesAsStrings)
 				if spanAttrErr != nil {
 					return fmt.Errorf("failed to marshal json trace span attributes: %w", spanAttrErr)
 				}
 
-				eventTimes, eventNames, eventAttrs, eventsErr := convertEventsJSON(span.Events(), e.cfg.JSONComplexAttributesAsStrings)
+				eventTimes, eventNames, eventAttrs, eventsErr := convertEventsJSON(span.Events(), e.cfg.JSONNestedAttributesAsStrings)
 				if eventsErr != nil {
 					return fmt.Errorf("failed to convert json trace events: %w", eventsErr)
 				}
-				linksTraceIDs, linksSpanIDs, linksTraceStates, linksAttrs, linksErr := convertLinksJSON(span.Links(), e.cfg.JSONComplexAttributesAsStrings)
+				linksTraceIDs, linksSpanIDs, linksTraceStates, linksAttrs, linksErr := convertLinksJSON(span.Links(), e.cfg.JSONNestedAttributesAsStrings)
 				if linksErr != nil {
 					return fmt.Errorf("failed to convert json trace links: %w", linksErr)
 				}
@@ -193,7 +193,7 @@ func (e *tracesJSONExporter) pushTraceData(ctx context.Context, td ptrace.Traces
 				)
 
 				if e.schemaFeatures.AttributeKeys {
-					spanAttrKeys := internal.UniqueAttributeKeys(spanAttr, e.cfg.JSONComplexAttributesAsStrings)
+					spanAttrKeys := internal.UniqueAttributeKeys(spanAttr, e.cfg.JSONNestedAttributesAsStrings)
 					columnValues = append(columnValues, resAttrKeys, spanAttrKeys)
 				}
 
@@ -224,7 +224,7 @@ func (e *tracesJSONExporter) pushTraceData(ctx context.Context, td ptrace.Traces
 	return nil
 }
 
-func convertEventsJSON(events ptrace.SpanEventSlice, complexAsStrings bool) (times []time.Time, names, attrs []string, err error) {
+func convertEventsJSON(events ptrace.SpanEventSlice, nestedAsStrings bool) (times []time.Time, names, attrs []string, err error) {
 	n := events.Len()
 	if n == 0 {
 		return nil, nil, nil, nil
@@ -237,7 +237,7 @@ func convertEventsJSON(events ptrace.SpanEventSlice, complexAsStrings bool) (tim
 		times = append(times, event.Timestamp().AsTime())
 		names = append(names, event.Name())
 
-		eventAttrBytes, eventAttrErr := internal.AttributesToJSON(event.Attributes(), complexAsStrings)
+		eventAttrBytes, eventAttrErr := internal.AttributesToJSON(event.Attributes(), nestedAsStrings)
 		if eventAttrErr != nil {
 			return nil, nil, nil, fmt.Errorf("failed to marshal json trace event attributes: %w", eventAttrErr)
 		}
@@ -247,7 +247,7 @@ func convertEventsJSON(events ptrace.SpanEventSlice, complexAsStrings bool) (tim
 	return times, names, attrs, nil
 }
 
-func convertLinksJSON(links ptrace.SpanLinkSlice, complexAsStrings bool) (traceIDs, spanIDs, states, attrs []string, err error) {
+func convertLinksJSON(links ptrace.SpanLinkSlice, nestedAsStrings bool) (traceIDs, spanIDs, states, attrs []string, err error) {
 	n := links.Len()
 	if n == 0 {
 		return nil, nil, nil, nil, nil
@@ -262,7 +262,7 @@ func convertLinksJSON(links ptrace.SpanLinkSlice, complexAsStrings bool) (traceI
 		spanIDs = append(spanIDs, link.SpanID().String())
 		states = append(states, link.TraceState().AsRaw())
 
-		linkAttrBytes, linkAttrErr := internal.AttributesToJSON(link.Attributes(), complexAsStrings)
+		linkAttrBytes, linkAttrErr := internal.AttributesToJSON(link.Attributes(), nestedAsStrings)
 		if linkAttrErr != nil {
 			return nil, nil, nil, nil, fmt.Errorf("failed to marshal json trace link attributes: %w", linkAttrErr)
 		}

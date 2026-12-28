@@ -7,7 +7,7 @@ change_type: enhancement
 component: exporter/clickhouse
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add `json_complex_attributes_as_strings` option to store map-valued attributes as JSON strings in `json` mode.
+note: Add `json_nested_attributes_as_strings` option to store map-valued attributes as JSON strings in `json` mode.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [53932]
