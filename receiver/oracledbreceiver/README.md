@@ -127,6 +127,8 @@ The filter applies to:
   `max_query_sample_count`, `max_rows_per_query` and `max_procedure_sample_count` count only rows of the allowed
   containers. A session outside any container, such as a background process, is kept by `exclude_pdbs` and
   dropped by `pdbs`.
+  When a session of an allowed container is blocked, every session in its chain of blockers is also sampled
+  in `db.server.query_sample`, up to the root and at most 10 blockers deep, whatever their own container.
 - the per-PDB metrics collected from a CDB root (see [Per-PDB metrics](#per-pdb-metrics-cdb-multitenant-deployments)).
   Their data points for the whole CDB, which carry no `oracle.db.pdb`, are reported regardless of the filter.
 

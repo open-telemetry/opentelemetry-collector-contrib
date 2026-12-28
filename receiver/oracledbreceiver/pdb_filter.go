@@ -9,8 +9,10 @@ import (
 	"strings"
 )
 
-// pdbFilterPlaceholder marks the end of the WHERE clause of an event query
-// template, whose rows carry their container name in C.NAME.
+// pdbFilterPlaceholder marks where an event query template filters rows by
+// their container name, in C.NAME. The query sample templates filter only their
+// active sessions and the blocked sessions whose chain of blockers they report,
+// so blockers are reported whatever their own container.
 const pdbFilterPlaceholder = "{pdb_filter}"
 
 // maxInListSize is the most expressions Oracle accepts in one IN list; a longer

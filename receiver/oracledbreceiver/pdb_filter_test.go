@@ -412,8 +412,13 @@ func TestPDBFilteredEventQueries(t *testing.T) {
 	for filterName, f := range filters {
 		for name, query := range queries {
 			t.Run(filterName+"/"+name, func(t *testing.T) {
-				require.Equal(t, 1, strings.Count(query, pdbFilterPlaceholder))
+				want := 1
+				if query == samplesQuery || query == samplesCDBQuery {
+					want = 2
+				}
+				require.Equal(t, want, strings.Count(query, pdbFilterPlaceholder))
 				rendered := f.filter.apply(query)
+				require.Equal(t, want, strings.Count(rendered, f.condition))
 				assert.NotContains(t, rendered, pdbFilterPlaceholder)
 				conditionAt := strings.Index(rendered, f.condition)
 				require.Positive(t, conditionAt)
@@ -423,6 +428,23 @@ func TestPDBFilteredEventQueries(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestPDBFilterKeepsBlockersOfAllowedSessions checks that the query sample
+// queries filter the active sessions and the blocked sessions whose blockers
+// they follow, not the blockers, so that a blocker in a filtered-out container
+// is still reported.
+func TestPDBFilterKeepsBlockersOfAllowedSessions(t *testing.T) {
+	collapse := func(sql string) string { return strings.Join(strings.Fields(sql), " ") }
+	condition := ` AND UPPER(C.NAME) IN ('PDB1')`
+	f := newPDBFilter(&Config{PDBs: []string{"PDB1"}})
+	for name, query := range map[string]string{"query sample": samplesQuery, "query sample (CDB)": samplesCDBQuery} {
+		t.Run(name, func(t *testing.T) {
+			rendered := collapse(f.apply(query))
+			assert.Contains(t, rendered, `AND ((S.STATUS = 'ACTIVE'`+condition+`) OR S.SID IN (SELECT B.BLOCKING_SESSION`)
+			assert.Contains(t, rendered, `WHERE W.BLOCKING_SESSION IS NOT NULL`+condition+`) CONNECT BY NOCYCLE B.SID = PRIOR B.BLOCKING_SESSION AND LEVEL <= 10)) FETCH FIRST`)
+		})
 	}
 }
 
