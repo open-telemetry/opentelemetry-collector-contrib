@@ -61,8 +61,10 @@ func (s *brokerScraperFranz) scrape(ctx context.Context) (pmetric.Metrics, error
 	rb := s.mb.NewResourceBuilder()
 	rb.SetKafkaClusterAlias(s.config.ClusterAlias)
 
-	// BrokerMetadata returns the broker list and cluster ID in one topic-less request.
-	meta, err := adm.BrokerMetadata(ctx)
+	// Metadata (which ListBrokers wraps) returns both the broker list and cluster ID.
+	// Do not use BrokerMetadata: it is served from the client's cached broker list,
+	// which can be as old as metadata.refresh_interval and hides unreachable clusters.
+	meta, err := adm.Metadata(ctx)
 	if err != nil {
 		scrapeErrs.Add(err)
 		return s.mb.Emit(metadata.WithResource(rb.Emit())), scrapeErrs.Combine()

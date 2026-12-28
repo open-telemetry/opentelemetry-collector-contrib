@@ -262,6 +262,52 @@ func TestBrokerScraperFranz_ScrapeUnreachable(t *testing.T) {
 	require.Error(t, err)
 }
 
+// scrapeBrokerCount scrapes once and returns the kafka.brokers value, or false
+// if the metric was not emitted.
+func scrapeBrokerCount(ctx context.Context, s scraper.Metrics) (int64, bool, error) {
+	md, err := s.ScrapeMetrics(ctx)
+	for _, rm := range md.ResourceMetrics().All() {
+		for _, sm := range rm.ScopeMetrics().All() {
+			for _, m := range sm.Metrics().All() {
+				if m.Name() == "kafka.brokers" {
+					return m.Sum().DataPoints().At(0).IntValue(), true, err
+				}
+			}
+		}
+	}
+	return 0, false, err
+}
+
+func TestBrokerScraperFranz_BrokerRemoved(t *testing.T) {
+	cluster, clientCfg := kafkatest.NewCluster(t,
+		kfake.SeedTopics(1, "meta-topic"),
+		kfake.NumBrokers(3),
+	)
+	cfg := Config{
+		ClientConfig:         clientCfg,
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+
+	s, err := createBrokerScraperFranz(t.Context(), cfg, receivertest.NewNopSettings(metadata.Type), nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.Shutdown(t.Context())) })
+
+	count, ok, err := scrapeBrokerCount(t.Context(), s)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, int64(3), count)
+
+	require.NoError(t, cluster.RemoveNode(2))
+
+	// franz-go may serve metadata from its cache for a few seconds, but the
+	// count must not wait for metadata.refresh_interval (10m by default).
+	require.Eventually(t, func() bool {
+		count, ok, err := scrapeBrokerCount(t.Context(), s)
+		return err == nil && ok && count == 2
+	}, 15*time.Second, 200*time.Millisecond, "kafka.brokers still counts the removed broker")
+}
+
 func TestBrokerScraperFranz_ShutdownWithoutStart_OK(t *testing.T) {
 	// create a legit cfg but never start
 	_, _ = kafkatest.NewCluster(t, kfake.SeedTopics(1, "meta-topic"))
