@@ -234,6 +234,12 @@ func TestBearerServerAuthenticateWithScheme(t *testing.T) {
 	}
 }
 
+func TestBearerServerAuthenticateWithoutAuthorizationValues(t *testing.T) {
+	auth := &bearerTokenAuth{header: defaultHeader}
+	_, err := auth.Authenticate(t.Context(), map[string][]string{defaultHeader: {"Bearer token"}})
+	require.ErrorContains(t, err, "provided authorization does not match expected scheme or token")
+}
+
 func TestBearerServerAuthenticate(t *testing.T) {
 	const token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." // #nosec
 	cfg := createDefaultConfig().(*Config)
@@ -544,12 +550,13 @@ func TestBearerTokenFileEmptiedRevokesTokens(t *testing.T) {
 
 	// Emptying the token file revokes every token.
 	require.NoError(t, os.Truncate(filename, 0))
+	// Allow the watcher's five-second fallback poll if truncation produces no notification.
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
 		for _, token := range append(tokens, "") {
 			_, authErr := bauth.Authenticate(ctx, map[string][]string{"authorization": {"Bearer " + token}})
 			assert.Error(c, authErr)
 		}
-	}, 5*time.Second, 50*time.Millisecond)
+	}, 10*time.Second, 50*time.Millisecond)
 }
 
 // The token file format applies to the content of `filename` only: the whole

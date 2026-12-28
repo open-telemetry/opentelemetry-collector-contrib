@@ -55,7 +55,7 @@ var (
 type bearerTokenAuth struct {
 	header                    string
 	scheme                    string
-	authorizationValuesAtomic atomic.Value
+	authorizationValuesAtomic atomic.Pointer[[]string]
 	// tokensAtomic holds the same tokens as authorizationValuesAtomic, without
 	// the scheme prefix, for consumers that need the bare token.
 	tokensAtomic atomic.Value
@@ -208,14 +208,18 @@ func (b *bearerTokenAuth) setAuthorizationValues(tokens []string) {
 			values[i] = token
 		}
 	}
-	b.authorizationValuesAtomic.Store(values)
+	b.authorizationValuesAtomic.Store(&values)
 	b.tokensAtomic.Store(tokens)
 }
 
 // authorizationValues returns the Authorization header/metadata values
 // to set for client auth, and expected values for server auth.
 func (b *bearerTokenAuth) authorizationValues() []string {
-	return b.authorizationValuesAtomic.Load().([]string)
+	values := b.authorizationValuesAtomic.Load()
+	if values == nil {
+		return nil
+	}
+	return *values
 }
 
 // authorizationValue returns the first Authorization header/metadata value
