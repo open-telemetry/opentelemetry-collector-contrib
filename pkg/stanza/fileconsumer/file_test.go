@@ -2004,7 +2004,7 @@ func TestSkipUnmodifiedFilesOpenFilesMetric(t *testing.T) {
 
 	op, sink := testManagerKeepFilesOpen(t, cfg)
 	tel := componenttest.NewTelemetry()
-	t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.Background())) })
+	defer func() { require.NoError(t, tel.Shutdown(t.Context())) }()
 	var err error
 	op.telemetryBuilder, err = metadata.NewTelemetryBuilder(tel.NewTelemetrySettings())
 	require.NoError(t, err)
