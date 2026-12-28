@@ -131,7 +131,8 @@ Several helper files are leveraged to provide additional capabilities automatica
 - [TLS and mTLS settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md)
 - [Retry and timeout settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md), note that the exporter doesn't support `sending_queue` but provides `remote_write_queue`.
   - `timeout` (default = `5s`) is the time to wait for each attempt to send a request, including the first one. It does not limit the time spent retrying. The timeout of the HTTP client, `http.timeout`, takes the same value when it is not set explicitly (and `timeout` takes the value of `http.timeout` when only `http.timeout` is set); when both are set, the smaller one is what bounds an attempt. A `timeout` of `0` disables the per-attempt timeout of the exporter, which leaves only `http.timeout`.
-  - `retry_on_failure` retries the requests that failed with a retryable error, such as a connection error, a timeout or a 5xx response. `retry_on_failure.max_elapsed_time` (default = `5m`) bounds the total time spent exporting a batch of metrics, including the retries of all the requests it is split into (see `max_batch_size_bytes`), after which the batch is dropped. Set it to a value longer than the backend outage that must be tolerated. A value of `0` retries until the exporter shuts down.
+  - `retry_on_failure` retries the requests that failed with a retryable error, such as a connection error, a timeout, a 5xx response, or a 429 response (when `retry_on_http_429` is `true`). `retry_on_failure.max_elapsed_time` (default = `5m`) bounds the total time spent exporting a batch of metrics, including the retries of all the requests it is split into (see `max_batch_size_bytes`), after which the batch is dropped. Set it to a value longer than the backend outage that must be tolerated. A value of `0` retries until the exporter shuts down.
+  - `retry_on_http_429` (default = `true`, or `false` when `--feature-gates=-exporter.prometheusremotewritexporter.RetryOn429` is set): If `true`, HTTP `429 Too Many Requests` responses are treated as retryable under `retry_on_failure`. Set to `false` to disable retrying `429` responses (for example, to shed load rather than back up the queue under sustained rate limits).
   - On shutdown the retries stop, and the batches still queued are attempted once each, until the deadline of the shutdown if there is one.
   - While a batch is retried, the batches after it wait in the `remote_write_queue`, which drops new data when it is full. The data in the queue is lost when the Collector restarts, unless the `wal` is configured. When `remote_write_queue.enabled` is `false`, the retries block the caller for up to `retry_on_failure.max_elapsed_time`, so lower it or disable `retry_on_failure`.
 
@@ -139,11 +140,10 @@ Several helper files are leveraged to provide additional capabilities automatica
 
 #### RetryOn429
 
-This exporter has feature gate: `exporter.prometheusremotewritexporter.RetryOn429`.
-When this feature gate is enable the prometheus remote write exporter will retry on 429 http status code with the provided retry configuration.
-It currently doesn't support respecting the http header `Retry-After` if provided since the retry library used doesn't support this feature.
+This exporter has the beta feature gate `exporter.prometheusremotewritexporter.RetryOn429`, which is enabled by default.
+When enabled, `retry_on_http_429` defaults to `true` so HTTP `429` responses are treated as retryable under `retry_on_failure`. Explicit `retry_on_http_429` configuration always takes precedence over this gate.
 
-To enable it run collector with enabled feature gate `exporter.prometheusremotewritexporter.RetryOn429`. This can be done by executing it with one additional parameter - `--feature-gates=telemetry.useOtelForInternalMetrics`.
+To disable retrying `429` responses permanently, set `retry_on_http_429: false` in the exporter config; to temporarily restore the old default of `false`, run the Collector with `--feature-gates=-exporter.prometheusremotewritexporter.RetryOn429`.
 
 #### EnableMultipleWorkersFeatureGate
 

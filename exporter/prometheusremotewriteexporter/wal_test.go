@@ -691,26 +691,27 @@ func testWALUnblocksAfterPayloadRejection(t *testing.T, retry configretry.BackOf
 // TestWALRetainsBatchUnlessPayloadRejected covers the other direction end to end: a
 // 5xx outage that outlasts the retry budget must not drop the record. It has to
 // survive in the WAL and be delivered once the endpoint recovers. A 429 must be
-// retained the same way, including with the RetryOn429 feature gate off, and so
-// must a 4xx that rejects every request, such as a bad credential or endpoint.
+// retained the same way, both with retry_on_http_429 on and off, and so must a
+// 4xx that rejects every request, such as a bad credential or endpoint.
 func TestWALRetainsBatchUnlessPayloadRejected(t *testing.T) {
 	for _, tt := range []struct {
-		name   string
-		status int
+		name           string
+		status         int
+		retryOnHTTP429 bool
 	}{
 		{name: "service_unavailable", status: http.StatusServiceUnavailable},
-		{name: "too_many_requests_with_gate_off", status: http.StatusTooManyRequests},
+		{name: "too_many_requests", status: http.StatusTooManyRequests, retryOnHTTP429: true},
+		{name: "too_many_requests_with_retry_off", status: http.StatusTooManyRequests, retryOnHTTP429: false},
 		{name: "unauthorized", status: http.StatusUnauthorized},
 		{name: "not_found", status: http.StatusNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			testWALRetainsBatchOnStatus(t, tt.status)
+			testWALRetainsBatchOnStatus(t, tt.status, tt.retryOnHTTP429)
 		})
 	}
 }
 
-func testWALRetainsBatchOnStatus(t *testing.T, status int) {
-	require.False(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate.IsEnabled())
+func testWALRetainsBatchOnStatus(t *testing.T, status int, retryOnHTTP429 bool) {
 	const timestamp = int64(100)
 
 	down := &atomic.Bool{}
@@ -752,6 +753,7 @@ func testWALRetainsBatchOnStatus(t *testing.T, status int) {
 			MaxElapsedTime:  50 * time.Millisecond,
 			Multiplier:      1.5,
 		},
+		RetryOnHTTP429: retryOnHTTP429,
 	}
 	clientConfig := confighttp.NewDefaultClientConfig()
 	clientConfig.Endpoint = server.URL
