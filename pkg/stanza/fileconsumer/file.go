@@ -292,7 +292,10 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 			if info, err := os.Stat(path); err == nil {
 				statMtime = info.ModTime()
 				haveMtime = true
-				if m.tracker.TryReuseByPathMtime(path, statMtime) {
+				if reused, closedFile := m.tracker.TryReuseByPathMtime(path, statMtime); reused {
+					if closedFile {
+						m.telemetryBuilder.FileconsumerOpenFiles.Add(ctx, -1)
+					}
 					// Reader metadata promoted to knownFiles[0]; no open/fingerprint/read this poll.
 					continue
 				}
