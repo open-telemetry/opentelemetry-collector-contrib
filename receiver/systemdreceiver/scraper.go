@@ -127,6 +127,10 @@ func (s *systemdScraper) scrapeServiceCgroup(now pcommon.Timestamp, unit *unitTu
 	if stats.Memory != nil {
 		s.mb.RecordSystemdServiceMemoryUsageDataPoint(now, int64(stats.Memory.Usage))
 		s.mb.RecordSystemdServiceMemoryUsageMaxDataPoint(now, int64(stats.Memory.MaxUsage))
+		// Omit unbounded memory usage limits, as containerd/cgroups/v3/cgroup2 reports "max" as math.MaxUint64
+		if stats.Memory.UsageLimit > 0 && stats.Memory.UsageLimit != math.MaxUint64 {
+			s.mb.RecordSystemdServiceMemoryUsageLimitDataPoint(now, int64(stats.Memory.UsageLimit))
+		}
 	}
 
 	if stats.Pids != nil {

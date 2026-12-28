@@ -62,6 +62,16 @@ metrics:
       monotonic: false
     unit: By
 
+  systemd.service.memory.usage.limit:
+    description: Maximum memory that can be used by this service (memory usage limit), in bytes.
+    enabled: true
+    stability: development
+    sum:
+      value_type: int
+      aggregation_temporality: cumulative
+      monotonic: false
+    unit: By
+
   systemd.service.memory.usage.max:
     description: Maximum memory used by this service, in bytes.
     enabled: true

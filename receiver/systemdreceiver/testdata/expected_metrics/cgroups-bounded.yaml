@@ -6,6 +6,15 @@ resourceMetrics:
             stringValue: bounded.service
     scopeMetrics:
       - metrics:
+          - description: Maximum memory that can be used by this service (memory usage limit), in bytes.
+            name: systemd.service.memory.usage.limit
+            sum:
+              aggregationTemporality: 2
+              dataPoints:
+                - asInt: "1073741824"
+                  startTimeUnixNano: "1000000"
+                  timeUnixNano: "2000000"
+            unit: 'By'
           - description: Maximum number of tasks (processes and threads) allowed in the systemd unit's cgroup, sourced from pids.max.
             gauge:
               dataPoints:

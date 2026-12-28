@@ -114,6 +114,9 @@ var MetricsInfo = metricsInfo{
 	SystemdServiceMemoryUsage: metricInfo{
 		Name: "systemd.service.memory.usage",
 	},
+	SystemdServiceMemoryUsageLimit: metricInfo{
+		Name: "systemd.service.memory.usage.limit",
+	},
 	SystemdServiceMemoryUsageMax: metricInfo{
 		Name: "systemd.service.memory.usage.max",
 	},
@@ -133,13 +136,14 @@ var MetricsInfo = metricsInfo{
 }
 
 type metricsInfo struct {
-	SystemdServiceCPUTime        metricInfo
-	SystemdServiceMemoryUsage    metricInfo
-	SystemdServiceMemoryUsageMax metricInfo
-	SystemdServiceRestarts       metricInfo
-	SystemdServiceTasksCurrent   metricInfo
-	SystemdServiceTasksMax       metricInfo
-	SystemdUnitState             metricInfo
+	SystemdServiceCPUTime          metricInfo
+	SystemdServiceMemoryUsage      metricInfo
+	SystemdServiceMemoryUsageLimit metricInfo
+	SystemdServiceMemoryUsageMax   metricInfo
+	SystemdServiceRestarts         metricInfo
+	SystemdServiceTasksCurrent     metricInfo
+	SystemdServiceTasksMax         metricInfo
+	SystemdUnitState               metricInfo
 }
 
 type metricInfo struct {
@@ -284,6 +288,58 @@ func (m *metricSystemdServiceMemoryUsage) emit(metrics pmetric.MetricSlice) {
 
 func newMetricSystemdServiceMemoryUsage(cfg SystemdServiceMemoryUsageMetricConfig) metricSystemdServiceMemoryUsage {
 	m := metricSystemdServiceMemoryUsage{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricSystemdServiceMemoryUsageLimit struct {
+	data     pmetric.Metric                             // data buffer for generated metric.
+	config   SystemdServiceMemoryUsageLimitMetricConfig // metric config provided by user.
+	capacity int                                        // max observed number of data points added to the metric.
+}
+
+// init fills systemd.service.memory.usage.limit metric with initial data.
+func (m *metricSystemdServiceMemoryUsageLimit) init() {
+	m.data.SetName("systemd.service.memory.usage.limit")
+	m.data.SetDescription("Maximum memory that can be used by this service (memory usage limit), in bytes.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricSystemdServiceMemoryUsageLimit) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSystemdServiceMemoryUsageLimit) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSystemdServiceMemoryUsageLimit) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSystemdServiceMemoryUsageLimit(cfg SystemdServiceMemoryUsageLimitMetricConfig) metricSystemdServiceMemoryUsageLimit {
+	m := metricSystemdServiceMemoryUsageLimit{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -592,20 +648,21 @@ func newMetricSystemdUnitState(cfg SystemdUnitStateMetricConfig) metricSystemdUn
 // MetricsBuilder provides an interface for scrapers to report metrics while taking care of all the transformations
 // required to produce metric representation defined in metadata and user config.
 type MetricsBuilder struct {
-	config                             MetricsBuilderConfig // config of the metrics builder.
-	startTime                          pcommon.Timestamp    // start time that will be applied to all recorded data points.
-	metricsCapacity                    int                  // maximum observed number of metrics per resource.
-	metricsBuffer                      pmetric.Metrics      // accumulates metrics data before emitting.
-	buildInfo                          component.BuildInfo  // contains version information.
-	resourceAttributeIncludeFilter     map[string]strmatch.Matcher
-	resourceAttributeExcludeFilter     map[string]strmatch.Matcher
-	metricSystemdServiceCPUTime        metricSystemdServiceCPUTime
-	metricSystemdServiceMemoryUsage    metricSystemdServiceMemoryUsage
-	metricSystemdServiceMemoryUsageMax metricSystemdServiceMemoryUsageMax
-	metricSystemdServiceRestarts       metricSystemdServiceRestarts
-	metricSystemdServiceTasksCurrent   metricSystemdServiceTasksCurrent
-	metricSystemdServiceTasksMax       metricSystemdServiceTasksMax
-	metricSystemdUnitState             metricSystemdUnitState
+	config                               MetricsBuilderConfig // config of the metrics builder.
+	startTime                            pcommon.Timestamp    // start time that will be applied to all recorded data points.
+	metricsCapacity                      int                  // maximum observed number of metrics per resource.
+	metricsBuffer                        pmetric.Metrics      // accumulates metrics data before emitting.
+	buildInfo                            component.BuildInfo  // contains version information.
+	resourceAttributeIncludeFilter       map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter       map[string]strmatch.Matcher
+	metricSystemdServiceCPUTime          metricSystemdServiceCPUTime
+	metricSystemdServiceMemoryUsage      metricSystemdServiceMemoryUsage
+	metricSystemdServiceMemoryUsageLimit metricSystemdServiceMemoryUsageLimit
+	metricSystemdServiceMemoryUsageMax   metricSystemdServiceMemoryUsageMax
+	metricSystemdServiceRestarts         metricSystemdServiceRestarts
+	metricSystemdServiceTasksCurrent     metricSystemdServiceTasksCurrent
+	metricSystemdServiceTasksMax         metricSystemdServiceTasksMax
+	metricSystemdUnitState               metricSystemdUnitState
 }
 
 // MetricBuilderOption applies changes to default metrics builder.
@@ -627,19 +684,20 @@ func WithStartTime(startTime pcommon.Timestamp) MetricBuilderOption {
 }
 func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, options ...MetricBuilderOption) *MetricsBuilder {
 	mb := &MetricsBuilder{
-		config:                             mbc,
-		startTime:                          pcommon.NewTimestampFromTime(time.Now()),
-		metricsBuffer:                      pmetric.NewMetrics(),
-		buildInfo:                          settings.BuildInfo,
-		metricSystemdServiceCPUTime:        newMetricSystemdServiceCPUTime(mbc.Metrics.SystemdServiceCPUTime),
-		metricSystemdServiceMemoryUsage:    newMetricSystemdServiceMemoryUsage(mbc.Metrics.SystemdServiceMemoryUsage),
-		metricSystemdServiceMemoryUsageMax: newMetricSystemdServiceMemoryUsageMax(mbc.Metrics.SystemdServiceMemoryUsageMax),
-		metricSystemdServiceRestarts:       newMetricSystemdServiceRestarts(mbc.Metrics.SystemdServiceRestarts),
-		metricSystemdServiceTasksCurrent:   newMetricSystemdServiceTasksCurrent(mbc.Metrics.SystemdServiceTasksCurrent),
-		metricSystemdServiceTasksMax:       newMetricSystemdServiceTasksMax(mbc.Metrics.SystemdServiceTasksMax),
-		metricSystemdUnitState:             newMetricSystemdUnitState(mbc.Metrics.SystemdUnitState),
-		resourceAttributeIncludeFilter:     make(map[string]strmatch.Matcher),
-		resourceAttributeExcludeFilter:     make(map[string]strmatch.Matcher),
+		config:                               mbc,
+		startTime:                            pcommon.NewTimestampFromTime(time.Now()),
+		metricsBuffer:                        pmetric.NewMetrics(),
+		buildInfo:                            settings.BuildInfo,
+		metricSystemdServiceCPUTime:          newMetricSystemdServiceCPUTime(mbc.Metrics.SystemdServiceCPUTime),
+		metricSystemdServiceMemoryUsage:      newMetricSystemdServiceMemoryUsage(mbc.Metrics.SystemdServiceMemoryUsage),
+		metricSystemdServiceMemoryUsageLimit: newMetricSystemdServiceMemoryUsageLimit(mbc.Metrics.SystemdServiceMemoryUsageLimit),
+		metricSystemdServiceMemoryUsageMax:   newMetricSystemdServiceMemoryUsageMax(mbc.Metrics.SystemdServiceMemoryUsageMax),
+		metricSystemdServiceRestarts:         newMetricSystemdServiceRestarts(mbc.Metrics.SystemdServiceRestarts),
+		metricSystemdServiceTasksCurrent:     newMetricSystemdServiceTasksCurrent(mbc.Metrics.SystemdServiceTasksCurrent),
+		metricSystemdServiceTasksMax:         newMetricSystemdServiceTasksMax(mbc.Metrics.SystemdServiceTasksMax),
+		metricSystemdUnitState:               newMetricSystemdUnitState(mbc.Metrics.SystemdUnitState),
+		resourceAttributeIncludeFilter:       make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter:       make(map[string]strmatch.Matcher),
 	}
 	if mbc.ResourceAttributes.SystemdUnitName.MetricsInclude != nil {
 		mb.resourceAttributeIncludeFilter["systemd.unit.name"] = strmatch.New(mbc.ResourceAttributes.SystemdUnitName.MetricsInclude)
@@ -718,6 +776,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	ils.Metrics().EnsureCapacity(mb.metricsCapacity)
 	mb.metricSystemdServiceCPUTime.emit(ils.Metrics())
 	mb.metricSystemdServiceMemoryUsage.emit(ils.Metrics())
+	mb.metricSystemdServiceMemoryUsageLimit.emit(ils.Metrics())
 	mb.metricSystemdServiceMemoryUsageMax.emit(ils.Metrics())
 	mb.metricSystemdServiceRestarts.emit(ils.Metrics())
 	mb.metricSystemdServiceTasksCurrent.emit(ils.Metrics())
@@ -762,6 +821,11 @@ func (mb *MetricsBuilder) RecordSystemdServiceCPUTimeDataPoint(ts pcommon.Timest
 // RecordSystemdServiceMemoryUsageDataPoint adds a data point to systemd.service.memory.usage metric.
 func (mb *MetricsBuilder) RecordSystemdServiceMemoryUsageDataPoint(ts pcommon.Timestamp, val int64) {
 	mb.metricSystemdServiceMemoryUsage.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordSystemdServiceMemoryUsageLimitDataPoint adds a data point to systemd.service.memory.usage.limit metric.
+func (mb *MetricsBuilder) RecordSystemdServiceMemoryUsageLimitDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricSystemdServiceMemoryUsageLimit.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordSystemdServiceMemoryUsageMaxDataPoint adds a data point to systemd.service.memory.usage.max metric.

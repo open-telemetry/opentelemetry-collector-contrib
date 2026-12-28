@@ -34,6 +34,14 @@ Bytes of memory in use by this service.
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | By | Sum | Int | Cumulative | false | Development |
 
+### systemd.service.memory.usage.limit
+
+Maximum memory that can be used by this service (memory usage limit), in bytes.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| By | Sum | Int | Cumulative | false | Development |
+
 ### systemd.service.memory.usage.max
 
 Maximum memory used by this service, in bytes.
