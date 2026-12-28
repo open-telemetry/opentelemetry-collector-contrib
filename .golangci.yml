@@ -840,9 +840,6 @@ linters:
         path: ^extension/observer/
       - linters:
           - forcetypeassert
-        path: ^extension/sumologicextension/
-      - linters:
-          - forcetypeassert
         path: ^internal/aws/cwlogs/
       - linters:
           - forcetypeassert
