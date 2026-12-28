@@ -26,8 +26,7 @@ const (
 	MaximumInterval = time.Duration(60) * time.Second
 )
 
-//nolint:gocritic // Preserve the existing endpoint matching behavior.
-var endpointPattern = regexp.MustCompile(`apm.collector.[a-z]{2,3}-[0-9]{2}.[a-z\-]*.solarwinds.com:443`)
+var endpointPattern = regexp.MustCompile(`apm\.collector\.[a-z]{2,3}-[0-9]{2}\.[a-z\-]*\.solarwinds\.com:443`)
 
 func createDefaultConfig() component.Config {
 	return &Config{
