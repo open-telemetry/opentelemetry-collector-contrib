@@ -161,22 +161,27 @@ func TestQuerySampleQueryDetectsSchemaLockBlocking(t *testing.T) {
 			"sessions blocked on LCK_M_SCH_S / LCK_M_SCH_M. Use OUTER APPLY instead.")
 
 	// Invariant 2: must use OUTER APPLY on dm_exec_sql_text.
-	require.Contains(t, query, "OUTER APPLY sys.dm_exec_sql_text(r.plan_handle)",
-		"query sample must use OUTER APPLY on sys.dm_exec_sql_text(r.plan_handle) so that "+
-			"sessions with unresolvable plan_handle (e.g. blocked on schema locks) are still emitted.")
+	// sql_handle is the documented correct pairing with statement_start_offset/statement_end_offset
+	// and survives plan cache flushes (e.g. post-failover). OUTER APPLY ensures sessions with
+	// unresolvable sql_handle (e.g. blocked on schema locks) are still emitted with NULL text.
+	require.Contains(t, query, "OUTER APPLY sys.dm_exec_sql_text(r.sql_handle)",
+		"query sample must use OUTER APPLY on sys.dm_exec_sql_text(r.sql_handle) so that "+
+			"sessions with unresolvable sql_handle (e.g. blocked on schema locks) are still emitted.")
 
 	// Invariant 3: must include sys.dm_exec_input_buffer as a fallback source of
-	// statement_text. When plan_handle is unresolvable, dm_exec_input_buffer reads
+	// statement_text. When sql_handle is unresolvable, dm_exec_input_buffer reads
 	// directly from the client connection buffer and still returns the submitted SQL.
 	require.Contains(t, query, "sys.dm_exec_input_buffer",
 		"query sample must join sys.dm_exec_input_buffer to provide fallback statement_text "+
-			"when plan_handle cannot be resolved.")
+			"when sql_handle cannot be resolved.")
 
 	// Invariant 4: WHERE clause must be NULL-safe for o.TEXT.
 	// A bare `WHERE o.TEXT NOT LIKE ...` treats NULL as UNKNOWN and drops the row —
 	// silently re-introducing the same class of bug for encrypted procs and other
 	// cases where dm_exec_sql_text returns a row with NULL text.
-	require.Contains(t, query, "o.TEXT IS NULL OR o.TEXT NOT LIKE",
+	require.True(t,
+		strings.Contains(query, "o.TEXT IS NULL OR o.TEXT NOT LIKE") ||
+			strings.Contains(query, "o.TEXT IS NULL OR LEFT(o.TEXT"),
 		"query sample WHERE clause must be NULL-safe for o.TEXT so that rows with NULL "+
 			"plan text (e.g. encrypted stored procedures) are not silently dropped.")
 
@@ -209,8 +214,9 @@ func TestQuerySampleQueriesHandleMARSConnections(t *testing.T) {
 	t.Run("active requests join their own connection", func(t *testing.T) {
 		query := getSQLServerQuerySamplesQuery()
 
-		require.Contains(t, query,
-			"INNER JOIN sys.dm_exec_connections c ON c.connection_id = r.connection_id",
+		require.True(t,
+			strings.Contains(query, "JOIN sys.dm_exec_connections c ON c.connection_id = r.connection_id") ||
+				strings.Contains(query, "JOIN sys.dm_exec_connections c ON r.connection_id = c.connection_id"),
 			"query sample must join sys.dm_exec_connections on r.connection_id: a MARS session has "+
 				"several connection rows, and a session_id join emits each request once per row.")
 		require.NotContains(t, query, "c ON s.session_id = c.session_id",
