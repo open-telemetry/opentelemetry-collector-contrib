@@ -2291,6 +2291,8 @@ func TestTransactionAppend(t *testing.T) {
 					require.Equal(t, tt.expectedExemplars, dp.Exemplars().Len())
 				}
 				require.Equal(t, pcommon.NewTimestampFromTime(time.UnixMilli(tt.stMs)), dp.StartTimestamp())
+			default:
+				t.Fatalf("unsupported expected metric type: %s", tt.expectedMetricType)
 			}
 		})
 	}

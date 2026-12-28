@@ -1,5 +1,7 @@
 github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1xcsSM=
 github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F97BxZthm/crw=
+github.com/cenkalti/backoff/v7 v7.0.3 h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqMQVWA=
+github.com/cenkalti/backoff/v7 v7.0.3/go.mod h1:qcKBGwsu4hpxHtQ8tWYsQ+ifzx2+sS+Xx/3jfe30lI8=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
@@ -148,6 +150,8 @@ go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261218190251-
 go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261218190251-85ffb9cdea48/go.mod h1:pxk5ktzUFnRJGvZ3qp3jodFZxEA4GEarO9UepBrl12c=
 go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261218190251-85ffb9cdea48 h1:umwOHoWPf/PINL6AkIRsZMyL0ugje0dvTBDXXcPf4Wk=
 go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:DiXH0qr9QvgrI5yG/S0qTjIG1RIv9+esnKJSBv1brrQ=
+go.opentelemetry.io/collector/config/configretry v1.73.1-0.20261218190251-85ffb9cdea48 h1:G4+X025J7/nBmRnp6SS5N1+AP2LSRvuDmQyDi+Kz/ZQ=
+go.opentelemetry.io/collector/config/configretry v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:Y2Kdgd0HFBXYbGqUUUWGDLYviRHgl9aJVSyDfFYY7U8=
 go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48 h1:NUz6+T71C98pvUurVmCZUob46VkY9UPqBJdAn8HK/UQ=
 go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:3/ybPd05ehg8TY2XAQCv3zLoFwyNPLu2FdZu4Xc31wk=
 go.opentelemetry.io/collector/consumer v1.73.1-0.20261218190251-85ffb9cdea48 h1:mN/9ZxNJAoNvj34n+znUlX+5hihD/e6NvJpwR1w9/MQ=

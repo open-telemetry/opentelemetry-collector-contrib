@@ -1119,9 +1119,8 @@ func (m *mySQLScraper) scrapeReplicaStatusStats(now pcommon.Timestamp) {
 	for i := range replicaStatusStats {
 		s := replicaStatusStats[i]
 
-		val, _ := s.secondsBehindSource.Value()
-		if val != nil {
-			m.mb.RecordMysqlReplicaTimeBehindSourceDataPoint(now, val.(int64))
+		if s.secondsBehindSource.Valid {
+			m.mb.RecordMysqlReplicaTimeBehindSourceDataPoint(now, s.secondsBehindSource.Int64)
 		}
 
 		m.mb.RecordMysqlReplicaSQLDelayDataPoint(now, s.sqlDelay)
@@ -1158,7 +1157,7 @@ func (m *mySQLScraper) recordReplicaOpenTempTables(now pcommon.Timestamp, global
 }
 
 func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	queries, skipped, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
+	queries, skipped, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.effectiveLookbackTime(), m.detectedVersion.supportsQuerySampleText())
 	if err != nil {
 		if len(queries) == 0 {
 			m.logger.Error("Failed to fetch top queries", zap.Error(err))
@@ -1705,7 +1704,10 @@ func sortTopQueries(queries []topQuery, values []int64, maximum uint64) []topQue
 	heap.Init(&pq)
 
 	for pq.Len() > 0 && len(results) < int(maximum) {
-		item := heap.Pop(&pq).(*priorityqueue.QueueItem[topQuery, int64])
+		item, ok := heap.Pop(&pq).(*priorityqueue.QueueItem[topQuery, int64])
+		if !ok {
+			break
+		}
 		results = append(results, item.Value)
 	}
 	return results

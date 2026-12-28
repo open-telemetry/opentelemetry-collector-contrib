@@ -647,7 +647,7 @@ func (tsp *tailSamplingSpanProcessor) waitForSpace(tickChan <-chan time.Time) {
 		tsp.logger.Error("deleteTraceQueue is empty, but we're waiting for space. This is a bug!")
 		return
 	}
-	if !tsp.dropTrace(front.Value.(pcommon.TraceID), time.Now()) {
+	if traceID, ok := front.Value.(pcommon.TraceID); !ok || !tsp.dropTrace(traceID, time.Now()) {
 		// Somehow the trace was already removed from idToTrace, but not the
 		// queue. Drop the element to avoid an infinite loop.
 		tsp.deleteTraceQueue.Remove(front)

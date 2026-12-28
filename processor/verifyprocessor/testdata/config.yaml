@@ -52,6 +52,33 @@ verify/bao:
       secret_path: verify
       certificate: certificate
 
+# Retry loading key material from OpenBao / Kubernetes while the key source is
+# unavailable at startup. Same settings as the exporterhelper retry_on_failure.
+verify/bao_retry:
+  key_source:
+    type: bao
+    bao:
+      address: https://bao.example.com
+      secret_path: verify
+      certificate: certificate
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 10s
+      max_elapsed_time: 2m
+      multiplier: 2
+      randomization_factor: 0.2
+
+# Fail immediately when the key source is unavailable at startup.
+verify/bao_no_retry:
+  key_source:
+    type: bao
+    bao:
+      secret_path: verify
+      hmac_key: hmac_key
+    retry_on_failure:
+      enabled: false
+
 # Dead-letter queue for verification failures.
 verify/dead_letter:
   failure_mode: mark

@@ -168,8 +168,8 @@ github.com/DataDog/datadog-agent/pkg/version v0.85.0 h1:U4h48fJHaZkuZiXk7/58NYsH
 github.com/DataDog/datadog-agent/pkg/version v0.85.0/go.mod h1:bdY1K5gZA0j5xIkSxdS2/led4O77BmlKXO/7hTa1pN0=
 github.com/DataDog/datadog-agent/pkg/zstd v0.0.0-20261030015547-4fcf7d423463 h1:Yq+WuhkvrpoijATA5ve7tahRE0gTF4aSYxM1pa8BK+I=
 github.com/DataDog/datadog-agent/pkg/zstd v0.0.0-20261030015547-4fcf7d423463/go.mod h1:igZU5/dp46WCQn7QcrwkZRHuxTbVhJ1i1ReVt0EJO4c=
-github.com/DataDog/datadog-api-client-go/v2 v2.68.0 h1:YehO/rP7SyrHn4SMKk3JbV9ao+EGH+VWdJzfnqgMiq0=
-github.com/DataDog/datadog-api-client-go/v2 v2.68.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
+github.com/DataDog/datadog-api-client-go/v2 v2.69.0 h1:SK3PzSae63Bc6npKGoB5mHmfwnwV1xZp8H8y8NJmwT0=
+github.com/DataDog/datadog-api-client-go/v2 v2.69.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
 github.com/DataDog/datadog-go/v5 v5.9.1 h1:jOxw/TaxGWok8RIxbpqn2p3RzSnQr/m3Q6TgaHqqOU0=
 github.com/DataDog/datadog-go/v5 v5.9.1/go.mod h1:2SBt8zJu6r7sRQHZFMQ8oCukWTKj0ymwulmNgQzJ1JM=
 github.com/DataDog/go-acl v1.0.1 h1:uRbp98YmlVZYqNNyTBFNI3Y6bnziBLyCIR4nRu0bIpU=
