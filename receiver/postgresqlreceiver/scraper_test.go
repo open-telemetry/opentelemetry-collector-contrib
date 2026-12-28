@@ -2569,7 +2569,7 @@ func TestExplainQueryErrorStillCleansUp(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 
-	logger := zap.NewNop()
+	core, logs := observer.New(zapcore.WarnLevel)
 	client := &postgreSQLClient{
 		client:  db,
 		closeFn: func() error { return nil },
@@ -2584,9 +2584,160 @@ func TestExplainQueryErrorStillCleansUp(t *testing.T) {
 	mock.ExpectExec("/* otel-collector-ignore */ DEALLOCATE PREPARE otel_12345").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	_, err = client.explainQuery(t.Context(), "SELECT * FROM users", "12345", "", logger)
-	require.Error(t, err)
+	_, err = client.explainQuery(t.Context(), "SELECT * FROM users", "12345", "", zap.New(core))
+	require.ErrorContains(t, err, "preparing query plan: syntax error")
+	assert.Empty(t, logs.All())
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+type failingDBClientFactory struct {
+	mockSimpleClientFactory
+	failDatabase       string
+	failErr            error
+	requestedDatabases []string
+}
+
+func (f *failingDBClientFactory) getClient(ctx context.Context, database string) (client, error) {
+	f.requestedDatabases = append(f.requestedDatabases, database)
+	if database == f.failDatabase {
+		return nil, f.failErr
+	}
+	return f.mockSimpleClientFactory.getClient(ctx, database)
+}
+
+func TestCollectTopQueryLogsPlanFailureAsWarnWithoutQueryText(t *testing.T) {
+	newTopQueryRow := func(database, totalExecTime string) *sqlmock.Rows {
+		rows := sqlmock.NewRows(topQueryColumns)
+		values := map[string]driver.Value{
+			"datname":               database,
+			"rolname":               "app",
+			"userid":                "101",
+			"query":                 "UPDATE secrets SET token = $1",
+			queryidColumnName:       "42",
+			totalExecTimeColumnName: totalExecTime,
+		}
+		row := make([]driver.Value, len(topQueryColumns))
+		for i, col := range topQueryColumns {
+			if v, ok := values[col]; ok {
+				row[i] = v
+			} else {
+				row[i] = "10000"
+			}
+		}
+		return rows.AddRow(row...)
+	}
+
+	t.Run("explain failure logs single warn without query text and caches failure", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+		cfg.TopQueryCollection.MaxRowsPerQuery = 3
+		cfg.TopQueryCollection.TopNQuery = 3
+		cfg.TopQueryCollection.MaxExplainEachInterval = 3
+
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, db.Close()) })
+
+		core, recorded := observer.New(zapcore.WarnLevel)
+		settings := receivertest.NewNopSettings(metadata.Type)
+		settings.Logger = zap.New(core)
+
+		factory := &recordingClientFactory{mockSimpleClientFactory: mockSimpleClientFactory{db: db}}
+		scraper, err := newTopQueryScraper(settings, cfg, factory)
+		require.NoError(t, err)
+		recorded.TakeAll()
+		// Seed a baseline so the first scrape reports the statement.
+		scraper.cache.Add("appdb\x00101\x0042", statementSnapshot{counters: statementCounters{}})
+
+		mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
+		mock.ExpectQuery("LIMIT 3").WillReturnRows(newTopQueryRow("appdb", "10000"))
+		mock.ExpectQuery(regexp.QuoteMeta("/* otel-collector-ignore */ SET plan_cache_mode = force_generic_plan;PREPARE otel_42 AS UPDATE secrets SET token = $1;")).
+			WillReturnError(errors.New("permission denied for table secrets"))
+		mock.ExpectExec(regexp.QuoteMeta("/* otel-collector-ignore */ DEALLOCATE PREPARE otel_42")).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+
+		_, err = scraper.scrapeTopQuery(t.Context(), cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{defaultPostgreSQLDatabase, "appdb"}, factory.requestedDatabases)
+
+		entries := recorded.TakeAll()
+		require.Len(t, entries, 1)
+		assert.Equal(t, zapcore.WarnLevel, entries[0].Level)
+		assert.Equal(t, "query plan unavailable", entries[0].Message)
+		ctxMap := entries[0].ContextMap()
+		assert.Equal(t, "42", ctxMap["query_id"])
+		assert.Equal(t, "appdb", ctxMap["database"])
+		assert.Contains(t, ctxMap["error"], "preparing query plan")
+		assert.NotContains(t, ctxMap, "query")
+		assert.NotContains(t, ctxMap, "preparedQuery")
+
+		// Second scrape uses the cached empty plan instead of retrying EXPLAIN.
+		factory.requestedDatabases = nil
+		mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
+		mock.ExpectQuery("LIMIT 3").WillReturnRows(newTopQueryRow("appdb", "20000"))
+		_, err = scraper.scrapeTopQuery(t.Context(), cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{defaultPostgreSQLDatabase}, factory.requestedDatabases)
+		assert.Empty(t, recorded.TakeAll())
+
+		require.NoError(t, mock.ExpectationsWereMet())
+		mock.ExpectClose()
+	})
+
+	t.Run("client connection failure logs warn and caches failure", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+		cfg.TopQueryCollection.MaxRowsPerQuery = 3
+		cfg.TopQueryCollection.TopNQuery = 3
+		cfg.TopQueryCollection.MaxExplainEachInterval = 3
+
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, db.Close()) })
+
+		core, recorded := observer.New(zapcore.WarnLevel)
+		settings := receivertest.NewNopSettings(metadata.Type)
+		settings.Logger = zap.New(core)
+
+		factory := &failingDBClientFactory{
+			mockSimpleClientFactory: mockSimpleClientFactory{db: db},
+			failDatabase:            "restricted_db",
+			failErr:                 errors.New("permission denied for database restricted_db"),
+		}
+		scraper, err := newTopQueryScraper(settings, cfg, factory)
+		require.NoError(t, err)
+		recorded.TakeAll()
+		// Seed a baseline so the first scrape reports the statement.
+		scraper.cache.Add("restricted_db\x00101\x0042", statementSnapshot{counters: statementCounters{}})
+
+		mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
+		mock.ExpectQuery("LIMIT 3").WillReturnRows(newTopQueryRow("restricted_db", "10000"))
+		_, err = scraper.scrapeTopQuery(t.Context(), cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{defaultPostgreSQLDatabase, "restricted_db"}, factory.requestedDatabases)
+
+		entries := recorded.TakeAll()
+		require.Len(t, entries, 1)
+		assert.Equal(t, zapcore.WarnLevel, entries[0].Level)
+		assert.Equal(t, "query plan unavailable", entries[0].Message)
+		ctxMap := entries[0].ContextMap()
+		assert.Equal(t, "42", ctxMap["query_id"])
+		assert.Equal(t, "restricted_db", ctxMap["database"])
+		assert.Contains(t, ctxMap["error"], "permission denied for database restricted_db")
+		assert.NotContains(t, ctxMap, "query")
+
+		// Second scrape uses the cached empty plan instead of retrying getClient.
+		factory.requestedDatabases = nil
+		mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
+		mock.ExpectQuery("LIMIT 3").WillReturnRows(newTopQueryRow("restricted_db", "20000"))
+		_, err = scraper.scrapeTopQuery(t.Context(), cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{defaultPostgreSQLDatabase}, factory.requestedDatabases)
+		assert.Empty(t, recorded.TakeAll())
+
+		require.NoError(t, mock.ExpectationsWereMet())
+		mock.ExpectClose()
+	})
 }
 
 func TestExplainQueryUsesContext(t *testing.T) {
