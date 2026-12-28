@@ -77,8 +77,9 @@ type client interface {
 	listDatabases(ctx context.Context) ([]string, error)
 	getVersion(ctx context.Context) (string, error)
 	getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error)
-	getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, error)
-	explainQuery(ctx context.Context, query, queryID string, logger *zap.Logger) (string, error)
+	getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error)
+	explainQuery(ctx context.Context, query, queryID, explainFunction string, logger *zap.Logger) (string, error)
+	probeExplainFunction(ctx context.Context, quotedFunctionName string) error
 }
 
 type postgreSQLClient struct {
@@ -341,17 +342,7 @@ func isIdentifierByte(b byte) bool {
 }
 
 // explainQuery implements client.
-//
-// The real parameter count comes from pg_prepared_statements, not from counting "$N"
-// occurrences in the query text: a placeholder can repeat (e.g. "$1" used twice for one
-// real parameter) or appear inside a string literal ("$1" is not a placeholder there), and
-// either case makes a text-based count wrong. Once PREPARE succeeds, PostgreSQL has already
-// parsed and deduplicated the real list, so pg_prepared_statements.parameter_types is
-// authoritative. Reading it back requires a second round trip after PREPARE, and since
-// PREPARE is session-scoped, every step (PREPARE, the count lookup, EXPLAIN EXECUTE,
-// DEALLOCATE) has to run on the one connection that ran PREPARE, not just whatever the pool
-// hands out for each call.
-func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID string, logger *zap.Logger) (string, error) {
+func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID, explainFunction string, logger *zap.Logger) (string, error) {
 	// Check if the query is explainable before attempting EXPLAIN
 	if !isExplainableQuery(query) {
 		logger.Debug("skipping EXPLAIN for non-explainable query", zap.String("queryID", queryID))
@@ -366,6 +357,24 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID stri
 		query = repaired
 	}
 
+	if explainFunction != "" {
+		return c.explainQueryViaFunction(ctx, query, queryID, explainFunction, logger)
+	}
+	return c.explainQueryInline(ctx, query, queryID, logger)
+}
+
+// explainQueryInline runs EXPLAIN directly as the monitoring user.
+//
+// The real parameter count comes from pg_prepared_statements, not from counting "$N"
+// occurrences in the query text: a placeholder can repeat (e.g. "$1" used twice for one
+// real parameter) or appear inside a string literal ("$1" is not a placeholder there), and
+// either case makes a text-based count wrong. Once PREPARE succeeds, PostgreSQL has already
+// parsed and deduplicated the real list, so pg_prepared_statements.parameter_types is
+// authoritative. Reading it back requires a second round trip after PREPARE, and since
+// PREPARE is session-scoped, every step (PREPARE, the count lookup, EXPLAIN EXECUTE,
+// DEALLOCATE) has to run on the one connection that ran PREPARE, not just whatever the pool
+// hands out for each call.
+func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryID string, logger *zap.Logger) (string, error) {
 	normalizedQueryID := strings.ReplaceAll(queryID, "-", "_")
 
 	conn, err := c.client.Conn(ctx)
@@ -390,6 +399,17 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID stri
 
 	prepareDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, setPlanCacheMode+prepareStatement, logger, sqlquery.TelemetryConfig{})
 	if _, err = prepareDb.QueryRows(ctx); err != nil {
+		var pgErr *pq.Error
+		if errors.As(err, &pgErr) && pgErr.SQLState() == "42P18" {
+			var version int
+			versionErr := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SHOW server_version_num").Scan(&version)
+			if versionErr != nil {
+				return "", fmt.Errorf("check PostgreSQL version for EXPLAIN fallback: %w", versionErr)
+			}
+			if version >= 160000 {
+				return runInlineExplain(ctx, conn, "/* otel-collector-ignore */ EXPLAIN (FORMAT JSON, GENERIC_PLAN) "+query, queryID, logger)
+			}
+		}
 		// A syntax error's character position refers to the repaired text, not the caller's.
 		logger.Error("failed to prepare statement for EXPLAIN", zap.Error(err), zap.String("queryID", queryID), zap.String("preparedQuery", query))
 		return "", err
@@ -425,8 +445,11 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID stri
 		nullsString = "(" + strings.Join(nulls, ", ") + ")"
 	}
 	explainStatement := fmt.Sprintf("EXPLAIN(FORMAT JSON) EXECUTE otel_%s%s;", normalizedQueryID, nullsString)
+	return runInlineExplain(ctx, conn, explainStatement, queryID, logger)
+}
 
-	explainDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, explainStatement, logger, sqlquery.TelemetryConfig{})
+func runInlineExplain(ctx context.Context, conn *sql.Conn, statement, queryID string, logger *zap.Logger) (string, error) {
+	explainDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, statement, logger, sqlquery.TelemetryConfig{})
 	result, err := explainDb.QueryRows(ctx)
 	if err != nil {
 		logger.Error("failed to explain statement", zap.Error(err))
@@ -1699,20 +1722,53 @@ var topQueryTemplate string
 
 var topQueryTmpl = template.Must(template.New("topQuery").Option("missingkey=error").Parse(topQueryTemplate))
 
+const statStatementsCapabilitiesQuery = `/* otel-collector-ignore */ SELECT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_attribute
+  WHERE attrelid = pg_catalog.to_regclass('pg_stat_statements_info')
+    AND attname = 'stats_reset' AND NOT attisdropped
+), EXISTS (
+  SELECT 1 FROM pg_catalog.pg_attribute
+  WHERE attrelid = pg_catalog.to_regclass('pg_stat_statements')
+    AND attname = 'toplevel' AND NOT attisdropped
+);`
+
+const statStatementsResetQuery = "/* otel-collector-ignore */ SELECT stats_reset FROM pg_stat_statements_info;"
+
+func (c *postgreSQLClient) getStatStatementsState(ctx context.Context) (time.Time, bool, error) {
+	var resetAvailable, toplevel bool
+	if err := c.client.QueryRowContext(ctx, statStatementsCapabilitiesQuery).Scan(&resetAvailable, &toplevel); err != nil {
+		return time.Time{}, false, fmt.Errorf("check pg_stat_statements capabilities: %w", err)
+	}
+	if !resetAvailable {
+		return time.Time{}, toplevel, nil
+	}
+	var reset time.Time
+	if err := c.client.QueryRowContext(ctx, statStatementsResetQuery).Scan(&reset); err != nil {
+		return time.Time{}, false, fmt.Errorf("get pg_stat_statements reset timestamp: %w", err)
+	}
+	return reset, toplevel, nil
+}
+
 // getTopQuery implements client.
-func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, error) {
+func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error) {
+	statsReset, toplevel, err := c.getStatStatementsState(ctx)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+
 	buf := bytes.Buffer{}
 
 	// TODO: Only get query after the oldest query we got from the previous sample query colelction.
 	// For instance, if from the last sample query we got queries executed between 8:00 ~ 8:15,
 	// in this query, we should only gather query after 8:15
-	if err := topQueryTmpl.Execute(&buf, map[string]any{
+	if err = topQueryTmpl.Execute(&buf, map[string]any{
 		"limit":             limit,
+		"toplevel":          toplevel,
 		"excludedDatabases": quoteDatabaseList(excludedDatabases),
 		"excludedUsers":     quoteDatabaseList(excludedUsers),
 	}); err != nil {
 		logger.Error("failed to execute template", zap.Error(err))
-		return []map[string]any{}, fmt.Errorf("failed executing template: %w", err)
+		return nil, time.Time{}, fmt.Errorf("failed executing template: %w", err)
 	}
 
 	wrappedDb := sqlquery.NewDbClient(sqlquery.DbWrapper{Db: c.client}, buf.String(), logger, sqlquery.TelemetryConfig{})
@@ -1721,10 +1777,22 @@ func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, exclude
 	if err != nil {
 		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
 			logger.Error("failed getting log rows", zap.Error(err))
-			return []map[string]any{}, fmt.Errorf("getTopQuery failed getting log rows: %w", err)
+			return nil, time.Time{}, fmt.Errorf("getTopQuery failed getting log rows: %w", err)
 		}
 		// in case the sql returned rows contains null value, we just log a warning and continue
 		logger.Warn("problems encountered getting log rows", zap.Error(err))
+	}
+
+	// Discard rows if a reset ran while they were being fetched.
+	if !statsReset.IsZero() {
+		var resetAfter time.Time
+		resetErr := c.client.QueryRowContext(ctx, statStatementsResetQuery).Scan(&resetAfter)
+		if resetErr != nil {
+			return nil, time.Time{}, fmt.Errorf("verify pg_stat_statements reset timestamp: %w", resetErr)
+		}
+		if !statsReset.Equal(resetAfter) {
+			return nil, time.Time{}, errors.New("pg_stat_statements reset during top query collection")
+		}
 	}
 
 	errs := make([]error, 0)
@@ -1786,5 +1854,5 @@ func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, exclude
 		finalAttributes = append(finalAttributes, currentAttributes)
 	}
 
-	return finalAttributes, errors.Join(errs...)
+	return finalAttributes, statsReset, errors.Join(errs...)
 }
