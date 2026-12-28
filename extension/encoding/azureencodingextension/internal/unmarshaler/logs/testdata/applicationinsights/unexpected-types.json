@@ -1,0 +1,21 @@
+{
+  "records": [
+    {
+      "time": "2026-12-09T23:31:12Z",
+      "resourceId": "/RESOURCE_ID-3",
+      "Type": "AppTraces",
+      "TimeGenerated": 1796859072,
+      "_ResourceId": 42,
+      "SeverityLevel": true,
+      "Message": "Unexpected types",
+      "CustomId": 9223372036854775809
+    },
+    {
+      "time": "2026-12-09T23:31:13Z",
+      "resourceId": "/RESOURCE_ID-4",
+      "category": "SomeUnknownCategory",
+      "Level": "Warning",
+      "SeverityLevel": 1
+    }
+  ]
+}

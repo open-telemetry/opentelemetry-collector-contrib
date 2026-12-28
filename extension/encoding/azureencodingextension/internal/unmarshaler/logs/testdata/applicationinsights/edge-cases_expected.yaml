@@ -1,0 +1,79 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: cloud.provider
+          value:
+            stringValue: azure
+        - key: cloudevents.event_source
+          value:
+            stringValue: azure.resource.log
+        - key: cloud.resource_id
+          value:
+            stringValue: /SUBSCRIPTIONS/AAAA0A0A-BB1B-CC2C-DD3D-EEEEEE4E4E4E/RESOURCEGROUPS/RG-001/PROVIDERS/MICROSOFT.INSIGHTS/COMPONENTS/APPI1
+        - key: cloud.region
+          value:
+            stringValue: eastus
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: azure.category
+                value:
+                  stringValue: AppRequests
+              - key: azure.operation.name
+                value:
+                  stringValue: GET /a
+              - key: OperationName
+                value:
+                  stringValue: Method1
+              - key: LogLevel
+                value:
+                  stringValue: Error
+              - key: DurationMs
+                value:
+                  doubleValue: 15.0645
+            body:
+              stringValue: Request done
+            severityNumber: 17
+            severityText: Error
+            timeUnixNano: "1796859069000000000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: azure.generic
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension
+          version: test-version
+  - resource:
+      attributes:
+        - key: cloud.provider
+          value:
+            stringValue: azure
+        - key: cloudevents.event_source
+          value:
+            stringValue: azure.resource.log
+        - key: cloud.resource_id
+          value:
+            stringValue: /RESOURCE_ID-1
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: azure.category
+                value:
+                  stringValue: AppExceptions
+              - key: azure.operation.duration
+                value:
+                  intValue: "12"
+              - key: SeverityLevel
+                value:
+                  stringValue: unknown
+            body: {}
+            severityNumber: 13
+            severityText: Warning
+            timeUnixNano: "1796859070000000000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: azure.generic
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension
+          version: test-version

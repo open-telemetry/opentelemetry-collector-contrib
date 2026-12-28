@@ -218,6 +218,21 @@ func TestResourceLogsUnmarshaler_UnmarshalLogs(t *testing.T) {
 			expectedLogLine:    "Unable to convert timestamp from log",
 		},
 		{
+			name: "Column With The Same Name As A Properties Key",
+			cfg:  LogsConfig{},
+			data: []byte(`{
+				"records": [{
+					"TimeGenerated": "2022-11-11T04:48:27.6767145Z",
+					"_ResourceId": "/RESOURCE_ID",
+					"Type": "AppTraces",
+					"UserId": "column",
+					"Properties": {"UserId": "properties"}
+				}]
+			}`),
+			expectedLogRecords: 1,
+			expectedLogLine:    "Unable to parse Azure Log Properties into OpenTelemetry Attributes",
+		},
+		{
 			name: "Invalid Timestamp",
 			cfg:  LogsConfig{},
 			data: []byte(`{
