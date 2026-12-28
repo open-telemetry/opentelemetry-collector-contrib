@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
@@ -149,6 +150,15 @@ func TestLoadConfig(t *testing.T) {
 			expected: func() *Config {
 				cfg := createDefaultConfig().(*Config)
 				cfg.ClientConfig.DialTimeout = 30 * time.Second
+				return cfg
+			}(),
+		},
+		{
+			name: "kafka/dialer",
+			expected: func() *Config {
+				cfg := createDefaultConfig().(*Config)
+				id := component.MustNewID("custom_dialer")
+				cfg.ClientConfig.Dialer = &id
 				return cfg
 			}(),
 		},

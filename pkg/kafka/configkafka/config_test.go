@@ -104,6 +104,14 @@ func TestClientConfig(t *testing.T) {
 				return cfg
 			}(),
 		},
+		"dialer": {
+			expected: func() ClientConfig {
+				cfg := NewDefaultClientConfig()
+				id := component.MustNewIDWithName("custom_dialer", "named")
+				cfg.Dialer = &id
+				return cfg
+			}(),
+		},
 		"metadata_retry_backoff": {
 			// Only backoff is configured, so the retry defaults must match the
 			// franz-go defaults these fields were unwired to.
@@ -155,7 +163,16 @@ func TestClientConfig(t *testing.T) {
 		"invalid_dial_timeout": {
 			expectedErr: "dial_timeout (-1s) must be positive",
 		},
+		"dialer_and_tls": {
+			expectedErr: "dialer and tls cannot both be configured",
+		},
 	})
+}
+
+func TestClientConfigEmptyDialerID(t *testing.T) {
+	cfg := NewDefaultClientConfig()
+	cfg.Dialer = &component.ID{}
+	require.EqualError(t, cfg.Validate(), "dialer extension ID cannot be empty")
 }
 
 func TestConsumerConfig(t *testing.T) {

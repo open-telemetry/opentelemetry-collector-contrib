@@ -35,6 +35,7 @@ The following settings can be optionally configured:
 - `client_id` (default = "otel-collector"): The client ID to configure the Kafka client with. The client ID will be used for all produce requests.
 - `conn_idle_timeout` (default = `9m`): The time after which idle connections to Kafka brokers are not reused and may be closed.
 - `dial_timeout` (default = `10s`): The time allowed to establish a connection to a Kafka broker.
+- `dialer`: The component ID of a registered extension implementing `DialContext(ctx context.Context, network, address string) (net.Conn, error)` to use when dialing Kafka brokers. Mutually exclusive with `tls`. When set, `dial_timeout` is ignored.
 - `logs`
   - `topic` (default = otlp\_logs): The name of the Kafka topic to which logs will be exported.
   - `encoding` (default = otlp\_proto): The encoding for logs. See [Supported encodings](#supported-encodings).

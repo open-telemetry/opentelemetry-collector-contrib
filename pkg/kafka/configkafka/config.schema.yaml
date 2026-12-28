@@ -56,6 +56,15 @@ $defs:
           to a broker (default 10s).
         type: string
         format: duration
+      dialer:
+        description: Dialer specifies the component ID of a registered extension that
+          implements DialContext(ctx context.Context, network, address string) (net.Conn,
+          error) to use when establishing connections to Kafka brokers. Mutually exclusive
+          with TLS. When set, DialTimeout is ignored because the custom dialer controls
+          connection establishment.
+        x-pointer: true
+        type: string
+        x-customType: go.opentelemetry.io/collector/component.ID
       metadata:
         description: Metadata holds metadata-related configuration for producers and
           consumers.

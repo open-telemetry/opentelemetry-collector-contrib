@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1030,6 +1031,73 @@ func TestFranzClient_DialTimeout(t *testing.T) {
 		t.Cleanup(cl.Close)
 		assert.Equal(t, 25*time.Second, cl.OptValue(kgo.DialTimeout))
 	})
+}
+
+func TestFranzClient_Dialer(t *testing.T) {
+	extID := component.MustNewID("custom_dialer")
+	_, baseCfg := kafkatest.NewCluster(t)
+	tl := zaptest.NewLogger(t, zaptest.Level(zap.WarnLevel))
+
+	t.Run("missing_extension", func(t *testing.T) {
+		cfg := baseCfg
+		cfg.Dialer = &extID
+		_, err := NewFranzClient(t.Context(), componenttest.NewNopHost(), cfg, tl)
+		require.ErrorContains(t, err, `dialer extension "custom_dialer" not found`)
+	})
+
+	t.Run("incompatible_extension", func(t *testing.T) {
+		cfg := baseCfg
+		cfg.Dialer = &extID
+		host := &mockHost{extensions: map[component.ID]component.Component{
+			extID: &mockGroupBalancer{},
+		}}
+		_, err := NewFranzClient(t.Context(), host, cfg, tl)
+		require.ErrorContains(t, err, `dialer extension "custom_dialer" does not implement DialContext`)
+	})
+
+	t.Run("nil_host", func(t *testing.T) {
+		cfg := baseCfg
+		cfg.Dialer = &extID
+		_, err := NewFranzClient(t.Context(), nil, cfg, tl)
+		require.ErrorContains(t, err, "cannot resolve dialer extension without a component host")
+	})
+
+	t.Run("tls_and_dialer", func(t *testing.T) {
+		cfg := baseCfg
+		cfg.Dialer = &extID
+		tlsCfg := configtls.NewDefaultClientConfig()
+		cfg.TLS = &tlsCfg
+		host := &mockHost{extensions: map[component.ID]component.Component{
+			extID: &mockDialer{},
+		}}
+		_, err := NewFranzClient(t.Context(), host, cfg, tl)
+		require.ErrorContains(t, err, "dialer and tls cannot both be configured")
+	})
+
+	t.Run("custom_dialer_used", func(t *testing.T) {
+		dialerExt := &mockDialer{}
+		cfg := baseCfg
+		cfg.Dialer = &extID
+		host := &mockHost{extensions: map[component.ID]component.Component{
+			extID: dialerExt,
+		}}
+		cl, err := NewFranzClient(t.Context(), host, cfg, tl)
+		require.NoError(t, err)
+		t.Cleanup(cl.Close)
+
+		require.NoError(t, cl.Ping(t.Context()))
+		assert.Positive(t, dialerExt.calls.Load())
+	})
+}
+
+type mockDialer struct {
+	extension.Extension
+	calls atomic.Int32
+}
+
+func (m *mockDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	m.calls.Add(1)
+	return (&net.Dialer{}).DialContext(ctx, network, address)
 }
 
 // mockHost is a minimal component.Host that returns a fixed extension map.

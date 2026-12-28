@@ -1,0 +1,6 @@
+change_type: enhancement
+component: pkg/kafka/configkafka
+note: Add `dialer` configuration option to use a custom dialer extension when connecting to Kafka brokers.
+issues: [52771]
+subtext:
+change_logs: [user]

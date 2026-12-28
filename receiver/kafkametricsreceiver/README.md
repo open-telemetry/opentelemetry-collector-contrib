@@ -59,6 +59,7 @@ Optional Settings (with defaults):
 - `client_id` (default = otel-collector): consumer client id
 - `collection_interval` (default = 1m): frequency of metric collection/scraping.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
+- `dialer`: The component ID of a registered extension implementing `DialContext(ctx context.Context, network, address string) (net.Conn, error)` to use when dialing Kafka brokers. Mutually exclusive with `tls`.
 - `tls`: see [TLS Configuration Settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md) for the full set of available options.
 - `auth` (default none)
     - `sasl`
