@@ -679,7 +679,7 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/splunkhecreceiver/
-        text: (NewScanner|ReadAll)
+        text: (ReadAll)
       - linters:
           - forbidigo
         path: ^receiver/tlscheckreceiver/
@@ -746,9 +746,6 @@ linters:
       - linters:
           - exhaustive
         path: ^receiver/datadogreceiver/
-      - linters:
-          - exhaustive
-        path: ^receiver/prometheusremotewritereceiver/
       - linters:
           - exhaustive
         path: ^receiver/yanggrpcreceiver/
@@ -961,9 +958,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/postgresqlreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/prometheusremotewritereceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/receivercreator/
