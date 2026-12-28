@@ -173,7 +173,7 @@ func TestOpAMPServerCleanupWithConnectedAgent(t *testing.T) {
 	}))
 	// Register first so the server shuts down while the agent is still running.
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()
 		assert.NoError(t, agent.Stop(ctx))
 	})
@@ -292,7 +292,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 
 // createHealthCheckCollectorConfWithPort creates a collector config with a healthcheck on the specified port.
 // Returns the config bytes and hash.
-func createHealthCheckCollectorConfWithPort(t *testing.T, port string) (*bytes.Buffer, []byte) {
+func createHealthCheckCollectorConfWithPort(_ *testing.T, port string) (*bytes.Buffer, []byte) {
 	cfg := fmt.Sprintf(`
 receivers:
   nop:
@@ -804,7 +804,7 @@ func TestSupervisorStartsCollectorWithNoOpAMPServerWithNoLastRemoteConfig(t *tes
 
 			connected := atomic.Bool{}
 			server := newUnstartedOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
-				OnConnected: func(ctx context.Context, conn types.Connection) {
+				OnConnected: func(_ context.Context, _ types.Connection) {
 					connected.Store(true)
 				},
 			})
@@ -882,7 +882,7 @@ func TestSupervisorStartsCollectorWithNoOpAMPServerUsingLastRemoteConfig(t *test
 
 			connected := atomic.Bool{}
 			server := newUnstartedOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
-				OnConnected: func(ctx context.Context, conn types.Connection) {
+				OnConnected: func(_ context.Context, _ types.Connection) {
 					connected.Store(true)
 				},
 			})
@@ -1347,9 +1347,9 @@ func TestSupervisorStartsCollectorWithRemoteConfigAndExecParams(t *testing.T) {
 
 	for _, port := range []int{healthcheckPort, secondHealthcheckPort} {
 		require.Eventually(t, func() bool {
-			resp, err := http.DefaultClient.Get(fmt.Sprintf("http://localhost:%d", port))
-			if err != nil {
-				t.Logf("Failed healthcheck: %s", err)
+			resp, respErr := http.DefaultClient.Get(fmt.Sprintf("http://localhost:%d", port))
+			if respErr != nil {
+				t.Logf("Failed healthcheck: %s", respErr)
 				return false
 			}
 			require.NoError(t, resp.Body.Close())
@@ -1382,10 +1382,10 @@ func TestSupervisorStartsWithNoOpAMPServer(t *testing.T) {
 	connected := atomic.Bool{}
 	server := newUnstartedOpAMPServer(t, defaultConnectingHandler,
 		types.ConnectionCallbacks{
-			OnConnected: func(ctx context.Context, conn types.Connection) {
+			OnConnected: func(_ context.Context, _ types.Connection) {
 				connected.Store(true)
 			},
-			OnMessage: func(ctx context.Context, conn types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+			OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
 				lastCfgHash := message.GetRemoteConfigStatus().GetLastRemoteConfigHash()
 				if bytes.Equal(lastCfgHash, hash) {
 					configuredOnce.Do(func() { close(configuredChan) })
@@ -1590,7 +1590,7 @@ func TestSupervisorPackageCapabilitiesReturnError(t *testing.T) {
 
 	connected := atomic.Bool{}
 	server := newUnstartedOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
-		OnConnected: func(ctx context.Context, conn types.Connection) {
+		OnConnected: func(_ context.Context, _ types.Connection) {
 			connected.Store(true)
 		},
 	})
@@ -1627,7 +1627,7 @@ func TestSupervisorBootstrapsCollector(t *testing.T) {
 		{
 			name: "With service.AllowNoPipelines",
 			cfg:  "nocap",
-			precheck: func(t *testing.T) {
+			precheck: func(_ *testing.T) {
 			},
 		},
 		{
@@ -2492,7 +2492,7 @@ func TestSupervisorOpAMPWithHTTPEndpoint(t *testing.T) {
 		t,
 		defaultConnectingHandler,
 		types.ConnectionCallbacks{
-			OnConnected: func(ctx context.Context, conn types.Connection) {
+			OnConnected: func(_ context.Context, _ types.Connection) {
 				connected.Store(true)
 			},
 		},
@@ -2948,7 +2948,7 @@ func TestSupervisorLogging(t *testing.T) {
 
 	connected := atomic.Bool{}
 	server := newUnstartedOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
-		OnConnected: func(ctx context.Context, conn types.Connection) {
+		OnConnected: func(_ context.Context, _ types.Connection) {
 			connected.Store(true)
 		},
 	})
@@ -3456,8 +3456,8 @@ func TestSupervisorEmitBootstrapTelemetry(t *testing.T) {
 	waitForSupervisorConnection(server.supervisorConnected, true)
 
 	require.Eventually(t, func() bool {
-		ad, ok := agentDescription.Load().(*protobufs.AgentDescription)
-		if !ok {
+		ad, loaded := agentDescription.Load().(*protobufs.AgentDescription)
+		if !loaded {
 			return false
 		}
 
@@ -3745,7 +3745,7 @@ func TestSupervisorFallbackWhenNoPersistedConfig(t *testing.T) {
 	connected := atomic.Bool{}
 	server := newUnstartedOpAMPServer(t, defaultConnectingHandler,
 		types.ConnectionCallbacks{
-			OnConnected: func(ctx context.Context, conn types.Connection) {
+			OnConnected: func(_ context.Context, _ types.Connection) {
 				connected.Store(true)
 			},
 		})
@@ -3810,7 +3810,7 @@ func TestSupervisorFallbackDisablesAfterFirstConnect(t *testing.T) {
 	// Start with an unstarted server to trigger startup fallback
 	server := newUnstartedOpAMPServer(t, defaultConnectingHandler,
 		types.ConnectionCallbacks{
-			OnConnected: func(ctx context.Context, conn types.Connection) {
+			OnConnected: func(_ context.Context, _ types.Connection) {
 				connected.Store(true)
 			},
 		})

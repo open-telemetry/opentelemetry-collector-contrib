@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -914,6 +915,80 @@ func TestHandleRestartCommandClearsPassthroughShutdownLogsBeforeRestart(t *testi
 
 	require.NoError(t, s.handleRestartCommand())
 	require.Equal(t, "collector crashed", s.appendCollectorCrashDetails("collector crashed"))
+}
+
+func TestHandleRestartCommandFailureReturnsErrorWithoutLogging(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	telemetryCfg := newNopTelemetrySettings()
+	telemetryCfg.Logger = zap.New(core)
+	cmdr, err := commander.NewCommander(
+		zap.NewNop(),
+		filepath.Join(t.TempDir(), agentLogFileName),
+		config.Agent{Executable: filepath.Join(t.TempDir(), "missing-agent")},
+	)
+	require.NoError(t, err)
+
+	s := &Supervisor{
+		runCtx:            t.Context(),
+		commander:         cmdr,
+		telemetrySettings: telemetryCfg,
+		agentReadyChan:    make(chan struct{}, 1),
+	}
+
+	err = s.handleRestartCommand()
+
+	require.Error(t, err)
+	require.Zero(t, logs.FilterMessage("Could not restart agent process").Len())
+}
+
+func TestRunAgentProcessLogsRestartCommandFailureOnce(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	telemetryCfg := newNopTelemetrySettings()
+	telemetryCfg.Logger = zap.New(core)
+	missingExecutable := filepath.Join(t.TempDir(), "missing-agent")
+	cmdr, err := commander.NewCommander(
+		zap.NewNop(),
+		filepath.Join(t.TempDir(), agentLogFileName),
+		config.Agent{Executable: missingExecutable},
+	)
+	require.NoError(t, err)
+
+	doneChan := make(chan struct{})
+	processDone := make(chan struct{})
+	s := &Supervisor{
+		runCtx: t.Context(),
+		config: config.Supervisor{
+			Storage: config.Storage{Directory: t.TempDir()},
+			Agent:   config.Agent{Executable: missingExecutable},
+		},
+		telemetrySettings: telemetryCfg,
+		commander:         cmdr,
+		hasNewConfig:      make(chan struct{}, 1),
+		hasRestartCommand: make(chan struct{}, 1),
+		agentReadyChan:    make(chan struct{}, 1),
+		doneChan:          doneChan,
+	}
+	go func() {
+		defer close(processDone)
+		s.runAgentProcess()
+	}()
+	stop := sync.OnceFunc(func() {
+		close(doneChan)
+		select {
+		case <-processDone:
+		case <-time.After(5 * time.Second):
+			t.Error("runAgentProcess did not stop")
+		}
+	})
+	t.Cleanup(stop)
+
+	s.hasRestartCommand <- struct{}{}
+
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage("Could not restart agent process").Len() == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	stop()
+	require.Equal(t, 1, logs.FilterMessage("Could not restart agent process").Len())
 }
 
 func TestComposeAgentConfigFilesBranches(t *testing.T) {
@@ -4736,6 +4811,83 @@ func TestSupervisor_HealthCheckServer(t *testing.T) {
 		_, err = sendHealthCheckRequest()
 		assert.Error(t, err)
 	})
+}
+
+func TestSupervisorHandleHealthCheckLogsWriteError(t *testing.T) {
+	tests := []struct {
+		name         string
+		configure    func(*Supervisor)
+		expectedBody string
+	}{
+		{
+			name: "persistent state is nil",
+			configure: func(s *Supervisor) {
+				s.persistentState = nil
+			},
+			expectedBody: "persistent state is nil",
+		},
+		{
+			name: "config state is not loaded",
+			configure: func(s *Supervisor) {
+				s.cfgState = &atomic.Value{}
+			},
+			expectedBody: "config state is nil",
+		},
+		{
+			name: "config state is typed nil",
+			configure: func(s *Supervisor) {
+				s.cfgState = &atomic.Value{}
+				s.cfgState.Store((*configState)(nil))
+			},
+			expectedBody: "config state is nil",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, logs := observer.New(zap.DebugLevel)
+			s := &Supervisor{
+				telemetrySettings: newNopTelemetrySettings(),
+				persistentState:   &persistentState{},
+				cfgState:          &atomic.Value{},
+			}
+			s.telemetrySettings.Logger = zap.New(core)
+			tt.configure(s)
+			writer := &failingResponseWriter{err: io.ErrClosedPipe}
+
+			s.handleHealthCheck(writer, httptest.NewRequest(http.MethodGet, "/health", http.NoBody))
+
+			require.Equal(t, http.StatusServiceUnavailable, writer.statusCode)
+			require.Equal(t, tt.expectedBody, string(writer.body))
+			entries := logs.FilterMessage("Failed to write health check response").All()
+			require.Len(t, entries, 1)
+			require.Equal(t, zap.DebugLevel, entries[0].Level)
+			require.Equal(t, io.ErrClosedPipe.Error(), entries[0].ContextMap()["error"])
+		})
+	}
+}
+
+type failingResponseWriter struct {
+	header     http.Header
+	statusCode int
+	body       []byte
+	err        error
+}
+
+func (w *failingResponseWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+
+func (w *failingResponseWriter) WriteHeader(statusCode int) {
+	w.statusCode = statusCode
+}
+
+func (w *failingResponseWriter) Write(p []byte) (int, error) {
+	w.body = append(w.body, p...)
+	return 0, w.err
 }
 
 // TestSupervisor_healthSurvivesOpAMPClientReplacement pins the health publication

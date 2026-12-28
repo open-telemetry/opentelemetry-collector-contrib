@@ -182,9 +182,6 @@ linters:
       # Existing violations; remove entries as fixed.
       - linters:
           - errcheck
-        path: ^cmd/opampsupervisor/
-      - linters:
-          - errcheck
         path: ^connector/signaltometricsconnector/
       - linters:
           - errcheck

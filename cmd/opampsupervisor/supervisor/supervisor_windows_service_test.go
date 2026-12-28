@@ -39,7 +39,9 @@ const (
 func TestSupervisorAsService(t *testing.T) {
 	scm, err := mgr.Connect()
 	require.NoError(t, err)
-	defer scm.Disconnect()
+	defer func() {
+		require.NoError(t, scm.Disconnect())
+	}()
 
 	service, err := scm.OpenService(supervisorServiceName)
 	require.NoError(t, err)
@@ -75,7 +77,7 @@ func TestSupervisorAsService(t *testing.T) {
 	require.NoError(t, err)
 
 	var e Event
-	require.NoError(t, xml.Unmarshal([]byte(out), &e))
+	require.NoError(t, xml.Unmarshal(out, &e))
 
 	eventTime, err := time.Parse("2006-01-02T15:04:05.9999999Z07:00", e.System.TimeCreated.SystemTime)
 	require.NoError(t, err)
