@@ -116,15 +116,27 @@ func TestDeadlineClient(t *testing.T) {
 		assert.Equal(t, want, rows)
 	})
 
-	t.Run("returns the rows read before the deadline with a partial scrape error", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	t.Run("returns the rows read before the query_timeout with a partial scrape error", func(t *testing.T) {
+		ctx, cancel := queryContext(t.Context(), 20*time.Millisecond)
 		defer cancel()
-		client := deadlineClient{inner: blockingRunClient(), limit: 20 * time.Millisecond}
+		client := deadlineClient{inner: blockingRunClient()}
 
 		rows, err := client.QueryRows(ctx)
 		require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
-		assert.ErrorContains(t, err, "query did not complete: it ran longer than its query_timeout of 20ms")
+		assert.EqualError(t, err, "query did not complete: it ran longer than its query_timeout of 20ms: context deadline exceeded")
 		assert.Equal(t, []sqlquery.StringMap{{"session_id": "51"}}, rows)
+	})
+
+	t.Run("names the scrape deadline when it fires before the query_timeout", func(t *testing.T) {
+		scrapeCtx, cancelScrape := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		defer cancelScrape()
+		ctx, cancel := queryContext(scrapeCtx, time.Minute)
+		defer cancel()
+		client := deadlineClient{inner: blockingRunClient()}
+
+		_, err := client.QueryRows(ctx)
+		require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
+		assert.EqualError(t, err, "query did not complete before the scrape deadline: context deadline exceeded")
 	})
 }
 
@@ -150,26 +162,42 @@ func TestQueryTimeoutCancelsMetricScrape(t *testing.T) {
 	assert.Equal(t, 0, md.DataPointCount(), "records from the failed run must not be emitted")
 }
 
-// A timed-out log query run is cancelled, and it still paces the next run: the next logs tick
-// does not start the same slow query again.
-func TestTimedOutLogQueryIsCancelledAndPacesNextRun(t *testing.T) {
+// A timed-out top query or top procedure run is cancelled and its rows are dropped, because
+// they are ranked here and a partial set would give a wrong top N. The run still paces the
+// next one: the next logs tick does not start the same slow query again.
+func TestTimedOutLogQueryDropsRowsAndPacesNextRun(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		query    func() string
+		fixture  string
 		setLimit func(*Config, time.Duration)
 	}{
-		{"top query", getSQLServerQueryTextAndPlanQuery, func(c *Config, d time.Duration) { c.TopQueryCollection.QueryTimeout = d }},
-		{"top procedure", getSQLServerTopProcedureQuery, func(c *Config, d time.Duration) { c.TopProcedureCollection.QueryTimeout = d }},
+		{"top query", getSQLServerQueryTextAndPlanQuery, "queryTextAndPlanQueryData.txt", func(c *Config, d time.Duration) { c.TopQueryCollection.QueryTimeout = d }},
+		{"top procedure", getSQLServerTopProcedureQuery, "topProcedureQueryData.txt", func(c *Config, d time.Duration) { c.TopProcedureCollection.QueryTimeout = d }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			rows, err := readFile(tc.fixture)
+			require.NoError(t, err)
+			require.NotEmpty(t, rows)
+
 			cfg := createDefaultConfig().(*Config)
 			tc.setLimit(cfg, 50*time.Millisecond)
-			client := blockingRunClient()
+			client := &sampleRunClient{run: func(ctx context.Context) ([]sqlquery.StringMap, error) {
+				if waitErr := awaitDeadline(ctx); waitErr != nil {
+					return nil, waitErr
+				}
+				return rows, nil
+			}}
 			s := newTimeoutTestScraper(t, tc.query(), cfg, client)
+			s.cache = newCache(1000)
+			before := time.Now()
 
 			logs, err := s.ScrapeLogs(t.Context())
-			require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
+			require.ErrorContains(t, err, "query did not complete: it ran longer than its query_timeout of 50ms")
+			assert.False(t, scrapererror.IsPartialScrapeError(err), "the rows are dropped, so the error is not partial: %v", err)
 			assert.Equal(t, 0, logs.LogRecordCount())
+			assert.Equal(t, 0, s.cache.Len(), "rows read before the timeout must not be recorded")
+			assert.False(t, s.lastExecutionTimestamp.Before(before), "the timed-out run must advance lastExecutionTimestamp")
 			runs := client.callCount()
 
 			_, err = s.ScrapeLogs(t.Context())

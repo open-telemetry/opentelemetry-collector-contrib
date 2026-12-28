@@ -62,17 +62,20 @@ func createDefaultConfig() component.Config {
 		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
 		LogsBuilderConfig:    metadata.DefaultLogsBuilderConfig(),
 		QuerySample: QuerySample{
-			MaxRowsPerQuery: 100,
+			MaxRowsPerQuery:    100,
+			QueryTimeoutConfig: QueryTimeoutConfig{QueryTimeout: 5 * time.Second},
 		},
 		TopQueryCollection: TopQueryCollection{
 			MaxQuerySampleCount: 1000,
 			TopQueryCount:       250,
 			CollectionInterval:  time.Minute,
+			QueryTimeoutConfig:  QueryTimeoutConfig{QueryTimeout: time.Minute},
 		},
 		TopProcedureCollection: TopProcedureCollection{
 			MaxProcedureSampleCount: 1000,
 			TopProcedureCount:       250,
 			CollectionInterval:      time.Minute,
+			QueryTimeoutConfig:      QueryTimeoutConfig{QueryTimeout: time.Minute},
 		},
 	}
 }
