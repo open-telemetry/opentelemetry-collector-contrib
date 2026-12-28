@@ -2322,15 +2322,16 @@ func (s *Supervisor) waitForAgentReady() error {
 // report the agent will be consiered healthy and ready, even though it might
 // be running on old configuration.
 func (s *Supervisor) hupReloadAgent() error {
+	cfgState := s.cfgState.Load()
+	if cfgState == nil {
+		return errConfigStateNotSet
+	}
+
 	s.agentRestarting.Store(true)
 	defer s.agentRestarting.Store(false)
 	defer s.resetAgentReady()
 
 	// If we have an empty config, the agent should be stopped.
-	cfgState := s.cfgState.Load()
-	if cfgState == nil {
-		return errConfigStateNotSet
-	}
 	if cfgState.configMapIsEmpty {
 		s.stopAgentApplyConfig()
 		return nil

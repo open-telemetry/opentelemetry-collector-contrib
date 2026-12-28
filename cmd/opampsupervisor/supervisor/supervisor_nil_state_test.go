@@ -31,10 +31,13 @@ func TestSupervisor_startAgentWithoutConfigState(t *testing.T) {
 
 func TestSupervisor_hupReloadAgentWithoutConfigState(t *testing.T) {
 	s := &Supervisor{}
+	s.agentReady.Store(true)
 
 	err := s.hupReloadAgent()
 
 	require.ErrorIs(t, err, errConfigStateNotSet)
+	assert.True(t, s.agentReady.Load())
+	assert.False(t, s.agentRestarting.Load())
 }
 
 func TestSupervisor_writeAgentConfigWithoutConfigState(t *testing.T) {
@@ -87,11 +90,8 @@ func TestSupervisor_composeExtraTelemetryConfigWithoutAgentDescription(t *testin
 
 func TestSupervisor_startOpAMPClientWithoutAgentDescription(t *testing.T) {
 	s := &Supervisor{
-		runCtx:                   t.Context(),
-		telemetrySettings:        newNopTelemetrySettings(),
-		availableComponents:      &atomic.Value{},
-		persistentState:          &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-		heartbeatIntervalSeconds: 30,
+		telemetrySettings: newNopTelemetrySettings(),
+		persistentState:   &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
 		config: config.Supervisor{
 			Server: config.OpAMPServer{Endpoint: "http://localhost:0"},
 		},
@@ -99,7 +99,7 @@ func TestSupervisor_startOpAMPClientWithoutAgentDescription(t *testing.T) {
 
 	err := s.startOpAMPClient()
 
-	require.Error(t, err)
+	require.ErrorContains(t, err, "AgentDescription is nil")
 }
 
 func TestSupervisor_processAgentIdentificationWithoutAgentDescription(t *testing.T) {
@@ -122,7 +122,6 @@ func TestSupervisor_processAgentIdentificationWithoutAgentDescription(t *testing
 		persistentState:                &persistentState{InstanceID: initialID},
 		opampClient:                    opampClient,
 		agentConfigOwnTelemetrySection: &atomic.Value{},
-		hasNewConfig:                   make(chan struct{}, 1),
 	}
 	require.NoError(t, s.createTemplates())
 

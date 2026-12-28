@@ -4615,19 +4615,6 @@ func TestSupervisor_HealthCheckServer(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
 	})
 
-	t.Run("/health endpoint returns 503 when config state is not loaded", func(t *testing.T) {
-		originalCfgState := s.cfgState.Load()
-		t.Cleanup(func() {
-			s.cfgState.Store(originalCfgState)
-		})
-		s.cfgState.Store(nil)
-
-		resp, respErr := sendHealthCheckRequest()
-		require.NoError(t, respErr)
-		defer resp.Body.Close()
-		assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
-	})
-
 	t.Run("/health endpoint returns 503 when config state is nil", func(t *testing.T) {
 		originalCfgState := s.cfgState.Load()
 		t.Cleanup(func() {
