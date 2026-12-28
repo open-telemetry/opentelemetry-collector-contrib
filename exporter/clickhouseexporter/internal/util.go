@@ -82,9 +82,10 @@ func isNestedValue(v pcommon.Value) bool {
 				return true
 			}
 		}
+		return false
+	default:
+		return false
 	}
-
-	return false
 }
 
 // UniqueAttributeKeys returns the sorted, unique keys of attributes as they are stored by AttributesToJSON.
