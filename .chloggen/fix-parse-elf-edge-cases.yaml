@@ -1,0 +1,8 @@
+change_type: bug_fix
+component: processor/transform
+note: "Fix ParseELF edge cases for trailing characters after closing quotes and empty/prefix-matched #Fields and #Version directives."
+issues: [54764]
+subtext: |
+  Blocks with text directly after a closing quote, an empty `#Fields:` or an empty `#Version:` now fail to parse.
+  Directives without a colon that only start with `#Fields`, such as `#Fieldset`, are now skipped instead of failing the block.
+change_logs: [user]
