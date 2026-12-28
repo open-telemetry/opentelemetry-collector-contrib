@@ -35,16 +35,6 @@ func TestIsQueryExplainable(t *testing.T) {
 	}{
 		// Supported keywords — plain queries
 		{
-			name:     "with (common table expression) is explainable",
-			input:    "WITH c AS (SELECT n FROM t WHERE n > 3) SELECT COUNT(*) FROM c",
-			expected: true,
-		},
-		{
-			name:     "with recursive is explainable",
-			input:    "WITH RECURSIVE r (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 5) SELECT * FROM r",
-			expected: true,
-		},
-		{
 			name:     "select is explainable",
 			input:    "SELECT * FROM t",
 			expected: true,
@@ -67,6 +57,16 @@ func TestIsQueryExplainable(t *testing.T) {
 		{
 			name:     "update is explainable",
 			input:    "UPDATE t SET col = 1",
+			expected: true,
+		},
+		{
+			name:     "with (common table expression) is explainable",
+			input:    "WITH c AS (SELECT n FROM t WHERE n > 3) SELECT COUNT(*) FROM c",
+			expected: true,
+		},
+		{
+			name:     "with recursive is explainable",
+			input:    "WITH RECURSIVE r (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 5) SELECT * FROM r",
 			expected: true,
 		},
 		// Case-insensitive matching
