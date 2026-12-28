@@ -17,7 +17,7 @@ import (
 
 	"github.com/relvacode/iso8601"
 	"go.opentelemetry.io/collector/pdata/pcommon"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 type RecordsBatchFormat int
@@ -82,6 +82,11 @@ const (
 	// or unavailable, or that the field was not applicable to this request
 	unknownField = "-"
 )
+
+// TrimLineEnding removes a trailing "\n" and then a trailing "\r", as bufio.ScanLines does.
+func TrimLineEnding(line []byte) []byte {
+	return bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+}
 
 // DetectWrapperFormat tries to detect format based on provided bytes input
 // At the moment we support only JSON Array, "records" and ND JSON formats,

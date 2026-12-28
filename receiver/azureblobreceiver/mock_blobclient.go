@@ -6,6 +6,8 @@ package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-col
 import (
 	bytes "bytes"
 	context "context"
+	"fmt"
+	"io"
 
 	mock "github.com/stretchr/testify/mock"
 )
@@ -15,14 +17,18 @@ type mockBlobClient struct {
 }
 
 // ReadBlob provides a mock function with given fields: ctx, containerName, blobName
-func (_m *mockBlobClient) readBlob(ctx context.Context, containerName, blobName string) (*bytes.Buffer, error) {
+func (_m *mockBlobClient) readBlob(ctx context.Context, containerName, blobName string) (*blobDownload, error) {
 	ret := _m.Called(ctx, containerName, blobName)
 
-	var r0 *bytes.Buffer
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *bytes.Buffer); ok {
-		r0 = rf(ctx, containerName, blobName)
-	} else if ret.Get(0) != nil {
-		r0 = ret.Get(0).(*bytes.Buffer)
+	var r0 *blobDownload
+	switch v := ret.Get(0).(type) {
+	case func(context.Context, string, string) *blobDownload:
+		r0 = v(ctx, containerName, blobName)
+	case *blobDownload:
+		r0 = v
+	case nil:
+	default:
+		return nil, fmt.Errorf("mockBlobClient: expected *blobDownload, got %T", v)
 	}
 
 	var r1 error
@@ -35,14 +41,22 @@ func (_m *mockBlobClient) readBlob(ctx context.Context, containerName, blobName 
 	return r0, r1
 }
 
+func (_m *mockBlobClient) markDecodeFailed(ctx context.Context, containerName, blobName string, download *blobDownload) error {
+	return _m.Called(ctx, containerName, blobName, download).Error(0)
+}
+
 func (_m *mockBlobClient) listBlobs(ctx context.Context, containerName string) ([]string, error) {
 	ret := _m.Called(ctx, containerName)
 
 	var r0 []string
-	if rf, ok := ret.Get(0).(func(context.Context, string) []string); ok {
-		r0 = rf(ctx, containerName)
-	} else if ret.Get(0) != nil {
-		r0 = ret.Get(0).([]string)
+	switch v := ret.Get(0).(type) {
+	case func(context.Context, string) []string:
+		r0 = v(ctx, containerName)
+	case []string:
+		r0 = v
+	case nil:
+	default:
+		return nil, fmt.Errorf("mockBlobClient: expected []string, got %T", v)
 	}
 
 	var r1 error
@@ -71,7 +85,9 @@ func (_m *mockBlobClient) deleteBlob(ctx context.Context, containerName, blobNam
 
 func newMockBlobClient() *mockBlobClient {
 	blobClient := &mockBlobClient{}
-	blobClient.On("readBlob", mock.Anything, mock.Anything, mock.Anything).Return(&bytes.Buffer{}, nil)
+	blobClient.On("readBlob", mock.Anything, mock.Anything, mock.Anything).Return(func(context.Context, string, string) *blobDownload {
+		return &blobDownload{ReadCloser: io.NopCloser(&bytes.Buffer{})}
+	}, nil)
 	blobClient.On("listBlobs", mock.Anything, mock.Anything).Return([]string{}, nil)
 	blobClient.On("deleteBlob", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	return blobClient

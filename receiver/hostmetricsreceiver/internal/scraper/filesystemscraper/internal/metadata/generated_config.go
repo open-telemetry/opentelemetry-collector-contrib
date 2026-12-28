@@ -47,7 +47,7 @@ func (ms *SystemFilesystemInodesUsageMetricConfig) Validate() error {
 		switch val {
 		case SystemFilesystemInodesUsageMetricAttributeKeyDevice, SystemFilesystemInodesUsageMetricAttributeKeyMode, SystemFilesystemInodesUsageMetricAttributeKeyMountpoint, SystemFilesystemInodesUsageMetricAttributeKeyType, SystemFilesystemInodesUsageMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.filesystem.inodes.usage doesn't have an attribute %v, valid attributes: [device, mode, mountpoint, type, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.filesystem.inodes.usage", val, "device, mode, mountpoint, type, state")
 		}
 	}
 
@@ -99,7 +99,7 @@ func (ms *SystemFilesystemUsageMetricConfig) Validate() error {
 		switch val {
 		case SystemFilesystemUsageMetricAttributeKeyDevice, SystemFilesystemUsageMetricAttributeKeyMode, SystemFilesystemUsageMetricAttributeKeyMountpoint, SystemFilesystemUsageMetricAttributeKeyType, SystemFilesystemUsageMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.filesystem.usage doesn't have an attribute %v, valid attributes: [device, mode, mountpoint, type, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.filesystem.usage", val, "device, mode, mountpoint, type, state")
 		}
 	}
 
@@ -150,7 +150,7 @@ func (ms *SystemFilesystemUtilizationMetricConfig) Validate() error {
 		switch val {
 		case SystemFilesystemUtilizationMetricAttributeKeyDevice, SystemFilesystemUtilizationMetricAttributeKeyMode, SystemFilesystemUtilizationMetricAttributeKeyMountpoint, SystemFilesystemUtilizationMetricAttributeKeyType:
 		default:
-			return fmt.Errorf("metric system.filesystem.utilization doesn't have an attribute %v, valid attributes: [device, mode, mountpoint, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.filesystem.utilization", val, "device, mode, mountpoint, type")
 		}
 	}
 

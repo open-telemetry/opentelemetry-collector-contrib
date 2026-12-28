@@ -124,7 +124,7 @@ func (ms *RabbitmqMessageCurrentMetricConfig) Validate() error {
 		switch val {
 		case RabbitmqMessageCurrentMetricAttributeKeyMessageState:
 		default:
-			return fmt.Errorf("metric rabbitmq.message.current doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "rabbitmq.message.current", val, "state")
 		}
 	}
 

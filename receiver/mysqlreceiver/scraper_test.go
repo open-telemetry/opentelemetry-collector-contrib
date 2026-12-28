@@ -1292,6 +1292,44 @@ func TestScrapeQuerySamplesBlockers(t *testing.T) {
 	})
 }
 
+func TestScrapeQuerySamplesStatementEventID(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	t.Run("reports the statement's EVENT_ID value", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_event_id"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		val, ok := record.Attributes().Get("mysql.events_statements_current.event_id")
+		require.True(t, ok, "mysql.events_statements_current.event_id must be present")
+		assert.Equal(t, int64(98765), val.Int())
+	})
+
+	t.Run("defaults to zero when the fixture omits the column", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		val, ok := record.Attributes().Get("mysql.events_statements_current.event_id")
+		require.True(t, ok, "mysql.events_statements_current.event_id must be present")
+		assert.Equal(t, int64(0), val.Int())
+	})
+}
+
 func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.Username = "otel"
@@ -1630,6 +1668,8 @@ type mockClient struct {
 	replicaStatusStats           []replicaStatusStats
 	querySamplesFile             string
 	topQueriesFile               string
+	topQueriesErr                error
+	topQueriesSkipped            int
 	checkDBAvailabilityErr       error
 	checkDBAvailabilityCallCount int
 	queryExecutionTime           float64
@@ -1678,8 +1718,8 @@ func (c *queryPlanSpyClient) getQuerySamples(uint64, bool, bool) ([]querySample,
 	return c.querySamples, nil
 }
 
-func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
-	return c.topQueries, nil
+func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
+	return c.topQueries, 0, nil
 }
 
 func (c *queryPlanSpyClient) explainQuery(_, _, _, _ string, _ *zap.Logger) string {
@@ -2085,6 +2125,9 @@ func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) 
 			s.blockingObjectName = text[24]
 			s.blockingStatementTimerStart, _ = strconv.ParseUint(text[25], 10, 64)
 		}
+		if len(text) > 26 {
+			s.statementEventID, _ = parseInt(text[26])
+		}
 
 		samples = append(samples, s)
 	}
@@ -2092,11 +2135,11 @@ func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) 
 	return samples, nil
 }
 
-func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
+func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
 	var queries []topQuery
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.topQueriesFile+".txt"))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer file.Close()
 
@@ -2109,7 +2152,7 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
 		q.digest = text[1]
 		q.digestText = text[2]
 		q.countStar, _ = parseInt(text[3])
-		q.sumTimerWaitInPicoSeconds, _ = parseInt(text[4])
+		q.sumTimerWaitNs, _ = parseInt(text[4])
 		// Fallback fixtures (MySQL <8 / MariaDB) leave this field blank since the
 		// fallback template omits query_sample_text.
 		if len(text) > 5 {
@@ -2125,7 +2168,7 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
 		queries = append(queries, q)
 	}
 
-	return queries, nil
+	return queries, c.topQueriesSkipped, c.topQueriesErr
 }
 
 func (c *mockClient) explainQuery(digestText, sampleStatement, _, _ string, _ *zap.Logger) string {
@@ -2187,12 +2230,12 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 			},
 			topQueries: []topQuery{
 				{
-					schemaName:                schema,
-					digest:                    digest,
-					digestText:                "SELECT * FROM t",
-					querySampleText:           "SELECT * FROM t",
-					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					schemaName:      schema,
+					digest:          digest,
+					digestText:      "SELECT * FROM t",
+					querySampleText: "SELECT * FROM t",
+					countStar:       10,
+					sumTimerWaitNs:  200,
 				},
 			},
 			explainPlan: `{"query_block":{"select_id":1}}`,
@@ -2231,12 +2274,12 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 			},
 			topQueries: []topQuery{
 				{
-					schemaName:                schema,
-					digest:                    digest,
-					digestText:                "SELECT * FROM t",
-					querySampleText:           "SELECT * FROM t",
-					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					schemaName:      schema,
+					digest:          digest,
+					digestText:      "SELECT * FROM t",
+					querySampleText: "SELECT * FROM t",
+					countStar:       10,
+					sumTimerWaitNs:  200,
 				},
 			},
 			explainPlan: ``,
@@ -2285,12 +2328,12 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 			},
 			topQueries: []topQuery{
 				{
-					schemaName:                schema,
-					digest:                    digest,
-					digestText:                "SELECT * FROM t",
-					querySampleText:           "SELECT * FROM t",
-					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					schemaName:      schema,
+					digest:          digest,
+					digestText:      "SELECT * FROM t",
+					querySampleText: "SELECT * FROM t",
+					countStar:       10,
+					sumTimerWaitNs:  200,
 				},
 			},
 			explainPlan: `{"query_block":{"select_id":1}}`,
@@ -2372,12 +2415,12 @@ func TestQueryPlanEvents(t *testing.T) {
 		queries := make([]topQuery, 0, len(schemas))
 		for _, s := range schemas {
 			queries = append(queries, topQuery{
-				schemaName:                s,
-				digest:                    digest,
-				digestText:                digestText,
-				querySampleText:           digestText,
-				countStar:                 10,
-				sumTimerWaitInPicoSeconds: 200,
+				schemaName:      s,
+				digest:          digest,
+				digestText:      digestText,
+				querySampleText: digestText,
+				countStar:       10,
+				sumTimerWaitNs:  200,
 			})
 		}
 		return queries
@@ -2751,6 +2794,35 @@ func TestScrapeTopQueriesSkipsEmptyDigestText(t *testing.T) {
 	require.Len(t, dropped, 1)
 	assert.Equal(t, zapcore.DebugLevel, dropped[0].Level)
 	assert.Equal(t, int64(1), dropped[0].ContextMap()["count"])
+}
+
+// TestScrapeTopQueriesPartialScanError verifies that when getTopQueries returns both
+// rows and an error (some rows were skipped due to scan failures), the scraper logs a
+// warning and continues processing the good rows instead of aborting.
+func TestScrapeTopQueriesPartialScanError(t *testing.T) {
+	const schema = "mysql"
+	const digest = "c16f24f908846019a741db580f6545a5933e9435a7cf1579c50794a6ca287739"
+
+	mc := &mockClient{
+		topQueriesFile:    "top_queries",
+		topQueriesErr:     errors.New("scan error on row 2: value out of range"),
+		topQueriesSkipped: 1,
+	}
+	s := newTopQueryScraper(t, mc)
+	core, observed := observer.New(zapcore.WarnLevel)
+	s.logger = zap.New(core)
+
+	s.cacheAndDiff(schema, digest, "count_star", 1)
+	s.cacheAndDiff(schema, digest, "sum_timer_wait", 1)
+
+	logs, err := s.scrapeTopQueryFunc(t.Context())
+	require.Error(t, err, "partial scan error should be reported")
+	assert.Positive(t, logs.LogRecordCount(), "good rows must still be emitted despite the error")
+
+	warnLogs := observed.FilterMessage("some top query rows were skipped").All()
+	require.Len(t, warnLogs, 1, "expected one warning log for the skipped row")
+	assert.Equal(t, zapcore.WarnLevel, warnLogs[0].Level)
+	assert.Equal(t, int64(1), warnLogs[0].ContextMap()["skipped_rows"], "skipped_rows field must be present in warning")
 }
 
 // TestScrapeTopQueriesRowsExaminedSent verifies that SUM_ROWS_EXAMINED/SUM_ROWS_SENT
@@ -3410,4 +3482,32 @@ func TestQueryGuardsCoverEveryMetric(t *testing.T) {
 	}
 	assert.Equal(t, totalFields, len(fieldToGuard)+len(notQueryGated),
 		"every metadata.MetricsConfig field must be covered by exactly one of fieldToGuard or notQueryGated")
+}
+
+func TestSanitizeWaitTime(t *testing.T) {
+	scraper := &mySQLScraper{logger: zap.NewNop()}
+
+	t.Run("plausible wait time passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, 2.5, scraper.sanitizeWaitTime(2.5), 0.0001)
+	})
+
+	t.Run("plausible long lock wait passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, 3600.0, scraper.sanitizeWaitTime(3600.0), 0.0001)
+	})
+
+	t.Run("exactly at the ceiling passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, maxPlausibleWaitSeconds, scraper.sanitizeWaitTime(maxPlausibleWaitSeconds), 0.0001)
+	})
+
+	t.Run("just past the ceiling is discarded", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(maxPlausibleWaitSeconds+0.001))
+	})
+
+	t.Run("the reported Aurora overflow value is discarded", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(18446744.073709551616))
+	})
+
+	t.Run("zero passes through unchanged", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(0))
+	})
 }

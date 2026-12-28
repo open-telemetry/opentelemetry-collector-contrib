@@ -51,7 +51,7 @@ func newFilterMetricProcessor(set processor.Settings, cfg *Config) (*filterMetri
 		}
 		var errs error
 		for _, cs := range cfg.MetricConditions {
-			consumer, parseErr := pc.ParseContextConditions(cs)
+			consumer, parseErr := pc.ParseContextConditions(cs.toCondition())
 			errs = multierr.Append(errs, parseErr)
 			fsp.consumers = append(fsp.consumers, consumer)
 		}
@@ -62,6 +62,18 @@ func newFilterMetricProcessor(set processor.Settings, cfg *Config) (*filterMetri
 	}
 
 	if cfg.Metrics.ResourceConditions != nil || cfg.Metrics.MetricConditions != nil || cfg.Metrics.DataPointConditions != nil {
+		var deprecatedKeys []string
+		if cfg.Metrics.ResourceConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "metrics.resource")
+		}
+		if cfg.Metrics.MetricConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "metrics.metric")
+		}
+		if cfg.Metrics.DataPointConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "metrics.datapoint")
+		}
+		warnDeprecatedConditions(set.Logger, "metric_conditions", deprecatedKeys)
+
 		if cfg.Metrics.ResourceConditions != nil {
 			fsp.skipResourceExpr, err = filterottl.NewBoolExprForResource(cfg.Metrics.ResourceConditions, cfg.resourceFunctions, cfg.ErrorMode, set.TelemetrySettings)
 			if err != nil {

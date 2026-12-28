@@ -23,7 +23,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadatatest"
 )
@@ -44,7 +43,7 @@ func TestFilterTraceProcessorWithOTTL(t *testing.T) {
 	tests := []struct {
 		name              string
 		conditions        TraceFilters
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(td ptrace.Traces)
 		errorMode         ottl.ErrorMode
@@ -126,7 +125,7 @@ func TestFilterTraceProcessorWithOTTL(t *testing.T) {
 		},
 		{
 			name: "with context conditions",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`not IsMatch(span.name, "operation.*")`}},
 			},
 			want:      func(_ ptrace.Traces) {},
@@ -178,35 +177,35 @@ func TestFilterTraceProcessorTelemetry(t *testing.T) {
 func Test_ProcessTraces_DefinedContext(t *testing.T) {
 	tests := []struct {
 		name              string
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(td ptrace.Traces)
 		errorMode         ottl.ErrorMode
 	}{
 		{
 			name: "resource: drop by schema_url",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`schema_url == "test_schema_url"`}, Context: "resource"},
 			},
 			want: func(_ ptrace.Traces) {},
 		},
 		{
 			name: "resource: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["host.name"] == "localhost"`}, Context: "resource"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "scope: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["lib"] == "awesomelib"`}, Context: "scope"},
 			},
 			want: func(_ ptrace.Traces) {},
 		},
 		{
 			name: "scope: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`name == "scope1"`}, Context: "scope"},
 			},
 			want: func(td ptrace.Traces) {
@@ -217,7 +216,7 @@ func Test_ProcessTraces_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "span: drop by attributes",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["total.string"] == "123456789"`}, Context: "span"},
 			},
 			want: func(td ptrace.Traces) {
@@ -232,7 +231,7 @@ func Test_ProcessTraces_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "span: drop by function",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(name, "operationA")`}, Context: "span"},
 			},
 			want: func(td ptrace.Traces) {
@@ -246,7 +245,7 @@ func Test_ProcessTraces_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "span: drop by enum",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`status.code == STATUS_CODE_ERROR`}, Context: "span"},
 			},
 			want: func(td ptrace.Traces) {
@@ -260,7 +259,7 @@ func Test_ProcessTraces_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "spanevent: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`name == "eventA"`}, Context: "spanevent"},
 			},
 			want: func(td ptrace.Traces) {
@@ -276,7 +275,7 @@ func Test_ProcessTraces_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "inferring mixed contexts",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`name == "operationA"`}, Context: "span"},
 				{Conditions: []string{`name == "scope1"`}, Context: "scope"},
 			},
@@ -320,7 +319,7 @@ func Test_ProcessTraces_DefinedContext(t *testing.T) {
 func Test_ProcessTraces_InferredContext(t *testing.T) {
 	tests := []struct {
 		name              string
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(td ptrace.Traces)
 		errorMode         ottl.ErrorMode
@@ -328,7 +327,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 	}{
 		{
 			name: "resource: drop by schema_url",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`resource.schema_url == "test_schema_url"`}},
 			},
 			want:  func(_ ptrace.Traces) {},
@@ -336,7 +335,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "resource: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`resource.attributes["host.name"] == "localhost"`}},
 			},
 			filterEverything: true,
@@ -344,7 +343,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.attributes["lib"] == "awesomelib"`}},
 			},
 			want:  func(_ ptrace.Traces) {},
@@ -352,7 +351,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.name == "scope1"`}},
 			},
 			want: func(td ptrace.Traces) {
@@ -364,7 +363,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "span: drop by attributes",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`span.attributes["total.string"] == "123456789"`}},
 			},
 			want: func(td ptrace.Traces) {
@@ -380,7 +379,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "span: drop by function",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(span.name, "operationA")`}},
 			},
 			want: func(td ptrace.Traces) {
@@ -395,7 +394,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "span: drop by enum",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`span.status.code == STATUS_CODE_ERROR`}},
 			},
 			want: func(td ptrace.Traces) {
@@ -410,7 +409,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "spanevent: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`spanevent.name == "eventA"`}},
 			},
 			want: func(td ptrace.Traces) {
@@ -427,7 +426,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "inferring mixed contexts",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`span.name == "operationA"`,
 					`scope.name == "scope1"`,
@@ -451,7 +450,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "zero-record lower-context: resource and spanevent with no events",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`resource.attributes["host.name"] == "localhost"`,
 					`spanevent.name == "eventA"`,
@@ -462,7 +461,7 @@ func Test_ProcessTraces_InferredContext(t *testing.T) {
 		},
 		{
 			name: "group by context: conditions in same group are respected",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`scope.name == "scope3"`,
 					`scope.name == "scope4"`,
@@ -517,8 +516,8 @@ func Test_ProcessTraces_ErrorMode(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(fmt.Sprintf("%s:%s", tt.name, errMode), func(t *testing.T) {
 				cfg, _ := NewFactory().CreateDefaultConfig().(*Config)
-				cfg.TraceConditions = []condition.ContextConditions{
-					{Conditions: []string{`ParseJSON("1")`}, Context: condition.ContextID(tt.name)},
+				cfg.TraceConditions = []ContextConditions{
+					{Conditions: []string{`ParseJSON("1")`}, Context: ContextID(tt.name)},
 				}
 				cfg.ErrorMode = errMode
 				processor, err := newFilterSpansProcessor(processortest.NewNopSettings(metadata.Type), cfg)
@@ -541,16 +540,16 @@ func Test_ProcessTraces_ConditionsErrorMode(t *testing.T) {
 	tests := []struct {
 		name          string
 		errorMode     ottl.ErrorMode
-		conditions    []condition.ContextConditions
+		conditions    []ContextConditions
 		want          func(td ptrace.Traces)
 		wantErrorWith string
 	}{
 		{
 			name:      "resource: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("resource")},
-				{Conditions: []string{`not IsMatch(resource.attributes["host.name"], ".*")`}, Context: condition.ContextID("resource")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("resource")},
+				{Conditions: []string{`not IsMatch(resource.attributes["host.name"], ".*")`}, Context: ContextID("resource")},
 			},
 			want: func(td ptrace.Traces) {
 				td.ResourceSpans().RemoveIf(func(rs ptrace.ResourceSpans) bool {
@@ -562,16 +561,16 @@ func Test_ProcessTraces_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "resource: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("resource")},
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("resource")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("resource")},
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("resource")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "resource: conditions group error mode with undefined context takes precedence",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError},
 			},
 			want: func(_ ptrace.Traces) {},
@@ -579,9 +578,9 @@ func Test_ProcessTraces_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "scope: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("scope")},
-				{Conditions: []string{`scope.name == "scope1"`}, Context: condition.ContextID("scope")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("scope")},
+				{Conditions: []string{`scope.name == "scope1"`}, Context: ContextID("scope")},
 			},
 			want: func(td ptrace.Traces) {
 				td.ResourceSpans().At(0).ScopeSpans().RemoveIf(func(ss ptrace.ScopeSpans) bool {
@@ -592,18 +591,18 @@ func Test_ProcessTraces_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "scope: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("scope")},
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("scope")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("scope")},
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("scope")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "span: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`span.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("span")},
-				{Conditions: []string{`not IsMatch(span.name, ".*")`}, Context: condition.ContextID("span")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`span.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("span")},
+				{Conditions: []string{`not IsMatch(span.name, ".*")`}, Context: ContextID("span")},
 			},
 			want: func(td ptrace.Traces) {
 				td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().RemoveIf(func(span ptrace.Span) bool {
@@ -614,18 +613,18 @@ func Test_ProcessTraces_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "span: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`span.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("span")},
-				{Conditions: []string{`span.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("span")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`span.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("span")},
+				{Conditions: []string{`span.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("span")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "spanevent: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`spanevent.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("spanevent")},
-				{Conditions: []string{`spanevent.name == "eventA"`}, Context: condition.ContextID("spanevent")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`spanevent.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("spanevent")},
+				{Conditions: []string{`spanevent.name == "eventA"`}, Context: ContextID("spanevent")},
 			},
 			want: func(td ptrace.Traces) {
 				rs := td.ResourceSpans().At(0)
@@ -641,7 +640,7 @@ func Test_ProcessTraces_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "spanevent: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{Conditions: []string{`spanevent.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError},
 				{Conditions: []string{`spanevent.attributes["pass"] == ParseJSON("true")`}},
 			},
@@ -650,7 +649,7 @@ func Test_ProcessTraces_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "flat style propagate error",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
 					Conditions: []string{
 						`resource.attributes["pass"] == ParseJSON("1")`,
@@ -663,7 +662,7 @@ func Test_ProcessTraces_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "flat style ignore error",
 			errorMode: ottl.IgnoreError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
 					Conditions: []string{
 						`resource.attributes["pass"] == ParseJSON("1")`,
@@ -725,7 +724,7 @@ func NewSpanEventFuncFactory[K any]() ottl.Factory[K] {
 func Test_NewProcessor_NonDefaultFunctions(t *testing.T) {
 	type testCase struct {
 		name               string
-		conditions         []condition.ContextConditions
+		conditions         []ContextConditions
 		wantErrorWith      string
 		spanFunctions      map[string]ottl.Factory[*ottlspan.TransformContext]
 		spanEventFunctions map[string]ottl.Factory[*ottlspanevent.TransformContext]
@@ -734,9 +733,9 @@ func Test_NewProcessor_NonDefaultFunctions(t *testing.T) {
 	tests := []testCase{
 		{
 			name: "span functions : statement with added span func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("span"),
+					Context:    ContextID("span"),
 					Conditions: []string{`IsMatch(name, TestSpanFunc())`},
 				},
 			},
@@ -748,9 +747,9 @@ func Test_NewProcessor_NonDefaultFunctions(t *testing.T) {
 		},
 		{
 			name: "span functions : statement with missing span func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("span"),
+					Context:    ContextID("span"),
 					Conditions: []string{`IsMatch(name, TestSpanFunc())`},
 				},
 			},
@@ -760,9 +759,9 @@ func Test_NewProcessor_NonDefaultFunctions(t *testing.T) {
 		},
 		{
 			name: "span event functions : statement with added span event func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("spanevent"),
+					Context:    ContextID("spanevent"),
 					Conditions: []string{`IsMatch(name, TestSpanFunc())`},
 				},
 			},
@@ -774,9 +773,9 @@ func Test_NewProcessor_NonDefaultFunctions(t *testing.T) {
 		},
 		{
 			name: "span event functions : statement with missing span event func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("spanevent"),
+					Context:    ContextID("spanevent"),
 					Conditions: []string{`IsMatch(name, TestSpanEventFunc())`},
 				},
 			},

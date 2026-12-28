@@ -1617,6 +1617,16 @@ func TestNumericAttributeCases(t *testing.T) {
 	}
 }
 
+func TestNumericAttributeWithoutBounds(t *testing.T) {
+	// A nil evaluator here would panic on the first evaluation.
+	_, err := getSharedPolicyEvaluator(componenttest.NewNopTelemetrySettings(), &sharedPolicyCfg{
+		Name:                "test-policy",
+		Type:                NumericAttribute,
+		NumericAttributeCfg: NumericAttributeCfg{Key: "test_attribute"},
+	}, nil)
+	require.EqualError(t, err, "numeric_attribute requires a non-zero min_value or max_value")
+}
+
 func TestDropLargeTraces(t *testing.T) {
 	controller := newTestTSPController()
 

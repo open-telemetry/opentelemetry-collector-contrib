@@ -102,6 +102,9 @@ type Config struct {
 	// Default is 25 seconds.
 	HostnameDetectionTimeout time.Duration `mapstructure:"hostname_detection_timeout"`
 
+	// HostnameDetection defines the hostname detection configuration.
+	HostnameDetection HostnameDetectionConfig `mapstructure:"hostname_detection"`
+
 	// OnlyMetadata defines whether to only send metadata
 	// This is useful for agent-collector setups, so that
 	// metadata about a host is sent to the backend even
@@ -414,6 +417,10 @@ func CreateDefaultConfig() component.Config {
 		},
 
 		HostnameDetectionTimeout: 25 * time.Second, // set to 25 to prevent 30-second pod restart on K8s as reported in issue #40372 and #40373
+
+		HostnameDetection: HostnameDetectionConfig{
+			Detectors: DefaultHostnameDetectors(),
+		},
 	}
 }
 

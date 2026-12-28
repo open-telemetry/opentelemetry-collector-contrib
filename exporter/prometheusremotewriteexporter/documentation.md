@@ -26,7 +26,7 @@ Number of translation operations that failed to translate metrics from Otel to P
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {translation} | Sum | Int | true | Development |
 
 ### otelcol_exporter_prometheusremotewrite_sent_batches
 
@@ -42,7 +42,7 @@ Number of Prometheus time series that were translated from OTel metrics
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {series} | Sum | Int | true | Development |
 
 ### otelcol_exporter_prometheusremotewrite_wal_bytes_read
 
@@ -66,7 +66,7 @@ WAL lag
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {entry} | Gauge | Int | Development |
 
 ### otelcol_exporter_prometheusremotewrite_wal_read_latency
 
@@ -82,7 +82,7 @@ Number of WAL reads
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {read} | Sum | Int | true | Development |
 
 ### otelcol_exporter_prometheusremotewrite_wal_reads_failures
 
@@ -90,7 +90,7 @@ Number of WAL reads that failed
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {read} | Sum | Int | true | Development |
 
 ### otelcol_exporter_prometheusremotewrite_wal_send_failed_batches
 
@@ -122,7 +122,7 @@ Number of WAL writes
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {write} | Sum | Int | true | Development |
 
 ### otelcol_exporter_prometheusremotewrite_wal_writes_failures
 
@@ -130,7 +130,7 @@ Number of WAL writes that failed
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {write} | Sum | Int | true | Development |
 
 ### otelcol_exporter_prometheusremotewrite_written_exemplars
 
@@ -162,7 +162,7 @@ This component has the following feature gates:
 
 | Feature Gate | Stage | Description | From Version | To Version | Reference |
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
-| `exporter.prometheusremotewrite.DisableResourceToTelemetryConversion` | alpha | When enabled, the deprecated resource_to_telemetry_conversion section and legacy conversion fields are disabled, and resource_constant_labels must be used instead | v0.160.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48862) |
+| `exporter.prometheusremotewrite.DisableResourceToTelemetryConversion` | beta | When enabled, the deprecated resource_to_telemetry_conversion section and legacy conversion fields are disabled, and resource_constant_labels must be used instead | v0.160.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48862) |
 | `exporter.prometheusremotewritexporter.EnableMultipleWorkers` | alpha | When enabled and settings configured, the Prometheus remote exporter will spawn multiple workers/goroutines to handle incoming metrics batches concurrently. | v0.118.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/36134) |
 | `exporter.prometheusremotewritexporter.RetryOn429` | alpha | When enabled, the Prometheus remote write exporter will retry 429 http status code. Requires exporter.prometheusremotewritexporter.metrics.RetryOn429 to be enabled. | v0.101.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/31924) |
 | `exporter.prometheusremotewritexporter.enableSendingRW2` | alpha | When enabled, the Prometheus remote write exporter will support sending rw2. Extra configuration is still required besides enabling this feature gate. | v0.125.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/35888) |

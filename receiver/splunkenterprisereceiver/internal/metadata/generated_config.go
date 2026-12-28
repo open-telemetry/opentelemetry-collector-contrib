@@ -45,7 +45,7 @@ func (ms *SplunkAggregationQueueRatioMetricConfig) Validate() error {
 		switch val {
 		case SplunkAggregationQueueRatioMetricAttributeKeySplunkHost, SplunkAggregationQueueRatioMetricAttributeKeySplunkSplunkdBuild, SplunkAggregationQueueRatioMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.aggregation.queue.ratio doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.aggregation.queue.ratio", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -96,7 +96,7 @@ func (ms *SplunkBucketsSearchableStatusMetricConfig) Validate() error {
 		switch val {
 		case SplunkBucketsSearchableStatusMetricAttributeKeySplunkHost, SplunkBucketsSearchableStatusMetricAttributeKeySplunkIndexerSearchable, SplunkBucketsSearchableStatusMetricAttributeKeySplunkSplunkdBuild, SplunkBucketsSearchableStatusMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.buckets.searchable.status doesn't have an attribute %v, valid attributes: [splunk.host, splunk.indexer.searchable, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.buckets.searchable.status", val, "splunk.host, splunk.indexer.searchable, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -146,7 +146,7 @@ func (ms *SplunkDataIndexesExtendedBucketCountMetricConfig) Validate() error {
 		switch val {
 		case SplunkDataIndexesExtendedBucketCountMetricAttributeKeySplunkIndexName, SplunkDataIndexesExtendedBucketCountMetricAttributeKeySplunkSplunkdBuild, SplunkDataIndexesExtendedBucketCountMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.data.indexes.extended.bucket.count doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.data.indexes.extended.bucket.count", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -197,7 +197,7 @@ func (ms *SplunkDataIndexesExtendedBucketEventCountMetricConfig) Validate() erro
 		switch val {
 		case SplunkDataIndexesExtendedBucketEventCountMetricAttributeKeySplunkIndexName, SplunkDataIndexesExtendedBucketEventCountMetricAttributeKeySplunkBucketDir, SplunkDataIndexesExtendedBucketEventCountMetricAttributeKeySplunkSplunkdBuild, SplunkDataIndexesExtendedBucketEventCountMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.data.indexes.extended.bucket.event.count doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.bucket.dir, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.data.indexes.extended.bucket.event.count", val, "splunk.index.name, splunk.bucket.dir, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -248,7 +248,7 @@ func (ms *SplunkDataIndexesExtendedBucketHotCountMetricConfig) Validate() error 
 		switch val {
 		case SplunkDataIndexesExtendedBucketHotCountMetricAttributeKeySplunkIndexName, SplunkDataIndexesExtendedBucketHotCountMetricAttributeKeySplunkBucketDir, SplunkDataIndexesExtendedBucketHotCountMetricAttributeKeySplunkSplunkdBuild, SplunkDataIndexesExtendedBucketHotCountMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.data.indexes.extended.bucket.hot.count doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.bucket.dir, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.data.indexes.extended.bucket.hot.count", val, "splunk.index.name, splunk.bucket.dir, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -299,7 +299,7 @@ func (ms *SplunkDataIndexesExtendedBucketWarmCountMetricConfig) Validate() error
 		switch val {
 		case SplunkDataIndexesExtendedBucketWarmCountMetricAttributeKeySplunkIndexName, SplunkDataIndexesExtendedBucketWarmCountMetricAttributeKeySplunkBucketDir, SplunkDataIndexesExtendedBucketWarmCountMetricAttributeKeySplunkSplunkdBuild, SplunkDataIndexesExtendedBucketWarmCountMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.data.indexes.extended.bucket.warm.count doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.bucket.dir, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.data.indexes.extended.bucket.warm.count", val, "splunk.index.name, splunk.bucket.dir, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -349,7 +349,7 @@ func (ms *SplunkDataIndexesExtendedEventCountMetricConfig) Validate() error {
 		switch val {
 		case SplunkDataIndexesExtendedEventCountMetricAttributeKeySplunkIndexName, SplunkDataIndexesExtendedEventCountMetricAttributeKeySplunkSplunkdBuild, SplunkDataIndexesExtendedEventCountMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.data.indexes.extended.event.count doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.data.indexes.extended.event.count", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -399,7 +399,7 @@ func (ms *SplunkDataIndexesExtendedRawSizeMetricConfig) Validate() error {
 		switch val {
 		case SplunkDataIndexesExtendedRawSizeMetricAttributeKeySplunkIndexName, SplunkDataIndexesExtendedRawSizeMetricAttributeKeySplunkSplunkdBuild, SplunkDataIndexesExtendedRawSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.data.indexes.extended.raw.size doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.data.indexes.extended.raw.size", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -449,7 +449,7 @@ func (ms *SplunkDataIndexesExtendedTotalSizeMetricConfig) Validate() error {
 		switch val {
 		case SplunkDataIndexesExtendedTotalSizeMetricAttributeKeySplunkIndexName, SplunkDataIndexesExtendedTotalSizeMetricAttributeKeySplunkSplunkdBuild, SplunkDataIndexesExtendedTotalSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.data.indexes.extended.total.size doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.data.indexes.extended.total.size", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -467,7 +467,6 @@ type SplunkHealthMetricAttributeKey string
 
 const (
 	SplunkHealthMetricAttributeKeySplunkFeature        SplunkHealthMetricAttributeKey = "splunk.feature"
-	SplunkHealthMetricAttributeKeySplunkFeatureHealth  SplunkHealthMetricAttributeKey = "splunk.feature.health"
 	SplunkHealthMetricAttributeKeySplunkSplunkdBuild   SplunkHealthMetricAttributeKey = "splunk.splunkd.build"
 	SplunkHealthMetricAttributeKeySplunkSplunkdVersion SplunkHealthMetricAttributeKey = "splunk.splunkd.version"
 )
@@ -498,9 +497,9 @@ func (ms *SplunkHealthMetricConfig) Unmarshal(parser *confmap.Conf) error {
 func (ms *SplunkHealthMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion:
+		case SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.health doesn't have an attribute %v, valid attributes: [splunk.feature, splunk.feature.health, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.health", val, "splunk.feature, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -550,7 +549,7 @@ func (ms *SplunkIndexerAvgRateMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexerAvgRateMetricAttributeKeySplunkHost, SplunkIndexerAvgRateMetricAttributeKeySplunkSplunkdBuild, SplunkIndexerAvgRateMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexer.avg.rate doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexer.avg.rate", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -600,7 +599,7 @@ func (ms *SplunkIndexerCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexerCPUTimeMetricAttributeKeySplunkHost, SplunkIndexerCPUTimeMetricAttributeKeySplunkSplunkdBuild, SplunkIndexerCPUTimeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexer.cpu.time doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexer.cpu.time", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -650,7 +649,7 @@ func (ms *SplunkIndexerQueueRatioMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexerQueueRatioMetricAttributeKeySplunkHost, SplunkIndexerQueueRatioMetricAttributeKeySplunkSplunkdBuild, SplunkIndexerQueueRatioMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexer.queue.ratio doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexer.queue.ratio", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -700,7 +699,7 @@ func (ms *SplunkIndexerRawWriteTimeMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexerRawWriteTimeMetricAttributeKeySplunkHost, SplunkIndexerRawWriteTimeMetricAttributeKeySplunkSplunkdBuild, SplunkIndexerRawWriteTimeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexer.raw.write.time doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexer.raw.write.time", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -751,7 +750,7 @@ func (ms *SplunkIndexerRollingrestartStatusMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexerRollingrestartStatusMetricAttributeKeySplunkSearchableRestart, SplunkIndexerRollingrestartStatusMetricAttributeKeySplunkRollingorrestart, SplunkIndexerRollingrestartStatusMetricAttributeKeySplunkSplunkdBuild, SplunkIndexerRollingrestartStatusMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexer.rollingrestart.status doesn't have an attribute %v, valid attributes: [splunk.searchable.restart, splunk.rollingorrestart, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexer.rollingrestart.status", val, "splunk.searchable.restart, splunk.rollingorrestart, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -801,7 +800,7 @@ func (ms *SplunkIndexerThroughputMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexerThroughputMetricAttributeKeySplunkIndexerStatus, SplunkIndexerThroughputMetricAttributeKeySplunkSplunkdBuild, SplunkIndexerThroughputMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexer.throughput doesn't have an attribute %v, valid attributes: [splunk.indexer.status, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexer.throughput", val, "splunk.indexer.status, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -851,7 +850,7 @@ func (ms *SplunkIndexesAvgSizeMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexesAvgSizeMetricAttributeKeySplunkIndexName, SplunkIndexesAvgSizeMetricAttributeKeySplunkSplunkdBuild, SplunkIndexesAvgSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexes.avg.size doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexes.avg.size", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -901,7 +900,7 @@ func (ms *SplunkIndexesAvgUsageMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexesAvgUsageMetricAttributeKeySplunkIndexName, SplunkIndexesAvgUsageMetricAttributeKeySplunkSplunkdBuild, SplunkIndexesAvgUsageMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexes.avg.usage doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexes.avg.usage", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -951,7 +950,7 @@ func (ms *SplunkIndexesBucketCountMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexesBucketCountMetricAttributeKeySplunkIndexName, SplunkIndexesBucketCountMetricAttributeKeySplunkSplunkdBuild, SplunkIndexesBucketCountMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexes.bucket.count doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexes.bucket.count", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1001,7 +1000,7 @@ func (ms *SplunkIndexesMedianDataAgeMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexesMedianDataAgeMetricAttributeKeySplunkIndexName, SplunkIndexesMedianDataAgeMetricAttributeKeySplunkSplunkdBuild, SplunkIndexesMedianDataAgeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexes.median.data.age doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexes.median.data.age", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1051,7 +1050,7 @@ func (ms *SplunkIndexesSizeMetricConfig) Validate() error {
 		switch val {
 		case SplunkIndexesSizeMetricAttributeKeySplunkIndexName, SplunkIndexesSizeMetricAttributeKeySplunkSplunkdBuild, SplunkIndexesSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.indexes.size doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.indexes.size", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1101,7 +1100,7 @@ func (ms *SplunkIoAvgIopsMetricConfig) Validate() error {
 		switch val {
 		case SplunkIoAvgIopsMetricAttributeKeySplunkHost, SplunkIoAvgIopsMetricAttributeKeySplunkSplunkdBuild, SplunkIoAvgIopsMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.io.avg.iops doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.io.avg.iops", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1151,7 +1150,7 @@ func (ms *SplunkKvstoreBackupStatusMetricConfig) Validate() error {
 		switch val {
 		case SplunkKvstoreBackupStatusMetricAttributeKeySplunkKvstoreStatusValue, SplunkKvstoreBackupStatusMetricAttributeKeySplunkSplunkdBuild, SplunkKvstoreBackupStatusMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.kvstore.backup.status doesn't have an attribute %v, valid attributes: [splunk.kvstore.status.value, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.kvstore.backup.status", val, "splunk.kvstore.status.value, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1202,7 +1201,7 @@ func (ms *SplunkKvstoreReplicationStatusMetricConfig) Validate() error {
 		switch val {
 		case SplunkKvstoreReplicationStatusMetricAttributeKeySplunkKvstoreStatusValue, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkKvstoreStorageEngine, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdBuild, SplunkKvstoreReplicationStatusMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.kvstore.replication.status doesn't have an attribute %v, valid attributes: [splunk.kvstore.status.value, splunk.kvstore.storage_engine, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.kvstore.replication.status", val, "splunk.kvstore.status.value, splunk.kvstore.storage_engine, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1254,7 +1253,7 @@ func (ms *SplunkKvstoreStatusMetricConfig) Validate() error {
 		switch val {
 		case SplunkKvstoreStatusMetricAttributeKeySplunkKvstoreStorageEngine, SplunkKvstoreStatusMetricAttributeKeySplunkKvstoreExternal, SplunkKvstoreStatusMetricAttributeKeySplunkKvstoreStatusValue, SplunkKvstoreStatusMetricAttributeKeySplunkSplunkdBuild, SplunkKvstoreStatusMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.kvstore.status doesn't have an attribute %v, valid attributes: [splunk.kvstore.storage_engine, splunk.kvstore.external, splunk.kvstore.status.value, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.kvstore.status", val, "splunk.kvstore.storage_engine, splunk.kvstore.external, splunk.kvstore.status.value, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1306,7 +1305,7 @@ func (ms *SplunkLicenseExpirationSecondsRemainingMetricConfig) Validate() error 
 		switch val {
 		case SplunkLicenseExpirationSecondsRemainingMetricAttributeKeySplunkLicenseStatus, SplunkLicenseExpirationSecondsRemainingMetricAttributeKeySplunkLicenseLabel, SplunkLicenseExpirationSecondsRemainingMetricAttributeKeySplunkLicenseType, SplunkLicenseExpirationSecondsRemainingMetricAttributeKeySplunkSplunkdBuild, SplunkLicenseExpirationSecondsRemainingMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.license.expiration.seconds_remaining doesn't have an attribute %v, valid attributes: [splunk.license.status, splunk.license.label, splunk.license.type, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.license.expiration.seconds_remaining", val, "splunk.license.status, splunk.license.label, splunk.license.type, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1356,7 +1355,7 @@ func (ms *SplunkLicenseIndexUsageMetricConfig) Validate() error {
 		switch val {
 		case SplunkLicenseIndexUsageMetricAttributeKeySplunkIndexName, SplunkLicenseIndexUsageMetricAttributeKeySplunkSplunkdBuild, SplunkLicenseIndexUsageMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.license.index.usage doesn't have an attribute %v, valid attributes: [splunk.index.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.license.index.usage", val, "splunk.index.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1406,7 +1405,7 @@ func (ms *SplunkParseQueueRatioMetricConfig) Validate() error {
 		switch val {
 		case SplunkParseQueueRatioMetricAttributeKeySplunkHost, SplunkParseQueueRatioMetricAttributeKeySplunkSplunkdBuild, SplunkParseQueueRatioMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.parse.queue.ratio doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.parse.queue.ratio", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1456,7 +1455,7 @@ func (ms *SplunkPipelineSetCountMetricConfig) Validate() error {
 		switch val {
 		case SplunkPipelineSetCountMetricAttributeKeySplunkHost, SplunkPipelineSetCountMetricAttributeKeySplunkSplunkdBuild, SplunkPipelineSetCountMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.pipeline.set.count doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.pipeline.set.count", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1506,7 +1505,7 @@ func (ms *SplunkSchedulerAvgExecutionLatencyMetricConfig) Validate() error {
 		switch val {
 		case SplunkSchedulerAvgExecutionLatencyMetricAttributeKeySplunkHost, SplunkSchedulerAvgExecutionLatencyMetricAttributeKeySplunkSplunkdBuild, SplunkSchedulerAvgExecutionLatencyMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.scheduler.avg.execution.latency doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.scheduler.avg.execution.latency", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1556,7 +1555,7 @@ func (ms *SplunkSchedulerAvgRunTimeMetricConfig) Validate() error {
 		switch val {
 		case SplunkSchedulerAvgRunTimeMetricAttributeKeySplunkHost, SplunkSchedulerAvgRunTimeMetricAttributeKeySplunkSplunkdBuild, SplunkSchedulerAvgRunTimeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.scheduler.avg.run.time doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.scheduler.avg.run.time", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1606,7 +1605,7 @@ func (ms *SplunkSchedulerCompletionRatioMetricConfig) Validate() error {
 		switch val {
 		case SplunkSchedulerCompletionRatioMetricAttributeKeySplunkHost, SplunkSchedulerCompletionRatioMetricAttributeKeySplunkSplunkdBuild, SplunkSchedulerCompletionRatioMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.scheduler.completion.ratio doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.scheduler.completion.ratio", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1655,7 +1654,7 @@ func (ms *SplunkSearchDurationMetricConfig) Validate() error {
 		switch val {
 		case SplunkSearchDurationMetricAttributeKeySplunkSplunkdBuild, SplunkSearchDurationMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.search.duration doesn't have an attribute %v, valid attributes: [splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.search.duration", val, "splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1704,7 +1703,7 @@ func (ms *SplunkSearchInitiationMetricConfig) Validate() error {
 		switch val {
 		case SplunkSearchInitiationMetricAttributeKeySplunkSplunkdBuild, SplunkSearchInitiationMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.search.initiation doesn't have an attribute %v, valid attributes: [splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.search.initiation", val, "splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1754,7 +1753,7 @@ func (ms *SplunkSearchStatusMetricConfig) Validate() error {
 		switch val {
 		case SplunkSearchStatusMetricAttributeKeySplunkSearchState, SplunkSearchStatusMetricAttributeKeySplunkSplunkdBuild, SplunkSearchStatusMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.search.status doesn't have an attribute %v, valid attributes: [splunk.search.state, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.search.status", val, "splunk.search.state, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1803,7 +1802,7 @@ func (ms *SplunkSearchSuccessMetricConfig) Validate() error {
 		switch val {
 		case SplunkSearchSuccessMetricAttributeKeySplunkSplunkdBuild, SplunkSearchSuccessMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.search.success doesn't have an attribute %v, valid attributes: [splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.search.success", val, "splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1853,7 +1852,7 @@ func (ms *SplunkServerIntrospectionQueuesCurrentMetricConfig) Validate() error {
 		switch val {
 		case SplunkServerIntrospectionQueuesCurrentMetricAttributeKeySplunkQueueName, SplunkServerIntrospectionQueuesCurrentMetricAttributeKeySplunkSplunkdBuild, SplunkServerIntrospectionQueuesCurrentMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.introspection.queues.current doesn't have an attribute %v, valid attributes: [splunk.queue.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.introspection.queues.current", val, "splunk.queue.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1903,7 +1902,7 @@ func (ms *SplunkServerIntrospectionQueuesCurrentBytesMetricConfig) Validate() er
 		switch val {
 		case SplunkServerIntrospectionQueuesCurrentBytesMetricAttributeKeySplunkQueueName, SplunkServerIntrospectionQueuesCurrentBytesMetricAttributeKeySplunkSplunkdBuild, SplunkServerIntrospectionQueuesCurrentBytesMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.introspection.queues.current.bytes doesn't have an attribute %v, valid attributes: [splunk.queue.name, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.introspection.queues.current.bytes", val, "splunk.queue.name, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -1953,7 +1952,7 @@ func (ms *SplunkServerSearchartifactsAdhocMetricConfig) Validate() error {
 		switch val {
 		case SplunkServerSearchartifactsAdhocMetricAttributeKeySplunkHost, SplunkServerSearchartifactsAdhocMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsAdhocMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.adhoc doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.adhoc", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2003,7 +2002,7 @@ func (ms *SplunkServerSearchartifactsAdhocSizeMetricConfig) Validate() error {
 		switch val {
 		case SplunkServerSearchartifactsAdhocSizeMetricAttributeKeySplunkHost, SplunkServerSearchartifactsAdhocSizeMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsAdhocSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.adhoc.size doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.adhoc.size", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2053,7 +2052,7 @@ func (ms *SplunkServerSearchartifactsCompletedMetricConfig) Validate() error {
 		switch val {
 		case SplunkServerSearchartifactsCompletedMetricAttributeKeySplunkHost, SplunkServerSearchartifactsCompletedMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsCompletedMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.completed doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.completed", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2103,7 +2102,7 @@ func (ms *SplunkServerSearchartifactsCompletedSizeMetricConfig) Validate() error
 		switch val {
 		case SplunkServerSearchartifactsCompletedSizeMetricAttributeKeySplunkHost, SplunkServerSearchartifactsCompletedSizeMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsCompletedSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.completed.size doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.completed.size", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2153,7 +2152,7 @@ func (ms *SplunkServerSearchartifactsIncompleteMetricConfig) Validate() error {
 		switch val {
 		case SplunkServerSearchartifactsIncompleteMetricAttributeKeySplunkHost, SplunkServerSearchartifactsIncompleteMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsIncompleteMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.incomplete doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.incomplete", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2203,7 +2202,7 @@ func (ms *SplunkServerSearchartifactsIncompleteSizeMetricConfig) Validate() erro
 		switch val {
 		case SplunkServerSearchartifactsIncompleteSizeMetricAttributeKeySplunkHost, SplunkServerSearchartifactsIncompleteSizeMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsIncompleteSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.incomplete.size doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.incomplete.size", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2253,7 +2252,7 @@ func (ms *SplunkServerSearchartifactsInvalidMetricConfig) Validate() error {
 		switch val {
 		case SplunkServerSearchartifactsInvalidMetricAttributeKeySplunkHost, SplunkServerSearchartifactsInvalidMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsInvalidMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.invalid doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.invalid", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2303,7 +2302,7 @@ func (ms *SplunkServerSearchartifactsJobCacheCountMetricConfig) Validate() error
 		switch val {
 		case SplunkServerSearchartifactsJobCacheCountMetricAttributeKeySplunkHost, SplunkServerSearchartifactsJobCacheCountMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsJobCacheCountMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.job.cache.count doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.job.cache.count", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2354,7 +2353,7 @@ func (ms *SplunkServerSearchartifactsJobCacheSizeMetricConfig) Validate() error 
 		switch val {
 		case SplunkServerSearchartifactsJobCacheSizeMetricAttributeKeySplunkHost, SplunkServerSearchartifactsJobCacheSizeMetricAttributeKeySplunkSearchartifactsCacheType, SplunkServerSearchartifactsJobCacheSizeMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsJobCacheSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.job.cache.size doesn't have an attribute %v, valid attributes: [splunk.host, splunk.searchartifacts.cache.type, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.job.cache.size", val, "splunk.host, splunk.searchartifacts.cache.type, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2404,7 +2403,7 @@ func (ms *SplunkServerSearchartifactsSavedsearchesMetricConfig) Validate() error
 		switch val {
 		case SplunkServerSearchartifactsSavedsearchesMetricAttributeKeySplunkHost, SplunkServerSearchartifactsSavedsearchesMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsSavedsearchesMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.savedsearches doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.savedsearches", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2454,7 +2453,7 @@ func (ms *SplunkServerSearchartifactsScheduledMetricConfig) Validate() error {
 		switch val {
 		case SplunkServerSearchartifactsScheduledMetricAttributeKeySplunkHost, SplunkServerSearchartifactsScheduledMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsScheduledMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.scheduled doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.scheduled", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2504,7 +2503,7 @@ func (ms *SplunkServerSearchartifactsScheduledSizeMetricConfig) Validate() error
 		switch val {
 		case SplunkServerSearchartifactsScheduledSizeMetricAttributeKeySplunkHost, SplunkServerSearchartifactsScheduledSizeMetricAttributeKeySplunkSplunkdBuild, SplunkServerSearchartifactsScheduledSizeMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.server.searchartifacts.scheduled.size doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.server.searchartifacts.scheduled.size", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2554,7 +2553,7 @@ func (ms *SplunkTypingQueueRatioMetricConfig) Validate() error {
 		switch val {
 		case SplunkTypingQueueRatioMetricAttributeKeySplunkHost, SplunkTypingQueueRatioMetricAttributeKeySplunkSplunkdBuild, SplunkTypingQueueRatioMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.typing.queue.ratio doesn't have an attribute %v, valid attributes: [splunk.host, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "splunk.typing.queue.ratio", val, "splunk.host, splunk.splunkd.build, splunk.splunkd.version")
 		}
 	}
 
@@ -2672,7 +2671,7 @@ func DefaultMetricsConfig() MetricsConfig {
 		SplunkHealth: SplunkHealthMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategyAvg,
-			EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
+			EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 		},
 		SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
 			Enabled:             false,

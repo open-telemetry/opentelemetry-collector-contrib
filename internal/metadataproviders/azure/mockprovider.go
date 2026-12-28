@@ -5,6 +5,7 @@ package azure // import "github.com/open-telemetry/opentelemetry-collector-contr
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/stretchr/testify/mock"
 )
@@ -16,9 +17,9 @@ type MockProvider struct {
 func (m *MockProvider) Metadata(_ context.Context) (*ComputeMetadata, error) {
 	args := m.MethodCalled("Metadata")
 	arg := args.Get(0)
-	var cm *ComputeMetadata
-	if arg != nil {
-		cm = arg.(*ComputeMetadata)
+	cm, ok := arg.(*ComputeMetadata)
+	if !ok && arg != nil {
+		panic(fmt.Sprintf("MockProvider: expected *ComputeMetadata, got %T", arg))
 	}
 	return cm, args.Error(1)
 }
