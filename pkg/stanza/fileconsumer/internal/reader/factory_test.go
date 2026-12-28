@@ -328,3 +328,51 @@ func TestNewReaderFromMetadataAfterCompression(t *testing.T) {
 	newReader.ReadToEnd(t.Context())
 	sink.ExpectTokens(t, []byte(lines[2]), []byte(lines[3]))
 }
+
+// TestNewReaderFromMetadataAfterCompressionPreservesMidFileBOM verifies that a
+// U+FEFF at the decompressed resume point after plaintext-to-gzip conversion is
+// treated as file content, not as a file-start BOM.
+func TestNewReaderFromMetadataAfterCompressionPreservesMidFileBOM(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+
+	// Read only the first plaintext line so the saved offset resumes at the BOM.
+	plaintextFile := filetest.OpenTempWithPattern(t, tempDir, "test*.log")
+	filetest.WriteString(t, plaintextFile, "first\n")
+
+	f, sink := testFactory(t, withCompression("auto"))
+
+	fp, err := f.NewFingerprint(plaintextFile)
+	require.NoError(t, err)
+
+	r, err := f.NewReader(plaintextFile, fp)
+	require.NoError(t, err)
+	r.ReadToEnd(t.Context())
+	sink.ExpectToken(t, []byte("first"))
+
+	oldMeta := r.Close()
+	require.Equal(t, int64(len("first\n")), oldMeta.Offset)
+	require.Empty(t, oldMeta.FileType)
+
+	// The compressed stream contains the already-read line followed by a
+	// mid-file BOM and whitespace that must be preserved.
+	gzipPath := filepath.Join(tempDir, "test.log.gz")
+	gzipFile, err := os.Create(gzipPath)
+	require.NoError(t, err)
+	gzWriter := gzip.NewWriter(gzipFile)
+	_, err = gzWriter.Write([]byte("first\n\ufeff  second\n"))
+	require.NoError(t, err)
+	require.NoError(t, gzWriter.Close())
+	require.NoError(t, gzipFile.Close())
+
+	gzipFileRead, err := os.Open(gzipPath)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, gzipFileRead.Close()) }()
+
+	newReader, err := f.NewReaderFromMetadata(gzipFileRead, oldMeta)
+	require.NoError(t, err)
+	newReader.ReadToEnd(t.Context())
+	sink.ExpectToken(t, []byte("\ufeff  second"))
+	sink.ExpectNoCalls(t)
+}

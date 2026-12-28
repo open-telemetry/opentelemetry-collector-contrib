@@ -1022,9 +1022,47 @@ func TestBOMHandling(t *testing.T) {
 		assert.Equal(t, int64(len("a\n\ufeff  b\n")), r.Offset)
 	})
 
+	t.Run("double BOM preserves second", func(t *testing.T) {
+		t.Parallel()
+
+		f, sink := testFactory(t, withEncoding(unicode.UTF8))
+		temp := filetest.OpenTemp(t, t.TempDir())
+		filetest.WriteString(t, temp, "\ufeff\ufefffirst\nsecond\n")
+
+		fp, err := f.NewFingerprint(temp)
+		require.NoError(t, err)
+		r, err := f.NewReader(filetest.OpenFile(t, temp.Name()), fp)
+		require.NoError(t, err)
+
+		r.ReadToEnd(t.Context())
+		sink.ExpectTokens(t, []byte("\ufefffirst"), []byte("second"))
+	})
+
+	t.Run("line start pattern omits prefix after BOM", func(t *testing.T) {
+		t.Parallel()
+
+		f, sink := testFactory(t, withEncoding(unicode.UTF8), withSplitConfig(split.Config{
+			LineStartPattern: "^START ",
+			OmitPattern:      true,
+		}))
+		temp := filetest.OpenTemp(t, t.TempDir())
+		filetest.WriteString(t, temp, "\ufeffSTART first\nSTART second\nSTART third\nEND\n")
+
+		fp, err := f.NewFingerprint(temp)
+		require.NoError(t, err)
+		r, err := f.NewReader(filetest.OpenFile(t, temp.Name()), fp)
+		require.NoError(t, err)
+
+		r.ReadToEnd(t.Context())
+		sink.ExpectTokens(t, []byte("first"), []byte("second"))
+		sink.ExpectNoCalls(t)
+	})
+
 	// UTF-16 decoders surface the BOM as U+FEFF, which is stripped after
-	// decoding. Whitespace trimming operates on raw bytes and cannot see
-	// UTF-16 spaces, so the spaces after the BOM are preserved.
+	// decoding. Trimming still operates on raw bytes and can remove the 0x20
+	// byte from a UTF-16 space, leaving the line misaligned. The leading BOM's
+	// non-space bytes shield the following whitespace from that trim, so the
+	// spaces are preserved.
 	for name, enc := range map[string]encoding.Encoding{
 		"utf-16le": unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM),
 		"utf-16be": unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM),
@@ -1057,7 +1095,7 @@ func TestBOMHandling(t *testing.T) {
 
 		f, sink := testFactory(t, withEncoding(unicode.UTF8), withMaxLogSize(8))
 		temp := filetest.OpenTemp(t, t.TempDir())
-		filetest.WriteString(t, temp, "\ufeff  first\nsecond\n")
+		filetest.WriteString(t, temp, "\ufeff  firstlong\nsecond\n")
 
 		fp, err := f.NewFingerprint(temp)
 		require.NoError(t, err)
@@ -1065,7 +1103,127 @@ func TestBOMHandling(t *testing.T) {
 		require.NoError(t, err)
 
 		r.ReadToEnd(t.Context())
-		sink.ExpectTokens(t, []byte("fir"), []byte("st"), []byte("second"))
-		assert.Equal(t, int64(len("\ufeff  first\nsecond\n")), r.Offset)
+		sink.ExpectTokens(t, []byte("firstl"), []byte("ong"), []byte("second"))
+		assert.Equal(t, int64(len("\ufeff  firstlong\nsecond\n")), r.Offset)
+	})
+}
+
+func TestStripLeadingBOM(t *testing.T) {
+	t.Parallel()
+
+	withBOM := func(s string) []byte {
+		data := append([]byte{}, utf8BOM...)
+		return append(data, s...)
+	}
+
+	t.Run("waits for complete BOM", func(t *testing.T) {
+		t.Parallel()
+
+		calls := 0
+		var seen [][]byte
+		wrapped := stripLeadingBOM(func(data []byte, _ bool) (int, []byte, error) {
+			calls++
+			seen = append(seen, append([]byte(nil), data...))
+			return len(data), data, nil
+		})
+
+		advance, token, err := wrapped([]byte{0xEF}, false)
+		require.NoError(t, err)
+		assert.Zero(t, advance)
+		assert.Nil(t, token)
+		assert.Zero(t, calls)
+
+		advance, token, err = wrapped(withBOM("x\n"), true)
+		require.NoError(t, err)
+		assert.Equal(t, len("x\n")+len(utf8BOM), advance)
+		assert.Equal(t, []byte("x\n"), token)
+		require.Len(t, seen, 1)
+		assert.Equal(t, []byte("x\n"), seen[0])
+	})
+
+	t.Run("keeps stripping while split func needs more data", func(t *testing.T) {
+		t.Parallel()
+
+		calls := 0
+		var seen [][]byte
+		wrapped := stripLeadingBOM(func(data []byte, _ bool) (int, []byte, error) {
+			calls++
+			seen = append(seen, append([]byte(nil), data...))
+			if calls < 3 {
+				return 0, nil, nil
+			}
+			return len(data), data, nil
+		})
+
+		for _, input := range []string{"a", "ab", "abc\n"} {
+			advance, token, err := wrapped(withBOM(input), input == "abc\n")
+			require.NoError(t, err)
+			if input == "abc\n" {
+				assert.Equal(t, len(input)+len(utf8BOM), advance)
+				assert.Equal(t, []byte(input), token)
+			} else {
+				assert.Zero(t, advance)
+				assert.Nil(t, token)
+			}
+		}
+		assert.Equal(t, [][]byte{[]byte("a"), []byte("ab"), []byte("abc\n")}, seen)
+	})
+
+	t.Run("partial BOM at EOF is data", func(t *testing.T) {
+		t.Parallel()
+
+		var seen [][]byte
+		wrapped := stripLeadingBOM(func(data []byte, _ bool) (int, []byte, error) {
+			seen = append(seen, append([]byte(nil), data...))
+			return len(data), data, nil
+		})
+
+		advance, token, err := wrapped([]byte{0xEF}, true)
+		require.NoError(t, err)
+		assert.Equal(t, 1, advance)
+		assert.Equal(t, []byte{0xEF}, token)
+		require.Len(t, seen, 1)
+		assert.Equal(t, []byte{0xEF}, seen[0])
+	})
+
+	t.Run("non-BOM prefix is not stripped", func(t *testing.T) {
+		t.Parallel()
+
+		input := []byte{0xEF, 0x42, 'x'}
+		wrapped := stripLeadingBOM(func(data []byte, _ bool) (int, []byte, error) {
+			return len(data), data, nil
+		})
+
+		advance, token, err := wrapped(input, true)
+		require.NoError(t, err)
+		assert.Equal(t, len(input), advance)
+		assert.Equal(t, input, token)
+	})
+
+	t.Run("second BOM is preserved", func(t *testing.T) {
+		t.Parallel()
+
+		wrapped := stripLeadingBOM(func(data []byte, _ bool) (int, []byte, error) {
+			return len(data), data[:len(data)-1], nil
+		})
+		input := withBOM(string(utf8BOM) + "first\n")
+
+		advance, token, err := wrapped(input, true)
+		require.NoError(t, err)
+		assert.Equal(t, len(input), advance)
+		assert.Equal(t, []byte("\ufefffirst"), token)
+	})
+
+	t.Run("split error is propagated", func(t *testing.T) {
+		t.Parallel()
+
+		splitErr := errors.New("split failed")
+		wrapped := stripLeadingBOM(func(_ []byte, _ bool) (int, []byte, error) {
+			return 0, nil, splitErr
+		})
+
+		_, token, err := wrapped(withBOM("x"), false)
+		require.ErrorIs(t, err, splitErr)
+		assert.Nil(t, token)
 	})
 }

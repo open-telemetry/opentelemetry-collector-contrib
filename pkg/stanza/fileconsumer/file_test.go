@@ -1139,9 +1139,10 @@ func TestEncodings(t *testing.T) {
 
 // TestBOMWhitespaceTrimming verifies that a leading BOM is removed before
 // whitespace trimming for UTF-8, so whitespace after the BOM is trimmed like
-// any other. UTF-16 whitespace trimming operates on raw bytes and cannot see
-// UTF-16 spaces, so the spaces after a UTF-16 BOM are preserved while the BOM
-// itself is still stripped after decoding.
+// any other. UTF-16 trimming still operates on raw bytes and can remove the
+// 0x20 byte from a UTF-16 space, leaving the line misaligned. The leading
+// BOM's non-space bytes shield the following whitespace from that trim, so the
+// spaces survive while the BOM itself is stripped after decoding.
 func TestBOMWhitespaceTrimming(t *testing.T) {
 	t.Parallel()
 
@@ -1265,6 +1266,28 @@ func TestBOMWhitespaceResumedRead(t *testing.T) {
 	filetest.WriteString(t, temp, "\ufeff  b\n")
 	operator.poll(t.Context())
 	sink.ExpectToken(t, []byte("\ufeff  b"))
+	sink.ExpectNoCalls(t)
+}
+
+// TestBOMLineStartPatternOmitPattern verifies that a leading BOM does not
+// prevent line_start_pattern from matching the first record, so omit_pattern
+// removes the prefix from the first and subsequent records consistently.
+func TestBOMLineStartPatternOmitPattern(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.Encoding = "utf-8"
+	cfg.SplitConfig.LineStartPattern = "^START "
+	cfg.SplitConfig.OmitPattern = true
+	operator, sink := testManager(t, cfg)
+
+	temp := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, temp, "\ufeffSTART first\nSTART second\nSTART third\nEND\n")
+
+	operator.poll(t.Context())
+	sink.ExpectTokens(t, []byte("first"), []byte("second"))
 	sink.ExpectNoCalls(t)
 }
 
