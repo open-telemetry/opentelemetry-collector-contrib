@@ -26,7 +26,7 @@ require (
 	go.opentelemetry.io/collector/strmatch v0.167.1-0.20261218190251-85ffb9cdea48
 	go.uber.org/goleak v1.3.0
 	go.uber.org/multierr v1.11.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 )
 
 require (

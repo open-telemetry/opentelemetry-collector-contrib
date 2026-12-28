@@ -107,6 +107,37 @@ func TestDropEventsOlderThanStartupTime(t *testing.T) {
 	assert.Equal(t, 0, sink.LogRecordCount())
 }
 
+func TestKeepEventsOlderThanStartupTimeWithStorage(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.Storage = new(storagetest.NewStorageID("file_storage"))
+	rCfg.makeClient = func(k8sconfig.APIConfig) (k8s.Interface, error) {
+		return fake.NewClientset(), nil
+	}
+	rCfg.makeDynamicClient = func(k8sconfig.APIConfig) (dynamic.Interface, error) {
+		return dynamicfake.NewSimpleDynamicClient(scheme), nil
+	}
+	sink := new(consumertest.LogsSink)
+	r, err := newReceiver(
+		receivertest.NewNopSettings(metadata.Type),
+		rCfg,
+		sink,
+	)
+	require.NoError(t, err)
+	host := storagetest.NewStorageHost().WithInMemoryStorageExtension("file_storage")
+	require.NoError(t, r.Start(t.Context(), host))
+	defer func() { require.NoError(t, r.Shutdown(t.Context())) }()
+
+	recv := r.(*k8seventsReceiver)
+	k8sEvent := getEvent("Normal")
+	k8sEvent.FirstTimestamp = v1.Time{Time: time.Now().Add(-time.Hour)}
+	recv.handleEvent(k8sEvent, apiWatch.Added)
+
+	assert.Equal(t, 1, sink.LogRecordCount())
+}
+
 func TestAllowEvent(t *testing.T) {
 	rCfg := createDefaultConfig().(*Config)
 	r, err := newReceiver(
@@ -469,23 +500,34 @@ func TestHandleEventWithConsumerError(t *testing.T) {
 
 // TestAllowEventWithZeroTimestamp tests allowEvent with zero-value timestamp
 func TestAllowEventWithZeroTimestamp(t *testing.T) {
-	rCfg := createDefaultConfig().(*Config)
-	r, err := newReceiver(
-		receivertest.NewNopSettings(metadata.Type),
-		rCfg,
-		consumertest.NewNop(),
-	)
-	require.NoError(t, err)
+	tests := []struct {
+		name          string
+		storageClient storage.Client
+	}{
+		{name: "without storage"},
+		{name: "with storage", storageClient: storage.NewNopClient()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rCfg := createDefaultConfig().(*Config)
+			r, err := newReceiver(
+				receivertest.NewNopSettings(metadata.Type),
+				rCfg,
+				consumertest.NewNop(),
+			)
+			require.NoError(t, err)
 
-	recv := r.(*k8seventsReceiver)
+			recv := r.(*k8seventsReceiver)
+			recv.storageClient = tt.storageClient
 
-	k8sEvent := getEvent("Normal")
-	k8sEvent.EventTime = v1.MicroTime{}
-	k8sEvent.LastTimestamp = v1.Time{}
-	k8sEvent.FirstTimestamp = v1.Time{}
+			k8sEvent := getEvent("Normal")
+			k8sEvent.EventTime = v1.MicroTime{}
+			k8sEvent.LastTimestamp = v1.Time{}
+			k8sEvent.FirstTimestamp = v1.Time{}
 
-	shouldAllowEvent := recv.allowEvent(k8sEvent)
-	assert.False(t, shouldAllowEvent)
+			assert.False(t, recv.allowEvent(k8sEvent))
+		})
+	}
 }
 
 // TestReceiverStorageInitialization tests that storage client is initialized when storage is configured
