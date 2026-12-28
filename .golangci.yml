@@ -289,9 +289,6 @@ linters:
         path: ^pkg/translator/azurelogs/
       - linters:
           - errcheck
-        path: ^pkg/translator/jaeger/
-      - linters:
-          - errcheck
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
@@ -334,13 +331,7 @@ linters:
         path: ^receiver/flinkmetricsreceiver/
       - linters:
           - errcheck
-        path: ^receiver/fluentforwardreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/githubreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/gitlabreceiver/
       - linters:
           - errcheck
         path: ^receiver/googlecloudpubsubreceiver/
@@ -608,10 +599,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/flinkmetricsreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/fluentforwardreceiver/
         text: (NewReader|NewReaderSize)
       - linters:
@@ -676,10 +663,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/riakreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/skywalkingreceiver/
         text: (ReadAll)
       - linters:
@@ -693,7 +676,7 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/splunkhecreceiver/
-        text: (NewScanner|ReadAll)
+        text: (ReadAll)
       - linters:
           - forbidigo
         path: ^receiver/tlscheckreceiver/
@@ -729,9 +712,6 @@ linters:
         path: ^exporter/prometheusexporter/
       - linters:
           - exhaustive
-        path: ^exporter/sumologicexporter/
-      - linters:
-          - exhaustive
         path: ^internal/coreinternal/
       - linters:
           - exhaustive
@@ -763,12 +743,6 @@ linters:
       - linters:
           - exhaustive
         path: ^receiver/datadogreceiver/
-      - linters:
-          - exhaustive
-        path: ^receiver/prometheusreceiver/
-      - linters:
-          - exhaustive
-        path: ^receiver/prometheusremotewritereceiver/
       - linters:
           - exhaustive
         path: ^receiver/yanggrpcreceiver/
@@ -861,9 +835,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^extension/observer/
-      - linters:
-          - forcetypeassert
-        path: ^extension/sumologicextension/
       - linters:
           - forcetypeassert
         path: ^internal/aws/cwlogs/
@@ -981,9 +952,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/postgresqlreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/prometheusremotewritereceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/receivercreator/
