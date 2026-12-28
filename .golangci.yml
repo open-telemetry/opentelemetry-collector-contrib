@@ -1056,7 +1056,6 @@ linters:
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54648
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54651
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54652
-            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54663
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54664
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54744
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54745
