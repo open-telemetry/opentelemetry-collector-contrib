@@ -8,6 +8,7 @@ package systemdreceiver // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -130,7 +131,8 @@ func (s *systemdScraper) scrapeServiceCgroup(now pcommon.Timestamp, unit *unitTu
 
 	if stats.Pids != nil {
 		s.mb.RecordSystemdServiceTasksCurrentDataPoint(now, int64(stats.Pids.Current))
-		if stats.Pids.Limit > 0 {
+		// Omit unbounded pids limits, as containerd/cgroups/v3/cgroup2 reports "max" as math.MaxUint64
+		if stats.Pids.Limit > 0 && stats.Pids.Limit != math.MaxUint64 {
 			s.mb.RecordSystemdServiceTasksMaxDataPoint(now, int64(stats.Pids.Limit))
 		}
 	}
