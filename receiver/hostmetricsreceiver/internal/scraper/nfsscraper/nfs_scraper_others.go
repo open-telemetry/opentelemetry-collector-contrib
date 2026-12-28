@@ -5,11 +5,13 @@
 
 package nfsscraper // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/nfsscraper"
 
-func getOSNfsStats() (*nfsStats, error) {
+import "context"
+
+func getOSNfsStats(context.Context) (*nfsStats, error) {
 	return nil, nil
 }
 
-func getOSNfsdStats() (*nfsdStats, error) {
+func getOSNfsdStats(context.Context) (*nfsdStats, error) {
 	return nil, nil
 }
 

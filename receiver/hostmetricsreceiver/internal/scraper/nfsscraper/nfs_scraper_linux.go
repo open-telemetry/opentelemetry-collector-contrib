@@ -7,6 +7,7 @@ package nfsscraper // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -234,7 +235,7 @@ var nfsdV4Operations = []string{
 	"REMOVEXATTR",
 }
 
-func getOSNfsStats() (*nfsStats, error) {
+func getOSNfsStats(ctx context.Context) (*nfsStats, error) {
 	/* for testing: (nfsProcFileOut from nfs_scraper_linux_test.go)
 	data := strings.NewReader(nfsProcFileOut)
 
@@ -243,7 +244,7 @@ func getOSNfsStats() (*nfsStats, error) {
 	return rv, err
 	*/
 
-	f, err := os.Open(nfsProcFile)
+	f, err := openRPCStatsFile(ctx, nfsStatsFileName)
 	if err != nil {
 		// If /proc/net/rpc/nfs is unavailable (e.g., NFS not configured), return nil, and nil error
 		return nil, nil
@@ -254,7 +255,7 @@ func getOSNfsStats() (*nfsStats, error) {
 	return parseNfsStats(f)
 }
 
-func getOSNfsdStats() (*nfsdStats, error) {
+func getOSNfsdStats(ctx context.Context) (*nfsdStats, error) {
 	/* for testing: (nfsdProcFileOut from nfs_scraper_linux_test.go)
 	data := strings.NewReader(nfsdProcFileOut)
 
@@ -263,7 +264,7 @@ func getOSNfsdStats() (*nfsdStats, error) {
 	return rv, err
 	*/
 
-	f, err := os.Open(nfsdProcFile)
+	f, err := openRPCStatsFile(ctx, nfsdStatsFileName)
 	if err != nil {
 		// If /proc/net/rpc/nfsd is unavailable (e.g., NFS server not running), return nil, and nil error.
 		return nil, nil
