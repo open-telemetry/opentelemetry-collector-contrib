@@ -306,6 +306,11 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 
 		// Exclude duplicate paths with the same content. This can happen when files are
 		// being rotated with copy/truncate strategy. (After copy, prior to truncate.)
+		// Known limitation: if the file grows between the fingerprint calculations
+		// for two paths within the same poll, the fingerprints differ and the
+		// duplicate is not detected here. A follow-up could use os.SameFile,
+		// but only for unmatched paths whose fingerprint extends one already
+		// seen in this poll, to bound the extra stat calls.
 		if r := m.tracker.GetCurrentFile(fp); r != nil {
 			m.set.Logger.Debug("Skipping duplicate file", zap.String("path", file.Name()))
 			// re-add the reader as Match() removes duplicates
@@ -430,6 +435,12 @@ func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.
 		}
 		// Close old reader and adjust offset if needed.
 		md := oldReader.Close()
+		// Refresh the fingerprint with the value computed for this poll.
+		// The stored fingerprint may be shorter than fp when the file was
+		// smaller than fingerprint_size and has since grown; keeping the
+		// stale fingerprint until ReadToEnd would let a second path to the
+		// same file slip past GetCurrentFile's exact-match deduplication.
+		md.Fingerprint = fp
 		if info, err := file.Stat(); err == nil && md.Offset > info.Size() {
 			// Stored offset exceeds current file size
 			switch m.onTruncate {
@@ -462,6 +473,9 @@ func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.
 
 	// Check for closed files for match
 	if oldMetadata := m.tracker.GetClosedFile(fp); oldMetadata != nil {
+		// Refresh the fingerprint with the value computed for this poll;
+		// see the note in the open-reader branch above.
+		oldMetadata.Fingerprint = fp
 		// Check if stored offset exceeds current file size
 		if info, statErr := file.Stat(); statErr == nil && oldMetadata.Offset > info.Size() {
 			// Stored offset exceeds current file size
