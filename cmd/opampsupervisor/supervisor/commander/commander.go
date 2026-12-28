@@ -5,6 +5,7 @@ package commander
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor/config"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 // AgentStartedLogMsg is logged every time an Agent process is started. Each site
@@ -33,6 +35,14 @@ const AgentStartedLogMsg = "Agent process started"
 // passthroughOutputWaitDelay bounds how long Wait keeps copying passthrough
 // output after the agent exits, in case a child process still holds the pipes.
 const passthroughOutputWaitDelay = 5 * time.Second
+
+// maxPassthroughLogLineBytes bounds a single line read from the agent's stdout
+// or stderr in passthrough mode.
+const maxPassthroughLogLineBytes = 1 << 20 // 1 MiB
+
+// maxOneShotOutputBytes bounds the total stdout or stderr captured from a
+// one-shot agent invocation.
+const maxOneShotOutputBytes = 1 << 20 // 1 MiB
 
 // exitAfterFailedKillTimeout bounds how long Stop waits for the agent to exit
 // after a failed kill. It is longer than passthroughOutputWaitDelay because the
@@ -209,46 +219,14 @@ func (c *Commander) startWithPassthroughLogging() error {
 
 	// capture agent output
 	outputWG.Go(func() {
-		reader := bufio.NewReader(stdoutPipe)
-		for {
-			line, err := reader.ReadString('\n')
-			if err != nil {
-				if err != io.EOF {
-					c.logger.Error("Error reading agent stdout", zap.Error(err))
-				}
-				// Trim and log the last line if it exists
-				if line != "" {
-					line = strings.TrimRight(line, "\r\n")
-					colLogger.Info(line)
-					c.onPassthroughLogLine(line)
-				}
-				break
-			}
-			line = strings.TrimRight(line, "\r\n")
+		c.streamPassthroughLogs("stdout", stdoutPipe, func(line string) {
 			colLogger.Info(line)
-			c.onPassthroughLogLine(line)
-		}
+		})
 	})
 	outputWG.Go(func() {
-		reader := bufio.NewReader(stderrPipe)
-		for {
-			line, err := reader.ReadString('\n')
-			if err != nil {
-				if err != io.EOF {
-					c.logger.Error("Error reading agent stderr", zap.Error(err))
-				}
-				// Trim and log the last line if it exists
-				if line != "" {
-					line = strings.TrimRight(line, "\r\n")
-					colLogger.Error(line)
-					c.onPassthroughLogLine(line)
-				}
-				break
-			}
-			line = strings.TrimRight(line, "\r\n")
+		c.streamPassthroughLogs("stderr", stderrPipe, func(line string) {
 			colLogger.Error(line)
-			c.onPassthroughLogLine(line)
-		}
+		})
 	})
 
 	c.logger.Debug(AgentStartedLogMsg, zap.Int("pid", c.cmd.Process.Pid), zap.String("start_mode", "passthrough"))
@@ -259,6 +237,52 @@ func (c *Commander) startWithPassthroughLogging() error {
 	}()
 	go c.watch(stdoutWriter, stderrWriter)
 	return nil
+}
+
+func (c *Commander) streamPassthroughLogs(stream string, pipe io.Reader, logLine func(string)) {
+	reader := bufio.NewReader(pipe)
+	for {
+		line, err := boundedio.ReadLine(reader, maxPassthroughLogLineBytes)
+		if errors.Is(err, boundedio.ErrTooLarge) {
+			c.logger.Warn("Dropping oversized agent log line",
+				zap.String("stream", stream),
+				zap.Int("max_bytes", maxPassthroughLogLineBytes))
+
+			if joined, ok := errors.AsType[interface {
+				error
+				Unwrap() []error
+			}](err); ok {
+				for _, joinedErr := range joined.Unwrap() {
+					if !errors.Is(joinedErr, boundedio.ErrTooLarge) &&
+						!errors.Is(joinedErr, io.EOF) {
+						c.logger.Error("Error reading agent "+stream, zap.Error(joinedErr))
+						return
+					}
+				}
+			}
+
+			if errors.Is(err, io.EOF) {
+				return
+			}
+			continue
+		}
+
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				c.logger.Error("Error reading agent "+stream, zap.Error(err))
+			}
+			if len(line) > 0 {
+				line := strings.TrimRight(string(line), "\r\n")
+				logLine(line)
+				c.onPassthroughLogLine(line)
+			}
+			return
+		}
+
+		trimmed := strings.TrimRight(string(line), "\r\n")
+		logLine(trimmed)
+		c.onPassthroughLogLine(trimmed)
+	}
 }
 
 // watch waits for the agent process to exit. outputWriters are closed once Wait
@@ -317,8 +341,6 @@ func (c *Commander) WaitForOutputDrain(timeout time.Duration) bool {
 // exit after it finishes a quick operation. This is useful for situations like reading stdout/sterr
 // to e.g. check the feature gate the Collector supports.
 func (c *Commander) StartOneShot() ([]byte, []byte, error) {
-	stdout := []byte{}
-	stderr := []byte{}
 	ctx := context.Background()
 
 	cmd := exec.CommandContext(ctx, c.cfg.Executable, c.args...) // #nosec G204
@@ -338,72 +360,48 @@ func (c *Commander) StartOneShot() ([]byte, []byte, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("start: %w", err)
 	}
-	// capture agent output
-	go func() {
-		reader := bufio.NewReader(stdoutPipe)
-		for {
-			line, err := reader.ReadString('\n')
-			if err != nil {
-				if err != io.EOF {
-					c.logger.Error("Error reading agent stdout", zap.Error(err))
-				}
-				// Trim and append the last line if it exists
-				// Normalize line endings to \n
-				if line != "" {
-					line = strings.TrimRight(line, "\r\n")
-					stdout = append(stdout, []byte(line)...)
-					stdout = append(stdout, byte('\n'))
-				}
-				break
-			}
-			// Normalize line endings to \n
-			line = strings.TrimRight(line, "\r\n")
-			stdout = append(stdout, []byte(line)...)
-			stdout = append(stdout, byte('\n'))
-		}
-	}()
-	go func() {
-		reader := bufio.NewReader(stderrPipe)
-		for {
-			line, err := reader.ReadString('\n')
-			if err != nil {
-				if err != io.EOF {
-					c.logger.Error("Error reading agent stderr", zap.Error(err))
-				}
-				// Trim and append the last line if it exists
-				// Normalize line endings to \n
-				if line != "" {
-					line = strings.TrimRight(line, "\r\n")
-					stderr = append(stderr, []byte(line)...)
-					stderr = append(stderr, byte('\n'))
-				}
-				break
-			}
-			// Normalize line endings to \n
-			line = strings.TrimRight(line, "\r\n")
-			stderr = append(stderr, []byte(line)...)
-			stderr = append(stderr, byte('\n'))
-		}
-	}()
+
+	type oneShotOutput struct {
+		stdout    []byte
+		stderr    []byte
+		stdoutErr error
+		stderrErr error
+	}
+
+	var stdout, stderr []byte
+	var stdoutErr, stderrErr error
+	var outputWG sync.WaitGroup
+	outputWG.Go(func() {
+		stdout, stdoutErr = readOneShotStream(stdoutPipe, maxOneShotOutputBytes)
+	})
+	outputWG.Go(func() {
+		stderr, stderrErr = readOneShotStream(stderrPipe, maxOneShotOutputBytes)
+	})
 
 	c.logger.Debug(AgentStartedLogMsg, zap.Int("pid", cmd.Process.Pid), zap.String("start_mode", "one_shot"))
 
-	doneCh := make(chan struct{}, 1)
+	outputCh := make(chan oneShotOutput, 1)
 
 	go func() {
-		err := cmd.Wait()
-		if err != nil {
+		outputWG.Wait()
+		if err := cmd.Wait(); err != nil {
 			c.logger.Error("One-shot Collector encountered an error during execution", zap.Error(err))
 		}
-		doneCh <- struct{}{}
+		outputCh <- oneShotOutput{
+			stdout:    stdout,
+			stderr:    stderr,
+			stdoutErr: stdoutErr,
+			stderrErr: stderrErr,
+		}
 	}()
 
 	waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 
 	defer cancel()
 
+	var output oneShotOutput
 	select {
-	case <-doneCh:
+	case output = <-outputCh:
 	case <-waitCtx.Done():
 		pid := cmd.Process.Pid
 		c.logger.Debug("Stopping agent process", zap.Int("pid", pid))
@@ -413,33 +411,42 @@ func (c *Commander) StartOneShot() ([]byte, []byte, error) {
 			return nil, nil, err
 		}
 
-		innerWaitCtx, innerCancel := context.WithTimeout(ctx, 10*time.Second)
-
-		// Setup a goroutine to wait a while for process to finish and send kill signal
-		// to the process if it doesn't finish.
-		var innerErr error
-		go func() {
-			<-innerWaitCtx.Done()
-
-			if !errors.Is(innerWaitCtx.Err(), context.DeadlineExceeded) {
-				c.logger.Debug("Agent process successfully stopped.", zap.Int("pid", pid))
-				return
-			}
-
-			// Time is out. Kill the process.
+		killTimer := time.AfterFunc(10*time.Second, func() {
 			c.logger.Debug(
 				"Agent process is not responding to SIGTERM. Sending SIGKILL to kill forcibly.",
 				zap.Int("pid", pid),
 			)
-			if innerErr = cmd.Process.Signal(os.Kill); innerErr != nil {
-				return
+			if err := cmd.Process.Signal(os.Kill); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				c.logger.Debug("Could not kill agent process", zap.Int("pid", pid), zap.Error(err))
 			}
-		}()
-
-		innerCancel()
+		})
+		output = <-outputCh
+		killTimer.Stop()
 	}
 
-	return stdout, stderr, nil
+	if output.stdoutErr != nil {
+		return nil, nil, fmt.Errorf("read agent stdout: %w", output.stdoutErr)
+	}
+	if output.stderrErr != nil {
+		return nil, nil, fmt.Errorf("read agent stderr: %w", output.stderrErr)
+	}
+
+	return output.stdout, output.stderr, nil
+}
+
+func readOneShotStream(r io.Reader, limit int64) ([]byte, error) {
+	data, err := boundedio.ReadAll(r, limit)
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		_, drainErr := io.Copy(io.Discard, r)
+		return data, errors.Join(err, drainErr)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return data, nil
 }
 
 // Exited returns a channel that will send a signal when the Agent process exits.

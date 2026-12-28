@@ -14,11 +14,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 // maxAgentBytes is the maximum size of an agent binary the supervisor will write
 // to disk during an install. It guards against unbounded writes.
 const maxAgentBytes = 1 << 30 // 1 GiB
+
+// maxArchiveBytes is the maximum decompressed size of a tar.gz archive. The
+// headroom above maxAgentBytes accounts for tar headers, block padding, and
+// companion files in a legitimate release archive.
+const maxArchiveBytes = maxAgentBytes + 64<<20 // 1 GiB + 64 MiB
 
 // Format is the format of the package downloaded by the supervisor.
 type Format string
@@ -47,7 +54,10 @@ func NewExtractor(format Format) (Extractor, error) {
 	case FormatNone:
 		return rawExtractor{maxBytes: maxAgentBytes}, nil
 	case FormatTarGzip:
-		return tarGzipExtractor{maxBytes: maxAgentBytes}, nil
+		return tarGzipExtractor{
+			maxBytes:        maxAgentBytes,
+			maxArchiveBytes: maxArchiveBytes,
+		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported archive format: %q", string(format))
 	}
@@ -90,6 +100,9 @@ type tarGzipExtractor struct {
 	// returns at most that many bytes, so entries declaring more than maxBytes
 	// are rejected before anything is written.
 	maxBytes int64
+	// maxArchiveBytes is the maximum number of decompressed bytes read from the
+	// gzip stream. If unset, it defaults to maxArchiveBytes.
+	maxArchiveBytes int64
 }
 
 func (e tarGzipExtractor) Extract(_ context.Context, pkg []byte, binaryName, destination string) error {
@@ -97,13 +110,17 @@ func (e tarGzipExtractor) Extract(_ context.Context, pkg []byte, binaryName, des
 		return errors.New("agent binary name is required for tar.gz archives")
 	}
 
-	gzipReader, err := gzip.NewReader(bytes.NewReader(pkg))
+	gzipReader, err := gzip.NewReader(bytes.NewReader(pkg)) //nolint:forbidigo // Decompressed stream is bounded immediately below.
 	if err != nil {
 		return fmt.Errorf("create gzip reader: %w", err)
 	}
 	defer gzipReader.Close()
 
-	tarReader := tar.NewReader(gzipReader)
+	archiveLimit := e.maxArchiveBytes
+	if archiveLimit <= 0 {
+		archiveLimit = maxArchiveBytes
+	}
+	tarReader := tar.NewReader(boundedio.LimitReader(gzipReader, archiveLimit))
 	for {
 		header, err := tarReader.Next()
 		if err != nil {
@@ -133,11 +150,14 @@ func writeBinaryToDestination(binary io.Reader, destination string) error {
 	if err != nil {
 		return fmt.Errorf("open destination file: %w", err)
 	}
-	defer f.Close()
 
 	if _, err := io.Copy(f, binary); err != nil {
-		_ = os.Remove(destination)
-		return fmt.Errorf("write binary to destination: %w", err)
+		writeErr := fmt.Errorf("write binary to destination: %w", err)
+		return errors.Join(writeErr, f.Close(), os.Remove(destination))
+	}
+
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close destination file: %w", err)
 	}
 
 	return nil

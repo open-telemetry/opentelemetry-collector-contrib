@@ -16,10 +16,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor/config"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const passthroughTestModeEnv = "OTEL_SUPERVISOR_COMMANDER_TEST_MODE" // #nosec G101 -- Test mode selector, not a credential.
@@ -36,6 +39,11 @@ const gracefulExitLine = "exiting after shutdown signal"
 // as an env var, like passthroughTestModeEnv, because the child is a re-exec of this same
 // test binary and has no other channel to receive it over.
 const logAppendContinueFileEnv = "OTEL_SUPERVISOR_COMMANDER_TEST_CONTINUE_FILE"
+
+const (
+	testStdoutFileEnv = "OTEL_SUPERVISOR_COMMANDER_TEST_STDOUT_FILE"
+	testStderrFileEnv = "OTEL_SUPERVISOR_COMMANDER_TEST_STDERR_FILE"
+)
 
 func TestMain(m *testing.M) {
 	switch os.Getenv(passthroughTestModeEnv) {
@@ -90,8 +98,30 @@ func TestMain(m *testing.M) {
 		}
 		_, _ = fmt.Fprint(os.Stdout, "after rotation\n")
 		os.Exit(0)
+	case "output-files":
+		if err := writeOutputFile(os.Getenv(testStdoutFileEnv), os.Stdout); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := writeOutputFile(os.Getenv(testStderrFileEnv), os.Stderr); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+func writeOutputFile(path string, output *os.File) error {
+	if path == "" {
+		return nil
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	_, err = output.Write(contents)
+	return err
 }
 
 // Stop must terminate the Agent even when graceful shutdown cannot succeed, and
@@ -450,4 +480,245 @@ func TestStopSucceedsWhenKillFailsForExitingProcess(t *testing.T) {
 
 	require.NoError(t, cmdr.Stop(t.Context()))
 	require.False(t, cmdr.IsRunning())
+}
+
+func TestStartPassthroughLogs_CapturesNormalLines(t *testing.T) {
+	tests := []struct {
+		name   string
+		stdout []byte
+		stderr []byte
+		want   []string
+	}{
+		{
+			name:   "stdout with CRLF and unterminated final line",
+			stdout: []byte("out one\r\nout two\nfinal out"),
+			want:   []string{"out one", "out two", "final out"},
+		},
+		{
+			name:   "stderr with CRLF and unterminated final line",
+			stderr: []byte("err one\r\nerr two\nerr final"),
+			want:   []string{"err one", "err two", "err final"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logger := zap.NewNop()
+			cmdr := newOutputCommander(t, logger, true, tt.stdout, tt.stderr)
+			var recorder lineRecorder
+			cmdr.SetPassthroughLogHook(recorder.record)
+
+			require.NoError(t, cmdr.Start(t.Context()))
+			waitForCommanderOutput(t, cmdr)
+
+			assert.Equal(t, tt.want, recorder.linesSnapshot())
+		})
+	}
+}
+
+func TestStartPassthroughLogs_AllowsLargeLines(t *testing.T) {
+	const lineLimit = 1 << 20
+	largeLine := strings.Repeat("a", 128<<10)
+	lineAtLimit := strings.Repeat("b", lineLimit-1) + "\n"
+
+	tests := []struct {
+		name   string
+		stdout []byte
+		stderr []byte
+		want   string
+	}{
+		{
+			name:   "stdout line larger than 64KiB",
+			stdout: []byte(largeLine + "\n"),
+			want:   largeLine,
+		},
+		{
+			name:   "stderr line at limit",
+			stderr: []byte(lineAtLimit),
+			want:   strings.TrimSuffix(lineAtLimit, "\n"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmdr := newOutputCommander(t, zap.NewNop(), true, tt.stdout, tt.stderr)
+			var recorder lineRecorder
+			cmdr.SetPassthroughLogHook(recorder.record)
+
+			require.NoError(t, cmdr.Start(t.Context()))
+			waitForCommanderOutput(t, cmdr)
+
+			lines := recorder.linesSnapshot()
+			require.Len(t, lines, 1)
+			assert.Equal(t, tt.want, lines[0])
+		})
+	}
+}
+
+func TestStartPassthroughLogs_DropsOversizedLineAndContinues(t *testing.T) {
+	const lineLimit = 1 << 20
+
+	for _, stream := range []string{"stdout", "stderr"} {
+		t.Run(stream, func(t *testing.T) {
+			output := []byte(strings.Repeat("x", lineLimit) + "\nafter\n")
+			var stdout, stderr []byte
+			if stream == "stdout" {
+				stdout = output
+			} else {
+				stderr = output
+			}
+
+			core, observedLogs := observer.New(zap.DebugLevel)
+			cmdr := newOutputCommander(t, zap.New(core), true, stdout, stderr)
+			var recorder lineRecorder
+			cmdr.SetPassthroughLogHook(recorder.record)
+
+			require.NoError(t, cmdr.Start(t.Context()))
+			waitForCommanderOutput(t, cmdr)
+
+			assert.Equal(t, []string{"after"}, recorder.linesSnapshot())
+			warnings := observedLogs.FilterLevelExact(zap.WarnLevel).All()
+			require.Len(t, warnings, 1)
+			assert.Equal(t, stream, warnings[0].ContextMap()["stream"])
+			assert.EqualValues(t, lineLimit, warnings[0].ContextMap()["max_bytes"])
+		})
+	}
+}
+
+func TestStartPassthroughLogs_DropsOversizedUnterminatedLineAtEOF(t *testing.T) {
+	const lineLimit = 1 << 20
+
+	for _, stream := range []string{"stdout", "stderr"} {
+		t.Run(stream, func(t *testing.T) {
+			output := []byte(strings.Repeat("x", lineLimit+1))
+			var stdout, stderr []byte
+			if stream == "stdout" {
+				stdout = output
+			} else {
+				stderr = output
+			}
+
+			core, observedLogs := observer.New(zap.DebugLevel)
+			cmdr := newOutputCommander(t, zap.New(core), true, stdout, stderr)
+			var recorder lineRecorder
+			cmdr.SetPassthroughLogHook(recorder.record)
+
+			require.NoError(t, cmdr.Start(t.Context()))
+			waitForCommanderOutput(t, cmdr)
+
+			assert.Empty(t, recorder.linesSnapshot())
+			warnings := observedLogs.FilterLevelExact(zap.WarnLevel).All()
+			require.Len(t, warnings, 1)
+			assert.Equal(t, stream, warnings[0].ContextMap()["stream"])
+			assert.EqualValues(t, lineLimit, warnings[0].ContextMap()["max_bytes"])
+		})
+	}
+}
+
+func TestStartOneShot_CapturesAndNormalizesOutput(t *testing.T) {
+	cmdr := newOutputCommander(
+		t,
+		zap.NewNop(),
+		false,
+		[]byte("out one\r\nout two\nfinal out"),
+		[]byte("err one\r\nerr two\r\n"),
+	)
+
+	stdout, stderr, err := cmdr.StartOneShot()
+	require.NoError(t, err)
+	assert.Equal(t, "out one\nout two\nfinal out", string(stdout))
+	assert.Equal(t, "err one\nerr two\n", string(stderr))
+}
+
+func TestStartOneShot_AllowsOutputAtLimit(t *testing.T) {
+	const outputLimit = 1 << 20
+	output := []byte(strings.Repeat("a", outputLimit))
+	cmdr := newOutputCommander(t, zap.NewNop(), false, output, output)
+
+	stdout, stderr, err := cmdr.StartOneShot()
+	require.NoError(t, err)
+	assert.Equal(t, output, stdout)
+	assert.Equal(t, output, stderr)
+}
+
+func TestStartOneShot_RejectsAndDrainsOversizedOutput(t *testing.T) {
+	const outputLimit = 1 << 20
+	output := []byte(strings.Repeat("x", 2*outputLimit))
+
+	for _, stream := range []string{"stdout", "stderr"} {
+		t.Run(stream, func(t *testing.T) {
+			var stdout, stderr []byte
+			if stream == "stdout" {
+				stdout = output
+			} else {
+				stderr = output
+			}
+			cmdr := newOutputCommander(t, zap.NewNop(), false, stdout, stderr)
+
+			start := time.Now()
+			_, _, err := cmdr.StartOneShot()
+			elapsed := time.Since(start)
+
+			require.ErrorIs(t, err, boundedio.ErrTooLarge)
+			assert.Less(t, elapsed, 2*time.Second, "oversized output must be drained so the child does not block")
+		})
+	}
+}
+
+type lineRecorder struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (r *lineRecorder) record(line string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lines = append(r.lines, line)
+}
+
+func (r *lineRecorder) linesSnapshot() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.lines...)
+}
+
+func newOutputCommander(
+	t *testing.T,
+	logger *zap.Logger,
+	passthrough bool,
+	stdout, stderr []byte,
+) *Commander {
+	t.Helper()
+
+	stdoutFile := filepath.Join(t.TempDir(), "stdout")
+	stderrFile := filepath.Join(t.TempDir(), "stderr")
+	require.NoError(t, os.WriteFile(stdoutFile, stdout, 0o600))
+	require.NoError(t, os.WriteFile(stderrFile, stderr, 0o600))
+
+	cmdr, err := NewCommander(
+		logger,
+		filepath.Join(t.TempDir(), "agent.log"),
+		config.Agent{
+			Executable:      os.Args[0],
+			PassthroughLogs: passthrough,
+			Env: map[string]string{
+				passthroughTestModeEnv: "output-files",
+				testStdoutFileEnv:      stdoutFile,
+				testStderrFileEnv:      stderrFile,
+			},
+		},
+	)
+	require.NoError(t, err)
+	return cmdr
+}
+
+func waitForCommanderOutput(t *testing.T, cmdr *Commander) {
+	t.Helper()
+
+	select {
+	case <-cmdr.Exited():
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for commander exit")
+	}
+	require.True(t, cmdr.WaitForOutputDrain(5*time.Second))
 }

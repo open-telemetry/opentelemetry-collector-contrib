@@ -415,11 +415,6 @@ linters:
           - forbidigo
         path: (_test\.go|testbed/|examples/|testdata/)
         text: (ReadAll|ReadFrom|ReadBytes|ReadString|NewReader|NewReaderSize|WalkAll|NewScanner)
-      # Existing violations; remove entries as fixed.
-      - linters:
-          - forbidigo
-        path: ^cmd/opampsupervisor/
-        text: (NewReader|NewScanner|ReadAll|ReadString)
       - linters:
           - forbidigo
         path: ^exporter/alertmanagerexporter/

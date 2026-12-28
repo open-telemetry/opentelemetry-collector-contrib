@@ -52,6 +52,15 @@ func TestMain(m *testing.M) {
 // runOpAMPTestAgent supplies bootstrap information without a Collector binary.
 func runOpAMPTestAgent() error {
 	if os.Args[1] == "featuregate" {
+		if outputFile := os.Getenv(featureGateOutputFileEnv); outputFile != "" {
+			output, err := os.ReadFile(outputFile)
+			if err != nil {
+				return err
+			}
+			if _, err := os.Stdout.Write(output); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	configBytes, err := os.ReadFile(os.Args[2])

@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 func TestNewExtractor(t *testing.T) {
@@ -164,22 +166,88 @@ func TestTarGzipExtractor_Extract(t *testing.T) {
 	})
 }
 
+func TestTarGzipExtractor_Extract_boundsDecompressedArchive(t *testing.T) {
+	t.Run("rejects oversized entries before target binary", func(t *testing.T) {
+		destination := filepath.Join(t.TempDir(), "otelcol-contrib")
+		archive := createTarGzEntries(t,
+			tarGzEntry{name: "README.md", contents: bytes.Repeat([]byte("a"), 1500)},
+			tarGzEntry{name: "otelcol-contrib", contents: []byte("binary")},
+		)
+		extractor := tarGzipExtractor{maxBytes: 4096, maxArchiveBytes: 1024}
+
+		err := extractor.Extract(t.Context(), archive, "otelcol-contrib", destination)
+		require.ErrorIs(t, err, boundedio.ErrTooLarge)
+
+		_, statErr := os.Stat(destination)
+		require.ErrorIs(t, statErr, os.ErrNotExist)
+	})
+
+	t.Run("removes partial target when stream exceeds limit during copy", func(t *testing.T) {
+		destination := filepath.Join(t.TempDir(), "otelcol-contrib")
+		binary := bytes.Repeat([]byte("b"), 1024)
+		archive := createTarGzEntries(t,
+			tarGzEntry{name: "README.md", contents: bytes.Repeat([]byte("a"), 512)},
+			tarGzEntry{name: "otelcol-contrib", contents: binary},
+		)
+		// The target's tar header ends at byte 1536, so the limit is reached
+		// only after the destination file has been opened and partially written.
+		extractor := tarGzipExtractor{maxBytes: 2048, maxArchiveBytes: 1600}
+
+		err := extractor.Extract(t.Context(), archive, "otelcol-contrib", destination)
+		require.ErrorIs(t, err, boundedio.ErrTooLarge)
+
+		_, statErr := os.Stat(destination)
+		require.ErrorIs(t, statErr, os.ErrNotExist)
+	})
+
+	t.Run("allows binary at size limit with companion files", func(t *testing.T) {
+		destination := filepath.Join(t.TempDir(), "otelcol-contrib")
+		binary := bytes.Repeat([]byte("b"), 4096)
+		archive := createTarGzEntries(t,
+			tarGzEntry{name: "README.md", contents: bytes.Repeat([]byte("a"), 1024)},
+			tarGzEntry{name: "otelcol-contrib", contents: binary},
+		)
+		extractor := tarGzipExtractor{maxBytes: 4096, maxArchiveBytes: 8192}
+
+		require.NoError(t, extractor.Extract(t.Context(), archive, "otelcol-contrib", destination))
+
+		written, err := os.ReadFile(destination)
+		require.NoError(t, err)
+		assert.Equal(t, binary, written)
+	})
+}
+
+type tarGzEntry struct {
+	name     string
+	contents []byte
+}
+
 // createTarGzArchive builds an in-memory gzipped tarball containing the given
 // files (name -> contents).
 func createTarGzArchive(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+
+	entries := make([]tarGzEntry, 0, len(files))
+	for name, contents := range files {
+		entries = append(entries, tarGzEntry{name: name, contents: contents})
+	}
+	return createTarGzEntries(t, entries...)
+}
+
+func createTarGzEntries(t *testing.T, entries ...tarGzEntry) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
 	gzipWriter := gzip.NewWriter(&buf)
 	tarWriter := tar.NewWriter(gzipWriter)
 
-	for name, contents := range files {
+	for _, entry := range entries {
 		require.NoError(t, tarWriter.WriteHeader(&tar.Header{
-			Name: name,
+			Name: entry.name,
 			Mode: 0o755,
-			Size: int64(len(contents)),
+			Size: int64(len(entry.contents)),
 		}))
-		_, err := tarWriter.Write(contents)
+		_, err := tarWriter.Write(entry.contents)
 		require.NoError(t, err)
 	}
 
