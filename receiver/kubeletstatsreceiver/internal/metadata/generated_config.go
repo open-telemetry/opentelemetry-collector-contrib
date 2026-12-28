@@ -484,7 +484,7 @@ func (ms *K8sContainerEphemeralStorageUsageMetricConfig) Validate() error {
 		switch val {
 		case K8sContainerEphemeralStorageUsageMetricAttributeKeyFsType:
 		default:
-			return fmt.Errorf("metric k8s.container.ephemeral_storage.usage doesn't have an attribute %v, valid attributes: [fs.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "k8s.container.ephemeral_storage.usage", val, "fs.type")
 		}
 	}
 
@@ -993,7 +993,7 @@ func (ms *K8sNodeNetworkErrorsMetricConfig) Validate() error {
 		switch val {
 		case K8sNodeNetworkErrorsMetricAttributeKeyInterface, K8sNodeNetworkErrorsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric k8s.node.network.errors doesn't have an attribute %v, valid attributes: [interface, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "k8s.node.network.errors", val, "interface, direction")
 		}
 	}
 
@@ -1042,7 +1042,7 @@ func (ms *K8sNodeNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case K8sNodeNetworkIoMetricAttributeKeyInterface, K8sNodeNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric k8s.node.network.io doesn't have an attribute %v, valid attributes: [interface, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "k8s.node.network.io", val, "interface, direction")
 		}
 	}
 
@@ -1731,7 +1731,7 @@ func (ms *K8sPodNetworkErrorsMetricConfig) Validate() error {
 		switch val {
 		case K8sPodNetworkErrorsMetricAttributeKeyInterface, K8sPodNetworkErrorsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric k8s.pod.network.errors doesn't have an attribute %v, valid attributes: [interface, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "k8s.pod.network.errors", val, "interface, direction")
 		}
 	}
 
@@ -1780,7 +1780,7 @@ func (ms *K8sPodNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case K8sPodNetworkIoMetricAttributeKeyInterface, K8sPodNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric k8s.pod.network.io doesn't have an attribute %v, valid attributes: [interface, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "k8s.pod.network.io", val, "interface, direction")
 		}
 	}
 

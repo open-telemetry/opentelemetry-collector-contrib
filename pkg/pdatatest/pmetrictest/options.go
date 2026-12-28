@@ -200,6 +200,8 @@ func maskExemplars(metrics pmetric.Metrics) {
 							emptyExemplar.CopyTo(datapoints.At(k).Exemplars().At(f))
 						}
 					}
+				case pmetric.MetricTypeEmpty, pmetric.MetricTypeSummary:
+					// Summary and empty metrics have no exemplars.
 				}
 			}
 		}
@@ -241,6 +243,8 @@ func maskExemplarSlice(metrics pmetric.Metrics) {
 					for k := 0; k < datapoints.Len(); k++ {
 						emptyExemplarSlice.CopyTo(datapoints.At(k).Exemplars())
 					}
+				case pmetric.MetricTypeEmpty, pmetric.MetricTypeSummary:
+					// Summary and empty metrics have no exemplars.
 				}
 			}
 		}
@@ -362,33 +366,34 @@ func orderDatapointAttributes(metrics pmetric.Metrics) {
 				switch msl.At(g).Type() {
 				case pmetric.MetricTypeGauge:
 					for k := 0; k < msl.At(g).Gauge().DataPoints().Len(); k++ {
-						rawOrdered := internal.OrderMapByKey(msl.At(g).Gauge().DataPoints().At(k).Attributes().AsRaw())
-						_ = msl.At(g).Gauge().DataPoints().At(k).Attributes().FromRaw(rawOrdered)
+						orderAttributes(msl.At(g).Gauge().DataPoints().At(k).Attributes())
 					}
 				case pmetric.MetricTypeSum:
 					for k := 0; k < msl.At(g).Sum().DataPoints().Len(); k++ {
-						rawOrdered := internal.OrderMapByKey(msl.At(g).Sum().DataPoints().At(k).Attributes().AsRaw())
-						_ = msl.At(g).Sum().DataPoints().At(k).Attributes().FromRaw(rawOrdered)
+						orderAttributes(msl.At(g).Sum().DataPoints().At(k).Attributes())
 					}
 				case pmetric.MetricTypeHistogram:
 					for k := 0; k < msl.At(g).Histogram().DataPoints().Len(); k++ {
-						rawOrdered := internal.OrderMapByKey(msl.At(g).Histogram().DataPoints().At(k).Attributes().AsRaw())
-						_ = msl.At(g).Histogram().DataPoints().At(k).Attributes().FromRaw(rawOrdered)
+						orderAttributes(msl.At(g).Histogram().DataPoints().At(k).Attributes())
 					}
 				case pmetric.MetricTypeExponentialHistogram:
 					for k := 0; k < msl.At(g).ExponentialHistogram().DataPoints().Len(); k++ {
-						rawOrdered := internal.OrderMapByKey(msl.At(g).ExponentialHistogram().DataPoints().At(k).Attributes().AsRaw())
-						_ = msl.At(g).ExponentialHistogram().DataPoints().At(k).Attributes().FromRaw(rawOrdered)
+						orderAttributes(msl.At(g).ExponentialHistogram().DataPoints().At(k).Attributes())
 					}
 				case pmetric.MetricTypeSummary:
 					for k := 0; k < msl.At(g).Summary().DataPoints().Len(); k++ {
-						rawOrdered := internal.OrderMapByKey(msl.At(g).Summary().DataPoints().At(k).Attributes().AsRaw())
-						_ = msl.At(g).Summary().DataPoints().At(k).Attributes().FromRaw(rawOrdered)
+						orderAttributes(msl.At(g).Summary().DataPoints().At(k).Attributes())
 					}
 				case pmetric.MetricTypeEmpty:
 				}
 			}
 		}
+	}
+}
+
+func orderAttributes(attrs pcommon.Map) {
+	if err := attrs.FromRaw(internal.OrderMapByKey(attrs.AsRaw())); err != nil {
+		panic(fmt.Errorf("failed to round-trip data point attributes: %w", err))
 	}
 }
 
@@ -718,6 +723,8 @@ func changeMetricsDatapointAttributeValue(metrics pmetric.Metrics, attributeName
 							datapoints.At(k).Attributes().PutStr(attributeName, changeFn(v.Str()))
 						}
 					}
+				case pmetric.MetricTypeEmpty, pmetric.MetricTypeSummary:
+					// Summary and empty metrics are left unchanged.
 				}
 			}
 		}

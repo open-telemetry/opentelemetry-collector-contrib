@@ -511,6 +511,26 @@ func TestMatcher(t *testing.T) {
 			expected: []string{"err.a.123456789.log", "err.a.123456788.log", "err.a.123456787.log", "err.a.123456786.log", "err.b.123456789.log", "err.b.123456788.log"},
 		},
 		{
+			name:    "Grouping with a group that matches no files",
+			files:   []string{"err.a.1.log", "err.a.2.log", "err.b.x.log"},
+			include: []string{"err.*.log"},
+			exclude: []string{},
+			filterCriteria: OrderingCriteria{
+				TopN:    new(6),
+				GroupBy: `err\.(?P<value>[a-z]+).*log`,
+				Regex:   `err\.[a-z]\.(?P<value>\d+).*log`,
+				SortBy: []Sort{
+					{
+						SortType:  sortTypeNumeric,
+						RegexKey:  "value",
+						Ascending: true,
+					},
+				},
+			},
+			expected:  []string{"err.a.1.log", "err.a.2.log"},
+			expectErr: "'err.b.x.log' does not match regex",
+		},
+		{
 			name:    "Grouping",
 			files:   []string{"err.a.123456788.log", "err.a.123456789.log", "err.a.123456787.log", "err.b.123456788.log", "err.a.123456786.log", "err.b.123456789.log"},
 			include: []string{"err.*.log"},
@@ -987,4 +1007,26 @@ func enableRequireExplicitTopNFeature(t *testing.T) {
 			require.NoError(t, featuregate.GlobalRegistry().Set(metadata.FilelogRequireExplicitTopNFeatureGate.ID(), false))
 		})
 	}
+}
+
+func TestMatchFilesGroupEmptiedByExcludeOlderThan(t *testing.T) {
+	t.Chdir(t.TempDir())
+	old := time.Now().Add(-2 * time.Hour)
+	for _, f := range []string{"err.a.1.log", "err.a.2.log", "err.b.1.log"} {
+		require.NoError(t, os.WriteFile(f, []byte(f), 0o600))
+	}
+	require.NoError(t, os.Chtimes("err.b.1.log", old, old))
+
+	m, err := New(Criteria{
+		Include: []string{"err.*.log"},
+		OrderingCriteria: OrderingCriteria{
+			GroupBy: `err\.(?P<value>[a-z]+)\.[0-9]+\.log`,
+		},
+		ExcludeOlderThan: time.Hour,
+	})
+	require.NoError(t, err)
+
+	files, err := m.MatchFiles()
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"err.a.1.log", "err.a.2.log"}, files)
 }

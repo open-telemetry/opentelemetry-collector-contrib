@@ -22,6 +22,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/testbed/datareceivers/prometheusdatareceiver"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/testbed/datareceivers/prometheusremotewritedatareceiver"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/testbed/datasenders/prometheusstaticdatasender"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/testbed/testbed"
 )
@@ -100,6 +101,14 @@ func TestPrometheusExporter(t *testing.T) {
 	}
 }
 
+func TestPrometheusRemoteWriteExporter(t *testing.T) {
+	for _, tt := range prometheusBenchmarkTests() {
+		t.Run(tt.name, func(t *testing.T) {
+			scenarioPrometheusRemoteWriteExport(t, tt.payload, tt.resourceSpec)
+		})
+	}
+}
+
 // scenarioPrometheusScrape runs a benchmark for the Prometheus receiver.
 // It starts a static HTTP endpoint serving Prometheus metrics, configures
 // a child-process collector to scrape it, and sinks data into an OTLP backend.
@@ -156,7 +165,7 @@ func scenarioPrometheusScrape(
 
 	// Stop the scrape target before taking final counters to avoid races with in-flight pull cycles.
 	senderStop()
-	received := waitForBackendDrain(t, tc.MockBackend, time.Second)
+	received := waitForBackendDrain(t, tc.MockBackend)
 	throughput := float64(received) / benchDuration.Seconds()
 	rc := agentProc.GetTotalConsumption()
 	loadGen.SetDataItemsSent(received)
@@ -250,7 +259,7 @@ func scenarioPrometheusExport(
 	// Stop pushing and scraping before taking final counters to avoid races with in-flight pull cycles.
 	stopPushOnce()
 	tc.StopBackend()
-	received := waitForBackendDrain(t, tc.MockBackend, time.Second)
+	received := waitForBackendDrain(t, tc.MockBackend)
 	throughput := float64(received) / benchDuration.Seconds()
 	rc := agentProc.GetTotalConsumption()
 	loadGen.SetDataItemsSent(received)
@@ -263,6 +272,147 @@ func scenarioPrometheusExport(
 
 	t.Logf("Received %d data items (%d successful scrapes before stop, max scrape=%s) in %s (%.0f items/sec). CPU avg/max=%.1f%%/%.1f%%, RAM avg/max=%d/%d MiB",
 		received, stats.successfulScrapes, stats.maxScrapeDuration.Round(time.Millisecond), benchDuration, throughput, rc.CPUPercentAvg, rc.CPUPercentMax, rc.RAMMiBAvg, rc.RAMMiBMax)
+}
+
+// scenarioPrometheusRemoteWriteExport runs a benchmark for the Prometheus Remote Write exporter.
+// It pushes OTLP metrics into a child-process collector configured with
+// prometheus_remote_write and validates the Snappy-compressed remote write
+// payloads received by MockBackend.
+func scenarioPrometheusRemoteWriteExport(
+	t *testing.T,
+	payloadCfg prometheusstaticdatasender.PrometheusStaticPayloadConfig,
+	resourceSpec testbed.ResourceSpec,
+) {
+	sender := testbed.NewOTLPMetricDataSender(testbed.DefaultHost, testutil.GetAvailablePort(t))
+	receiver := prometheusremotewritedatareceiver.NewPrometheusRemoteWriteDataReceiver(testutil.GetAvailablePort(t))
+
+	agentProc := testbed.NewChildProcessCollector(testbed.WithEnvVar("GOMAXPROCS", "2"))
+	resultDir, err := filepath.Abs(filepath.Join("results", t.Name()))
+	require.NoError(t, err)
+	configStr := createPromConfigYaml(t, sender, receiver, resultDir)
+	configCleanup, err := agentProc.PrepareConfig(t, configStr)
+	require.NoError(t, err)
+	t.Cleanup(configCleanup)
+
+	loadGen := &staticScrapeLoadGenerator{sender: sender}
+	tc := testbed.NewLoadGeneratorTestCase(
+		t,
+		loadGen,
+		receiver,
+		agentProc,
+		&testbed.PerfTestValidator{IncludeLimitsInReport: true},
+		performanceResultsSummary,
+		testbed.WithResourceLimits(resourceSpec),
+	)
+	t.Cleanup(tc.Stop)
+
+	tc.StartBackend()
+	tc.StartAgent()
+	require.NoError(t, sender.Start())
+
+	var pushedBatches atomic.Uint64
+	require.NoError(t, sender.ConsumeMetrics(t.Context(), buildPrometheusExportPayload(payloadCfg)))
+	pushedBatches.Add(1)
+	sender.Flush()
+
+	pushCtx, cancelPush := context.WithCancel(t.Context())
+	var pushErrors atomic.Uint64
+	var firstPushErr atomic.Pointer[error]
+	stopPush := make(chan struct{})
+	pushDone := make(chan struct{})
+	go func() {
+		defer close(pushDone)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopPush:
+				return
+			case <-ticker.C:
+				if err := sender.ConsumeMetrics(pushCtx, buildPrometheusExportPayload(payloadCfg)); err != nil {
+					if pushCtx.Err() == nil {
+						pushErrors.Add(1)
+						firstPushErr.CompareAndSwap(nil, &err)
+					}
+					continue
+				}
+				pushedBatches.Add(1)
+				sender.Flush()
+			}
+		}
+	}()
+	stopPushOnce := func() {
+		cancelPush()
+		select {
+		case <-stopPush:
+		default:
+			close(stopPush)
+		}
+		<-pushDone
+	}
+	t.Cleanup(stopPushOnce)
+
+	expectedSeries := uint64(max(payloadCfg.SeriesCount, 0))
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		s := receiver.Snapshot()
+		assert.Positive(c, s.Requests, "backend never received a remote write request")
+		assert.Zero(c, s.FailedRequests, "backend recorded invalid remote write requests")
+		if payloadCfg.WithNativeHistograms {
+			assert.GreaterOrEqual(c, s.BenchHistograms, expectedSeries,
+				"backend has not received %d native histograms yet", expectedSeries)
+		} else {
+			assert.GreaterOrEqual(c, s.BenchSamples, expectedSeries,
+				"backend has not received %d samples yet", expectedSeries)
+		}
+		assert.Positive(c, s.TargetInfoSamples, "backend never received target_info sample")
+		if payloadCfg.WithTargetInfo {
+			assert.Positive(c, s.TargetInfoWithExtraAttrs, "backend never received target_info with extra resource attributes")
+		} else {
+			assert.Zero(c, s.TargetInfoWithExtraAttrs, "unexpected extra resource attributes on target_info")
+		}
+	}, 10*time.Second, 100*time.Millisecond)
+
+	startRequests := receiver.Snapshot().Requests
+	startReceived := tc.MockBackend.DataItemsReceived()
+	benchDuration := tc.Duration
+	tc.Sleep(benchDuration)
+
+	// Stop pushing, then gracefully stop the collector so queued batches flush
+	// into the still-running backend, then stop the backend before reading final
+	// counters so sent and received counts cannot race across shutdown.
+	stopPushOnce()
+	tc.StopAgent()
+	tc.StopBackend()
+
+	batches := pushedBatches.Load()
+	expectedBenchPoints := batches * expectedSeries
+	// Each pushed OTLP batch emits expectedSeries bench datapoints plus 1 target_info sample.
+	expectedTotalItems := batches * (expectedSeries + 1)
+
+	received := tc.MockBackend.DataItemsReceived()
+	stats := receiver.Snapshot()
+	windowReceived := received - startReceived
+	throughput := float64(windowReceived) / benchDuration.Seconds()
+	rc := agentProc.GetTotalConsumption()
+	loadGen.SetDataItemsSent(expectedTotalItems)
+
+	var pushErr error
+	if errPtr := firstPushErr.Load(); errPtr != nil {
+		pushErr = *errPtr
+	}
+	require.Zerof(t, pushErrors.Load(), "OTLP push errors occurred during benchmark (first error: %v)", pushErr)
+	require.Zero(t, stats.FailedRequests, "remote write request decode/validation failures occurred during benchmark")
+	require.Greater(t, stats.Requests, startRequests, "expected additional remote write requests during benchmark window")
+	if payloadCfg.WithNativeHistograms {
+		require.Equal(t, expectedBenchPoints, stats.BenchHistograms, "exported native histograms must match pushed OTLP datapoints")
+	} else {
+		require.Equal(t, expectedBenchPoints, stats.BenchSamples, "exported bench samples must match pushed OTLP datapoints")
+	}
+	require.Equal(t, batches, stats.TargetInfoSamples, "expected one target_info sample per pushed batch")
+
+	t.Logf("Received %d data items total (%d in %s window, %.0f items/sec; %d batches, %d requests, %d bench samples, %d bench histograms, %d target_info samples). CPU avg/max=%.1f%%/%.1f%%, RAM avg/max=%d/%d MiB",
+		received, windowReceived, benchDuration, throughput, batches, stats.Requests, stats.BenchSamples, stats.BenchHistograms, stats.TargetInfoSamples,
+		rc.CPUPercentAvg, rc.CPUPercentMax, rc.RAMMiBAvg, rc.RAMMiBMax)
 }
 
 func buildPrometheusExportPayload(cfg prometheusstaticdatasender.PrometheusStaticPayloadConfig) pmetric.Metrics {
@@ -389,9 +539,9 @@ func (lg *staticScrapeLoadGenerator) SetDataItemsSent(n uint64) {
 	lg.sent.Store(n)
 }
 
-func waitForBackendDrain(t *testing.T, backend *testbed.MockBackend, timeout time.Duration) uint64 {
+func waitForBackendDrain(t *testing.T, backend *testbed.MockBackend) uint64 {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(time.Second)
 	last := backend.DataItemsReceived()
 	stableReads := 0
 	for time.Now().Before(deadline) {
