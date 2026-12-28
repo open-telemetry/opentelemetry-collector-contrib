@@ -68,6 +68,7 @@ func TestMetricsBuilder(t *testing.T) {
 			mb := NewMetricsBuilder(loadMetricsBuilderConfig(t, tt.name), settings, WithStartTime(start))
 			aggMap := make(map[string]string) // contains the aggregation strategies for each metric name
 			aggMap["systemd.service.cpu.time"] = mb.metricSystemdServiceCPUTime.config.AggregationStrategy
+			aggMap["systemd.service.network.io"] = mb.metricSystemdServiceNetworkIo.config.AggregationStrategy
 			aggMap["systemd.unit.state"] = mb.metricSystemdUnitState.config.AggregationStrategy
 
 			expectedWarnings := 0
@@ -94,6 +95,15 @@ func TestMetricsBuilder(t *testing.T) {
 			mb.RecordSystemdServiceMemoryUsageMaxDataPoint(ts, 1)
 
 			allMetricsCount++
+			mb.RecordSystemdServiceNetworkIoDataPoint(ts, 1, AttributeNetworkIoDirectionReceive)
+			if tt.name == "reaggregate_set" {
+				mb.RecordSystemdServiceNetworkIoDataPoint(ts, 3, AttributeNetworkIoDirectionTransmit)
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordSystemdServiceNetworkIoDataPoint(ts+1, 3, AttributeNetworkIoDirectionTransmit)
+				assert.Equal(t, 2, mb.metricSystemdServiceNetworkIo.data.Sum().DataPoints().Len())
+			}
+
+			allMetricsCount++
 			mb.RecordSystemdServiceRestartsDataPoint(ts, 1)
 			defaultMetricsCount++
 			allMetricsCount++
@@ -111,6 +121,7 @@ func TestMetricsBuilder(t *testing.T) {
 			metrics := mb.Emit(WithResource(res))
 			if tt.name == "reaggregate_set" {
 				assert.Empty(t, mb.metricSystemdServiceCPUTime.aggDataPoints)
+				assert.Empty(t, mb.metricSystemdServiceNetworkIo.aggDataPoints)
 				assert.Empty(t, mb.metricSystemdUnitState.aggDataPoints)
 			}
 
@@ -213,6 +224,52 @@ func TestMetricsBuilder(t *testing.T) {
 					assert.Equal(t, ts, dp.Timestamp())
 					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
 					assert.Equal(t, int64(1), dp.IntValue())
+				case "systemd.service.network.io":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["systemd.service.network.io"], "Found a duplicate in the metrics slice: systemd.service.network.io")
+						validatedMetrics["systemd.service.network.io"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "Number of IP bytes received and transmitted by this service.", mi.Description())
+						assert.Equal(t, "By", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						networkIoDirectionAttrVal, ok := dp.Attributes().Get("network.io.direction")
+						assert.True(t, ok)
+						assert.Equal(t, "receive", networkIoDirectionAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["systemd.service.network.io"], "Found a duplicate in the metrics slice: systemd.service.network.io")
+						validatedMetrics["systemd.service.network.io"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "Number of IP bytes received and transmitted by this service.", mi.Description())
+						assert.Equal(t, "By", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["systemd.service.network.io"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("network.io.direction")
+						assert.False(t, ok)
+					}
 				case "systemd.service.restarts":
 					assert.False(t, validatedMetrics["systemd.service.restarts"], "Found a duplicate in the metrics slice: systemd.service.restarts")
 					validatedMetrics["systemd.service.restarts"] = true

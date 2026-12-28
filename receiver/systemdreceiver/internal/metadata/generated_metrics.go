@@ -56,6 +56,32 @@ var MapAttributeCPUMode = map[string]AttributeCPUMode{
 	"user":   AttributeCPUModeUser,
 }
 
+// AttributeNetworkIoDirection specifies the value network.io.direction attribute.
+type AttributeNetworkIoDirection int
+
+const (
+	_ AttributeNetworkIoDirection = iota
+	AttributeNetworkIoDirectionReceive
+	AttributeNetworkIoDirectionTransmit
+)
+
+// String returns the string representation of the AttributeNetworkIoDirection.
+func (av AttributeNetworkIoDirection) String() string {
+	switch av {
+	case AttributeNetworkIoDirectionReceive:
+		return "receive"
+	case AttributeNetworkIoDirectionTransmit:
+		return "transmit"
+	}
+	return ""
+}
+
+// MapAttributeNetworkIoDirection is a helper map of string to AttributeNetworkIoDirection attribute value.
+var MapAttributeNetworkIoDirection = map[string]AttributeNetworkIoDirection{
+	"receive":  AttributeNetworkIoDirectionReceive,
+	"transmit": AttributeNetworkIoDirectionTransmit,
+}
+
 // AttributeSystemdUnitActiveState specifies the value systemd.unit.active_state attribute.
 type AttributeSystemdUnitActiveState int
 
@@ -117,6 +143,10 @@ var MetricsInfo = metricsInfo{
 	SystemdServiceMemoryUsageMax: metricInfo{
 		Name: "systemd.service.memory.usage.max",
 	},
+	SystemdServiceNetworkIo: metricInfo{
+		Name:       "systemd.service.network.io",
+		Attributes: []string{"network.io.direction"},
+	},
 	SystemdServiceRestarts: metricInfo{
 		Name: "systemd.service.restarts",
 	},
@@ -130,6 +160,7 @@ type metricsInfo struct {
 	SystemdServiceCPUTime        metricInfo
 	SystemdServiceMemoryUsage    metricInfo
 	SystemdServiceMemoryUsageMax metricInfo
+	SystemdServiceNetworkIo      metricInfo
 	SystemdServiceRestarts       metricInfo
 	SystemdUnitState             metricInfo
 }
@@ -336,6 +367,99 @@ func newMetricSystemdServiceMemoryUsageMax(cfg SystemdServiceMemoryUsageMaxMetri
 	return m
 }
 
+type metricSystemdServiceNetworkIo struct {
+	data          pmetric.Metric                      // data buffer for generated metric.
+	config        SystemdServiceNetworkIoMetricConfig // metric config provided by user.
+	capacity      int                                 // max observed number of data points added to the metric.
+	aggDataPoints []int64                             // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                      // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills systemd.service.network.io metric with initial data.
+func (m *metricSystemdServiceNetworkIo) init() {
+	m.data.SetName("systemd.service.network.io")
+	m.data.SetDescription("Number of IP bytes received and transmitted by this service.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricSystemdServiceNetworkIo) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, networkIoDirectionAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, SystemdServiceNetworkIoMetricAttributeKeyNetworkIoDirection) {
+		dp.Attributes().PutStr("network.io.direction", networkIoDirectionAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSystemdServiceNetworkIo) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSystemdServiceNetworkIo) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetIntValue(m.data.Sum().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSystemdServiceNetworkIo(cfg SystemdServiceNetworkIoMetricConfig) metricSystemdServiceNetworkIo {
+	m := metricSystemdServiceNetworkIo{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricSystemdServiceRestarts struct {
 	data     pmetric.Metric                     // data buffer for generated metric.
 	config   SystemdServiceRestartsMetricConfig // metric config provided by user.
@@ -494,6 +618,7 @@ type MetricsBuilder struct {
 	metricSystemdServiceCPUTime        metricSystemdServiceCPUTime
 	metricSystemdServiceMemoryUsage    metricSystemdServiceMemoryUsage
 	metricSystemdServiceMemoryUsageMax metricSystemdServiceMemoryUsageMax
+	metricSystemdServiceNetworkIo      metricSystemdServiceNetworkIo
 	metricSystemdServiceRestarts       metricSystemdServiceRestarts
 	metricSystemdUnitState             metricSystemdUnitState
 }
@@ -524,6 +649,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricSystemdServiceCPUTime:        newMetricSystemdServiceCPUTime(mbc.Metrics.SystemdServiceCPUTime),
 		metricSystemdServiceMemoryUsage:    newMetricSystemdServiceMemoryUsage(mbc.Metrics.SystemdServiceMemoryUsage),
 		metricSystemdServiceMemoryUsageMax: newMetricSystemdServiceMemoryUsageMax(mbc.Metrics.SystemdServiceMemoryUsageMax),
+		metricSystemdServiceNetworkIo:      newMetricSystemdServiceNetworkIo(mbc.Metrics.SystemdServiceNetworkIo),
 		metricSystemdServiceRestarts:       newMetricSystemdServiceRestarts(mbc.Metrics.SystemdServiceRestarts),
 		metricSystemdUnitState:             newMetricSystemdUnitState(mbc.Metrics.SystemdUnitState),
 		resourceAttributeIncludeFilter:     make(map[string]strmatch.Matcher),
@@ -607,6 +733,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricSystemdServiceCPUTime.emit(ils.Metrics())
 	mb.metricSystemdServiceMemoryUsage.emit(ils.Metrics())
 	mb.metricSystemdServiceMemoryUsageMax.emit(ils.Metrics())
+	mb.metricSystemdServiceNetworkIo.emit(ils.Metrics())
 	mb.metricSystemdServiceRestarts.emit(ils.Metrics())
 	mb.metricSystemdUnitState.emit(ils.Metrics())
 
@@ -653,6 +780,11 @@ func (mb *MetricsBuilder) RecordSystemdServiceMemoryUsageDataPoint(ts pcommon.Ti
 // RecordSystemdServiceMemoryUsageMaxDataPoint adds a data point to systemd.service.memory.usage.max metric.
 func (mb *MetricsBuilder) RecordSystemdServiceMemoryUsageMaxDataPoint(ts pcommon.Timestamp, val int64) {
 	mb.metricSystemdServiceMemoryUsageMax.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordSystemdServiceNetworkIoDataPoint adds a data point to systemd.service.network.io metric.
+func (mb *MetricsBuilder) RecordSystemdServiceNetworkIoDataPoint(ts pcommon.Timestamp, val int64, networkIoDirectionAttributeValue AttributeNetworkIoDirection) {
+	mb.metricSystemdServiceNetworkIo.recordDataPoint(mb.startTime, ts, val, networkIoDirectionAttributeValue.String())
 }
 
 // RecordSystemdServiceRestartsDataPoint adds a data point to systemd.service.restarts metric.

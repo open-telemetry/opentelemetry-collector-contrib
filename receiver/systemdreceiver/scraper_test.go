@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"testing"
 
@@ -112,8 +113,19 @@ func (s *testDbusConnection) Object(dest string, path dbus.ObjectPath) dbus.BusO
 				destination: dest,
 				path:        path,
 				properties: map[string]dbus.Variant{
-					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/system.slice/nginx.service"),
-					"org.freedesktop.systemd1.Service.NRestarts":    dbus.MakeVariant(3),
+					"org.freedesktop.systemd1.Service.ControlGroup":   dbus.MakeVariant("/system.slice/nginx.service"),
+					"org.freedesktop.systemd1.Service.NRestarts":      dbus.MakeVariant(3),
+					"org.freedesktop.systemd1.Service.IPIngressBytes": dbus.MakeVariant(uint64(1200)),
+					"org.freedesktop.systemd1.Service.IPEgressBytes":  dbus.MakeVariant(uint64(3400)),
+				},
+			}
+		case "/org/freedesktop/systemd1/unit/unaccounted_2eservice":
+			return &testDbusObject{
+				destination: dest,
+				path:        path,
+				properties: map[string]dbus.Variant{
+					"org.freedesktop.systemd1.Service.IPIngressBytes": dbus.MakeVariant(uint64(math.MaxUint64)),
+					"org.freedesktop.systemd1.Service.IPEgressBytes":  dbus.MakeVariant(uint64(math.MaxUint64)),
 				},
 			}
 		}
@@ -209,6 +221,20 @@ func TestScraperScrape(t *testing.T) {
 			},
 			units:       []unitTuple{nginxService},
 			goldenName:  "restarts",
+			expectedErr: nil,
+		},
+		{
+			desc: "Service network traffic",
+			config: func() *Config {
+				cfg := createDefaultDisabledConfig()
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceNetworkIo.Enabled = true
+				return cfg
+			},
+			units: []unitTuple{
+				nginxService,
+				{Name: "unaccounted.service", Path: "/org/freedesktop/systemd1/unit/unaccounted_2eservice"},
+			},
+			goldenName:  "network",
 			expectedErr: nil,
 		},
 	}

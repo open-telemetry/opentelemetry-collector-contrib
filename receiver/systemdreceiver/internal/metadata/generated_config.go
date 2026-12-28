@@ -97,6 +97,54 @@ func (ms *SystemdServiceMemoryUsageMaxMetricConfig) Unmarshal(parser *confmap.Co
 	return nil
 }
 
+// SystemdServiceNetworkIoMetricAttributeKey specifies the key of an attribute for the systemd.service.network.io metric.
+type SystemdServiceNetworkIoMetricAttributeKey string
+
+const (
+	SystemdServiceNetworkIoMetricAttributeKeyNetworkIoDirection SystemdServiceNetworkIoMetricAttributeKey = "network.io.direction"
+)
+
+// SystemdServiceNetworkIoMetricConfig provides config for the systemd.service.network.io metric.
+type SystemdServiceNetworkIoMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                      `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []SystemdServiceNetworkIoMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *SystemdServiceNetworkIoMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *SystemdServiceNetworkIoMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case SystemdServiceNetworkIoMetricAttributeKeyNetworkIoDirection:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "systemd.service.network.io", val, "network.io.direction")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
 // SystemdServiceRestartsMetricConfig provides config for the systemd.service.restarts metric.
 type SystemdServiceRestartsMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -170,6 +218,7 @@ type MetricsConfig struct {
 	SystemdServiceCPUTime        SystemdServiceCPUTimeMetricConfig        `mapstructure:"systemd.service.cpu.time"`
 	SystemdServiceMemoryUsage    SystemdServiceMemoryUsageMetricConfig    `mapstructure:"systemd.service.memory.usage"`
 	SystemdServiceMemoryUsageMax SystemdServiceMemoryUsageMaxMetricConfig `mapstructure:"systemd.service.memory.usage.max"`
+	SystemdServiceNetworkIo      SystemdServiceNetworkIoMetricConfig      `mapstructure:"systemd.service.network.io"`
 	SystemdServiceRestarts       SystemdServiceRestartsMetricConfig       `mapstructure:"systemd.service.restarts"`
 	SystemdUnitState             SystemdUnitStateMetricConfig             `mapstructure:"systemd.unit.state"`
 }
@@ -186,6 +235,11 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		SystemdServiceMemoryUsageMax: SystemdServiceMemoryUsageMaxMetricConfig{
 			Enabled: true,
+		},
+		SystemdServiceNetworkIo: SystemdServiceNetworkIoMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []SystemdServiceNetworkIoMetricAttributeKey{SystemdServiceNetworkIoMetricAttributeKeyNetworkIoDirection},
 		},
 		SystemdServiceRestarts: SystemdServiceRestartsMetricConfig{
 			Enabled: false,

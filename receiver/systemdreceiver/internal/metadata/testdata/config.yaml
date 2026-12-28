@@ -8,6 +8,9 @@ all_set:
       enabled: true
     systemd.service.memory.usage.max:
       enabled: true
+    systemd.service.network.io:
+      enabled: true
+      attributes: ["network.io.direction"]
     systemd.service.restarts:
       enabled: true
     systemd.unit.state:
@@ -25,6 +28,9 @@ reaggregate_set:
       enabled: true
     systemd.service.memory.usage.max:
       enabled: true
+    systemd.service.network.io:
+      enabled: true
+      attributes: []
     systemd.service.restarts:
       enabled: true
     systemd.unit.state:
@@ -42,6 +48,9 @@ none_set:
       enabled: false
     systemd.service.memory.usage.max:
       enabled: false
+    systemd.service.network.io:
+      enabled: false
+      attributes: ["network.io.direction"]
     systemd.service.restarts:
       enabled: false
     systemd.unit.state:
