@@ -59,6 +59,10 @@ func (dtrp *deltaToRateProcessor) processMetrics(_ context.Context, md pmetric.M
 
 				for i := 0; i < dataPointSlice.Len(); i++ {
 					dataPoint := dataPointSlice.At(i)
+					// Preserve staleness markers without requiring a numeric value.
+					if dataPoint.Flags().NoRecordedValue() {
+						continue
+					}
 
 					durationNanos := time.Duration(dataPoint.Timestamp() - dataPoint.StartTimestamp())
 					var rate float64
