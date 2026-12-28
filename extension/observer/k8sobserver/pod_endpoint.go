@@ -76,7 +76,8 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 			// The status of a container can still say running after the pod finished.
 			running := status.State.Running != nil && !podFinished
 			// A container that is not running is reported only when it ran.
-			if !running && (!opts.terminatedContainers || status.ContainerID == "") {
+			ran := status.State.Running != nil || lastTermination(status) != nil
+			if !running && (!opts.terminatedContainers || !ran) {
 				continue
 			}
 			rc := containerIDWithRuntime(status)
@@ -168,22 +169,24 @@ func containerFinishTimes(idNamespace string, pod *v1.Pod) map[observer.Endpoint
 	} {
 		for i := range statuses {
 			status := &statuses[i]
-			var terminated *v1.ContainerStateTerminated
-			switch {
-			case status.State.Running != nil:
+			if status.State.Running != nil {
 				continue
-			case status.State.Terminated != nil:
-				terminated = status.State.Terminated
-			default:
-				// A container that waits for its next start, as in a crash loop.
-				terminated = status.LastTerminationState.Terminated
 			}
-			if terminated != nil && !terminated.FinishedAt.IsZero() {
+			if terminated := lastTermination(status); terminated != nil && !terminated.FinishedAt.IsZero() {
 				finished[containerEndpointID(podID, status.Name)] = terminated.FinishedAt.Time
 			}
 		}
 	}
 	return finished
+}
+
+// lastTermination returns how a container last stopped, or nil when it has not. A container that
+// waits for its next start, as in a crash loop, has it in LastTerminationState.
+func lastTermination(status *v1.ContainerStatus) *v1.ContainerStateTerminated {
+	if status.State.Terminated != nil {
+		return status.State.Terminated
+	}
+	return status.LastTerminationState.Terminated
 }
 
 func getTransport(protocol v1.Protocol) observer.Transport {
@@ -199,6 +202,10 @@ func getTransport(protocol v1.Protocol) observer.Transport {
 // containerIDWithRuntime parses the container ID to get the actual ID string
 func containerIDWithRuntime(c *v1.ContainerStatus) runningContainer {
 	cID := c.ContainerID
+	if terminated := lastTermination(c); cID == "" && c.State.Running == nil && terminated != nil {
+		// The kubelet leaves the ID empty when it can not find the container any more.
+		cID = terminated.ContainerID
+	}
 	if cID != "" {
 		parts := strings.Split(cID, "://")
 		if len(parts) == 2 {

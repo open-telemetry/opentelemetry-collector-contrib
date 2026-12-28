@@ -134,8 +134,11 @@ func (h *handler) expireTerminatedContainers(pod *v1.Pod, endpoints []observer.E
 				h.expiries.Store(endpoint.ID, expiry{at: finishedAt.Add(h.terminatedContainerTTL)})
 			} else {
 				// The status does not say when the container finished, so the time it was first
-				// seen not running counts.
-				h.expiries.LoadOrStore(endpoint.ID, expiry{at: h.now().Add(h.terminatedContainerTTL)})
+				// seen not running counts. A time set when the pod was deleted does not, as the pod
+				// is back.
+				if existing, ok := h.expiries.Load(endpoint.ID); !ok || existing.(expiry).remove {
+					h.expiries.Store(endpoint.ID, expiry{at: h.now().Add(h.terminatedContainerTTL)})
+				}
 			}
 		case !expire && !expires:
 			h.expiries.Delete(endpoint.ID)
@@ -191,6 +194,12 @@ func (h *handler) OnUpdate(oldObjectInterface, newObjectInterface any) {
 		newPod, ok := newObjectInterface.(*v1.Pod)
 		if !ok {
 			h.logger.Warn("skip updating endpoint for pod as the update is of different type", zap.Any("oldPod", oldObjectInterface), zap.Any("newObject", newObjectInterface))
+			return
+		}
+		if oldObject.UID != newPod.UID {
+			// The informer missed that the pod was deleted and replaced by one of the same name.
+			h.OnDelete(oldObject)
+			h.OnAdd(newPod, false)
 			return
 		}
 		for _, e := range convertPodToEndpoints(h.idNamespace, oldObject, h.podOptions) {

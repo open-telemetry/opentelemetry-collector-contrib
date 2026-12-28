@@ -829,3 +829,36 @@ func TestPodEndpointsTerminatedContainerTTLWithoutFinishTime(t *testing.T) {
 	clock.advance(30 * time.Second)
 	require.Equal(t, []string{"test-1/pod-8-UID"}, endpointIDs(th.ListEndpoints()))
 }
+
+func TestPodEndpointsOfReplacedPod(t *testing.T) {
+	// The informer missed that the pod was deleted and passes the new pod of that name as an update.
+	th, clock := newTestHandlerWithClock(time.Minute)
+	replaced := jobPod("pod-9")
+	th.OnAdd(replaced, true)
+	replacement := replaced.DeepCopy()
+	replacement.UID = "pod-9-new-UID"
+	th.OnUpdate(replaced, replacement)
+
+	newIDs := []string{"test-1/pod-9-new-UID", "test-1/pod-9-new-UID/work", "test-1/pod-9-new-UID/http(80)"}
+	require.ElementsMatch(t, append([]string{"test-1/pod-9-UID/work"}, newIDs...), endpointIDs(th.ListEndpoints()))
+	require.False(t, podContainer(t, th, "test-1/pod-9-UID/work").Running)
+	clock.advance(deletedPodLinger)
+	require.ElementsMatch(t, newIDs, endpointIDs(th.ListEndpoints()))
+	require.Equal(t, len(newIDs), storedEntries(th))
+}
+
+func TestPodEndpointsOfPodThatComesBack(t *testing.T) {
+	// A pod that an informer reports as deleted and then again, as after a list from an API server
+	// that lags behind.
+	th, clock := newTestHandlerWithClock(time.Minute)
+	pod := jobPod("pod-10")
+	pod.Status.ContainerStatuses[0].State = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ExitCode: 137}}
+	th.OnAdd(pod, true)
+	th.OnDelete(pod)
+	th.OnAdd(pod, true)
+
+	clock.advance(deletedPodLinger)
+	require.ElementsMatch(t, []string{"test-1/pod-10-UID", "test-1/pod-10-UID/work"}, endpointIDs(th.ListEndpoints()))
+	clock.advance(time.Minute)
+	require.Equal(t, []string{"test-1/pod-10-UID"}, endpointIDs(th.ListEndpoints()))
+}

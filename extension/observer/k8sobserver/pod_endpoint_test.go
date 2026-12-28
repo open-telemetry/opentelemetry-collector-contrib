@@ -303,13 +303,21 @@ func TestPodEndpointsTerminatedContainers(t *testing.T) {
 		{Name: "backoff", Image: "image"},
 		{Name: "never-started", Image: "image"},
 		{Name: "running", Image: "image"},
+		{Name: "created", Image: "image"},
+		{Name: "lost", Image: "image"},
 	}
 	pod.Status.ContainerStatuses = []v1.ContainerStatus{
 		containerStatus("crashed", "containerd://crashed-id", stateTerminated),
 		containerStatus("backoff", "containerd://backoff-id", stateWaiting),
 		containerStatus("never-started", "", stateWaiting),
 		containerStatus("running", "containerd://running-id", stateRunning),
+		// The kubelet sets the ID of a container before it starts.
+		containerStatus("created", "containerd://created-id", stateWaiting),
+		// The kubelet can not find a container that ran, as after a restart of the node.
+		containerStatus("lost", "", stateWaiting),
 	}
+	pod.Status.ContainerStatuses[1].LastTerminationState = stateTerminated
+	pod.Status.ContainerStatuses[5].LastTerminationState = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ContainerID: "containerd://lost-id"}}
 
 	require.Equal(t, []string{
 		"namespace/pod-4-UID",
@@ -323,8 +331,10 @@ func TestPodEndpointsTerminatedContainers(t *testing.T) {
 		"namespace/pod-4-UID/crashed",
 		"namespace/pod-4-UID/backoff",
 		"namespace/pod-4-UID/running",
+		"namespace/pod-4-UID/lost",
 	}, endpointIDs(endpoints))
 	require.Equal(t, "crashed-id", endpoints[1].Details.(*observer.PodContainer).ContainerID)
+	require.Equal(t, "lost-id", endpoints[4].Details.(*observer.PodContainer).ContainerID)
 
 	// A pod that finished keeps its container endpoints and has no pod endpoint.
 	for _, phase := range []v1.PodPhase{v1.PodSucceeded, v1.PodFailed} {
@@ -336,6 +346,7 @@ func TestPodEndpointsTerminatedContainers(t *testing.T) {
 			"namespace/pod-4-UID/crashed",
 			"namespace/pod-4-UID/backoff",
 			"namespace/pod-4-UID/running",
+			"namespace/pod-4-UID/lost",
 		}, endpointIDs(convertPodToEndpoints("namespace", finished, opts)))
 	}
 }
