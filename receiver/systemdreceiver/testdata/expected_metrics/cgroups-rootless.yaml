@@ -16,7 +16,7 @@ resourceMetrics:
           - description: Maximum number of tasks (processes and threads) allowed in the systemd unit's cgroup, sourced from pids.max.
             gauge:
               dataPoints:
-                - asInt: "-1"
+                - asInt: "1024"
                   timeUnixNano: "2000000"
             name: systemd.service.tasks.max
             unit: '{task}'

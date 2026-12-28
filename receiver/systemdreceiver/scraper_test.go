@@ -108,6 +108,14 @@ func (s *testDbusConnection) Object(dest string, path dbus.ObjectPath) dbus.BusO
 					"org.freedesktop.systemd1.Manager.ListUnitsByPatterns": {s.units},
 				},
 			}
+		case "/org/freedesktop/systemd1/unit/bounded_2eservice":
+			return &testDbusObject{
+				destination: dest,
+				path:        path,
+				properties: map[string]dbus.Variant{
+					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/system.slice/bounded.service"),
+				},
+			}
 		case "/org/freedesktop/systemd1/unit/nginx_2eservice":
 			return &testDbusObject{
 				destination: dest,
@@ -115,6 +123,14 @@ func (s *testDbusConnection) Object(dest string, path dbus.ObjectPath) dbus.BusO
 				properties: map[string]dbus.Variant{
 					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/system.slice/nginx.service"),
 					"org.freedesktop.systemd1.Service.NRestarts":    dbus.MakeVariant(3),
+				},
+			}
+		case "/org/freedesktop/systemd1/unit/unbounded_2eservice":
+			return &testDbusObject{
+				destination: dest,
+				path:        path,
+				properties: map[string]dbus.Variant{
+					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/system.slice/unbounded.service"),
 				},
 			}
 		case "/org/freedesktop/systemd1/unit/rootless_2eservice":
@@ -243,7 +259,51 @@ func TestScraperScrape(t *testing.T) {
 			goldenName:  "basic-scrape",
 		},
 		{
-			desc: "With rootless cgroups and unbounded pids.max",
+			desc: "With bounded cgroups",
+			config: func() *Config {
+				cfg := createDefaultDisabledConfig()
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = true
+				return cfg
+			},
+			units: []unitTuple{
+				{
+					Name:        "bounded.service",
+					Description: "Bounded service",
+					LoadState:   "loaded",
+					ActiveState: "active",
+					SubState:    "running",
+					Path:        "/org/freedesktop/systemd1/unit/bounded_2eservice",
+					JobPath:     "/",
+				},
+			},
+			cgroupMode:  cgroups.Unified,
+			goldenName:  "cgroups-bounded",
+			expectedErr: nil,
+		},
+		{
+			desc: "With unbounded cgroups",
+			config: func() *Config {
+				cfg := createDefaultDisabledConfig()
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = true
+				return cfg
+			},
+			units: []unitTuple{
+				{
+					Name:        "unbounded.service",
+					Description: "Unbounded service",
+					LoadState:   "loaded",
+					ActiveState: "active",
+					SubState:    "running",
+					Path:        "/org/freedesktop/systemd1/unit/unbounded_2eservice",
+					JobPath:     "/",
+				},
+			},
+			cgroupMode:  cgroups.Unified,
+			goldenName:  "cgroups-unbounded",
+			expectedErr: nil,
+		},
+		{
+			desc: "With rootless cgroups",
 			config: func() *Config {
 				cfg := createDefaultDisabledConfig()
 				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled = true
@@ -261,6 +321,7 @@ func TestScraperScrape(t *testing.T) {
 					JobPath:     "/",
 				},
 			},
+			cgroupMode:  cgroups.Unified,
 			goldenName:  "cgroups-rootless",
 			expectedErr: nil,
 		},
