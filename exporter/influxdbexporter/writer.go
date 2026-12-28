@@ -214,7 +214,10 @@ func (b *influxHTTPWriterBatch) WriteBatch(ctx context.Context) error {
 		break
 	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable: // Throttled
 		// A missing or invalid Retry-After gives 0, which falls back to the default backoff.
-		retryAfter, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		retryAfter := 0
+		if seconds, atoiErr := strconv.Atoi(res.Header.Get("Retry-After")); atoiErr == nil {
+			retryAfter = seconds
+		}
 		err = fmt.Errorf("line protocol write returned %q %q", res.Status, string(body))
 		return exporterhelper.NewThrottleRetry(err, time.Duration(retryAfter)*time.Second)
 	case res.StatusCode >= 500 && res.StatusCode < 600: // Retryable error
