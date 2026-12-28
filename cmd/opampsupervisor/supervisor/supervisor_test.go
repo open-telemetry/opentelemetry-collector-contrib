@@ -830,10 +830,10 @@ func TestReadFileTailSizeBoundaries(t *testing.T) {
 			want:     "12345678",
 		},
 		{
-			name:     "exceeds limit",
-			contents: "first\nsecond\n",
+			name:     "exceeds limit without newline",
+			contents: "0123456789",
 			maxBytes: 8,
-			want:     "second\n",
+			want:     "23456789",
 		},
 		{
 			name:     "non-positive limit",

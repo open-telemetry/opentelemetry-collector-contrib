@@ -517,9 +517,8 @@ func TestStartPassthroughLogs_CapturesNormalLines(t *testing.T) {
 }
 
 func TestStartPassthroughLogs_AllowsLargeLines(t *testing.T) {
-	const lineLimit = 1 << 20
 	largeLine := strings.Repeat("a", 128<<10)
-	lineAtLimit := strings.Repeat("b", lineLimit-1) + "\n"
+	lineAtLimit := strings.Repeat("b", maxPassthroughLogLineBytes-1) + "\n"
 
 	tests := []struct {
 		name   string
@@ -555,63 +554,49 @@ func TestStartPassthroughLogs_AllowsLargeLines(t *testing.T) {
 	}
 }
 
-func TestStartPassthroughLogs_DropsOversizedLineAndContinues(t *testing.T) {
-	const lineLimit = 1 << 20
-
-	for _, stream := range []string{"stdout", "stderr"} {
-		t.Run(stream, func(t *testing.T) {
-			output := []byte(strings.Repeat("x", lineLimit) + "\nafter\n")
-			var stdout, stderr []byte
-			if stream == "stdout" {
-				stdout = output
-			} else {
-				stderr = output
-			}
-
-			core, observedLogs := observer.New(zap.DebugLevel)
-			cmdr := newOutputCommander(t, zap.New(core), true, stdout, stderr)
-			var recorder lineRecorder
-			cmdr.SetPassthroughLogHook(recorder.record)
-
-			require.NoError(t, cmdr.Start(t.Context()))
-			waitForCommanderOutput(t, cmdr)
-
-			assert.Equal(t, []string{"after"}, recorder.linesSnapshot())
-			warnings := observedLogs.FilterLevelExact(zap.WarnLevel).All()
-			require.Len(t, warnings, 1)
-			assert.Equal(t, stream, warnings[0].ContextMap()["stream"])
-			assert.EqualValues(t, lineLimit, warnings[0].ContextMap()["max_bytes"])
-		})
+func TestStartPassthroughLogs_DropsOversizedLines(t *testing.T) {
+	tests := []struct {
+		name      string
+		output    []byte
+		wantLines []string
+	}{
+		{
+			name:      "drops oversized line and continues",
+			output:    []byte(strings.Repeat("x", maxPassthroughLogLineBytes) + "\nafter\n"),
+			wantLines: []string{"after"},
+		},
+		{
+			name:   "drops oversized unterminated line at EOF",
+			output: []byte(strings.Repeat("x", maxPassthroughLogLineBytes+1)),
+		},
 	}
-}
 
-func TestStartPassthroughLogs_DropsOversizedUnterminatedLineAtEOF(t *testing.T) {
-	const lineLimit = 1 << 20
+	for _, tt := range tests {
+		for _, stream := range []string{"stdout", "stderr"} {
+			t.Run(tt.name+"/"+stream, func(t *testing.T) {
+				stdout, stderr := singleStreamOutput(stream, tt.output)
+				core, observedLogs := observer.New(zap.DebugLevel)
+				cmdr := newOutputCommander(t, zap.New(core), true, stdout, stderr)
+				var recorder lineRecorder
+				cmdr.SetPassthroughLogHook(recorder.record)
 
-	for _, stream := range []string{"stdout", "stderr"} {
-		t.Run(stream, func(t *testing.T) {
-			output := []byte(strings.Repeat("x", lineLimit+1))
-			var stdout, stderr []byte
-			if stream == "stdout" {
-				stdout = output
-			} else {
-				stderr = output
-			}
+				require.NoError(t, cmdr.Start(t.Context()))
+				waitForCommanderOutput(t, cmdr)
 
-			core, observedLogs := observer.New(zap.DebugLevel)
-			cmdr := newOutputCommander(t, zap.New(core), true, stdout, stderr)
-			var recorder lineRecorder
-			cmdr.SetPassthroughLogHook(recorder.record)
+				if len(tt.wantLines) == 0 {
+					assert.Empty(t, recorder.linesSnapshot())
+					assert.Empty(t, observedLogs.FilterLevelExact(zap.ErrorLevel).All())
+				} else {
+					assert.Equal(t, tt.wantLines, recorder.linesSnapshot())
+				}
+				assert.Empty(t, observedLogs.FilterMessage("Error reading agent "+stream).All())
 
-			require.NoError(t, cmdr.Start(t.Context()))
-			waitForCommanderOutput(t, cmdr)
-
-			assert.Empty(t, recorder.linesSnapshot())
-			warnings := observedLogs.FilterLevelExact(zap.WarnLevel).All()
-			require.Len(t, warnings, 1)
-			assert.Equal(t, stream, warnings[0].ContextMap()["stream"])
-			assert.EqualValues(t, lineLimit, warnings[0].ContextMap()["max_bytes"])
-		})
+				warnings := observedLogs.FilterLevelExact(zap.WarnLevel).All()
+				require.Len(t, warnings, 1)
+				assert.Equal(t, stream, warnings[0].ContextMap()["stream"])
+				assert.EqualValues(t, maxPassthroughLogLineBytes, warnings[0].ContextMap()["max_bytes"])
+			})
+		}
 	}
 }
 
@@ -631,8 +616,7 @@ func TestStartOneShot_CapturesAndNormalizesOutput(t *testing.T) {
 }
 
 func TestStartOneShot_AllowsOutputAtLimit(t *testing.T) {
-	const outputLimit = 1 << 20
-	output := []byte(strings.Repeat("a", outputLimit))
+	output := []byte(strings.Repeat("a", maxOneShotOutputBytes))
 	cmdr := newOutputCommander(t, zap.NewNop(), false, output, output)
 
 	stdout, stderr, err := cmdr.StartOneShot()
@@ -642,17 +626,11 @@ func TestStartOneShot_AllowsOutputAtLimit(t *testing.T) {
 }
 
 func TestStartOneShot_RejectsAndDrainsOversizedOutput(t *testing.T) {
-	const outputLimit = 1 << 20
-	output := []byte(strings.Repeat("x", 2*outputLimit))
+	output := []byte(strings.Repeat("x", 2*maxOneShotOutputBytes))
 
 	for _, stream := range []string{"stdout", "stderr"} {
 		t.Run(stream, func(t *testing.T) {
-			var stdout, stderr []byte
-			if stream == "stdout" {
-				stdout = output
-			} else {
-				stderr = output
-			}
+			stdout, stderr := singleStreamOutput(stream, output)
 			cmdr := newOutputCommander(t, zap.NewNop(), false, stdout, stderr)
 
 			start := time.Now()
@@ -663,6 +641,13 @@ func TestStartOneShot_RejectsAndDrainsOversizedOutput(t *testing.T) {
 			assert.Less(t, elapsed, 2*time.Second, "oversized output must be drained so the child does not block")
 		})
 	}
+}
+
+func singleStreamOutput(stream string, output []byte) (stdout, stderr []byte) {
+	if stream == "stdout" {
+		return output, nil
+	}
+	return nil, output
 }
 
 type lineRecorder struct {

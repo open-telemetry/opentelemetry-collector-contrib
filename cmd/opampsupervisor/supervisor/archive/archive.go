@@ -157,7 +157,8 @@ func writeBinaryToDestination(binary io.Reader, destination string) error {
 	}
 
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("close destination file: %w", err)
+		closeErr := fmt.Errorf("close destination file: %w", err)
+		return errors.Join(closeErr, os.Remove(destination))
 	}
 
 	return nil
