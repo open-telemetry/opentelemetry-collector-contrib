@@ -76,7 +76,10 @@ func TestNewTLSClientProvider(t *testing.T) {
 	require.NoError(t, err)
 	c := client.(*clientImpl)
 	tcc := c.httpClient.Transport.(*http.Transport).TLSClientConfig
-	require.Len(t, tcc.Certificates, 1)
+	require.NotNil(t, tcc.GetClientCertificate)
+	cert, err := tcc.GetClientCertificate(nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, cert.Certificate)
 	require.NotNil(t, tcc.RootCAs)
 }
 

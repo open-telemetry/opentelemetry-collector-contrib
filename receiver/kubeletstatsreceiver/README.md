@@ -367,8 +367,20 @@ The Kubelet Stats Receiver supports the following configuration options. Options
 | `context` | Kubeconfig context override when `auth_type` is `kubeConfig`. | Empty |
 | `insecure_skip_verify` | Skips verification of the kubelet server certificate chain and hostname when enabled. | `false` |
 | `ca_file` | Path to the CA certificate used to verify the server certificate. | Empty |
+| `ca_pem` | PEM-encoded CA certificate used to verify the server certificate. Alternative to `ca_file`. | Empty |
 | `cert_file` | Path to the client TLS certificate. | Empty |
+| `cert_pem` | PEM-encoded client TLS certificate. Alternative to `cert_file`. | Empty |
 | `key_file` | Path to the client TLS private key. | Empty |
+| `key_pem` | PEM-encoded client TLS private key. Alternative to `key_file`. | Empty |
+| `min_version` | Minimum TLS version for the kubelet connection. | crypto/tls default |
+| `max_version` | Maximum TLS version for the kubelet connection. | crypto/tls default |
+| `cipher_suites` | TLS cipher suites allowed for the kubelet connection. | Empty (crypto/tls defaults) |
+| `include_insecure_cipher_suites` | Allows insecure cipher suites to be selected in addition to the secure defaults. | `false` |
+| `curve_preferences` | ECDHE curve preferences for the kubelet TLS handshake. | Empty (crypto/tls defaults) |
+| `include_system_ca_certs_pool` | Adds the system CA pool in addition to the configured CA. For kubelet TLS, the system CA pool is always included with a configured CA (except on Windows), matching previous behavior. | System CAs always included with a configured CA (non-Windows) |
+| `reload_interval` | Reloads the client certificate and key from disk at this interval. | `0` (no reload) |
+| `tpm` | TPM configuration for loading the TLS private key. | Disabled |
+| `dialer.timeout` | Maximum time to wait when dialing the kubelet connection. | `0` (HTTP transport default of 30s) |
  | `k8s_api_config.kube_api_qps` | Maximum queries per second for the optional Kubernetes metadata API client; does not throttle kubelet scraping. | Client-go default: `5` |
  | `k8s_api_config.kube_api_burst` | Maximum burst of requests for the optional Kubernetes metadata API client; does not throttle kubelet scraping. | Client-go default: `10` |
 | `node` | Node name used to limit node discovery. Required for certain deprecated node-utilization metrics. | Empty |
