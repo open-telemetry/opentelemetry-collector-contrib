@@ -7,7 +7,7 @@ change_type: bug_fix
 component: exporter/kafka
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Write NaN and Inf values in logs bodies as strings with `raw` encoding, instead of dropping the batch
+note: Write NaN and Inf values in log bodies as strings with `raw` encoding, instead of dropping the batch
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54897]
