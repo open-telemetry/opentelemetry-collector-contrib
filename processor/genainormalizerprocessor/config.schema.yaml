@@ -11,9 +11,9 @@ $defs:
           type: string
       name:
         description: Name identifies the source. Built-in names (e.g. "openinference",
-          "openllmetry") use pre-defined mapping tables; any other name is a user-defined
-          source whose mappings come from this entry's Mappings and ValueMappings
-          fields.
+          "openllmetry", "spring_ai") use pre-defined mapping tables; any other name
+          is a user-defined source whose mappings come from this entry's Mappings
+          and ValueMappings fields.
         $ref: source_name
       overwrite:
         description: Overwrite replaces target attributes that already exist on the

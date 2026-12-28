@@ -951,7 +951,7 @@ Aggregate of MongoDB Metrics DISK_QUEUE_DEPTH
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| {request} | Gauge | Double | Development |
 
 ### mongodbatlas.disk.partition.throughput
 

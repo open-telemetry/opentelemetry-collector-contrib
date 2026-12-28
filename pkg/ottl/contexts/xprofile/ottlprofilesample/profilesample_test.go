@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 
@@ -84,7 +85,7 @@ func Test_newPathGetSetter_Cache(t *testing.T) {
 			cacheGetter := func(_ *TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			profileSample, profile := createProfileSampleTelemetry()
@@ -178,7 +179,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), ctx)

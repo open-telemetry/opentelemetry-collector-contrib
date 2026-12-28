@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: exporter/splunk_hec
+note: Fix panic when the health check endpoint URL is invalid.
+issues: [54493]
+subtext:
+change_logs: [user]

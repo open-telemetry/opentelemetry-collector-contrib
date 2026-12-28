@@ -43,6 +43,9 @@ receivers:
   flink_metrics:
     endpoint: http://localhost:8081
     collection_interval: 10s
+    metrics:
+      flink.job.restarting.time:
+        enabled: true
 ```
 
 The full list of settings exposed for this receiver are documented in [config.go](./config.go) with detailed sample configurations in [testdata/config.yaml](./testdata/config.yaml). TLS config is documented further under the [opentelemetry collector's configtls package](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md).
@@ -50,4 +53,9 @@ The full list of settings exposed for this receiver are documented in [config.go
 ## Metrics
 
 Details about the metrics produced by this receiver can be found in [metadata.yaml](./metadata.yaml)
+
+The example enables `flink.job.restarting.time`, which is disabled by default.
+Include `TOTAL_TIME` in Flink's job status metrics configuration, for example
+`metrics.job.status.enable: [CURRENT_TIME, TOTAL_TIME]`. The receiver emits
+the total time spent restarting in milliseconds only when Flink provides `restartingTimeTotal`.
 

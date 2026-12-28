@@ -140,7 +140,7 @@ func (b *budgetLimiter) CalculateThreshold(_ context.Context, batch []*samplingp
 			// trace cost then future extrapolation can break down. The +1 is
 			// because we sample on threshold <= randomness so we need to move
 			// the position by 1.
-			b.threshold, _ = sampling.UnsignedToThreshold(firstRejected + 1)
+			b.threshold, _ = sampling.UnsignedToThreshold(firstRejected + 1) //nolint:errcheck // at 2^56 it returns NeverSampleThreshold, the same value
 		}
 	}
 

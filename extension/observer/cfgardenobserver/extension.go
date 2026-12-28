@@ -154,7 +154,12 @@ func (g *cfGardenObserver) Start(_ context.Context, _ component.Host) error {
 }
 
 func (g *cfGardenObserver) Shutdown(_ context.Context) error {
-	close(g.doneChan)
+	select {
+	case <-g.doneChan:
+		// Already shut down.
+	default:
+		close(g.doneChan)
+	}
 	return nil
 }
 

@@ -109,7 +109,9 @@ type Config struct {
 	SHEndpoint           confighttp.ClientConfig        `mapstructure:"search_head"`
 	CMEndpoint           confighttp.ClientConfig        `mapstructure:"cluster_master"`
 	VersionInfo          bool                           `mapstructure:"build_version_info"`
-	Searches             []SearchConfig                 `mapstructure:"searches"`
+	// Enable recursive reading of Splunk subfeatures for the `splunk.health` metric. Default: false.
+	EnableHealthFeatureRecursion bool           `mapstructure:"enable_health_feature_recursion"`
+	Searches                     []SearchConfig `mapstructure:"searches"`
 }
 
 func (cfg *Config) Validate() (errors error) {

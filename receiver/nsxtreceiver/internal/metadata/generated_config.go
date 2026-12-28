@@ -44,7 +44,7 @@ func (ms *NsxtNodeCPUUtilizationMetricConfig) Validate() error {
 		switch val {
 		case NsxtNodeCPUUtilizationMetricAttributeKeyClass:
 		default:
-			return fmt.Errorf("metric nsxt.node.cpu.utilization doesn't have an attribute %v, valid attributes: [class]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nsxt.node.cpu.utilization", val, "class")
 		}
 	}
 
@@ -92,7 +92,7 @@ func (ms *NsxtNodeFilesystemUsageMetricConfig) Validate() error {
 		switch val {
 		case NsxtNodeFilesystemUsageMetricAttributeKeyDiskState:
 		default:
-			return fmt.Errorf("metric nsxt.node.filesystem.usage doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nsxt.node.filesystem.usage", val, "state")
 		}
 	}
 
@@ -200,7 +200,7 @@ func (ms *NsxtNodeNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case NsxtNodeNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric nsxt.node.network.io doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nsxt.node.network.io", val, "direction")
 		}
 	}
 
@@ -249,7 +249,7 @@ func (ms *NsxtNodeNetworkPacketCountMetricConfig) Validate() error {
 		switch val {
 		case NsxtNodeNetworkPacketCountMetricAttributeKeyDirection, NsxtNodeNetworkPacketCountMetricAttributeKeyPacketType:
 		default:
-			return fmt.Errorf("metric nsxt.node.network.packet.count doesn't have an attribute %v, valid attributes: [direction, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nsxt.node.network.packet.count", val, "direction, type")
 		}
 	}
 

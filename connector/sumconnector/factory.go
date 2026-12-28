@@ -7,6 +7,7 @@ package sumconnector // import "github.com/open-telemetry/opentelemetry-collecto
 
 import (
 	"context"
+	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/connector"
@@ -55,8 +56,10 @@ func createTracesToMetrics(
 			sourceAttr: info.SourceAttribute,
 		}
 		if len(info.Conditions) > 0 {
-			// Error checked in Config.Validate()
-			condition, _ := filterottl.NewBoolExprForSpanWithPathContextNames(info.Conditions, filterottl.StandardSpanFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			condition, err := filterottl.NewBoolExprForSpanWithPathContextNames(info.Conditions, filterottl.StandardSpanFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			if err != nil {
+				return nil, fmt.Errorf("spans condition: metric %q: %w", name, err)
+			}
 			md.condition = condition
 		}
 		spanMetricDefs[name] = md
@@ -70,8 +73,10 @@ func createTracesToMetrics(
 			sourceAttr: info.SourceAttribute,
 		}
 		if len(info.Conditions) > 0 {
-			// Error checked in Config.Validate()
-			condition, _ := filterottl.NewBoolExprForSpanEventWithPathContextNames(info.Conditions, filterottl.StandardSpanEventFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			condition, err := filterottl.NewBoolExprForSpanEventWithPathContextNames(info.Conditions, filterottl.StandardSpanEventFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			if err != nil {
+				return nil, fmt.Errorf("spanevents condition: metric %q: %w", name, err)
+			}
 			md.condition = condition
 		}
 		spanEventMetricDefs[name] = md
@@ -100,8 +105,10 @@ func createMetricsToMetrics(
 			sourceAttr: info.SourceAttribute,
 		}
 		if len(info.Conditions) > 0 {
-			// Error checked in Config.Validate()
-			condition, _ := filterottl.NewBoolExprForMetricWithPathContextNames(info.Conditions, filterottl.StandardMetricFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			condition, err := filterottl.NewBoolExprForMetricWithPathContextNames(info.Conditions, filterottl.StandardMetricFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			if err != nil {
+				return nil, fmt.Errorf("metrics condition: metric %q: %w", name, err)
+			}
 			md.condition = condition
 		}
 		metricMetricDefs[name] = md
@@ -115,8 +122,10 @@ func createMetricsToMetrics(
 			sourceAttr: info.SourceAttribute,
 		}
 		if len(info.Conditions) > 0 {
-			// Error checked in Config.Validate()
-			condition, _ := filterottl.NewBoolExprForDataPointWithPathContextNames(info.Conditions, filterottl.StandardDataPointFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			condition, err := filterottl.NewBoolExprForDataPointWithPathContextNames(info.Conditions, filterottl.StandardDataPointFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			if err != nil {
+				return nil, fmt.Errorf("datapoints condition: metric %q: %w", name, err)
+			}
 			md.condition = condition
 		}
 		dataPointMetricDefs[name] = md
@@ -146,8 +155,10 @@ func createLogsToMetrics(
 			sourceAttr: info.SourceAttribute,
 		}
 		if len(info.Conditions) > 0 {
-			// Error checked in Config.Validate()
-			condition, _ := filterottl.NewBoolExprForLogWithPathContextNames(info.Conditions, filterottl.StandardLogFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			condition, err := filterottl.NewBoolExprForLogWithPathContextNames(info.Conditions, filterottl.StandardLogFuncs(), ottl.PropagateError, set.TelemetrySettings)
+			if err != nil {
+				return nil, fmt.Errorf("logs condition: metric %q: %w", name, err)
+			}
 			md.condition = condition
 		}
 		metricDefs[name] = md

@@ -114,7 +114,7 @@ func Test_anyMatch_eval_error(t *testing.T) {
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "error while evaluating lambda function on map item (a,")
+		assert.ErrorContains(t, err, "error while evaluating lambda function on map item (a, 1)")
 		assert.ErrorContains(t, err, "lambda expression must return a value of type bool")
 	})
 
@@ -131,7 +131,7 @@ func Test_anyMatch_eval_error(t *testing.T) {
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "error while evaluating lambda function on slice item (0,")
+		assert.ErrorContains(t, err, "error while evaluating lambda function on slice item (0, 1)")
 		assert.ErrorContains(t, err, "lambda expression must return a value of type bool")
 	})
 }

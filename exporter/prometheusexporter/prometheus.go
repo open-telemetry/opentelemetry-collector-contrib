@@ -12,9 +12,19 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	dto "github.com/prometheus/client_model/go"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter/internal/metadata"
+)
+
+var (
+	conversionDropAttrOpt = metric.WithAttributeSet(attribute.NewSet(attribute.String("stage", "conversion")))
+	gatherDropAttrOpt     = metric.WithAttributeSet(attribute.NewSet(attribute.String("stage", "gather")))
 )
 
 type prometheusExporter struct {
@@ -25,8 +35,40 @@ type prometheusExporter struct {
 	handler      http.Handler
 	collector    *collector
 	registry     *prometheus.Registry
+	telemetry    *metadata.TelemetryBuilder
 	settings     component.TelemetrySettings
 	stopCh       chan struct{} // signals the background metric cleanup goroutine to stop
+}
+
+func countGatherErrors(err error) int64 {
+	if err == nil {
+		return 0
+	}
+	if multiErr, ok := errors.AsType[prometheus.MultiError](err); ok {
+		return int64(len(multiErr))
+	}
+	return 1
+}
+
+func newScrapeHandler(gatherer prometheus.Gatherer, opts promhttp.HandlerOpts, telemetry *metadata.TelemetryBuilder) http.Handler {
+	if telemetry == nil {
+		return promhttp.HandlerFor(gatherer, opts)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+
+		reqGatherer := prometheus.GathererFunc(func() ([]*dto.MetricFamily, error) {
+			mfs, err := gatherer.Gather()
+			if err != nil {
+				if dropped := countGatherErrors(err); dropped > 0 {
+					telemetry.ExporterPrometheusScrapeDroppedSeries.Add(ctx, dropped, gatherDropAttrOpt)
+				}
+			}
+			return mfs, err
+		})
+
+		promhttp.HandlerFor(reqGatherer, opts).ServeHTTP(w, r)
+	})
 }
 
 var errBlankPrometheusAddress = errors.New("expecting a non-blank address to run the Prometheus metrics handler")
@@ -43,7 +85,22 @@ func newPrometheusExporter(config *Config, set exporter.Settings) (*prometheusEx
 		return nil, errors.New("nil logger")
 	}
 
-	collector := newCollector(config, set.Logger)
+	telemetryBuilder, err := metadata.NewTelemetryBuilder(set.TelemetrySettings)
+	if err != nil {
+		return nil, err
+	}
+
+	collector := newCollector(config, set.Logger, telemetryBuilder)
+	if err := telemetryBuilder.RegisterExporterPrometheusActiveSeriesCallback(
+		func(_ context.Context, o metric.Int64Observer) error {
+			o.Observe(collector.accumulator.activeSeries())
+			return nil
+		},
+	); err != nil {
+		telemetryBuilder.Shutdown()
+		return nil, err
+	}
+
 	registry := prometheus.NewRegistry()
 	_ = registry.Register(collector)
 	return &prometheusExporter{
@@ -52,14 +109,16 @@ func newPrometheusExporter(config *Config, set exporter.Settings) (*prometheusEx
 		endpoint:     addr,
 		collector:    collector,
 		registry:     registry,
+		telemetry:    telemetryBuilder,
 		shutdownFunc: func(_ context.Context) error { return nil },
-		handler: promhttp.HandlerFor(
+		handler: newScrapeHandler(
 			registry,
 			promhttp.HandlerOpts{
 				ErrorHandling:     promhttp.ContinueOnError,
 				ErrorLog:          newPromLogger(set.Logger),
 				EnableOpenMetrics: config.EnableOpenMetrics,
 			},
+			telemetryBuilder,
 		),
 		settings: set.TelemetrySettings,
 	}, nil
@@ -120,6 +179,9 @@ func (pe *prometheusExporter) ConsumeMetrics(_ context.Context, md pmetric.Metri
 }
 
 func (pe *prometheusExporter) Shutdown(ctx context.Context) error {
+	if pe.telemetry != nil {
+		pe.telemetry.Shutdown()
+	}
 	if pe.stopCh != nil {
 		close(pe.stopCh)
 		pe.stopCh = nil

@@ -407,6 +407,14 @@ func setMergedTransportConfig(c *Config, merged *TransportConfig, signalSub *con
 
 	if isEmpty(signalConfig.ClientConfig.Endpoint) {
 		merged.ClientConfig.Endpoint = setDomainGrpcSettings(c)
+		if c.Protocol != httpProtocol &&
+			merged.ClientConfig.BalancerName == "" &&
+			!merged.ClientConfig.PickFirst.HasValue() &&
+			!merged.ClientConfig.DialerMiddleware.HasValue() &&
+			!signalConfig.ClientConfig.PickFirst.HasValue() &&
+			!signalConfig.ClientConfig.DialerMiddleware.HasValue() {
+			merged.ClientConfig.Endpoint = "passthrough:///" + merged.ClientConfig.Endpoint
+		}
 	} else {
 		merged.ClientConfig.Endpoint = signalConfig.ClientConfig.Endpoint
 	}

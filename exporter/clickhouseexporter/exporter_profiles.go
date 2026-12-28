@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
 	"github.com/cespare/xxhash/v2"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -52,7 +53,7 @@ func (e *profilesExporter) start(ctx context.Context, _ component.Host) error {
 			return err
 		}
 
-		if err := createProfilesTable(ctx, e.cfg, e.db); err != nil {
+		if err := createProfilesTable(ctx, e.cfg, e.db, e.logger); err != nil {
 			return err
 		}
 	}
@@ -282,18 +283,32 @@ func renderInsertProfilesSQL(cfg *Config) string {
 	return fmt.Sprintf(sqltemplates.ProfilesInsert, cfg.database(), cfg.ProfilesTableName)
 }
 
-func renderCreateProfilesTableSQL(cfg *Config) string {
+func renderCreateProfilesTableSQL(cfg *Config, serverVersion proto.Version) string {
 	ttlExpr := internal.GenerateTTLExpr(cfg.TTL, "toDateTime(Timestamp)")
+
+	var extraSettings string
+	if hasTextIndexDictionaryBlockSize(serverVersion) {
+		extraSettings = ", text_index_dictionary_block_size = 8192"
+	}
 
 	return fmt.Sprintf(sqltemplates.ProfilesCreateTable,
 		cfg.database(), cfg.ProfilesTableName, cfg.tableClusterString(),
 		cfg.tableEngineString(),
 		ttlExpr,
+		extraSettings,
 	)
 }
 
-func createProfilesTable(ctx context.Context, cfg *Config, db driver.Conn) error {
-	if err := db.Exec(ctx, renderCreateProfilesTableSQL(cfg)); err != nil {
+func createProfilesTable(ctx context.Context, cfg *Config, db driver.Conn, logger *zap.Logger) error {
+	var serverVersion proto.Version
+	sv, err := db.ServerVersion()
+	if err != nil {
+		logger.Warn("failed to get ClickHouse server version, creating profiles table without version-specific settings", zap.Error(err))
+	} else {
+		serverVersion = sv.Version
+	}
+
+	if err := db.Exec(ctx, renderCreateProfilesTableSQL(cfg, serverVersion)); err != nil {
 		return fmt.Errorf("exec create profiles table sql: %w", err)
 	}
 
