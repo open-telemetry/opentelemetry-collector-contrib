@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
+	"go.opentelemetry.io/collector/featuregate"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
@@ -38,7 +39,7 @@ func assertConfigContainsDefaultFunctions(t *testing.T, config Config) {
 	for _, f := range DefaultSpanEventFunctions() {
 		assert.Contains(t, config.spanEventFunctions, f.Name(), "missing span event function %v", f.Name())
 	}
-	for _, f := range DefaultProfileFunctions() {
+	for _, f := range defaultProfileFunctionsMap() {
 		assert.Contains(t, config.profileFunctions, f.Name(), "missing profile function %v", f.Name())
 	}
 }
@@ -445,6 +446,107 @@ func TestContextConditions_toCondition(t *testing.T) {
 		ErrorMode:  ottl.PropagateError,
 	}
 	assert.Equal(t, expected, cc.toCondition())
+}
+
+func disableProfilesFeatureGate(t *testing.T) {
+	original := metadata.ProcessorFilterEnableProfilesFeatureGate.IsEnabled()
+	require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ProcessorFilterEnableProfilesFeatureGate.ID(), false))
+	t.Cleanup(func() {
+		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ProcessorFilterEnableProfilesFeatureGate.ID(), original))
+	})
+}
+
+func Test_LoadConfig_ProfilesGateDisabled(t *testing.T) {
+	tests := []struct {
+		name    string
+		file    string
+		id      component.ID
+		wantErr error
+	}{
+		{
+			name:    "profile_conditions",
+			file:    "config_ottl.yaml",
+			id:      component.NewIDWithName(metadata.Type, "context_inferred_profile"),
+			wantErr: errProfileConditionsGateDisabled,
+		},
+		{
+			name:    "profiles",
+			file:    "config_profiles.yaml",
+			id:      component.NewIDWithName(metadata.Type, "profiles"),
+			wantErr: errProfilesConfigGateDisabled,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			disableProfilesFeatureGate(t)
+
+			cm, err := confmaptest.LoadConf(filepath.Join("testdata", tt.file))
+			require.NoError(t, err)
+
+			cfg := NewFactory().CreateDefaultConfig()
+			sub, err := cm.Sub(tt.id.String())
+			require.NoError(t, err)
+			require.NoError(t, sub.Unmarshal(cfg))
+			assert.ErrorIs(t, confmap.Validate(cfg), tt.wantErr)
+		})
+	}
+}
+
+func Test_Validate_ProfilesGateDisabledSkipsParsing(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     func(*Config)
+		wantErr error
+	}{
+		{
+			name: "profile_conditions",
+			cfg: func(cfg *Config) {
+				cfg.ProfileConditions = []ContextConditions{
+					{
+						Context:    "profile",
+						Conditions: []string{`attributes["test"] ==`},
+					},
+				}
+			},
+			wantErr: errProfileConditionsGateDisabled,
+		},
+		{
+			name: "profiles.resource",
+			cfg: func(cfg *Config) {
+				cfg.Profiles.ResourceConditions = []string{`attributes["test"] ==`}
+			},
+			wantErr: errProfilesConfigGateDisabled,
+		},
+		{
+			name: "profiles.profile",
+			cfg: func(cfg *Config) {
+				cfg.Profiles.ProfileConditions = []string{`attributes["test"] ==`}
+			},
+			wantErr: errProfilesConfigGateDisabled,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			disableProfilesFeatureGate(t)
+
+			cfg := NewFactory().CreateDefaultConfig().(*Config)
+			tt.cfg(cfg)
+			assert.Equal(t, tt.wantErr, cfg.Validate())
+		})
+	}
+}
+
+func Test_Validate_ProfilesGateDisabledOtherSignals(t *testing.T) {
+	disableProfilesFeatureGate(t)
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.TraceConditions = []ContextConditions{
+		{
+			Conditions: []string{`span.attributes["test"] == "pass"`},
+		},
+	}
+	cfg.Logs.LogConditions = []string{`attributes["test"] == "pass"`}
+	assert.NoError(t, cfg.Validate())
 }
 
 func getInferredContextConditions(prefix string) []ContextConditions {

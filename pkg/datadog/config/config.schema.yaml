@@ -25,6 +25,9 @@ $defs:
       host_metadata:
         description: HostMetadata defines the host metadata specific configuration
         $ref: host_metadata_config
+      hostname_detection:
+        description: HostnameDetection defines the hostname detection configuration.
+        $ref: hostname_detection_config
       hostname_detection_timeout:
         description: HostnameDetectionTimeout defines the timeout for hostname detection.
           This is necessary for initializing datadog exporter On K8s, it must be set
@@ -126,6 +129,23 @@ $defs:
         description: Tags is a list of host tags. These tags will be attached to telemetry
           signals that have the host metadata hostname. To attach tags to telemetry
           signals regardless of the host, use a processor instead.
+        type: array
+        items:
+          type: string
+  hostname_detection_config:
+    description: HostnameDetectionConfig defines the hostname detection configuration.
+    type: object
+    properties:
+      detectors:
+        description: Detectors is the ordered list of detectors used to determine
+          the fallback hostname. Detectors are tried in priority order and the first
+          one that succeeds is used. Detectors that are not listed are never invoked.
+          The cloud provider detectors (azure, ec2, gcp) are also used, in the same
+          order, to determine the Kubernetes cluster name for the kubernetes detector.
+          If none of them is listed, the kubernetes detector uses the node name without
+          the cluster name. Valid values are 'config', 'azure', 'ecs', 'ec2', 'gcp',
+          'kubernetes' and 'system'. Default is all detectors in the order listed
+          above. It cannot be set to an empty list.
         type: array
         items:
           type: string

@@ -81,9 +81,14 @@ func (i *inMemoryAckExtension) ProcessEvent(partitionID string) (ackID uint64) {
 		return val.nextAck()
 	}
 
-	i.partitionMap.ContainsOrAdd(partitionID, newAckPartition(i.maxNumPendingAcksPerPartition))
-	val, _ := i.partitionMap.Get(partitionID)
-	return val.nextAck()
+	partition := newAckPartition(i.maxNumPendingAcksPerPartition)
+	if found, _ := i.partitionMap.ContainsOrAdd(partitionID, partition); found {
+		// Another goroutine added the partition concurrently.
+		if val, ok := i.partitionMap.Get(partitionID); ok {
+			return val.nextAck()
+		}
+	}
+	return partition.nextAck()
 }
 
 // Ack acknowledges an event has been processed.

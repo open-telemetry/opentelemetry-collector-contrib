@@ -14,7 +14,10 @@ import (
 type PostgresqlBackendsMetricAttributeKey string
 
 const (
-	PostgresqlBackendsMetricAttributeKeyDbNamespace PostgresqlBackendsMetricAttributeKey = "db.namespace"
+	PostgresqlBackendsMetricAttributeKeyDbNamespace                    PostgresqlBackendsMetricAttributeKey = "db.namespace"
+	PostgresqlBackendsMetricAttributeKeyPostgresqlBackendType          PostgresqlBackendsMetricAttributeKey = "postgresql.backend.type"
+	PostgresqlBackendsMetricAttributeKeyPostgresqlBackendState         PostgresqlBackendsMetricAttributeKey = "postgresql.backend.state"
+	PostgresqlBackendsMetricAttributeKeyPostgresqlBackendWaitEventType PostgresqlBackendsMetricAttributeKey = "postgresql.backend.wait_event.type"
 )
 
 // PostgresqlBackendsMetricConfig provides config for the postgresql.backends metric.
@@ -43,9 +46,9 @@ func (ms *PostgresqlBackendsMetricConfig) Unmarshal(parser *confmap.Conf) error 
 func (ms *PostgresqlBackendsMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case PostgresqlBackendsMetricAttributeKeyDbNamespace:
+		case PostgresqlBackendsMetricAttributeKeyDbNamespace, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendType, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendState, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendWaitEventType:
 		default:
-			return fmt.Errorf("metric postgresql.backends doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.backends", val, "db.namespace, postgresql.backend.type, postgresql.backend.state, postgresql.backend.wait_event.type")
 		}
 	}
 
@@ -113,7 +116,7 @@ func (ms *PostgresqlBgwriterBuffersWritesMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBgwriterBuffersWritesMetricAttributeKeyBgBufferSource:
 		default:
-			return fmt.Errorf("metric postgresql.bgwriter.buffers.writes doesn't have an attribute %v, valid attributes: [source]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.bgwriter.buffers.writes", val, "source")
 		}
 	}
 
@@ -161,7 +164,7 @@ func (ms *PostgresqlBgwriterCheckpointCountMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBgwriterCheckpointCountMetricAttributeKeyBgCheckpointType:
 		default:
-			return fmt.Errorf("metric postgresql.bgwriter.checkpoint.count doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.bgwriter.checkpoint.count", val, "type")
 		}
 	}
 
@@ -209,7 +212,7 @@ func (ms *PostgresqlBgwriterDurationMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBgwriterDurationMetricAttributeKeyBgDurationType:
 		default:
-			return fmt.Errorf("metric postgresql.bgwriter.duration doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.bgwriter.duration", val, "type")
 		}
 	}
 
@@ -277,7 +280,7 @@ func (ms *PostgresqlBlksHitMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBlksHitMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.blks_hit doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.blks_hit", val, "db.namespace")
 		}
 	}
 
@@ -325,7 +328,7 @@ func (ms *PostgresqlBlksReadMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBlksReadMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.blks_read doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.blks_read", val, "db.namespace")
 		}
 	}
 
@@ -375,7 +378,7 @@ func (ms *PostgresqlBlocksReadMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlBlocksReadMetricAttributeKeySource, PostgresqlBlocksReadMetricAttributeKeyDbNamespace, PostgresqlBlocksReadMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.blocks_read doesn't have an attribute %v, valid attributes: [source, db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.blocks_read", val, "source, db.namespace, db.collection.name")
 		}
 	}
 
@@ -423,7 +426,7 @@ func (ms *PostgresqlChecksumFailuresMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlChecksumFailuresMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.checksum.failures doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.checksum.failures", val, "db.namespace")
 		}
 	}
 
@@ -471,7 +474,7 @@ func (ms *PostgresqlCommitsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlCommitsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.commits doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.commits", val, "db.namespace")
 		}
 	}
 
@@ -562,7 +565,7 @@ func (ms *PostgresqlDatabaseLocksMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlDatabaseLocksMetricAttributeKeyRelation, PostgresqlDatabaseLocksMetricAttributeKeyMode, PostgresqlDatabaseLocksMetricAttributeKeyLockType, PostgresqlDatabaseLocksMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.database.locks doesn't have an attribute %v, valid attributes: [relation, mode, lock_type, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.database.locks", val, "relation, mode, lock_type, db.namespace")
 		}
 	}
 
@@ -610,7 +613,7 @@ func (ms *PostgresqlDbSizeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlDbSizeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.db_size doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.db_size", val, "db.namespace")
 		}
 	}
 
@@ -658,7 +661,7 @@ func (ms *PostgresqlDeadlocksMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlDeadlocksMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.deadlocks doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.deadlocks", val, "db.namespace")
 		}
 	}
 
@@ -707,7 +710,7 @@ func (ms *PostgresqlFunctionCallsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlFunctionCallsMetricAttributeKeyFunction, PostgresqlFunctionCallsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.function.calls doesn't have an attribute %v, valid attributes: [function, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.function.calls", val, "function, db.namespace")
 		}
 	}
 
@@ -757,7 +760,7 @@ func (ms *PostgresqlIndexScansMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlIndexScansMetricAttributeKeyDbNamespace, PostgresqlIndexScansMetricAttributeKeyDbCollectionName, PostgresqlIndexScansMetricAttributeKeyPostgresqlIndexName:
 		default:
-			return fmt.Errorf("metric postgresql.index.scans doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name, postgresql.index.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.index.scans", val, "db.namespace, db.collection.name, postgresql.index.name")
 		}
 	}
 
@@ -807,7 +810,7 @@ func (ms *PostgresqlIndexSizeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlIndexSizeMetricAttributeKeyDbNamespace, PostgresqlIndexSizeMetricAttributeKeyDbCollectionName, PostgresqlIndexSizeMetricAttributeKeyPostgresqlIndexName:
 		default:
-			return fmt.Errorf("metric postgresql.index.size doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name, postgresql.index.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.index.size", val, "db.namespace, db.collection.name, postgresql.index.name")
 		}
 	}
 
@@ -857,7 +860,7 @@ func (ms *PostgresqlOperationsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlOperationsMetricAttributeKeyOperation, PostgresqlOperationsMetricAttributeKeyDbNamespace, PostgresqlOperationsMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.operations doesn't have an attribute %v, valid attributes: [operation, db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.operations", val, "operation, db.namespace, db.collection.name")
 		}
 	}
 
@@ -906,7 +909,7 @@ func (ms *PostgresqlQueryConflictsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlQueryConflictsMetricAttributeKeyPostgresqlConflictType, PostgresqlQueryConflictsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.query.conflicts doesn't have an attribute %v, valid attributes: [postgresql.conflict.type, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.query.conflicts", val, "postgresql.conflict.type, db.namespace")
 		}
 	}
 
@@ -954,7 +957,7 @@ func (ms *PostgresqlQueryExecutionTimeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlQueryExecutionTimeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.query.execution.time doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.query.execution.time", val, "db.namespace")
 		}
 	}
 
@@ -1002,7 +1005,7 @@ func (ms *PostgresqlReplicationDataDelayMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlReplicationDataDelayMetricAttributeKeyReplicationClient:
 		default:
-			return fmt.Errorf("metric postgresql.replication.data_delay doesn't have an attribute %v, valid attributes: [replication_client]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.replication.data_delay", val, "replication_client")
 		}
 	}
 
@@ -1050,7 +1053,7 @@ func (ms *PostgresqlRollbacksMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlRollbacksMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.rollbacks doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.rollbacks", val, "db.namespace")
 		}
 	}
 
@@ -1100,7 +1103,7 @@ func (ms *PostgresqlRowsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlRowsMetricAttributeKeyState, PostgresqlRowsMetricAttributeKeyDbNamespace, PostgresqlRowsMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.rows doesn't have an attribute %v, valid attributes: [state, db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.rows", val, "state, db.namespace, db.collection.name")
 		}
 	}
 
@@ -1149,7 +1152,7 @@ func (ms *PostgresqlSequentialScansMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlSequentialScansMetricAttributeKeyDbNamespace, PostgresqlSequentialScansMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.sequential_scans doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.sequential_scans", val, "db.namespace, db.collection.name")
 		}
 	}
 
@@ -1197,7 +1200,7 @@ func (ms *PostgresqlSessionActiveTimeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlSessionActiveTimeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.session.active.time doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.session.active.time", val, "db.namespace")
 		}
 	}
 
@@ -1245,7 +1248,7 @@ func (ms *PostgresqlSessionCountMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlSessionCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.session.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.session.count", val, "db.namespace")
 		}
 	}
 
@@ -1293,7 +1296,7 @@ func (ms *PostgresqlSessionIdleInTransactionTimeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlSessionIdleInTransactionTimeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.session.idle_in_transaction.time doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.session.idle_in_transaction.time", val, "db.namespace")
 		}
 	}
 
@@ -1342,7 +1345,7 @@ func (ms *PostgresqlSessionTerminatedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlSessionTerminatedMetricAttributeKeyDbNamespace, PostgresqlSessionTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason:
 		default:
-			return fmt.Errorf("metric postgresql.session.terminated doesn't have an attribute %v, valid attributes: [db.namespace, postgresql.session.termination_reason]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.session.terminated", val, "db.namespace, postgresql.session.termination_reason")
 		}
 	}
 
@@ -1390,7 +1393,7 @@ func (ms *PostgresqlSessionTimeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlSessionTimeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.session.time doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.session.time", val, "db.namespace")
 		}
 	}
 
@@ -1438,7 +1441,7 @@ func (ms *PostgresqlTableCountMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTableCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.table.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.table.count", val, "db.namespace")
 		}
 	}
 
@@ -1487,7 +1490,7 @@ func (ms *PostgresqlTableSizeMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTableSizeMetricAttributeKeyDbNamespace, PostgresqlTableSizeMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.table.size doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.table.size", val, "db.namespace, db.collection.name")
 		}
 	}
 
@@ -1536,7 +1539,7 @@ func (ms *PostgresqlTableVacuumCountMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTableVacuumCountMetricAttributeKeyDbNamespace, PostgresqlTableVacuumCountMetricAttributeKeyDbCollectionName:
 		default:
-			return fmt.Errorf("metric postgresql.table.vacuum.count doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.table.vacuum.count", val, "db.namespace, db.collection.name")
 		}
 	}
 
@@ -1584,7 +1587,7 @@ func (ms *PostgresqlTempIoMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTempIoMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.temp.io doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.temp.io", val, "db.namespace")
 		}
 	}
 
@@ -1632,7 +1635,7 @@ func (ms *PostgresqlTempFilesMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTempFilesMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.temp_files doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.temp_files", val, "db.namespace")
 		}
 	}
 
@@ -1680,7 +1683,7 @@ func (ms *PostgresqlTupDeletedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupDeletedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_deleted doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_deleted", val, "db.namespace")
 		}
 	}
 
@@ -1728,7 +1731,7 @@ func (ms *PostgresqlTupFetchedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupFetchedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_fetched doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_fetched", val, "db.namespace")
 		}
 	}
 
@@ -1776,7 +1779,7 @@ func (ms *PostgresqlTupInsertedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupInsertedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_inserted doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_inserted", val, "db.namespace")
 		}
 	}
 
@@ -1824,7 +1827,7 @@ func (ms *PostgresqlTupReturnedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupReturnedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_returned doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_returned", val, "db.namespace")
 		}
 	}
 
@@ -1872,7 +1875,7 @@ func (ms *PostgresqlTupUpdatedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlTupUpdatedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.tup_updated doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.tup_updated", val, "db.namespace")
 		}
 	}
 
@@ -1920,7 +1923,7 @@ func (ms *PostgresqlVectorInsertDurationMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorInsertDurationMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.insert.duration doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.insert.duration", val, "db.namespace")
 		}
 	}
 
@@ -1968,7 +1971,7 @@ func (ms *PostgresqlVectorInsertRowsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorInsertRowsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.insert.rows doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.insert.rows", val, "db.namespace")
 		}
 	}
 
@@ -2017,7 +2020,7 @@ func (ms *PostgresqlVectorSearchCallsMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorSearchCallsMetricAttributeKeyPostgresqlDistanceFunctionName, PostgresqlVectorSearchCallsMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.search.calls doesn't have an attribute %v, valid attributes: [postgresql.distance.function.name, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.search.calls", val, "postgresql.distance.function.name, db.namespace")
 		}
 	}
 
@@ -2066,7 +2069,7 @@ func (ms *PostgresqlVectorSearchDurationMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorSearchDurationMetricAttributeKeyPostgresqlDistanceFunctionName, PostgresqlVectorSearchDurationMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.search.duration doesn't have an attribute %v, valid attributes: [postgresql.distance.function.name, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.search.duration", val, "postgresql.distance.function.name, db.namespace")
 		}
 	}
 
@@ -2115,7 +2118,7 @@ func (ms *PostgresqlVectorSearchRowsReturnedMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlVectorSearchRowsReturnedMetricAttributeKeyPostgresqlDistanceFunctionName, PostgresqlVectorSearchRowsReturnedMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric postgresql.vector.search.rows_returned doesn't have an attribute %v, valid attributes: [postgresql.distance.function.name, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.vector.search.rows_returned", val, "postgresql.distance.function.name, db.namespace")
 		}
 	}
 
@@ -2184,7 +2187,7 @@ func (ms *PostgresqlWalDelayMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlWalDelayMetricAttributeKeyWalOperationLag, PostgresqlWalDelayMetricAttributeKeyReplicationClient:
 		default:
-			return fmt.Errorf("metric postgresql.wal.delay doesn't have an attribute %v, valid attributes: [operation, replication_client]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.wal.delay", val, "operation, replication_client")
 		}
 	}
 
@@ -2233,7 +2236,7 @@ func (ms *PostgresqlWalLagMetricConfig) Validate() error {
 		switch val {
 		case PostgresqlWalLagMetricAttributeKeyWalOperationLag, PostgresqlWalLagMetricAttributeKeyReplicationClient:
 		default:
-			return fmt.Errorf("metric postgresql.wal.lag doesn't have an attribute %v, valid attributes: [operation, replication_client]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "postgresql.wal.lag", val, "operation, replication_client")
 		}
 	}
 

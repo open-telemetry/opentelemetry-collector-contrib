@@ -116,20 +116,28 @@ func mergeValue(dst map[string]any, k string, v pcommon.Value) {
 		if isArrayFlat(v.Slice()) {
 			dst[k] = v.Slice().AsRaw()
 		} else {
-			b, _ := json.Marshal(v.Slice().AsRaw())
-			dst[k] = string(b)
+			dst[k] = nestedArrayToString(v.Slice())
 		}
 	}
 }
 
 func isArrayFlat(array pcommon.Slice) bool {
 	for _, v := range array.All() {
-		switch v.Type() {
-		case pcommon.ValueTypeSlice, pcommon.ValueTypeMap:
+		if v.Type() == pcommon.ValueTypeSlice || v.Type() == pcommon.ValueTypeMap {
 			return false
 		}
 	}
 	return true
+}
+
+// nestedArrayToString returns the array as JSON, or as plain text if it has values JSON can't encode, such as NaN.
+func nestedArrayToString(array pcommon.Slice) string {
+	raw := array.AsRaw()
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return fmt.Sprintf("%v", raw)
+	}
+	return string(b)
 }
 
 func flattenAndMergeMap(src pcommon.Map, dst map[string]any, key string) {
@@ -142,8 +150,7 @@ func flattenAndMergeMap(src pcommon.Map, dst map[string]any, key string) {
 			if isArrayFlat(v.Slice()) {
 				dst[current] = v.Slice().AsRaw()
 			} else {
-				b, _ := json.Marshal(v.Slice().AsRaw())
-				dst[current] = string(b)
+				dst[current] = nestedArrayToString(v.Slice())
 			}
 		case pcommon.ValueTypeEmpty:
 			dst[current] = nil

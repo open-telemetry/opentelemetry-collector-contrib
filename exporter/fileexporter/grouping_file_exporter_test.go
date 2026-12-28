@@ -594,12 +594,18 @@ func TestGroupingFileExporterWithRotation(t *testing.T) {
 
 	// Verify at least one backup file exists with timestamp pattern
 	backupCount := 0
+	timestamps := make(map[string]struct{})
 	var totalSize int64
 	for _, f := range files {
 		baseName := filepath.Base(f)
-		// Backup files have format: test-service-YYYY-MM-DDTHH-MM-SS.sss.log
-		if strings.HasPrefix(baseName, "test-service-") && baseName != "test-service.log" {
+		// Backup files have format: test-service-YYYY-MM-DDTHH-MM-SS.sss-size[_N].log
+		if strings.HasPrefix(baseName, "test-service-") {
 			backupCount++
+
+			separator := strings.LastIndexByte(baseName, '-')
+			require.Greater(t, separator, len("test-service-"))
+
+			timestamps[baseName[:separator]] = struct{}{}
 		}
 		info, err := os.Stat(f)
 		require.NoError(t, err)
@@ -608,7 +614,7 @@ func TestGroupingFileExporterWithRotation(t *testing.T) {
 	require.Positive(t, backupCount, "Should have at least one timestamped backup file, found files: %v", files)
 
 	// Verify MaxBackups retention policy is enforced (old files should be cleaned up)
-	require.LessOrEqual(t, backupCount, 3, "MaxBackups should limit backup files to 3, but found: %d files: %v", backupCount, files)
+	require.LessOrEqual(t, len(timestamps), 3, "MaxBackups should limit distinct rotation timestamps to 3, but found: %d timestamps: %v", len(timestamps), files)
 
 	// Verify total data written exceeds the rotation threshold
 	require.Greater(t, totalSize, int64(maxMegabytes*1024*1024), "Total data written should exceed rotation threshold")

@@ -1,0 +1,7 @@
+change_type: breaking
+component: receiver/splunk_enterprise
+note: >-
+  Report `splunk.health` as a numeric Gauge with values 1 for green, 2 for yellow, and 3 for red.
+issues: [39791]
+subtext: '`splunk.feature.health` is removed.'
+change_logs: [user]

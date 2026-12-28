@@ -5,6 +5,7 @@ package oraclecloud // import "github.com/open-telemetry/opentelemetry-collector
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/stretchr/testify/mock"
 )
@@ -19,9 +20,9 @@ func (m *MockProvider) Metadata(_ context.Context) (*ComputeMetadata, error) {
 	args := m.MethodCalled("Metadata")
 	arg := args.Get(0)
 	// Extract the mocked ComputeMetadata (if set) from method arguments.
-	var cm *ComputeMetadata
-	if arg != nil {
-		cm = arg.(*ComputeMetadata)
+	cm, ok := arg.(*ComputeMetadata)
+	if !ok && arg != nil {
+		panic(fmt.Sprintf("MockProvider: expected *ComputeMetadata, got %T", arg))
 	}
 	return cm, args.Error(1)
 }

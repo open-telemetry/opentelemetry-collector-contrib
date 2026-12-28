@@ -45,7 +45,11 @@ func respondWithJSON(code int, content any, w http.ResponseWriter) error {
 
 	body, mErr := json.Marshal(content)
 	if mErr != nil {
-		body, _ = json.Marshal(&serializationErr{ErrorMessage: mErr.Error()})
+		var fallbackErr error
+		body, fallbackErr = json.Marshal(&serializationErr{ErrorMessage: mErr.Error()})
+		if fallbackErr != nil {
+			return fallbackErr
+		}
 	}
 	_, wErr := w.Write(body)
 	return wErr

@@ -55,8 +55,7 @@ func (t *Transformer) ProcessBatch(ctx context.Context, entries []*entry.Entry) 
 				continue
 			}
 
-			// we compile the expression with "AsBool", so this should be safe
-			if matches.(bool) {
+			if matched, ok := matches.(bool); ok && matched {
 				if err = route.Attribute(ent); err != nil {
 					t.Logger().Error("Failed to label entry", zapAttributes(ent, err)...)
 					break
@@ -102,8 +101,7 @@ func (t *Transformer) Process(ctx context.Context, entry *entry.Entry) error {
 			continue
 		}
 
-		// we compile the expression with "AsBool", so this should be safe
-		if matches.(bool) {
+		if matched, ok := matches.(bool); ok && matched {
 			if err = route.Attribute(entry); err != nil {
 				t.Logger().Error("Failed to label entry", zapAttributes(entry, err)...)
 				return err

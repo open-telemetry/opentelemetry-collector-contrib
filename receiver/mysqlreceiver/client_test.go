@@ -8,19 +8,23 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
+	"io"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"text/template"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	// registers the mysql driver for TestFetchDBVersionTimeout
-	_ "github.com/go-sql-driver/mysql"
+	// also registers the mysql driver for TestFetchDBVersionTimeout
+	"github.com/go-sql-driver/mysql"
 	version "github.com/hashicorp/go-version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestIsQueryExplainable(t *testing.T) {
@@ -196,6 +200,333 @@ func TestExplainQueryConnFailure(t *testing.T) {
 	assert.Empty(t, result)
 }
 
+// TestExplainQueryANSIQuotes verifies that explainQuery explains a statement written for
+// ANSI_QUOTES (identifiers in double quotes, as the Medoo PHP library writes them) with
+// ANSI_QUOTES added to the session's sql_mode, and restores the sql_mode afterwards. On
+// MySQL 8.0.4+, STATEMENT_DIGEST picks the sql_mode before the first EXPLAIN; elsewhere,
+// a syntax error is retried with ANSI_QUOTES.
+func TestExplainQueryANSIQuotes(t *testing.T) {
+	const (
+		statement     = `SELECT "setting_id", "value" FROM "settings" WHERE "meta_key" = 'currency'`
+		explain       = "EXPLAIN FORMAT=json " + statement
+		selectSQLMode = "/* otel-collector-ignore */ SELECT @@SESSION.sql_mode"
+		addANSIQuotes = "/* otel-collector-ignore */ SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES')"
+		restore       = "/* otel-collector-ignore */ SET SESSION sql_mode = ?"
+		sqlMode       = "STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION"
+		plan          = `{"query_block": {"select_id": 1}}`
+	)
+	syntaxErr := &mysql.MySQLError{Number: 1064, Message: "You have an error in your SQL syntax"}
+	newClient := func(t *testing.T) (*mySQLClient, sqlmock.Sqlmock) {
+		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		mock.ExpectExec("/* otel-collector-ignore */ USE `app`;").WillReturnResult(sqlmock.NewResult(0, 0))
+		return &mySQLClient{client: db}, mock
+	}
+
+	t.Run("retries a syntax error with ANSI_QUOTES and restores sql_mode", func(t *testing.T) {
+		c, mock := newClient(t)
+		mock.ExpectQuery(explain).WillReturnError(syntaxErr)
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", "digest1", zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("restores sql_mode when the retry fails too", func(t *testing.T) {
+		c, mock := newClient(t)
+		mock.ExpectQuery(explain).WillReturnError(syntaxErr)
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(explain).WillReturnError(syntaxErr)
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", "digest1", zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("discards the connection when sql_mode can't be restored", func(t *testing.T) {
+		c, mock := newClient(t)
+		mock.ExpectQuery(explain).WillReturnError(syntaxErr)
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnError(errors.New("connection lost"))
+		// The connection is closed, not returned to the pool with ANSI_QUOTES on.
+		mock.ExpectClose()
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", "digest1", zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Without a retry, the warning carries the first EXPLAIN's error; a retry would log
+	// sqlmock's error for the unexpected SELECT @@SESSION.sql_mode instead.
+	explainLoggingError := func(c *mySQLClient, statement string) string {
+		core, logs := observer.New(zap.WarnLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", "digest1", zap.New(core)))
+		require.Equal(t, 1, logs.Len())
+		return fmt.Sprint(logs.All()[0].ContextMap()["error"])
+	}
+
+	t.Run("doesn't retry a syntax error without double quotes", func(t *testing.T) {
+		c, mock := newClient(t)
+		mock.ExpectQuery("EXPLAIN FORMAT=json SELECT 1 FROM t WHERE").WillReturnError(syntaxErr)
+
+		assert.Equal(t, syntaxErr.Error(), explainLoggingError(c, "SELECT 1 FROM t WHERE"))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("doesn't retry other errors", func(t *testing.T) {
+		c, mock := newClient(t)
+		deniedErr := &mysql.MySQLError{Number: 1142, Message: "SELECT command denied"}
+		mock.ExpectQuery(explain).WillReturnError(deniedErr)
+
+		assert.Equal(t, deniedErr.Error(), explainLoggingError(c, statement))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	const (
+		statementDigest = "/* otel-collector-ignore */ SELECT STATEMENT_DIGEST(?)"
+		recordedDigest  = "e74ff9fcf82b306c"
+		otherDigest     = "10c2e5bd29e800ef"
+	)
+	newClientWithVersion := func(t *testing.T, product dbProduct, v string) (*mySQLClient, sqlmock.Sqlmock) {
+		c, mock := newClient(t)
+		c.dbVersion = dbVersion{product: product, version: mustParseVersion(t, v)}
+		return c, mock
+	}
+	newMySQL8Client := func(t *testing.T) (*mySQLClient, sqlmock.Sqlmock) {
+		return newClientWithVersion(t, dbProductMySQL, "8.0.42")
+	}
+	digestRow := func(digest string) *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"STATEMENT_DIGEST(?)"}).AddRow(digest)
+	}
+
+	// The ";" probe: a digest with room left changes when a token is appended.
+	const probe = statement + "\n;"
+
+	t.Run("explains with the session's sql_mode when its digest matches and has room left", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(otherDigest))
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("explains with the session's sql_mode when its digest is full but differs with ANSI_QUOTES", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(otherDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+		// After the restore: the plan is the session's.
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("explains with the session's sql_mode when its digest is full and ANSI_QUOTES can't parse the statement", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		parseErr := &mysql.MySQLError{Number: 3676, Message: "Could not parse argument to digest function"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnError(parseErr)
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("doesn't explain when its digest is full and the same with ANSI_QUOTES", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		core, logs := observer.New(zap.DebugLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.New(core)))
+		require.NoError(t, mock.ExpectationsWereMet())
+		require.Equal(t, 1, logs.Len())
+		assert.Equal(t, zap.DebugLevel, logs.All()[0].Level)
+	})
+
+	t.Run("doesn't explain when sql_mode can't be restored after the ANSI_QUOTES digest", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(otherDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnError(errors.New("connection lost"))
+		// Closed, so the EXPLAIN that follows can't run with ANSI_QUOTES still on.
+		mock.ExpectClose()
+
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("doesn't explain when the probe fails for another reason", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		deniedErr := &mysql.MySQLError{Number: 1142, Message: "SELECT command denied"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnError(deniedErr)
+
+		core, logs := observer.New(zap.WarnLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.New(core)))
+		require.NoError(t, mock.ExpectationsWereMet())
+		require.Equal(t, 1, logs.Len())
+		assert.Equal(t, deniedErr.Error(), fmt.Sprint(logs.All()[0].ContextMap()["error"]))
+	})
+
+	// Without the ANSI_QUOTES digest, a full digest doesn't tell the sql_mode.
+	t.Run("doesn't explain when the ANSI_QUOTES digest fails for another reason", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		deniedErr := &mysql.MySQLError{Number: 1142, Message: "SELECT command denied"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnError(deniedErr)
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		core, logs := observer.New(zap.WarnLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.New(core)))
+		require.NoError(t, mock.ExpectationsWereMet())
+		require.Equal(t, 1, logs.Len())
+		assert.Equal(t, deniedErr.Error(), fmt.Sprint(logs.All()[0].ContextMap()["error"]))
+	})
+
+	// A sample that already ends in ";" can't take another one.
+	t.Run("checks ANSI_QUOTES when the probe can't be parsed", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		parseErr := &mysql.MySQLError{Number: 3676, Message: "Could not parse argument to digest function"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnError(parseErr)
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("explains with ANSI_QUOTES when only that digest matches", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(otherDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	for _, number := range []uint16{3676, 3677} {
+		t.Run(fmt.Sprintf("explains with ANSI_QUOTES when STATEMENT_DIGEST can't parse the statement (%d)", number), func(t *testing.T) {
+			c, mock := newMySQL8Client(t)
+			parseErr := &mysql.MySQLError{Number: number, Message: "Could not parse argument to digest function"}
+			mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnError(parseErr)
+			mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+			mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+			mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+			mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+			assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+
+	t.Run("doesn't explain when neither digest matches", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(otherDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(otherDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		core, logs := observer.New(zap.DebugLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.New(core)))
+		require.NoError(t, mock.ExpectationsWereMet())
+		require.Equal(t, 1, logs.Len())
+		assert.Equal(t, zap.DebugLevel, logs.All()[0].Level)
+	})
+
+	t.Run("doesn't retry when STATEMENT_DIGEST fails for another reason", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		deniedErr := &mysql.MySQLError{Number: 1142, Message: "SELECT command denied"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnError(deniedErr)
+
+		assert.Equal(t, deniedErr.Error(), explainLoggingError(c, statement))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Each of these explains the statement directly, without STATEMENT_DIGEST.
+	t.Run("skips the digest check without double quotes", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery("EXPLAIN FORMAT=json SELECT 1 FROM t").WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", "SELECT 1 FROM t", "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("skips the digest check without a digest", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", "", zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	for _, v := range []struct {
+		product dbProduct
+		version string
+	}{{dbProductMySQL, "8.0.3"}, {dbProductMariaDB, "11.4.2"}} {
+		t.Run(fmt.Sprintf("skips the digest check without STATEMENT_DIGEST (%s %s)", dbVersion{product: v.product}.productString(), v.version), func(t *testing.T) {
+			c, mock := newClientWithVersion(t, v.product, v.version)
+			mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+			assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+
+	// The procedure parses the statement with the sql_mode it was created with,
+	// so neither STATEMENT_DIGEST nor ANSI_QUOTES on this session applies to it.
+	t.Run("calls the explain procedure without the digest check or ANSI_QUOTES", func(t *testing.T) {
+		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		c := &mySQLClient{
+			client:           db,
+			explainProcedure: "explain_plan",
+			dbVersion:        dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.42")},
+		}
+		mock.ExpectQuery("/* otel-collector-ignore */ CALL `app`.`explain_plan`(?)").WithArgs(statement).
+			WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
 // mustParseVersion is a test helper that parses a semver string and fails the test if parsing fails.
 func mustParseVersion(t *testing.T, v string) *version.Version {
 	t.Helper()
@@ -211,6 +542,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 		name                        string
 		dv                          dbVersion
 		wantSupportsQuerySampleText bool
+		wantSupportsStatementDigest bool
 		wantSupportsReplicaStatus   bool
 		wantSupportsProcesslist     bool
 		wantSupportsRedoLogStats    bool
@@ -222,6 +554,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.27",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.27")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   true,
 			wantSupportsProcesslist:     true,
 			wantSupportsRedoLogStats:    true,
@@ -233,6 +566,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.30 (minimum for redo-log global status variables)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.30")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   true,
 			wantSupportsProcesslist:     true,
 			wantSupportsRedoLogStats:    true,
@@ -244,6 +578,17 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.3 (minimum for query_sample_text)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.3")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: false,
+			wantSupportsReplicaStatus:   false,
+			wantSupportsProcesslist:     false,
+			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
+			wantSupportsDataLockWaits:   false,
+		},
+		{
+			name:                        "MySQL 8.0.4 (minimum for STATEMENT_DIGEST)",
+			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.4")},
+			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
@@ -253,6 +598,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.11 (minimum for log_status)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.11")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantSupportsRedoLogStats:    true,
@@ -266,6 +612,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.13 (below data_lock_waits blocker query minimum)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.13")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantSupportsRedoLogStats:    true,
@@ -277,6 +624,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.14 (minimum for data_lock_waits blocker query)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.14")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantSupportsRedoLogStats:    true,
@@ -288,6 +636,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.10 (below log_status minimum)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.10")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
@@ -297,6 +646,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.2 (below query_sample_text minimum)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.2")},
 			wantSupportsQuerySampleText: false,
+			wantSupportsStatementDigest: false,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
@@ -306,6 +656,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.0 (below query_sample_text minimum)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.0")},
 			wantSupportsQuerySampleText: false,
+			wantSupportsStatementDigest: false,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
@@ -315,6 +666,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.22 (minimum for SHOW REPLICA STATUS and processlist)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.22")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   true,
 			wantSupportsProcesslist:     true,
 			wantSupportsRedoLogStats:    true,
@@ -326,6 +678,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 8.0.21 (below SHOW REPLICA STATUS minimum)",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.21")},
 			wantSupportsQuerySampleText: true,
+			wantSupportsStatementDigest: true,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantSupportsRedoLogStats:    true,
@@ -337,6 +690,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MySQL 5.7.44",
 			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "5.7.44")},
 			wantSupportsQuerySampleText: false,
+			wantSupportsStatementDigest: false,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
@@ -346,6 +700,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MariaDB 10.11.6",
 			dv:                          dbVersion{product: dbProductMariaDB, version: mustParseVersion(t, "10.11.6")},
 			wantSupportsQuerySampleText: false,
+			wantSupportsStatementDigest: false,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
@@ -355,6 +710,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "MariaDB 11.4.2",
 			dv:                          dbVersion{product: dbProductMariaDB, version: mustParseVersion(t, "11.4.2")},
 			wantSupportsQuerySampleText: false,
+			wantSupportsStatementDigest: false,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
@@ -364,6 +720,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 			name:                        "zero value (version unknown)",
 			dv:                          dbVersion{},
 			wantSupportsQuerySampleText: false,
+			wantSupportsStatementDigest: false,
 			wantSupportsReplicaStatus:   false,
 			wantSupportsProcesslist:     false,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceUnsupported,
@@ -374,6 +731,7 @@ func TestDBVersionCapabilities(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.wantSupportsQuerySampleText, tt.dv.supportsQuerySampleText(), "supportsQuerySampleText()")
+			assert.Equal(t, tt.wantSupportsStatementDigest, tt.dv.supportsStatementDigest(), "supportsStatementDigest()")
 			assert.Equal(t, tt.wantSupportsReplicaStatus, tt.dv.supportsReplicaStatus(), "supportsReplicaStatus()")
 			assert.Equal(t, tt.wantSupportsProcesslist, tt.dv.supportsProcesslist(), "supportsProcesslist()")
 			assert.Equal(t, tt.wantSupportsRedoLogStats, tt.dv.supportsInnodbRedoLogStats(), "supportsInnodbRedoLogStats()")
@@ -1114,4 +1472,105 @@ func TestIndexIoWaitsQueryColumnOrder(t *testing.T) {
 			"%s columns must appear in DELETE, FETCH, INSERT, UPDATE order to match the scan; got delete=%d fetch=%d insert=%d update=%d",
 			prefix, del, fetch, insert, update)
 	}
+}
+
+// overflowDriver is a minimal sql.Driver that returns one or more rows whose
+// sum_timer_wait column carries a uint64 value exceeding math.MaxInt64.
+// go-sqlmock v1.5.2 panics on such values, so we use a hand-rolled driver.
+type overflowDriver struct{ rows [][]driver.Value }
+
+func (d *overflowDriver) Open(_ string) (driver.Conn, error) {
+	return &overflowConn{rows: d.rows}, nil
+}
+
+type overflowConn struct{ rows [][]driver.Value }
+
+func (c *overflowConn) Prepare(_ string) (driver.Stmt, error) {
+	return &overflowStmt{rows: c.rows}, nil
+}
+func (*overflowConn) Close() error              { return nil }
+func (*overflowConn) Begin() (driver.Tx, error) { return nil, io.ErrUnexpectedEOF }
+
+type overflowStmt struct{ rows [][]driver.Value }
+
+func (*overflowStmt) Close() error                                 { return nil }
+func (*overflowStmt) NumInput() int                                { return -1 }
+func (*overflowStmt) Exec(_ []driver.Value) (driver.Result, error) { return nil, io.ErrUnexpectedEOF }
+
+func (s *overflowStmt) Query(_ []driver.Value) (driver.Rows, error) {
+	return &overflowRows{data: s.rows}, nil
+}
+
+type overflowRows struct {
+	data [][]driver.Value
+	pos  int
+}
+
+func (*overflowRows) Columns() []string {
+	return []string{
+		"schema_name", "digest", "digest_text",
+		"count_star", "sum_timer_wait",
+		"sum_rows_examined", "sum_rows_sent",
+		"query_sample_text",
+	}
+}
+func (*overflowRows) Close() error { return nil }
+func (r *overflowRows) Next(dest []driver.Value) error {
+	if r.pos >= len(r.data) {
+		return io.EOF
+	}
+	copy(dest, r.data[r.pos])
+	r.pos++
+	return nil
+}
+
+var (
+	registerBadRowDriverOnce sync.Once
+	sharedBadRowDriver       *overflowDriver
+)
+
+// TestGetTopQueriesTemplateFloorDivision verifies that the top query SQL templates
+// use FLOOR(sum_timer_wait / 1000) to convert picoseconds to nanoseconds, preventing
+// uint64 overflow when MySQL returns a BIGINT UNSIGNED value exceeding math.MaxInt64.
+// FLOOR() returns a signed BIGINT in MySQL, which always fits in int64 for any
+// BIGINT UNSIGNED divided by 1000.
+func TestGetTopQueriesTemplateFloorDivision(t *testing.T) {
+	for _, tmpl := range []string{topQueryTemplate, topQueryNoSampleTextTemplate} {
+		assert.Contains(t, tmpl, "FLOOR(`sum_timer_wait` / 1000)",
+			"template must use FLOOR(sum_timer_wait / 1000) to prevent uint64 overflow")
+	}
+}
+
+// TestGetTopQueriesSkipsBadRows verifies that when a row fails to scan, the
+// remaining good rows are still returned alongside an error.
+func TestGetTopQueriesSkipsBadRows(t *testing.T) {
+	const driverName = "mysql-bad-row-test"
+	registerBadRowDriverOnce.Do(func() {
+		sharedBadRowDriver = &overflowDriver{}
+		sql.Register(driverName, sharedBadRowDriver)
+	})
+
+	newDB := func(t *testing.T, rows [][]driver.Value) *sql.DB {
+		t.Helper()
+		sharedBadRowDriver.rows = rows
+		db, err := sql.Open(driverName, "")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+
+	// "not-a-number" in count_star triggers a scan error, verifying the
+	// skip-bad-row path returns the remaining good rows alongside an error.
+	db := newDB(t, [][]driver.Value{
+		{"db1", "d1", "SELECT 1", int64(5), int64(1000), int64(0), int64(0), "SELECT 1"},
+		{"db2", "d2", "SELECT 2", "not-a-number", int64(500), int64(0), int64(0), "SELECT 2"},
+		{"db3", "d3", "SELECT 3", int64(7), int64(2000), int64(0), int64(0), "SELECT 3"},
+	})
+	c := &mySQLClient{client: db}
+	queries, skipped, err := c.getTopQueries(10, 60, true)
+	require.Error(t, err, "scan error for the bad row should be returned")
+	assert.Equal(t, 1, skipped, "one bad row should be counted as skipped")
+	require.Len(t, queries, 2, "the two good rows must still be returned")
+	assert.Equal(t, "db1", queries[0].schemaName)
+	assert.Equal(t, "db3", queries[1].schemaName)
 }

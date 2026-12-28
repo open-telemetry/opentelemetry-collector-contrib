@@ -5,6 +5,7 @@ package loadbalancingexporter
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -70,6 +71,8 @@ func TestK8sResolverLazyClientCreation(t *testing.T) {
 
 // TestK8sResolverStartCreatesClient verifies that start() attempts to create the client when it's nil
 func TestK8sResolverStartCreatesClient(t *testing.T) {
+	// Isolate from the ~/.kube/config so start() fails like outside a cluster.
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "kubeconfig"))
 	_, tb := getTelemetryAssets(t)
 
 	resolver, err := newK8sResolver(
@@ -101,6 +104,8 @@ func TestK8sResolverStartCreatesClient(t *testing.T) {
 
 // TestK8sResolverStartErrorPropagation verifies that errors from newInClusterClient() are properly returned from start()
 func TestK8sResolverStartErrorPropagation(t *testing.T) {
+	// Isolate from the ~/.kube/config so start() fails like outside a cluster.
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "kubeconfig"))
 	_, tb := getTelemetryAssets(t)
 
 	// Create resolver with nil client - it will attempt to create a real k8s client on start()

@@ -30,7 +30,7 @@ all_set:
       attributes: ["splunk.index.name","splunk.splunkd.build","splunk.splunkd.version"]
     splunk.health:
       enabled: true
-      attributes: ["splunk.feature","splunk.feature.health","splunk.splunkd.build","splunk.splunkd.version"]
+      attributes: ["splunk.feature","splunk.splunkd.build","splunk.splunkd.version"]
     splunk.indexer.avg.rate:
       enabled: true
       attributes: ["splunk.host","splunk.splunkd.build","splunk.splunkd.version"]
@@ -340,7 +340,7 @@ none_set:
       attributes: ["splunk.index.name","splunk.splunkd.build","splunk.splunkd.version"]
     splunk.health:
       enabled: false
-      attributes: ["splunk.feature","splunk.feature.health","splunk.splunkd.build","splunk.splunkd.version"]
+      attributes: ["splunk.feature","splunk.splunkd.build","splunk.splunkd.version"]
     splunk.indexer.avg.rate:
       enabled: false
       attributes: ["splunk.host","splunk.splunkd.build","splunk.splunkd.version"]

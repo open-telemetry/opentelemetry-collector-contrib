@@ -20,6 +20,7 @@ You may configure this extension in service, using the following configuration v
 `api::key`: a Datadog API Key, required
 `api::site`: your Datadog site value (e.g. us5.datadoghq.com), defaults to "datadoghq.com"
 `hostname`: custom hostname; if you do not specify one, the extension will try to infer one. Note: If set, this must match the `hostname` value set in the Datadog Exporter, if also enabled in your collector. If `hostname` is left unset in both Datadog Exporter and Datadog Extension, the inferred hostname will match correctly.
+`hostname_detection::detectors`: the ordered list of detectors used to infer the hostname, defaults to `[config, azure, ecs, ec2, gcp, kubernetes, system]`. Detectors that are not listed are never invoked. The list cannot be empty. If none of `azure`, `ec2` and `gcp` is listed, the `kubernetes` detector uses the node name without the cluster name. If set, this should match the `hostname_detection::detectors` value set in the Datadog Exporter, if also enabled in your collector, so that both infer the same hostname.
 
 ## Fleet Automation Preview
 Per the [recent post on the Datadog Monitor blog](https://www.datadoghq.com/blog/manage-opentelemetry-collectors-with-datadog-fleet-automation/), customers may view collectors configured with the Datadog Extension in Fleet Automation. Please view the instructions at the linked page above to learn more and to fill out the preview intake form.

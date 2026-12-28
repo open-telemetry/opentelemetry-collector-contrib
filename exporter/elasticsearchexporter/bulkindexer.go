@@ -27,7 +27,7 @@ import (
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/logging"
@@ -126,6 +126,7 @@ func getQueryParamsFromEndpoint(config *Config, logger *zap.Logger) (queryParams
 		parsedURL, err := url.Parse(endpoints[0])
 		if err != nil {
 			logger.Warn("Failed to parse URL from endpoint", zap.Error(err))
+			return nil
 		}
 
 		rawQuery := parsedURL.RawQuery

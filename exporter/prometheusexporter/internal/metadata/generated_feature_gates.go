@@ -8,15 +8,16 @@ import (
 
 var ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"exporter.prometheus.DisableResourceToTelemetryConversion",
-	featuregate.StageBeta,
+	featuregate.StageStable,
 	featuregate.WithRegisterDescription("When enabled, the deprecated resource_to_telemetry_conversion section and legacy conversion fields are disabled, and resource_constant_labels must be used instead"),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48861"),
 	featuregate.WithRegisterFromVersion("v0.160.0"),
+	featuregate.WithRegisterToVersion("v0.169.0"),
 )
 
 var ExporterPrometheusDisableSendingQueueFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"exporter.prometheus.DisableSendingQueue",
-	featuregate.StageAlpha,
+	featuregate.StageBeta,
 	featuregate.WithRegisterDescription("When enabled, the deprecated sending_queue configuration option is disabled and rejected, as the Prometheus exporter is pull-based."),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52830"),
 	featuregate.WithRegisterFromVersion("v0.166.0"),

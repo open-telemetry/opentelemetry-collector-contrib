@@ -1,0 +1,11 @@
+change_type: enhancement
+
+component: receiver/mysql
+
+note: Add `mysql.events_statements_current.event_id` to `db.server.query_sample`. Paired with `mysql.threads.thread_id`, it forms a stable per-execution key for deduplicating a statement's rows across scrape cycles.
+
+issues: [51314]
+
+subtext:
+
+change_logs: [user]

@@ -154,6 +154,80 @@ func TestParseConsoleLine(t *testing.T) {
 			want: map[string]any{"ts": ts, "level": "warn", "msg": "broken message\t" + `{"resource": invalid}`},
 		},
 		{
+			// zap escapes the separator inside the fields, so an object that
+			// holds one unescaped can only be message text.
+			name: "separator_in_trailing_object_stays_in_message",
+			line: ts + "\tinfo\treceived payload\t" + "{\"a\":\t1}",
+			want: map[string]any{"ts": ts, "level": "info", "msg": "received payload\t{\"a\":\t1}"},
+		},
+		{
+			name: "fields_prefixes_in_message",
+			line: ts + "\tinfo\treceived payload" + strings.Repeat("\t"+`{"a":`, 3) + "\t" + `{"otelcol.signal":"logs"}`,
+			want: map[string]any{
+				"ts": ts, "level": "info", "otelcol.signal": "logs",
+				"msg": "received payload" + strings.Repeat("\t"+`{"a":`, 3),
+			},
+		},
+		{
+			name: "trailing_text_after_json_stays_in_message",
+			line: ts + "\tinfo\treceived payload\t" + `{"a":1} trailing`,
+			want: map[string]any{"ts": ts, "level": "info", "msg": "received payload\t" + `{"a":1} trailing`},
+		},
+		{
+			name: "trailing_space_before_newline_stays_in_message",
+			line: ts + "\tinfo\treceived payload\t{\"a\":1} \nsecond line",
+			want: map[string]any{
+				"ts": ts, "level": "info",
+				"msg":        "received payload\t{\"a\":1} ",
+				"stacktrace": "second line",
+			},
+		},
+		{
+			name: "concatenated_json_objects_stay_in_message",
+			line: ts + "\tinfo\treceived payload\t" + `{"a":1}{"b":2}`,
+			want: map[string]any{"ts": ts, "level": "info", "msg": "received payload\t" + `{"a":1}{"b":2}`},
+		},
+		{
+			name: "json_message_without_fields",
+			line: ts + "\tinfo\t" + `{"a":1}`,
+			want: map[string]any{"ts": ts, "level": "info", "msg": `{"a":1}`},
+		},
+		{
+			name: "empty_message_with_empty_fields",
+			line: ts + "\tinfo\t\t{}",
+			want: map[string]any{"ts": ts, "level": "info", "msg": ""},
+		},
+		{
+			name: "spaced_json_fields",
+			line: ts + "\tinfo\treceived payload\t" + `{ "otelcol.signal": "logs" }`,
+			want: map[string]any{"ts": ts, "level": "info", "msg": "received payload", "otelcol.signal": "logs"},
+		},
+		{
+			name: "non_json_braces_after_tab",
+			line: ts + "\tinfo\treceived payload\t{x}\nsecond line",
+			want: map[string]any{"ts": ts, "level": "info", "msg": "received payload\t{x}", "stacktrace": "second line"},
+		},
+		{
+			name: "stacktrace_with_tab_brace",
+			line: ts + "\terror\tinternal/transaction.go:127\tExporting failed\t" +
+				`{"error":"connection refused"}` + "\nmain.main\n\t{frame}",
+			want: map[string]any{
+				"ts": ts, "level": "error", "caller": "internal/transaction.go:127",
+				"msg": "Exporting failed", "error": "connection refused",
+				"stacktrace": "main.main\n\t{frame}",
+			},
+		},
+		{
+			name: "stacktrace_line_with_valid_json_followed_by_tab",
+			line: ts + "\terror\tinternal/transaction.go:127\tExporting failed\t" +
+				`{"error":"connection refused"}` + "\n\t" + `{"a":1}` + "\ttrailing",
+			want: map[string]any{
+				"ts": ts, "level": "error", "caller": "internal/transaction.go:127",
+				"msg": "Exporting failed", "error": "connection refused",
+				"stacktrace": `{"a":1}` + "\ttrailing",
+			},
+		},
+		{
 			name: "tab_in_message",
 			line: ts + "\tinfo\tinternal/transaction.go:127\tcolumns:\ta\tb\t" + `{"otelcol.signal":"logs"}`,
 			want: map[string]any{
@@ -220,6 +294,57 @@ func TestParseConsoleLine(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// TestParseConsoleLineRepeatedFieldsPrefix covers 1 MiB entries (the file_log
+// receiver's default max_log_size) where every separator starts what looks like
+// a fields object. splitConsoleFields must handle these in linear time rather
+// than re-decoding to the end of the entry on each candidate.
+func TestParseConsoleLineRepeatedFieldsPrefix(t *testing.T) {
+	const ts = "2026-07-06T22:56:21.989Z"
+	const size = 1 << 20
+
+	t.Run("valid_json_prefix", func(t *testing.T) {
+		unit := "\t" + `{"a":`
+		msg := "received payload" + strings.Repeat(unit, size/len(unit))
+
+		got, err := parseConsoleLine(ts + "\tinfo\t" + msg)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{"ts": ts, "level": "info", "msg": msg}, got)
+	})
+
+	t.Run("invalid_json_prefix", func(t *testing.T) {
+		unit := "\t" + `{"a";`
+		msg := "received payload" + strings.Repeat(unit, size/len(unit))
+
+		got, err := parseConsoleLine(ts + "\tinfo\t" + msg)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{"ts": ts, "level": "info", "msg": msg}, got)
+	})
+
+	t.Run("newline_delimited_braces", func(t *testing.T) {
+		unit := "\t{x}\n"
+		body := "received payload" + strings.Repeat(unit, size/len(unit))
+		wantMsg, wantTrace, _ := strings.Cut(body, "\n")
+
+		got, err := parseConsoleLine(ts + "\tinfo\t" + body)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{
+			"ts": ts, "level": "info", "msg": wantMsg, "stacktrace": strings.TrimSpace(wantTrace),
+		}, got)
+	})
+
+	t.Run("newline_delimited_invalid_objects", func(t *testing.T) {
+		unit := "\t" + `{"a":}` + "\n"
+		body := "received payload" + strings.Repeat(unit, size/len(unit))
+		wantMsg, wantTrace, _ := strings.Cut(body, "\n")
+
+		got, err := parseConsoleLine(ts + "\tinfo\t" + body)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{
+			"ts": ts, "level": "info", "msg": wantMsg, "stacktrace": strings.TrimSpace(wantTrace),
+		}, got)
+	})
 }
 
 // TestParseZapOutput feeds the parser output from a real zap logger built the

@@ -47,7 +47,7 @@ func newMetricExporter(cfg *Config, set exporter.Settings) *metricExporter {
 		httpSettings:  cfg.ClientConfig,
 		model:         model,
 		config:        cfg,
-		indexResolver: newIndexResolver(defaultPrefix, dataset, namespace),
+		indexResolver: newIndexResolver(defaultPrefix, dataset, namespace, set.Logger),
 	}
 }
 
