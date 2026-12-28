@@ -12,10 +12,11 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	conventionsv126 "go.opentelemetry.io/otel/semconv/v1.26.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
@@ -158,6 +159,7 @@ type documentEncoder interface {
 	// encoders that need custom routing return a different index than the one passed in.
 	encodeSpanEvent(encodingContext, ptrace.Span, ptrace.SpanEvent, elasticsearch.Index, *bytes.Buffer) (elasticsearch.Index, error)
 	encodeMetrics(_ encodingContext, _ []datapoints.DataPoint, validationErrors *[]error, _ elasticsearch.Index, _ *bytes.Buffer) (map[string]string, error)
+	encodeExemplar(_ encodingContext, _ pmetric.Metric, _ string, _ pmetric.Exemplar, _ pcommon.Map, _ elasticsearch.Index, _ *bytes.Buffer) error
 	encodeProfile(_ encodingContext, _ pprofile.ProfilesDictionary, _ pprofile.Profile, _ func(*bytes.Buffer, string, string) error) error
 }
 
@@ -198,8 +200,9 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 	switch mode {
 	case MappingNone:
 		return legacyModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 			nonOTelSpanEncoder: nonOTelSpanEncoder{
 				attributesPrefix: "Attributes",
 				eventsPrefix:     "Events",
@@ -208,8 +211,9 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 		}, nil
 	case MappingRaw:
 		return legacyModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 			nonOTelSpanEncoder: nonOTelSpanEncoder{
 				attributesPrefix: "",
 				eventsPrefix:     "",
@@ -224,15 +228,16 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 		return ecsModeEncoder{serializer: ecsSer}, nil
 	case MappingBodyMap:
 		return bodymapModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 		}, nil
 	case MappingOTel:
 		ser, err := otelserializer.New()
 		if err != nil {
 			return nil, err
 		}
-		return otelModeEncoder{serializer: ser, profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode}}, nil
+		return otelModeEncoder{serializer: ser}, nil
 	}
 	return nil, fmt.Errorf("unknown mapping mode %q (%d)", mode, int(mode))
 }
@@ -240,23 +245,25 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 type legacyModeEncoder struct {
 	nonOTelSpanEncoder
 	metricsUnsupportedEncoder
+	exemplarsUnsupportedEncoder
 	profilesUnsupportedEncoder
 	attributesPrefix string
 }
 
 type ecsModeEncoder struct {
 	ecsDataPointsEncoder
+	exemplarsUnsupportedEncoder
 	serializer *ecsserializer.Serializer
 }
 
 type bodymapModeEncoder struct {
 	metricsUnsupportedEncoder
+	exemplarsUnsupportedEncoder
 	profilesUnsupportedEncoder
 }
 
 type otelModeEncoder struct {
 	serializer *otelserializer.Serializer
-	profilesUnsupportedEncoder
 }
 
 const (
@@ -360,8 +367,9 @@ func spanKindToECSStr(sk ptrace.SpanKind) string {
 		return "PRODUCER"
 	case ptrace.SpanKindConsumer:
 		return "CONSUMER"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (e otelModeEncoder) encodeLog(
@@ -405,6 +413,15 @@ func (e otelModeEncoder) encodeSpanEvent(
 	return idx, nil
 }
 
+func (e otelModeEncoder) encodeProfile(
+	ec encodingContext,
+	dic pprofile.ProfilesDictionary,
+	profile pprofile.Profile,
+	pushData func(*bytes.Buffer, string, string) error,
+) error {
+	return e.serializer.SerializeProfile(dic, ec.resource, ec.scope, profile, pushData)
+}
+
 func (e otelModeEncoder) encodeMetrics(
 	ec encodingContext,
 	dataPoints []datapoints.DataPoint,
@@ -416,6 +433,27 @@ func (e otelModeEncoder) encodeMetrics(
 		ec.resource, ec.resourceSchemaURL,
 		ec.scope, ec.scopeSchemaURL,
 		dataPoints, validationErrors, idx, buf,
+	)
+}
+
+func (e otelModeEncoder) encodeExemplar(
+	ec encodingContext,
+	metric pmetric.Metric,
+	temporality string,
+	exemplar pmetric.Exemplar,
+	attr pcommon.Map,
+	idx elasticsearch.Index,
+	buf *bytes.Buffer,
+) error {
+	return e.serializer.SerializeExemplar(
+		ec.resource, ec.resourceSchemaURL,
+		ec.scope, ec.scopeSchemaURL,
+		idx,
+		buf,
+		exemplar,
+		metric,
+		temporality,
+		attr,
 	)
 }
 
@@ -445,6 +483,10 @@ type metricsUnsupportedEncoder struct {
 	mode MappingMode
 }
 
+type exemplarsUnsupportedEncoder struct {
+	mode MappingMode
+}
+
 //nolint:unparam // result 0 is expected to always be nil
 func (e metricsUnsupportedEncoder) encodeMetrics(
 	_ encodingContext,
@@ -458,6 +500,18 @@ func (e metricsUnsupportedEncoder) encodeMetrics(
 
 type profilesUnsupportedEncoder struct {
 	mode MappingMode
+}
+
+func (e exemplarsUnsupportedEncoder) encodeExemplar(
+	_ encodingContext,
+	_ pmetric.Metric,
+	_ string,
+	_ pmetric.Exemplar,
+	_ pcommon.Map,
+	_ elasticsearch.Index,
+	_ *bytes.Buffer,
+) error {
+	return fmt.Errorf("mapping mode %q (%d) does not support exemplars", e.mode, int(e.mode))
 }
 
 func (e profilesUnsupportedEncoder) encodeProfile(

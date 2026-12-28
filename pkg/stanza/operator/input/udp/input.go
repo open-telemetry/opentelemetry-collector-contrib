@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"sync"
 
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 	"golang.org/x/text/encoding"
 
@@ -21,12 +21,18 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 )
 
+type ipResolver interface {
+	GetHostFromIP(ip string) string
+	Stop()
+}
+
 // Input is an operator that listens to a socket for log entries.
 type Input struct {
 	buffer []byte
 	helper.InputOperator
 	address                    *net.UDPAddr
 	addAttributes              bool
+	resolveNames               bool
 	useStableNetworkAttributes bool
 	OneLogPerPacket            bool
 	AsyncConfig                *AsyncConfig
@@ -38,7 +44,7 @@ type Input struct {
 
 	encoding  encoding.Encoding
 	splitFunc bufio.SplitFunc
-	resolver  *helper.IPResolver
+	resolver  ipResolver
 
 	messageQueue   chan messageAndAddress
 	readBufferPool sync.Pool
@@ -133,7 +139,12 @@ func (i *Input) readMessagesAsync(ctx context.Context) {
 	defer i.wgReader.Done()
 
 	for {
-		readBuffer := i.readBufferPool.Get().(*[]byte) // Can't reuse the same buffer since same references would be written multiple times to the messageQueue (and cause data override of previous entries)
+		// Each queued message needs its own buffer.
+		readBuffer, _ := i.readBufferPool.Get().(*[]byte)
+		if readBuffer == nil {
+			buffer := make([]byte, MaxUDPSize)
+			readBuffer = &buffer
+		}
 		message, remoteAddr, bufferLength, err := i.readMessage(*readBuffer)
 		if err != nil {
 			i.readBufferPool.Put(readBuffer)
@@ -208,14 +219,18 @@ func (i *Input) handleMessage(ctx context.Context, remoteAddr net.Addr, dec *enc
 				ip := addr.IP.String()
 				entry.AddAttribute(string(conventions.NetworkLocalAddressKey), ip)
 				entry.AddAttribute(string(conventions.ServerPortKey), strconv.FormatInt(int64(addr.Port), 10))
-				entry.AddAttribute(string(conventions.ServerAddressKey), i.resolver.GetHostFromIP(ip))
+				if i.resolveNames && i.resolver != nil {
+					entry.AddAttribute(string(conventions.ServerAddressKey), i.resolver.GetHostFromIP(ip))
+				}
 			}
 
 			if addr, ok := remoteAddr.(*net.UDPAddr); ok {
 				ip := addr.IP.String()
 				entry.AddAttribute(string(conventions.NetworkPeerAddressKey), ip)
 				entry.AddAttribute(string(conventions.ClientPortKey), strconv.FormatInt(int64(addr.Port), 10))
-				entry.AddAttribute(string(conventions.ClientAddressKey), i.resolver.GetHostFromIP(ip))
+				if i.resolveNames && i.resolver != nil {
+					entry.AddAttribute(string(conventions.ClientAddressKey), i.resolver.GetHostFromIP(ip))
+				}
 			}
 		} else {
 			entry.AddAttribute("net.transport", "IP.UDP")
@@ -223,14 +238,18 @@ func (i *Input) handleMessage(ctx context.Context, remoteAddr net.Addr, dec *enc
 				ip := addr.IP.String()
 				entry.AddAttribute("net.host.ip", addr.IP.String())
 				entry.AddAttribute("net.host.port", strconv.FormatInt(int64(addr.Port), 10))
-				entry.AddAttribute("net.host.name", i.resolver.GetHostFromIP(ip))
+				if i.resolveNames && i.resolver != nil {
+					entry.AddAttribute("net.host.name", i.resolver.GetHostFromIP(ip))
+				}
 			}
 
 			if addr, ok := remoteAddr.(*net.UDPAddr); ok {
 				ip := addr.IP.String()
 				entry.AddAttribute("net.peer.ip", ip)
 				entry.AddAttribute("net.peer.port", strconv.FormatInt(int64(addr.Port), 10))
-				entry.AddAttribute("net.peer.name", i.resolver.GetHostFromIP(ip))
+				if i.resolveNames && i.resolver != nil {
+					entry.AddAttribute("net.peer.name", i.resolver.GetHostFromIP(ip))
+				}
 			}
 		}
 	}

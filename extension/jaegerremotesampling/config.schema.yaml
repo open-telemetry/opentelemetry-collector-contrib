@@ -13,7 +13,8 @@ $defs:
         description: Remote defines the remote location for the file
         x-pointer: true
         $ref: go.opentelemetry.io/collector/config/configgrpc.client_config
-description: Config has the configuration for the extension enabling the health check extension, used to report the health status of the service.
+description: Config has the configuration for the extension enabling the health check
+  extension, used to report the health status of the service.
 type: object
 properties:
   grpc:
@@ -23,5 +24,6 @@ properties:
     x-pointer: true
     $ref: go.opentelemetry.io/collector/config/confighttp.server_config
   source:
-    description: Source configures the source for the strategies file. One of `remote` or `file` has to be specified.
+    description: Source configures the source for the strategies file. One of `remote`
+      or `file` has to be specified.
     $ref: source

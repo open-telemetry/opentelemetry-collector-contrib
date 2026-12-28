@@ -17,6 +17,11 @@ import (
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/consumer/consumererror"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/kafka"
 )
 
 var (
@@ -104,6 +109,27 @@ type FranzSyncProducer struct {
 	metadataKeys    []string
 	recordHeaders   []kgo.RecordHeader
 	maxMessageBytes int
+
+	propagator       propagation.TextMapPropagator
+	propagatorFields []string
+}
+
+type plannedPartitionContextKey struct{}
+
+// WithPlannedPartition marks a record context with a partition selected before
+// producing. The Kafka exporter partitioner uses this to keep a partition-aware
+// batch on the partition for which it was built.
+func WithPlannedPartition(ctx context.Context, partition int) context.Context {
+	return context.WithValue(ctx, plannedPartitionContextKey{}, partition)
+}
+
+// PlannedPartition returns a partition selected before producing.
+func PlannedPartition(ctx context.Context) (int, bool) {
+	if ctx == nil {
+		return 0, false
+	}
+	partition, ok := ctx.Value(plannedPartitionContextKey{}).(int)
+	return partition, ok
 }
 
 // NewFranzSyncProducer Franz-go producer from a kgo.Client and a Messenger.
@@ -115,6 +141,11 @@ func NewFranzSyncProducer(client *kgo.Client,
 	maxMessageBytes int,
 	clientCancel context.CancelFunc,
 ) *FranzSyncProducer {
+	propagator := otel.GetTextMapPropagator()
+	propagatorFields := propagator.Fields()
+	if len(propagatorFields) == 0 {
+		propagator = nil
+	}
 	headers := make([]kgo.RecordHeader, 0, len(recordHeaders))
 	for _, pair := range recordHeaders {
 		headers = append(headers, kgo.RecordHeader{
@@ -124,27 +155,43 @@ func NewFranzSyncProducer(client *kgo.Client,
 	}
 
 	return &FranzSyncProducer{
-		client:          client,
-		clientCancel:    clientCancel,
-		metadataKeys:    metadataKeys,
-		recordHeaders:   headers,
-		maxMessageBytes: maxMessageBytes,
+		client:           client,
+		clientCancel:     clientCancel,
+		metadataKeys:     metadataKeys,
+		recordHeaders:    headers,
+		maxMessageBytes:  maxMessageBytes,
+		propagator:       propagator,
+		propagatorFields: propagatorFields,
 	}
 }
 
 // ExportData sends a batch of records to Kafka. It attaches configured
-// record headers and per-call metadata-derived headers to each record before
-// producing.
+// record headers, per-call metadata-derived headers, and trace context headers
+// to each record before producing. When injecting trace context, it replaces
+// configured and metadata-derived headers for all propagator fields.
 func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Record) error {
 	metadataHeaders := metadataToHeaders(ctx, p.metadataKeys)
+	var traceHeaders kafka.HeaderCarrier
+	var excludedKeys []string
+	if p.propagator != nil && trace.SpanContextFromContext(ctx).IsValid() {
+		p.propagator.Inject(ctx, &traceHeaders)
+		excludedKeys = p.propagatorFields
+	}
 	var headers []kgo.RecordHeader
-	if n := len(p.recordHeaders) + len(metadataHeaders); n > 0 {
+	if n := len(p.recordHeaders) + len(metadataHeaders) + len(traceHeaders); n > 0 {
 		headers = make([]kgo.RecordHeader, 0, n)
-		headers = append(headers, p.recordHeaders...)
-		headers = append(headers, metadataHeaders...)
+		headers = appendHeadersExcept(headers, p.recordHeaders, excludedKeys)
+		headers = appendHeadersExcept(headers, metadataHeaders, excludedKeys)
+		headers = append(headers, traceHeaders...)
 	}
 	for _, r := range records {
 		r.Headers = headers
+		if partition, ok := PlannedPartition(r.Context); ok {
+			// Request conversion may happen before queueing. Rebase the marker
+			// onto the current export context so hooks observe this attempt's
+			// context rather than the converter's potentially expired context.
+			r.Context = WithPlannedPartition(ctx, partition)
+		}
 	}
 	result := p.client.ProduceSync(ctx, records...)
 	var errs []error

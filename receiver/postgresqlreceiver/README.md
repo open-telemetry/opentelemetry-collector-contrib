@@ -24,6 +24,17 @@ See PostgreSQL documentation for [supported versions](https://www.postgresql.org
 
 The monitoring user must be granted `SELECT` on `pg_stat_database`.
 
+The `db.server.query_sample` event requires the monitoring user to be granted `pg_monitor` (or
+`pg_read_all_stats`). The optional `postgresql.backend.type`, `postgresql.backend.state`, and
+`postgresql.backend.wait_event.type` attributes on the `postgresql.backends` metric need the same
+grant to report values for other sessions. Without it, PostgreSQL hides those values for every
+backend except the collector's own connection; the default `postgresql.backends` total per database
+is unaffected.
+
+```sql
+GRANT pg_monitor TO otelu;
+```
+
 > [!NOTE]
 > The feature gate `receiver.postgresql.separateSchemaAttr` addresses an inconsistency in how schema names
 > are reported across different metric types. When enabled, schema names are consistently reported in a
@@ -97,7 +108,16 @@ The following settings are optional:
 
 - `databases` (default = `[]`): The list of databases for which the receiver will attempt to collect statistics. If an empty list is provided, the receiver will attempt to collect statistics for all non-template databases. This list applies to metrics only; the query sample and top query collectors ignore it and are filtered solely by `exclude_databases`.
 
-- `exclude_databases` (default = `[]`): List of databases excluded from statistics, query samples, and top queries. Excluded databases are filtered out of every collection query and the receiver opens no per-database connection to them. Exception: the receiver always connects to the default `postgres` database for discovery and server-level queries, even if it is listed here.
+- `exclude_databases` (default = `[]`): List of databases excluded from statistics, query samples, and top queries. Excluded databases are filtered out of every collection query and the receiver opens no per-database connection to them. Exception: the receiver always connects to the configured `connect_database` (default `postgres`) for discovery and server-level queries, even if it is listed here.
+
+- `exclude_users` (default = `[]`): List of database users excluded from query samples and top queries. Sessions and statements belonging to these users are filtered out in the collection queries, so they do not consume the `max_rows_per_query` / `top_n_query` limits or EXPLAIN slots. Use it to keep the receiver's own monitoring user (or other noisy service users) out of the collected queries. Does not apply to metrics.
+
+- `connect_database` (default = `postgres`): The database the receiver connects to for discovery and server-level queries, including `pg_stat_statements`. Independent of `databases` — `pg_stat_statements` is tracked cluster-wide, so any database with the extension installed works as the connection target, regardless of which databases are being monitored. Use this if `pg_stat_statements` lives outside `postgres`, or if you connect through a dedicated monitoring-only database:
+  ```yaml
+  connect_database: "monitoring"   # extension lives here
+  databases:
+    - "mydb"                       # database being monitored
+  ```
 
 > [!NOTE]
 > Managed PostgreSQL services create internal databases that no customer credential can connect to. The receiver discovers them like any other database and logs a connection error on every scrape. If you use one of these services, add its internal databases to `exclude_databases`:
@@ -121,6 +141,9 @@ The following settings are also optional and nested under `tls` to help configur
 
 - `collection_interval` (default = `10s`): This receiver collects metrics on an interval. This value must be a string readable by Golang's [time.ParseDuration](https://pkg.go.dev/time#ParseDuration). Valid time units are `ns`, `us` (or `µs`), `ms`, `s`, `m`, `h`.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
+- `timeout` (default = `60s`): The context deadline for each metrics or logs collection cycle, shared across its queries and databases. It is independent of `collection_interval` and is not a separate timeout for each query. Increase it if legitimate scrapes need more time. Setting `timeout: 0` disables the deadline and allows blocked queries to stall collection and shutdown indefinitely.
+
+The timeout also applies to enabled query sample and top query log collectors; collectors in the same logs controller share the deadline. During shutdown, the receiver waits for an active scrape to finish, which can take the remaining timeout plus cancellation and cleanup time. The timeout does not make shutdown immediate or impose a strict process-exit deadline. Existing partial telemetry and error handling also apply to timed-out scrapes.
 
 ### Query Sample Collection
 We provide functionality to collect the query sample from PostgreSQL. It will get historical query 
@@ -132,12 +155,8 @@ from `pg_stat_activity`. To enable it, you will need the following configuration
         enabled: true
 ...
 ```
-By default, query sample collection is disabled, also note, to use it, you will need 
-to grant the user you are using `pg_monitor`. Take the example from `testdata/integration/init.sql`
-
-```sql
-GRANT pg_monitor TO otelu;
-```
+By default, query sample collection is disabled. It also requires the `pg_monitor` grant described
+under [Prerequisites](#prerequisites); see `testdata/integration/init.sql` for an example.
 
 To correlate query samples with traces, set the PostgreSQL [`application_name`](https://www.postgresql.org/docs/current/runtime-config-logging.html#GUC-APPLICATION-NAME)
 for the client connection to a valid [W3C `traceparent`](https://www.w3.org/TR/trace-context/#traceparent-header) value before running the query:
@@ -146,8 +165,25 @@ for the client connection to a valid [W3C `traceparent`](https://www.w3.org/TR/t
 SET application_name = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 ```
 
-When query sample collection observes a valid `traceparent` in `application_name`, the receiver sets the trace ID and span ID on the emitted
-`db.server.query_sample` log record. This enables correlation between the query sample and the originating trace.
+Alternatively, instrumentation can append a [SQLCommenter](https://google.github.io/sqlcommenter/spec/) comment
+carrying the `traceparent` to each statement, as described in the
+[OpenTelemetry database semantic conventions](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/db/database-spans.md#sql-commenter):
+
+```sql
+SELECT * FROM orders /*traceparent='00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'*/
+```
+
+When query sample collection observes a valid `traceparent` in `application_name`, or otherwise in a `/* */` comment of the
+sampled query, the receiver sets the trace ID and span ID on the emitted `db.server.query_sample` log record. This enables
+correlation between the query sample and the originating trace. `application_name` takes precedence. The comment is read
+before the query text is obfuscated; text inside string literals, quoted identifiers and dollar-quoted strings is ignored,
+and a query with more than one `traceparent` value or a nested comment yields no trace context.
+
+`pg_stat_activity` truncates query text at
+[`track_activity_query_size`](https://www.postgresql.org/docs/current/runtime-config-statistics.html#GUC-TRACK-ACTIVITY-QUERY-SIZE)
+(1024 bytes by default). An appended comment is cut off on longer statements, so only shorter queries get trace
+context. Raise `track_activity_query_size` (requires a server restart) or have the instrumentation put the comment at the
+start of the statement.
 
 The following options are available:
 - `max_rows_per_query`: (optional, default=1000) The max number of rows would return from the query 
@@ -163,14 +199,30 @@ We provide functionality to collect the most executed queries from PostgreSQL. I
 ...
 ```
 
+Top-query counters report changes since each statement's previous observation. The first
+observation establishes a baseline and emits no top-query event, including after receiver
+restart or cache eviction. Where available, the receiver uses PostgreSQL's statistics reset
+timestamp to detect resets. Counter decreases also identify resets, including on older
+extensions without reset information.
+
+Direct and nested executions of the same statement are combined into one top-query event.
+Where `toplevel` is available, their counter changes are calculated separately before merging.
+
 Along with those attributes, we will also report the query plan we gathered if it is possible. 
 
-By default, top query collection is disabled, also note, to use it, you will need 
-to create the extension to every database. Take the example from `testdata/integration/02-create-extension.sh`
+By default, top query collection is disabled, also note, to use it, you will need
+to create the extension in the database the receiver connects to (`connect_database`,
+default `postgres`) — `pg_stat_statements` is tracked cluster-wide, so it does not need to be
+created in every database. Take the example from `testdata/integration/02-create-extension.sh`
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 ```
+
+> [!NOTE]
+> This is different from [vector metrics](#vector-metrics) below, which query per-database
+> clients — `connect_database` has no effect there, and `pg_stat_statements` must be installed
+> in every scanned database for vector metrics to work.
 
 The following options are available:
 - `max_rows_per_query`: (optional, default=1000) The max number of rows would return from the query 
@@ -183,6 +235,134 @@ separately. This could lead some resources usage and limit this will reduce the 
 This defines the cache's size for query plan.
 - `query_plan_cache_ttl`: (optional, default=1h). How long before the query plan cache got expired. Example values: `1m`, `1h`. 
 - `collection_interval`: (optional, default=60s). This receiver can collect top_query metrics on an interval. If not provided then the global collection_interval takes effect. This value must be a string readable by Golang's [time.ParseDuration](https://pkg.go.dev/time#ParseDuration). Valid time units are `ns`, `us` (or `µs`), `ms`, `s`, `m`, `h`.
+- `explain_function_name`: (optional, default=empty). A DBA-provisioned `[schema.]function_name` used to collect query plans with the function owner's privileges. Empty uses direct EXPLAIN. See [helper function setup](#query-plans-for-write-and-locking-statements).
+- `explain_function_cache_ttl`: (optional, default=5m). How long to cache each database's helper availability. Must be positive when `explain_function_name` is set.
+
+On PostgreSQL 16 and later, plan collection retries with `EXPLAIN (GENERIC_PLAN)`
+when `PREPARE` cannot determine a parameter type.
+
+#### Query plans for write and locking statements
+
+PostgreSQL checks table privileges when planning statements. Direct EXPLAIN of
+`INSERT`, `UPDATE`, `DELETE`, `MERGE`, and locking reads such as `SELECT ... FOR UPDATE`
+can fail even though EXPLAIN does not execute the statement. `pg_monitor` does not
+grant these table privileges.
+
+To collect these plans without giving the monitoring user write access, a DBA can
+install [explain.sql](./explain.sql) in each monitored database. The function uses
+`SECURITY DEFINER` to plan statements with its owner's privileges. It uses a generic
+plan with NULL arguments for the `$1`, `$2`, ... placeholders from `pg_stat_statements`.
+This requires PostgreSQL 12 or later.
+
+Use a dedicated non-superuser owner. Grant it only the table privileges needed to
+plan the captured queries. For example, replace `example_table` and `monitoring_user`
+below with your table and monitoring role:
+
+```sql
+CREATE ROLE otel_explain_owner NOLOGIN;
+CREATE SCHEMA otel AUTHORIZATION otel_explain_owner;
+GRANT USAGE ON SCHEMA public TO otel_explain_owner;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.example_table TO otel_explain_owner;
+```
+
+In `explain.sql`, replace `public` in the function's fixed `search_path` with the
+trusted application schemas used by unqualified table names in captured queries.
+Keep `pg_catalog` first and `pg_temp` last. Untrusted roles must not have CREATE
+access to the helper schema or any application schema on this path.
+On databases that grant CREATE on `public` to PUBLIC, remove that grant or use a
+separate trusted schema. Removing a PUBLIC grant affects all roles that inherit it.
+
+Then install the function through `psql` as a DBA that can assume the owner role:
+
+```sql
+SET ROLE otel_explain_owner;
+\i explain.sql
+RESET ROLE;
+GRANT USAGE ON SCHEMA otel TO monitoring_user;
+GRANT EXECUTE ON FUNCTION otel.explain_statement(text) TO monitoring_user;
+```
+
+The monitoring role must not be able to create functions anywhere in a monitored
+database. PostgreSQL can run functions while it plans a statement, and the helper
+plans with its owner's privileges. Give the monitoring role no CREATE privilege on
+any schema. Also revoke `TEMPORARY`, which PostgreSQL grants to PUBLIC by default
+and which allows functions in `pg_temp`. Removing a PUBLIC grant affects all roles
+that inherit it, so grant `TEMPORARY` directly to roles that need it:
+
+```sql
+REVOKE TEMPORARY ON DATABASE example_db FROM PUBLIC;
+```
+
+Apply these restrictions to the monitoring role and any role it can assume.
+The helper refuses to run for a caller that has `TEMPORARY` on the current database
+or whose session contains temporary functions. The session check allows temporary tables.
+
+The execute grant amounts to `SELECT` on everything the helper owner can read.
+Built-in functions can also read tables during planning, so the restrictions above
+do not remove this. Grant the owner only the privileges needed to plan the captured
+queries, do not give it superuser privileges, and do not expose the helper to
+user/API input. The script revokes public execute access, sets the transaction
+read-only, and uses EXPLAIN without ANALYZE, so the helper cannot write data.
+Plans reflect the helper owner's permissions and row security policies, which can
+differ from those of the application role.
+
+The helper accepts one statement and an optional final semicolon. It rejects all
+other semicolons, including those inside literals or comments, to prevent additional
+commands from executing through dynamic SQL.
+
+```yaml
+receivers:
+  postgresql:
+    events:
+      db.server.top_query:
+        enabled: true
+    top_query_collection:
+      explain_function_name: otel.explain_statement
+      explain_function_cache_ttl: 5m
+```
+
+The receiver probes the helper with `SELECT 1` before using it. Missing or failed
+probes cause a warning and a fallback to direct EXPLAIN. Both outcomes are cached
+per database for `explain_function_cache_ttl`. A successful probe does not prove
+that the owner can plan every application query. A failure for an individual query
+still follows normal plan-cache behavior.
+
+The availability cache and plan cache expire independently. After installing or
+repairing the function, a cached empty plan can remain until `query_plan_cache_ttl`
+expires. The default is one hour.
+
+#### `db.server.query_plan`
+
+By default, `db.server.top_query` carries the query's execution plan in its `postgresql.query_plan`
+attribute. Enabling `db.server.query_plan` isolates the plan on a record of its own, where it can be
+filtered, routed or dropped independently of the query statistics, and where an oversized plan does
+not take those statistics with it when a batcher splits by size.
+
+`db.server.top_query` is then emitted **without** its `postgresql.query_plan` attribute, and the plan
+itself is reported on `db.server.query_plan`, joined back to its query via `postgresql.queryid`,
+`db.namespace` and `postgresql.userid` — `queryid` alone can repeat across databases and across
+roles in the same database. `postgresql.rolname` is also reported on both events as a display name.
+A query with no plan available yet (not yet explained, or the `EXPLAIN` failed) produces no
+`db.server.query_plan` record. Leaving `db.server.query_plan` disabled preserves the previous
+behavior exactly.
+
+`postgresql.userid` is an OID, so it can in principle be reused once the OID counter wraps around,
+and it is not preserved across a dump/restore. It is only meaningful within one running instance —
+the same is already true of `postgresql.queryid`.
+
+`db.server.query_plan` is sourced from the same collection as `db.server.top_query` and only splits
+the plan out of it, so it needs no grants of its own, and enabling it without `db.server.top_query`
+is a configuration error.
+
+```yaml
+receivers:
+  postgresql:
+    events:
+      db.server.top_query:
+        enabled: true
+      db.server.query_plan:                      # reports the execution plan on its own event, off db.server.top_query
+        enabled: true
+```
 
 ### Vector Metrics
 
@@ -340,3 +520,27 @@ Details about the metrics produced by this receiver can be found in [metadata.ya
 > [!NOTE]
 > The optional `postgresql.query.execution.time` metric requires the `pg_stat_statements` extension to be
 > installed and enabled.
+
+The `postgresql.backends` metric can be broken down by backend type, connection state and wait event
+type, sourced from the same `pg_stat_activity` query that already feeds it. These three data point
+attributes — `postgresql.backend.type`, `postgresql.backend.state` and
+`postgresql.backend.wait_event.type` — are opt-in and disabled by default, so the metric reports a
+single series per database by default. To enable the breakdown, enable the attributes you want on
+the metric:
+
+```yaml
+receivers:
+  postgresql:
+    metrics:
+      postgresql.backends:
+        attributes: [db.namespace, postgresql.backend.type, postgresql.backend.state, postgresql.backend.wait_event.type]
+```
+
+`postgresql.backend.wait_event.type` reports "none" for a backend that is not waiting. Without the
+`pg_monitor` role (see [Prerequisites](#prerequisites)), the monitoring user cannot inspect the
+backends of other roles, so `postgresql.backend.type`, `postgresql.backend.state` and
+`postgresql.backend.wait_event.type` report "unknown" for them.
+
+The receiver groups the `pg_stat_activity` query by the enabled attributes only, so each data point
+is an exact backend count whatever the metric's `aggregation_strategy` is. To reduce cardinality,
+enable only a subset of the attributes.

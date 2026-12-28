@@ -7,4 +7,12 @@ status:
     alpha: [logs]
   distributions: [contrib]
   codeowners:
-    active: [kasia-kujawa, rnishtala-sumo, andrzej-stencel]
+    active: [rnishtala-sumo, andrzej-stencel]
+    emeritus: [kasia-kujawa]
+
+sending_queue:
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true

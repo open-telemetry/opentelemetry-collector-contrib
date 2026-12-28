@@ -367,7 +367,15 @@ FROM (
 	planHashValueAttr = "PLAN_HASH_VALUE"
 
 	// Procedure metrics columns
-	lastActiveTimeAttr = "LAST_ACTIVE_TIME"
+	connectionIDAttr    = "CON_ID"
+	innerObjectNameAttr = "OBJECT_NAME"
+	lastActiveTimeAttr  = "LAST_ACTIVE_TIME"
+
+	// Procedure source columns
+	procNameAttr  = "NAME"
+	procOwnerAttr = "OWNER"
+	procTextAttr  = "TEXT"
+	procTypeAttr  = "TYPE"
 )
 
 var (
@@ -389,6 +397,10 @@ var (
 	oracleProcedureMetricsSQL string
 	//go:embed templates/oracleProcedureMetricsCDBSql.tmpl
 	oracleProcedureMetricsCDBSQL string
+	//go:embed templates/oracleProcedureSourceSql.tmpl
+	oracleProcedureSourceSQL string
+	//go:embed templates/oracleProcedureSourceCDBSql.tmpl
+	oracleProcedureSourceCDBSQL string
 )
 
 // sgaComponentNames maps V$SGAINFO.NAME values to the snake_case enum keys
@@ -441,27 +453,31 @@ type oracleScraper struct {
 	sysmetricClient          dbClient
 	sysmetricCDBClient       dbClient
 	db                       *sql.DB
-	clientProviderFunc       clientProviderFunc
-	mb                       *metadata.MetricsBuilder
-	lb                       *metadata.LogsBuilder
-	dbProviderFunc           dbProviderFunc
-	logger                   *zap.Logger
-	id                       component.ID
-	instanceName             string
-	hostName                 string
-	scrapeCfg                scraperhelper.ControllerConfig
-	startTime                pcommon.Timestamp
-	metricsBuilderConfig     metadata.MetricsBuilderConfig
-	logsBuilderConfig        metadata.LogsBuilderConfig
-	metricCache              *lru.Cache[string, map[string]int64]
-	topQueryCollectCfg       TopQueryCollection
-	obfuscator               *obfuscator
-	querySampleCfg           QuerySample
-	sessionWaitEventCfg      SessionWaitEvent
-	serviceInstanceID        string
-	serverAddress            string
-	serverPort               int64
-	lastExecutionTimestamp   time.Time
+	// dbCleanup, if set, releases resources tied to the db connection (e.g. the
+	// gokrb5 client and its TGT-renewal goroutine for Kerberos auth). Called on
+	// shutdown after the db is closed.
+	dbCleanup              func()
+	clientProviderFunc     clientProviderFunc
+	mb                     *metadata.MetricsBuilder
+	lb                     *metadata.LogsBuilder
+	dbProviderFunc         dbProviderFunc
+	logger                 *zap.Logger
+	id                     component.ID
+	instanceName           string
+	hostName               string
+	scrapeCfg              scraperhelper.ControllerConfig
+	startTime              pcommon.Timestamp
+	metricsBuilderConfig   metadata.MetricsBuilderConfig
+	logsBuilderConfig      metadata.LogsBuilderConfig
+	metricCache            *lru.Cache[string, map[string]int64]
+	topQueryCollectCfg     TopQueryCollection
+	obfuscator             *obfuscator
+	querySampleCfg         QuerySample
+	sessionWaitEventCfg    SessionWaitEvent
+	serviceInstanceID      string
+	serverAddress          string
+	serverPort             int64
+	lastExecutionTimestamp time.Time
 
 	oracleProcedureMetricsClient  dbClient
 	procedureMetricCache          *lru.Cache[string, map[string]int64]
@@ -473,7 +489,7 @@ type oracleScraper struct {
 	instanceInfo oracleInstanceInfo
 }
 
-func newScraper(metricsBuilder *metadata.MetricsBuilder, metricsBuilderConfig metadata.MetricsBuilderConfig, scrapeCfg scraperhelper.ControllerConfig, logger *zap.Logger, providerFunc dbProviderFunc, clientProviderFunc clientProviderFunc, instanceName, hostName string) (scraper.Metrics, error) {
+func newScraper(metricsBuilder *metadata.MetricsBuilder, metricsBuilderConfig metadata.MetricsBuilderConfig, scrapeCfg scraperhelper.ControllerConfig, logger *zap.Logger, providerFunc dbProviderFunc, clientProviderFunc clientProviderFunc, instanceName, hostName string, dbCleanup func()) (scraper.Metrics, error) {
 	serverAddress, serverPort, serviceInstanceID := resolveInstanceIdentity(hostName, instanceName, logger)
 	s := &oracleScraper{
 		mb:                   metricsBuilder,
@@ -481,6 +497,7 @@ func newScraper(metricsBuilder *metadata.MetricsBuilder, metricsBuilderConfig me
 		scrapeCfg:            scrapeCfg,
 		logger:               logger,
 		dbProviderFunc:       providerFunc,
+		dbCleanup:            dbCleanup,
 		clientProviderFunc:   clientProviderFunc,
 		instanceName:         instanceName,
 		hostName:             hostName,
@@ -493,7 +510,7 @@ func newScraper(metricsBuilder *metadata.MetricsBuilder, metricsBuilderConfig me
 
 func newLogsScraper(logsBuilder *metadata.LogsBuilder, logsBuilderConfig metadata.LogsBuilderConfig, scrapeCfg scraperhelper.ControllerConfig,
 	logger *zap.Logger, providerFunc dbProviderFunc, clientProviderFunc clientProviderFunc, instanceName string, metricCache *lru.Cache[string, map[string]int64],
-	topQueryCollectCfg TopQueryCollection, querySampleCfg QuerySample, sessionWaitEventCfg SessionWaitEvent, hostName string,
+	topQueryCollectCfg TopQueryCollection, querySampleCfg QuerySample, sessionWaitEventCfg SessionWaitEvent, hostName string, dbCleanup func(),
 	procedureMetricCache *lru.Cache[string, map[string]int64], procedureMetricsCfg ProcedureMetrics,
 ) (scraper.Logs, error) {
 	serverAddress, serverPort, serviceInstanceID := resolveInstanceIdentity(hostName, instanceName, logger)
@@ -503,6 +520,7 @@ func newLogsScraper(logsBuilder *metadata.LogsBuilder, logsBuilderConfig metadat
 		scrapeCfg:            scrapeCfg,
 		logger:               logger,
 		dbProviderFunc:       providerFunc,
+		dbCleanup:            dbCleanup,
 		clientProviderFunc:   clientProviderFunc,
 		instanceName:         instanceName,
 		metricCache:          metricCache,
@@ -543,6 +561,113 @@ func (s *oracleScraper) buildProcedureMetricsSQL() string {
 	return oracleProcedureMetricsSQL
 }
 
+type procedureSourceQuery struct {
+	sql  string
+	args []any
+}
+
+func (q procedureSourceQuery) SQL() string { return q.sql }
+func (q procedureSourceQuery) Args() []any { return q.args }
+
+func buildProcedureSourceQuery(identities []procedureIdentity, isCDB bool) procedureSourceQuery {
+	tuples := make([]string, len(identities))
+	argsPerIdentity := 3
+	if isCDB {
+		argsPerIdentity = 4
+	}
+	args := make([]any, 0, len(identities)*argsPerIdentity)
+
+	for i, id := range identities {
+		n := strconv.Itoa(i)
+		if isCDB {
+			tuples[i] = fmt.Sprintf("(:owner%s, :name%s, :type%s, :connectionid%s)", n, n, n, n)
+			args = append(args,
+				sql.Named("owner"+n, id.owner),
+				sql.Named("name"+n, id.name),
+				sql.Named("type"+n, id.procType),
+				sql.Named("connectionid"+n, id.connectionID),
+			)
+		} else {
+			tuples[i] = fmt.Sprintf("(:owner%s, :name%s, :type%s)", n, n, n)
+			args = append(args,
+				sql.Named("owner"+n, id.owner),
+				sql.Named("name"+n, id.name),
+				sql.Named("type"+n, id.procType),
+			)
+		}
+	}
+
+	tmpl := oracleProcedureSourceSQL
+	if isCDB {
+		tmpl = oracleProcedureSourceCDBSQL
+	}
+	return procedureSourceQuery{
+		sql:  fmt.Sprintf(tmpl, strings.Join(tuples, ",")),
+		args: args,
+	}
+}
+
+func isWrappedDefinition(definition string) bool {
+	firstLine := definition
+	if idx := strings.IndexByte(firstLine, '\n'); idx >= 0 {
+		firstLine = firstLine[:idx]
+	}
+	return strings.HasSuffix(strings.TrimSpace(firstLine), " wrapped")
+}
+
+func groupSourceRowsByIdentity(rows []metricRow, isCDB bool) map[procedureIdentity]string {
+	builders := make(map[procedureIdentity]*strings.Builder)
+	for _, row := range rows {
+		if _, ok := row[procOwnerAttr]; !ok {
+			continue
+		}
+		if _, ok := row[procNameAttr]; !ok {
+			continue
+		}
+		if _, ok := row[procTypeAttr]; !ok {
+			continue
+		}
+		if isCDB {
+			if _, ok := row[connectionIDAttr]; !ok {
+				continue
+			}
+		}
+		id := procedureIdentity{owner: row[procOwnerAttr], name: row[procNameAttr], procType: row[procTypeAttr], connectionID: row[connectionIDAttr]}
+		if builders[id] == nil {
+			builders[id] = &strings.Builder{}
+		}
+		builders[id].WriteString(row[procTextAttr])
+	}
+	result := make(map[procedureIdentity]string, len(builders))
+	for id, b := range builders {
+		def := b.String()
+		if isWrappedDefinition(def) {
+			def = ""
+		}
+		result[id] = def
+	}
+	return result
+}
+
+func (s *oracleScraper) fetchProcedureDefinitions(ctx context.Context, hits []procedureMetricCacheHit) (map[procedureIdentity]string, error) {
+	if len(hits) == 0 {
+		return nil, nil
+	}
+
+	identities := make([]procedureIdentity, len(hits))
+	for i := range hits {
+		identities[i] = hits[i].identity()
+	}
+	q := buildProcedureSourceQuery(identities, s.useCDBProceduresView)
+
+	rawRows, err := s.clientProviderFunc(s.db, q.SQL(), s.logger).metricRows(ctx, q.Args()...)
+	if err != nil {
+		return nil, err
+	}
+
+	return groupSourceRowsByIdentity(rawRows, s.useCDBProceduresView), nil
+}
+
 func (s *oracleScraper) buildTopQuerySQL() string {
 	if s.useCDBProceduresView {
 		return oracleQueryMetricsCDBSQL
@@ -565,9 +690,14 @@ func (s *oracleScraper) start(ctx context.Context, _ component.Host) error {
 		return fmt.Errorf("failed to open db connection: %w", err)
 	}
 	if s.db != nil {
+		versionSQL := instanceVersionSQL
+		if s.metricsBuilderConfig.ResourceAttributes.OracleDbEdition.Enabled ||
+			s.logsBuilderConfig.ResourceAttributes.OracleDbEdition.Enabled {
+			versionSQL = instanceVersionEditionSQL
+		}
 		s.instanceInfo = detectInstanceInfo(
 			ctx,
-			s.clientProviderFunc(s.db, instanceVersionSQL, s.logger),
+			s.clientProviderFunc(s.db, versionSQL, s.logger),
 			s.clientProviderFunc(s.db, instanceCDBSQL, s.logger),
 			s.clientProviderFunc(s.db, instanceConTypeSQL, s.logger),
 			s.clientProviderFunc(s.db, instanceConNameSQL, s.logger),
@@ -604,6 +734,11 @@ func (s *oracleScraper) start(ctx context.Context, _ component.Host) error {
 	if s.useCDBDictionaryViews {
 		s.logger.Debug("oracledbreceiver: using container-qualified dictionary joins for query-sample collection")
 	}
+	if s.logsBuilderConfig.Events.DbServerProcedureDefinition.Enabled &&
+		!s.logsBuilderConfig.Events.DbServerTopProcedure.Enabled {
+		s.logger.Warn("db.server.procedure_definition is enabled but db.server.top_procedure is not — no definition events will be emitted")
+	}
+
 	s.tablespaceUsageClient = s.clientProviderFunc(s.db, s.buildTablespaceSQL(), s.logger)
 	s.systemResourceLimitsClient = s.clientProviderFunc(s.db, systemResourceLimitsSQL, s.logger)
 	if s.instanceInfo.connectedToPDB {
@@ -1958,10 +2093,10 @@ func (s *oracleScraper) scrapeLogs(ctx context.Context) (plog.Logs, error) {
 
 	if s.logsBuilderConfig.Events.DbServerTopQuery.Enabled {
 		currentCollectionTime := time.Now()
-		lookbackTimeCounter := calculateLookbackSeconds(s.lastExecutionTimestamp, s.topQueryCollectCfg.CollectionInterval)
-		if lookbackTimeCounter < int(s.topQueryCollectCfg.CollectionInterval.Seconds()) {
+		if !collectionIntervalElapsed(s.lastExecutionTimestamp, s.topQueryCollectCfg.CollectionInterval) {
 			s.logger.Debug("Skipping the collection of top queries because collection interval has not yet elapsed.")
 		} else {
+			lookbackTimeCounter := calculateLookbackSeconds(s.lastExecutionTimestamp, s.topQueryCollectCfg.CollectionInterval)
 			topNCollectionErrors := s.collectTopNMetricData(ctx, logs, currentCollectionTime, lookbackTimeCounter)
 			if topNCollectionErrors != nil {
 				scrapeErrors = append(scrapeErrors, topNCollectionErrors)
@@ -1986,10 +2121,10 @@ func (s *oracleScraper) scrapeLogs(ctx context.Context) (plog.Logs, error) {
 
 	if s.logsBuilderConfig.Events.DbServerTopProcedure.Enabled {
 		currentCollectionTime := time.Now()
-		lookbackTimeCounter := calculateLookbackSeconds(s.lastProcedureMetricsTimestamp, s.procedureMetricsCfg.CollectionInterval)
-		if lookbackTimeCounter < int(s.procedureMetricsCfg.CollectionInterval.Seconds()) {
+		if !collectionIntervalElapsed(s.lastProcedureMetricsTimestamp, s.procedureMetricsCfg.CollectionInterval) {
 			s.logger.Debug("Skipping the collection of procedure metrics because collection interval has not yet elapsed.")
 		} else {
+			lookbackTimeCounter := calculateLookbackSeconds(s.lastProcedureMetricsTimestamp, s.procedureMetricsCfg.CollectionInterval)
 			procedureCollectionErrors := s.collectProcedureMetrics(ctx, logs, currentCollectionTime, lookbackTimeCounter)
 			if procedureCollectionErrors != nil {
 				scrapeErrors = append(scrapeErrors, procedureCollectionErrors)
@@ -2191,6 +2326,7 @@ func (s *oracleScraper) collectTopNMetricData(ctx context.Context, logs plog.Log
 		if hasPlan {
 			s.lb.RecordDbServerQueryPlanEvent(ctx,
 				pcommon.NewTimestampFromTime(collectionTime),
+				dbSystemNameVal,
 				hit.sqlID,
 				hit.childNumber,
 				hit.childAddress,
@@ -2210,16 +2346,36 @@ func (s *oracleScraper) collectTopNMetricData(ctx context.Context, logs plog.Log
 	return errors.Join(errs...)
 }
 
+// procedureIdentity includes connectionID because the same owner/name/type combination
+// can exist in multiple PDBs in a CDB; it is empty for direct-PDB connections.
+type procedureIdentity struct {
+	owner        string
+	name         string
+	procType     string
+	connectionID string
+}
+
 type procedureMetricCacheHit struct {
 	schemaName     string
+	objectName     string
 	procedureName  string
 	procedureType  string
 	programID      int64
 	dbNamespace    string
 	service        string
+	connectionID   string
 	firstLoadTime  string
 	lastActiveTime string
 	metrics        map[string]int64
+}
+
+func (h *procedureMetricCacheHit) identity() procedureIdentity {
+	return procedureIdentity{
+		owner:        h.schemaName,
+		name:         h.objectName,
+		procType:     h.procedureType,
+		connectionID: h.connectionID,
+	}
 }
 
 // getProcedureResourceMetricNames returns the SUM()-based counters, where a negative delta means a cursor purge.
@@ -2273,10 +2429,12 @@ func (s *oracleScraper) collectProcedureMetrics(ctx context.Context, logs plog.L
 		if oldCacheVal, ok := s.procedureMetricCache.Get(cacheKey); ok {
 			hit := procedureMetricCacheHit{
 				schemaName:     row[schemaNameAttr],
+				objectName:     row[innerObjectNameAttr],
 				procedureName:  row[objectNameAttr],
 				procedureType:  row[objectTypeAttr],
 				dbNamespace:    row[dbNamespaceAttr],
 				service:        row[serviceAttr],
+				connectionID:   row[connectionIDAttr],
 				firstLoadTime:  row[firstLoadTimeAttr],
 				lastActiveTime: row[lastActiveTimeAttr],
 				metrics:        make(map[string]int64, len(metricNames)),
@@ -2333,6 +2491,16 @@ func (s *oracleScraper) collectProcedureMetrics(ctx context.Context, logs plog.L
 	maxHitsSize := min(len(hits), int(s.procedureMetricsCfg.TopProcedureCount))
 	hits = hits[:maxHitsSize]
 
+	// nil definitions means fetch failed; don't emit events so empty definitions remain unambiguous.
+	var definitions map[procedureIdentity]string
+	if s.logsBuilderConfig.Events.DbServerProcedureDefinition.Enabled {
+		var defErr error
+		definitions, defErr = s.fetchProcedureDefinitions(ctx, hits)
+		if defErr != nil {
+			errs = append(errs, fmt.Errorf("failed to fetch procedure definitions: %w", defErr))
+		}
+	}
+
 	rb := s.setupResourceBuilder(s.lb.NewResourceBuilder())
 
 	for i := range hits {
@@ -2359,6 +2527,16 @@ func (s *oracleScraper) collectProcedureMetrics(ctx context.Context, logs plog.L
 			hit.metrics[physicalWriteBytesMetric],
 			hit.firstLoadTime,
 			hit.lastActiveTime)
+
+		if definitions != nil {
+			s.lb.RecordDbServerProcedureDefinitionEvent(ctx,
+				pcommon.NewTimestampFromTime(collectionTime),
+				dbSystemNameVal,
+				hit.dbNamespace,
+				hit.programID,
+				hit.procedureName,
+				definitions[hit.identity()])
+		}
 	}
 
 	s.lb.Emit(metadata.WithLogsResource(rb.Emit())).ResourceLogs().MoveAndAppendTo(logs.ResourceLogs())
@@ -2402,6 +2580,7 @@ func (s *oracleScraper) collectQuerySamples(ctx context.Context, logs plog.Logs)
 	const finalBlockingSession = "FINAL_BLOCKING_SESSION"
 	const blockingSessionStatus = "BLOCKING_SESSION_STATUS"
 	const secondsInWait = "SECONDS_IN_WAIT"
+	const waitStartTime = "WAIT_START_TIME"
 	const blockingStartTime = "BLOCKING_START_TIME"
 	const lockType = "LOCK_TYPE"
 	const lockMode = "LOCK_MODE"
@@ -2482,7 +2661,7 @@ func (s *oracleScraper) collectQuerySamples(ctx context.Context, logs plog.Logs)
 
 		s.lb.RecordDbServerQuerySampleEvent(queryContext, timestamp, obfuscatedSQL, dbSystemNameVal, row[username], row[dbNamespaceCol], row[serviceName], row[hostName],
 			clientPort, row[hostName], clientPort, queryPlanHashVal, row[sqlID], row[sqlChildNumber], row[childAddress], row[sid], row[serialNumber], row[process],
-			row[schemaName], row[program], row[module], row[status], row[state], row[waitclass], row[event], waitTime, objID, row[objectName], row[objectType],
+			row[schemaName], row[program], row[module], row[status], row[state], row[waitclass], row[event], waitTime, row[waitStartTime], objID, row[objectName], row[objectType],
 			row[osUser], queryDuration, queryComments, row[sqlExecStart], row[logonTime], sessionDurationSec,
 			row[blockingSession], row[finalBlockingSession], row[blockingSessionStatus], row[blockingStartTime], secondsInWaitVal,
 			row[lockMode], row[lockType], row[blockedObjectOwner], row[blockedObjectName])
@@ -2590,7 +2769,7 @@ func (s *oracleScraper) collectSessionWaitEvents(ctx context.Context, logs plog.
 			continue
 		}
 
-		s.lb.RecordDbServerSessionWaitSampleEvent(ctx, timestamp, row[sid], row[serial], row[event], row[waitClass], totalWaitsVal, totalTimeoutsVal, totalTimeWaitedSecsVal, row[dbNamespaceAttr])
+		s.lb.RecordDbServerSessionWaitSampleEvent(ctx, timestamp, dbSystemNameVal, row[sid], row[serial], row[event], row[waitClass], totalWaitsVal, totalTimeoutsVal, totalTimeWaitedSecsVal, row[dbNamespaceAttr])
 	}
 
 	s.lb.Emit(metadata.WithLogsResource(rb.Emit())).ResourceLogs().MoveAndAppendTo(logs.ResourceLogs())
@@ -2666,6 +2845,11 @@ func (*oracleScraper) getTopNMetricNames() []string {
 }
 
 func (s *oracleScraper) shutdown(_ context.Context) error {
+	// Release auth resources (e.g. the gokrb5 client and its TGT-renewal
+	// goroutine) after closing the db, regardless of whether the db was opened.
+	if s.dbCleanup != nil {
+		defer s.dbCleanup()
+	}
 	if s.db == nil {
 		return nil
 	}
@@ -2690,6 +2874,9 @@ func (s *oracleScraper) setupResourceBuilder(rb *metadata.ResourceBuilder) *meta
 
 	if s.instanceInfo.dbVersion != "" {
 		rb.SetOracleDbVersion(s.instanceInfo.dbVersion)
+	}
+	if s.instanceInfo.dbEdition != "" {
+		rb.SetOracleDbEdition(s.instanceInfo.dbEdition)
 	}
 	if s.instanceInfo.databaseRole != "" {
 		rb.SetOracleDbRole(s.instanceInfo.databaseRole)
@@ -2766,6 +2953,15 @@ func constructInstanceID(host, port, service string) string {
 // vsqlRefreshLag is the buffer to account for v$sql maximum refresh latency (5 seconds) + 5 seconds to offset any collection delays.
 // PS: https://docs.oracle.com/en/database/oracle/oracle-database/21/refrn/V-SQL.html
 const vsqlRefreshLag = 10 * time.Second
+
+// collectionIntervalElapsed reports whether the configured collection
+// interval has elapsed since lastTimestamp.
+func collectionIntervalElapsed(lastTimestamp time.Time, collectionInterval time.Duration) bool {
+	if lastTimestamp.IsZero() {
+		return true
+	}
+	return time.Since(lastTimestamp) >= collectionInterval
+}
 
 // calculateLookbackSeconds reports how far back the query window should reach. The vsqlRefreshLag
 // buffer is included so rows whose V$SQL entry lagged the previous scrape are still picked up.

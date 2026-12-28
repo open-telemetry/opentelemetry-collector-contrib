@@ -90,7 +90,8 @@ func TestLoadConfig(t *testing.T) {
 				}()
 				cfg.TimeoutSettings.Timeout = 3 * time.Second
 				cfg.QueueSettings = configoptional.Some(func() exporterhelper.QueueBatchConfig {
-					queue := exporterhelper.NewDefaultQueueConfig()
+					defaultQueue := metadata.NewDefaultSendingQueueConfig()
+					queue := *defaultQueue.Get()
 					queue.NumConsumers = 7
 					queue.QueueSize = 123
 					return queue
@@ -187,7 +188,7 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-func TestDefaultConfigQueueDisabled(t *testing.T) {
+func TestDefaultConfigQueueEnabled(t *testing.T) {
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)
 
@@ -196,5 +197,5 @@ func TestDefaultConfigQueueDisabled(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, sub.Unmarshal(cfg))
 
-	require.False(t, cfg.(*Config).QueueSettings.HasValue())
+	require.True(t, cfg.(*Config).QueueSettings.HasValue())
 }

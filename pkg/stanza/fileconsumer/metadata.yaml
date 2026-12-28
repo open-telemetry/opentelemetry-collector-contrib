@@ -28,12 +28,6 @@ feature_gates:
       When enabled, allows usage of `ordering_criteria.mode` = `mtime`.
     from_version: v0.89.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/27812
-  - id: filelog.protobufCheckpointEncoding
-    stage: beta
-    description: >-
-      Use protobuf encoding for checkpoint storage instead of JSON.
-    from_version: v0.148.0
-    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/43266
   - id: filelog.requireExplicitTopN
     stage: alpha
     description: >-
@@ -48,12 +42,21 @@ feature_gates:
       On Windows, make matching patterns in include/exclude case insensitive.
     from_version: v0.142.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/43777
+  - id: filelog.windows.keepFilesOpen
+    stage: alpha
+    description: >-
+      On Windows, keep file handles open between poll cycles so that data written to a file that was
+      rotated out of the matching pattern can still be read, matching the behavior on other platforms.
+      When disabled (the default), files are closed immediately after each poll on Windows.
+      Rotation that renames over or deletes a file that is still held open can fail when enabled.
+    from_version: v0.168.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49213
 
 telemetry:
   metrics:
     fileconsumer_open_files:
       description: Number of open files
-      unit: "1"
+      unit: "{file}"
       enabled: true
       stability: development
       sum:
@@ -61,7 +64,7 @@ telemetry:
         monotonic: false
     fileconsumer_reading_files:
       description: Number of open files that are being read
-      unit: "1"
+      unit: "{file}"
       enabled: true
       stability: development
       sum:

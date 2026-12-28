@@ -9,6 +9,13 @@ status:
   codeowners:
     active: [AbhiPrasad, giortzisg]
 
+sending_queue:
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true
+
 tests:
   expect_consumer_error: true
   config:

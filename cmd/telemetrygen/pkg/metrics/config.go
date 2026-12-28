@@ -82,6 +82,10 @@ func (c *Config) Validate() error {
 		return errors.New("either `metrics` or `duration` must be greater than 0")
 	}
 
+	if err := c.ValidateBatch(); err != nil {
+		return err
+	}
+
 	if c.LoadSize < 0 {
 		return fmt.Errorf("load size must be non-negative, found %d", c.LoadSize)
 	}

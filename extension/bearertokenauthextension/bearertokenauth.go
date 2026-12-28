@@ -17,9 +17,11 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/extension/extensionauth"
 	"go.uber.org/zap"
+	"golang.org/x/oauth2"
 	"google.golang.org/grpc/credentials"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/internal/credentialsfile"
@@ -54,6 +56,9 @@ type bearerTokenAuth struct {
 	header                    string
 	scheme                    string
 	authorizationValuesAtomic atomic.Value
+	// tokensAtomic holds the same tokens as authorizationValuesAtomic, without
+	// the scheme prefix, for consumers that need the bare token.
+	tokensAtomic atomic.Value
 
 	tokenResolver credentialsfile.ValueResolver
 	logger        *zap.Logger
@@ -78,35 +83,40 @@ func newBearerTokenAuth(cfg *Config, logger *zap.Logger) *bearerTokenAuth {
 		waitForTokenFile: cfg.WaitForTokenFile,
 	}
 
-	var inlineToken string
+	var inlineTokens []configopaque.String
 	switch {
-	case len(cfg.Tokens) > 0:
-		tokens := make([]string, len(cfg.Tokens))
-		for i, token := range cfg.Tokens {
-			tokens[i] = string(token)
+	// currently we allow a user to set token or tokens together with filename, and document that the filename takes precedence
+	case len(cfg.Tokens) > 0 && cfg.Filename == "":
+		inlineTokens = cfg.Tokens
+	case cfg.BearerToken != "" && cfg.Filename == "":
+		inlineTokens = []configopaque.String{cfg.BearerToken}
+	}
+	if inlineTokens != nil {
+		tokens := make([]string, 0, len(inlineTokens))
+		for _, token := range inlineTokens {
+			if trimmed := strings.TrimSpace(string(token)); trimmed != "" {
+				tokens = append(tokens, trimmed)
+			}
 		}
 		a.setAuthorizationValues(tokens)
 		return a
-	case cfg.BearerToken != "":
-		inlineToken = string(cfg.BearerToken)
 	}
 
 	if cfg.Filename != "" && (cfg.BearerToken != "" || len(cfg.Tokens) > 0) {
 		logger.Warn("a filename is specified. Configured token(s) is ignored!")
 	}
 
-	// Create token resolver for single token (inline or file)
-	if cfg.Filename != "" || inlineToken != "" {
+	// Create token resolver for the token file
+	if cfg.Filename != "" {
 		resolver, err := credentialsfile.NewValueResolver(
-			inlineToken,
+			"",
 			cfg.Filename,
 			logger,
 			credentialsfile.WithOnChange(func(_ string) {
-				if cfg.Filename != "" {
-					logger.Info("refresh token", zap.String("filename", cfg.Filename))
-				}
+				logger.Info("refresh token", zap.String("filename", cfg.Filename))
 				a.updateAuthorizationValues()
 			}),
+			credentialsfile.WithClearOnEmpty(),
 			credentialsfile.WithRetry(cfg.RetryOnFailure),
 		)
 		if err != nil {
@@ -153,6 +163,8 @@ func (b *bearerTokenAuth) Start(ctx context.Context, host component.Host) error 
 	return startErr
 }
 
+// updateAuthorizationValues parses the content of the token file, as described
+// under "Token File Format" in the README, and stores the tokens it contains.
 func (b *bearerTokenAuth) updateAuthorizationValues() {
 	if b.tokenResolver == nil {
 		return
@@ -162,16 +174,27 @@ func (b *bearerTokenAuth) updateAuthorizationValues() {
 	var validTokens []string
 	scanner := bufio.NewScanner(bytes.NewReader([]byte(tokenData)))
 	for scanner.Scan() {
-		line := scanner.Text()
+		// A UTF-8 byte order mark at the start of a line is ignored, as some
+		// editors and tools write one at the start of a file.
+		line := strings.TrimPrefix(scanner.Text(), "\ufeff")
+
 		// Split by whitespace (spaces, tabs, etc.)
 		// strings.Fields handles leading/trailing whitespace and multiple spaces automatically.
 		parts := strings.Fields(line)
 
-		// If the line has at least one part, the first part is the token.
-		// Everything else is treated as a comment/ignored.
-		if len(parts) > 0 {
-			validTokens = append(validTokens, parts[0])
+		// If the line was empty, skip it.
+		if len(parts) == 0 {
+			continue
 		}
+
+		// If the line began with a comment token, the entire line is treated as a comment.
+		if strings.HasPrefix(parts[0], "#") {
+			b.logger.Debug("bearer token file comment line detected", zap.String("line", line))
+			continue
+		}
+		// Otherwise, the first part of the line is treated as the token.
+		// Everything else is treated as a comment/ignored.
+		validTokens = append(validTokens, parts[0])
 	}
 	b.setAuthorizationValues(validTokens)
 }
@@ -186,6 +209,7 @@ func (b *bearerTokenAuth) setAuthorizationValues(tokens []string) {
 		}
 	}
 	b.authorizationValuesAtomic.Store(values)
+	b.tokensAtomic.Store(tokens)
 }
 
 // authorizationValues returns the Authorization header/metadata values
@@ -202,6 +226,17 @@ func (b *bearerTokenAuth) authorizationValue() string {
 		return values[0] // Return the first token
 	}
 	return ""
+}
+
+// Token returns the first configured token, without the scheme, so the extension
+// can be used as an OAuth2 token source (e.g. Kafka `oauthbearer_token_source`).
+// It implements oauth2clientauthextension.ContextTokenSource interface.
+func (b *bearerTokenAuth) Token(context.Context) (*oauth2.Token, error) {
+	tokens, _ := b.tokensAtomic.Load().([]string)
+	if len(tokens) == 0 || tokens[0] == "" {
+		return nil, errors.New("no bearer token available")
+	}
+	return &oauth2.Token{AccessToken: tokens[0]}, nil
 }
 
 // Shutdown of BearerTokenAuth does nothing and returns nil

@@ -13,8 +13,8 @@ value checks are done.
 | Distributions | [contrib], [k8s] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aprocessor%2Fredaction%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aprocessor%2Fredaction) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aprocessor%2Fredaction%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aprocessor%2Fredaction) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=processor_redaction)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=processor_redaction&displayType=list) |
-| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@dmitryax](https://www.github.com/dmitryax), [@mx-psi](https://www.github.com/mx-psi), [@TylerHelmuth](https://www.github.com/TylerHelmuth), [@iblancasa](https://www.github.com/iblancasa) |
-| Emeritus      | [@leonsp-ai](https://www.github.com/leonsp-ai) |
+| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@mx-psi](https://www.github.com/mx-psi), [@TylerHelmuth](https://www.github.com/TylerHelmuth), [@iblancasa](https://www.github.com/iblancasa) |
+| Emeritus      | [@leonsp-ai](https://www.github.com/leonsp-ai), [@dmitryax](https://www.github.com/dmitryax) |
 
 [alpha]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#alpha
 [beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
@@ -44,9 +44,38 @@ For example:
   things or storing them unencrypted. You can use the redaction processor to
   scrub them from your traces.
 
-The above is written by an engineer, not a lawyer. The redaction processor is
-intended as one line of defence rather than the only compliance measure in
-place.
+The above is written by an engineer, not a lawyer. Use the redaction processor
+as one layer of your data protection, alongside controls in your applications
+and backends.
+
+## Guarantees
+
+The redaction processor applies the rules in your configuration to the
+attributes of spans, span events, log records and metric datapoints, to their
+resource and scope attributes, and to log bodies and span names where you
+enable it. Every rule type has unit tests. With `summary: debug`, the
+[audit attributes](#audit-trail) list the keys the processor redacted or
+masked on each item, and the keys it kept because their value matched
+`allowed_values`. They don't name ignored keys, which only appear in
+`redaction.ignored.count`, and they don't record span name changes.
+
+Before sending data to a backend, run your configuration against
+representative telemetry with `summary: debug` and the `debug` exporter, and
+check that the output matches what you expect.
+
+### Bugs and vulnerabilities
+
+The processor works on telemetry that is already inside the Collector
+pipeline. The [Collector threat model](../../THREAT_MODEL.md) treats that data
+as trusted, and you choose the backend it is exported to. If the processor
+leaves data in place that your configuration says it should redact, mask, or
+sanitize, we treat that as a bug and not as a security vulnerability. Report
+it as a [GitHub issue](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/new/choose).
+We fix these bugs in regular releases and list each fix in the changelog.
+
+Flaws that the threat model covers, such as the processor exposing the
+configured `hmac_key`, are still security vulnerabilities. Report those
+through the [security policy](https://github.com/open-telemetry/opentelemetry-collector-contrib/security/policy).
 
 ## Processor Configuration
 
@@ -119,6 +148,30 @@ processors:
       # When enabled, span names containing "/" will be sanitized to reduce cardinality
       # Set to false to disable span name sanitization while keeping attribute sanitization active
       sanitize_span_name: true
+    # trace_skip_conditions, log_skip_conditions and metric_skip_conditions are lists
+    # of OTTL conditions. Telemetry that matches any condition in a list is skipped
+    # (the conditions in a list are ORed). A skipped item is passed through
+    # unmodified, including its children, and gets no redaction summary attributes.
+    # For example, a skipped resource skips all its scopes and spans.
+    # Conditions are evaluated before redaction, so they see the original values.
+    # A condition that uses a context the signal does not have is rejected at startup.
+    # If a condition fails at runtime, the error is logged and the telemetry is redacted.
+    # trace_skip_conditions accepts the resource, scope, span and spanevent contexts.
+    trace_skip_conditions:
+      - resource.attributes["service.name"] == "payments"
+      - spanevent.name == "grpc.timeout"
+    # log_skip_conditions accepts the resource, scope and log contexts.
+    log_skip_conditions:
+      - resource.attributes["service.name"] == "payments"
+      - log.attributes["skip_redaction"] == "true"
+    # metric_skip_conditions accepts the resource, scope, metric and datapoint contexts.
+    metric_skip_conditions:
+      - resource.attributes["service.name"] == "payments"
+      - metric.name == "payments.internal.count"
+    # masking_string is the string that replaces the values being masked.
+    # If not set, the masked values will be replaced with "****".
+    # If hash_function is set, this value must not be set.
+    masking_string: "****"
 ```
 
 Refer to [config.yaml](./testdata/config.yaml) for how to fit the configuration
@@ -170,7 +223,10 @@ The value is then masked according to the configuration.
 `hash_function` defines the function for hashing values of matched keys or matches in values
 instead of masking them with a fixed string. By default, no hash function is used
 and masking with a fixed string is performed. The supported hash functions
-are `md5`, `sha1`, `sha3` (SHA-256), `hmac-sha256`, and `hmac-sha512`.
+are `md5`, `sha1`, `sha3` (SHA3-256), `hmac-sha256`, and `hmac-sha512`.
+`md5` and `sha1` are not FIPS 140-3 approved. When the collector runs in FIPS mode
+(`GODEBUG=fips140=on` or `GODEBUG=fips140=only`) the processor rejects them at startup.
+Use `sha3`, `hmac-sha256` or `hmac-sha512` in that case.
 
 ### HMAC Hash Functions
 
@@ -196,6 +252,17 @@ When `summary` is set to `debug` or `info`, the processor appends diagnostic
 attributes to each span, log record, or metric datapoint describing the actions
 it took. Setting `summary: silent` suppresses all audit attributes.
 
+The processor treats these attributes as its own bookkeeping rather than as user
+data, so they are never redacted, masked or counted by a later redaction
+processor. Across a chain of redaction processors, the redacted and masked
+outcomes add up, because a removed key and an already masked value cannot be
+observed again. The allowed and ignored outcomes describe the record as it
+currently stands, which every processor re-derives in full, so the last one to
+see the data reports them rather than adding to its predecessor. Because `silent`
+suppresses the audit trail, a processor configured with it claims no ownership
+of one it finds: the ordinary `allowed_keys` rules apply, so an egress processor
+can strip an upstream audit trail before the data leaves the collector.
+
 ### Attribute-level audit (spans, logs, metric datapoints)
 
 These attributes are added to the record's attribute map:
@@ -212,8 +279,9 @@ These attributes are added to the record's attribute map:
 
 ### Log body audit
 
-For log records whose body is a map, the processor additionally appends audit
-attributes into the body map itself:
+For log records whose body is a map, the processor additionally reports on the
+body. These attributes are added to the record'''s attribute map, alongside those
+above, not into the body map:
 
 | Attribute | `info` | `debug` | Description |
 |---|:---:|:---:|---|
@@ -224,6 +292,11 @@ attributes into the body map itself:
 | `redaction.body.allowed.keys` | | ✓ | Comma-separated list of body map keys permitted |
 | `redaction.body.allowed.count` | ✓ | ✓ | Number of body map keys allowed through |
 | `redaction.body.ignored.count` | ✓ | ✓ | Number of body map keys ignored |
+
+A key nested in the body is listed by its path from the top of the body, such
+as `nested.credit_card` or `slice.[0]`. Paths are cut at 1024 bytes, so all
+values nested below that point are listed under the same, truncated path. The
+counts are not affected.
 
 ### Example
 
@@ -346,3 +419,5 @@ By default, database query sanitization also applies to span names for client sp
 This provides an additional layer of protection when collecting telemetry that includes database operations.
 
 **Trace and metric behaviour:** Database sanitization for spans and metric attributes only runs when the telemetry includes a `db.system.name` or `db.system` attribute and the span kind is `CLIENT` or `SERVER`. This prevents non-database spans from being rewritten. Logs automatically enable a sequential fallback internally, so database attributes without `db.system` can still be sanitized when they appear in log records.
+
+**SQL dialect:** SQL is parsed with the dialect from `db.system.name` or `db.system`. MariaDB uses the MySQL dialect. Log bodies and log attributes without a `db.system` are parsed with no dialect, so MySQL double-quoted strings there are not redacted.

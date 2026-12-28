@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // MongodbActiveReadsMetricConfig provides config for the mongodb.active.reads metric.
@@ -50,6 +50,54 @@ func (ms *MongodbActiveWritesMetricConfig) Unmarshal(parser *confmap.Conf) error
 	return nil
 }
 
+// MongodbAssertCountMetricAttributeKey specifies the key of an attribute for the mongodb.assert.count metric.
+type MongodbAssertCountMetricAttributeKey string
+
+const (
+	MongodbAssertCountMetricAttributeKeyMongodbAssertType MongodbAssertCountMetricAttributeKey = "mongodb.assert.type"
+)
+
+// MongodbAssertCountMetricConfig provides config for the mongodb.assert.count metric.
+type MongodbAssertCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                 `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MongodbAssertCountMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MongodbAssertCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MongodbAssertCountMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MongodbAssertCountMetricAttributeKeyMongodbAssertType:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.assert.count", val, "mongodb.assert.type")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
 // MongodbCacheOperationsMetricAttributeKey specifies the key of an attribute for the mongodb.cache.operations metric.
 type MongodbCacheOperationsMetricAttributeKey string
 
@@ -85,7 +133,7 @@ func (ms *MongodbCacheOperationsMetricConfig) Validate() error {
 		switch val {
 		case MongodbCacheOperationsMetricAttributeKeyType:
 		default:
-			return fmt.Errorf("metric mongodb.cache.operations doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.cache.operations", val, "type")
 		}
 	}
 
@@ -133,7 +181,7 @@ func (ms *MongodbCollectionCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbCollectionCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.collection.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.collection.count", val, "db.namespace")
 		}
 	}
 
@@ -202,7 +250,7 @@ func (ms *MongodbConnectionCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbConnectionCountMetricAttributeKeyConnectionType, MongodbConnectionCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.connection.count doesn't have an attribute %v, valid attributes: [type, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.connection.count", val, "type, db.namespace")
 		}
 	}
 
@@ -290,7 +338,7 @@ func (ms *MongodbDataSizeMetricConfig) Validate() error {
 		switch val {
 		case MongodbDataSizeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.data.size doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.data.size", val, "db.namespace")
 		}
 	}
 
@@ -379,7 +427,7 @@ func (ms *MongodbDocumentOperationCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbDocumentOperationCountMetricAttributeKeyOperation, MongodbDocumentOperationCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.document.operation.count doesn't have an attribute %v, valid attributes: [operation, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.document.operation.count", val, "operation, db.namespace")
 		}
 	}
 
@@ -427,7 +475,7 @@ func (ms *MongodbExtentCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbExtentCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.extent.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.extent.count", val, "db.namespace")
 		}
 	}
 
@@ -477,6 +525,54 @@ func (ms *MongodbGetmoresRateMetricConfig) Unmarshal(parser *confmap.Conf) error
 	}
 
 	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MongodbGlobalLockQueueCountMetricAttributeKey specifies the key of an attribute for the mongodb.global_lock.queue.count metric.
+type MongodbGlobalLockQueueCountMetricAttributeKey string
+
+const (
+	MongodbGlobalLockQueueCountMetricAttributeKeyMongodbGlobalLockQueueType MongodbGlobalLockQueueCountMetricAttributeKey = "mongodb.global_lock.queue.type"
+)
+
+// MongodbGlobalLockQueueCountMetricConfig provides config for the mongodb.global_lock.queue.count metric.
+type MongodbGlobalLockQueueCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                          `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MongodbGlobalLockQueueCountMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MongodbGlobalLockQueueCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MongodbGlobalLockQueueCountMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MongodbGlobalLockQueueCountMetricAttributeKeyMongodbGlobalLockQueueType:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.global_lock.queue.count", val, "mongodb.global_lock.queue.type")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
 	return nil
 }
 
@@ -556,7 +652,7 @@ func (ms *MongodbIndexAccessCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbIndexAccessCountMetricAttributeKeyCollection, MongodbIndexAccessCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.index.access.count doesn't have an attribute %v, valid attributes: [collection, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.index.access.count", val, "collection, db.namespace")
 		}
 	}
 
@@ -604,7 +700,7 @@ func (ms *MongodbIndexCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbIndexCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.index.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.index.count", val, "db.namespace")
 		}
 	}
 
@@ -652,7 +748,7 @@ func (ms *MongodbIndexSizeMetricConfig) Validate() error {
 		switch val {
 		case MongodbIndexSizeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.index.size doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.index.size", val, "db.namespace")
 		}
 	}
 
@@ -722,7 +818,7 @@ func (ms *MongodbLockAcquireCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbLockAcquireCountMetricAttributeKeyLockType, MongodbLockAcquireCountMetricAttributeKeyLockMode, MongodbLockAcquireCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.lock.acquire.count doesn't have an attribute %v, valid attributes: [lock_type, lock_mode, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.lock.acquire.count", val, "lock_type, lock_mode, db.namespace")
 		}
 	}
 
@@ -772,7 +868,7 @@ func (ms *MongodbLockAcquireTimeMetricConfig) Validate() error {
 		switch val {
 		case MongodbLockAcquireTimeMetricAttributeKeyLockType, MongodbLockAcquireTimeMetricAttributeKeyLockMode, MongodbLockAcquireTimeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.lock.acquire.time doesn't have an attribute %v, valid attributes: [lock_type, lock_mode, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.lock.acquire.time", val, "lock_type, lock_mode, db.namespace")
 		}
 	}
 
@@ -822,7 +918,7 @@ func (ms *MongodbLockAcquireWaitCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbLockAcquireWaitCountMetricAttributeKeyLockType, MongodbLockAcquireWaitCountMetricAttributeKeyLockMode, MongodbLockAcquireWaitCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.lock.acquire.wait_count doesn't have an attribute %v, valid attributes: [lock_type, lock_mode, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.lock.acquire.wait_count", val, "lock_type, lock_mode, db.namespace")
 		}
 	}
 
@@ -872,7 +968,7 @@ func (ms *MongodbLockDeadlockCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbLockDeadlockCountMetricAttributeKeyLockType, MongodbLockDeadlockCountMetricAttributeKeyLockMode, MongodbLockDeadlockCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.lock.deadlock.count doesn't have an attribute %v, valid attributes: [lock_type, lock_mode, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.lock.deadlock.count", val, "lock_type, lock_mode, db.namespace")
 		}
 	}
 
@@ -921,7 +1017,7 @@ func (ms *MongodbMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case MongodbMemoryUsageMetricAttributeKeyMemoryType, MongodbMemoryUsageMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.memory.usage doesn't have an attribute %v, valid attributes: [type, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.memory.usage", val, "type, db.namespace")
 		}
 	}
 
@@ -1029,7 +1125,7 @@ func (ms *MongodbObjectCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbObjectCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.object.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.object.count", val, "db.namespace")
 		}
 	}
 
@@ -1077,7 +1173,55 @@ func (ms *MongodbOperationCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationCountMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric mongodb.operation.count doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.count", val, "operation")
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// MongodbOperationLatencyCountMetricAttributeKey specifies the key of an attribute for the mongodb.operation.latency.count metric.
+type MongodbOperationLatencyCountMetricAttributeKey string
+
+const (
+	MongodbOperationLatencyCountMetricAttributeKeyOperationLatency MongodbOperationLatencyCountMetricAttributeKey = "operation"
+)
+
+// MongodbOperationLatencyCountMetricConfig provides config for the mongodb.operation.latency.count metric.
+type MongodbOperationLatencyCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                           `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []MongodbOperationLatencyCountMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *MongodbOperationLatencyCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *MongodbOperationLatencyCountMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case MongodbOperationLatencyCountMetricAttributeKeyOperationLatency:
+		default:
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.latency.count", val, "operation")
 		}
 	}
 
@@ -1125,7 +1269,7 @@ func (ms *MongodbOperationLatencyTimeMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationLatencyTimeMetricAttributeKeyOperationLatency:
 		default:
-			return fmt.Errorf("metric mongodb.operation.latency.time doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.latency.time", val, "operation")
 		}
 	}
 
@@ -1173,7 +1317,7 @@ func (ms *MongodbOperationReplCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationReplCountMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric mongodb.operation.repl.count doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.repl.count", val, "operation")
 		}
 	}
 
@@ -1221,7 +1365,7 @@ func (ms *MongodbOperationTimeMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationTimeMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric mongodb.operation.time doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.time", val, "operation")
 		}
 	}
 
@@ -1321,6 +1465,86 @@ type MongodbQueriesRateMetricConfig struct {
 }
 
 func (ms *MongodbQueriesRateMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MongodbQueryExecutorCollectionScanCountMetricConfig provides config for the mongodb.query_executor.collection_scan.count metric.
+type MongodbQueryExecutorCollectionScanCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MongodbQueryExecutorCollectionScanCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MongodbQueryExecutorCollectionScanNonTailableCountMetricConfig provides config for the mongodb.query_executor.collection_scan.non_tailable.count metric.
+type MongodbQueryExecutorCollectionScanNonTailableCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MongodbQueryExecutorCollectionScanNonTailableCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MongodbQueryExecutorDocumentScannedCountMetricConfig provides config for the mongodb.query_executor.document.scanned.count metric.
+type MongodbQueryExecutorDocumentScannedCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MongodbQueryExecutorDocumentScannedCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MongodbQueryExecutorIndexKeyScannedCountMetricConfig provides config for the mongodb.query_executor.index_key.scanned.count metric.
+type MongodbQueryExecutorIndexKeyScannedCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MongodbQueryExecutorIndexKeyScannedCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -1489,7 +1713,7 @@ func (ms *MongodbReplicaStatusMetricConfig) Validate() error {
 		switch val {
 		case MongodbReplicaStatusMetricAttributeKeyMongodbReplicaState:
 		default:
-			return fmt.Errorf("metric mongodb.replica.status doesn't have an attribute %v, valid attributes: [mongodb.replica.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.replica.status", val, "mongodb.replica.state")
 		}
 	}
 
@@ -1537,7 +1761,7 @@ func (ms *MongodbReplicaSetHeadroomMetricConfig) Validate() error {
 		switch val {
 		case MongodbReplicaSetHeadroomMetricAttributeKeyMongodbReplicaName:
 		default:
-			return fmt.Errorf("metric mongodb.replica_set.headroom doesn't have an attribute %v, valid attributes: [mongodb.replica.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.replica_set.headroom", val, "mongodb.replica.name")
 		}
 	}
 
@@ -1586,7 +1810,7 @@ func (ms *MongodbReplicaSetLagMetricConfig) Validate() error {
 		switch val {
 		case MongodbReplicaSetLagMetricAttributeKeyMongodbReplicaName, MongodbReplicaSetLagMetricAttributeKeyMongodbReplicaSetLagType:
 		default:
-			return fmt.Errorf("metric mongodb.replica_set.lag doesn't have an attribute %v, valid attributes: [mongodb.replica.name, mongodb.replica_set.lag.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.replica_set.lag", val, "mongodb.replica.name, mongodb.replica_set.lag.type")
 		}
 	}
 
@@ -1634,7 +1858,7 @@ func (ms *MongodbReplicaSetMemberCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbReplicaSetMemberCountMetricAttributeKeyMongodbReplicaState:
 		default:
-			return fmt.Errorf("metric mongodb.replica_set.member.count doesn't have an attribute %v, valid attributes: [mongodb.replica.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.replica_set.member.count", val, "mongodb.replica.state")
 		}
 	}
 
@@ -1702,7 +1926,7 @@ func (ms *MongodbStorageSizeMetricConfig) Validate() error {
 		switch val {
 		case MongodbStorageSizeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.storage.size doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.storage.size", val, "db.namespace")
 		}
 	}
 
@@ -1755,6 +1979,26 @@ func (ms *MongodbUptimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	return nil
 }
 
+// MongodbWriteConcernWaitTimeMetricConfig provides config for the mongodb.write_concern.wait.time metric.
+type MongodbWriteConcernWaitTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *MongodbWriteConcernWaitTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // MongodbWtConcurrentTransactionTicketInUseMetricAttributeKey specifies the key of an attribute for the mongodb.wt.concurrent_transaction.ticket.in_use metric.
 type MongodbWtConcurrentTransactionTicketInUseMetricAttributeKey string
 
@@ -1790,7 +2034,7 @@ func (ms *MongodbWtConcurrentTransactionTicketInUseMetricConfig) Validate() erro
 		switch val {
 		case MongodbWtConcurrentTransactionTicketInUseMetricAttributeKeyMongodbWtConcurrentTransactionTicketType:
 		default:
-			return fmt.Errorf("metric mongodb.wt.concurrent_transaction.ticket.in_use doesn't have an attribute %v, valid attributes: [mongodb.wt.concurrent_transaction.ticket.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.wt.concurrent_transaction.ticket.in_use", val, "mongodb.wt.concurrent_transaction.ticket.type")
 		}
 	}
 
@@ -1858,7 +2102,7 @@ func (ms *MongodbWtLogOperationCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbWtLogOperationCountMetricAttributeKeyMongodbWtLogOperationType:
 		default:
-			return fmt.Errorf("metric mongodb.wt.log.operation.count doesn't have an attribute %v, valid attributes: [mongodb.wt.log.operation.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.wt.log.operation.count", val, "mongodb.wt.log.operation.type")
 		}
 	}
 
@@ -1933,65 +2177,73 @@ func (ms *MongodbWtcacheBytesReadMetricConfig) Unmarshal(parser *confmap.Conf) e
 
 // MetricsConfig provides config for mongodb metrics.
 type MetricsConfig struct {
-	MongodbActiveReads                        MongodbActiveReadsMetricConfig                        `mapstructure:"mongodb.active.reads"`
-	MongodbActiveWrites                       MongodbActiveWritesMetricConfig                       `mapstructure:"mongodb.active.writes"`
-	MongodbCacheOperations                    MongodbCacheOperationsMetricConfig                    `mapstructure:"mongodb.cache.operations"`
-	MongodbCollectionCount                    MongodbCollectionCountMetricConfig                    `mapstructure:"mongodb.collection.count"`
-	MongodbCommandsRate                       MongodbCommandsRateMetricConfig                       `mapstructure:"mongodb.commands.rate"`
-	MongodbConnectionCount                    MongodbConnectionCountMetricConfig                    `mapstructure:"mongodb.connection.count"`
-	MongodbCursorCount                        MongodbCursorCountMetricConfig                        `mapstructure:"mongodb.cursor.count"`
-	MongodbCursorTimeoutCount                 MongodbCursorTimeoutCountMetricConfig                 `mapstructure:"mongodb.cursor.timeout.count"`
-	MongodbDataSize                           MongodbDataSizeMetricConfig                           `mapstructure:"mongodb.data.size"`
-	MongodbDatabaseCount                      MongodbDatabaseCountMetricConfig                      `mapstructure:"mongodb.database.count"`
-	MongodbDeletesRate                        MongodbDeletesRateMetricConfig                        `mapstructure:"mongodb.deletes.rate"`
-	MongodbDocumentOperationCount             MongodbDocumentOperationCountMetricConfig             `mapstructure:"mongodb.document.operation.count"`
-	MongodbExtentCount                        MongodbExtentCountMetricConfig                        `mapstructure:"mongodb.extent.count"`
-	MongodbFlushesRate                        MongodbFlushesRateMetricConfig                        `mapstructure:"mongodb.flushes.rate"`
-	MongodbGetmoresRate                       MongodbGetmoresRateMetricConfig                       `mapstructure:"mongodb.getmores.rate"`
-	MongodbGlobalLockTime                     MongodbGlobalLockTimeMetricConfig                     `mapstructure:"mongodb.global_lock.time"`
-	MongodbHealth                             MongodbHealthMetricConfig                             `mapstructure:"mongodb.health"`
-	MongodbIndexAccessCount                   MongodbIndexAccessCountMetricConfig                   `mapstructure:"mongodb.index.access.count"`
-	MongodbIndexCount                         MongodbIndexCountMetricConfig                         `mapstructure:"mongodb.index.count"`
-	MongodbIndexSize                          MongodbIndexSizeMetricConfig                          `mapstructure:"mongodb.index.size"`
-	MongodbInsertsRate                        MongodbInsertsRateMetricConfig                        `mapstructure:"mongodb.inserts.rate"`
-	MongodbLockAcquireCount                   MongodbLockAcquireCountMetricConfig                   `mapstructure:"mongodb.lock.acquire.count"`
-	MongodbLockAcquireTime                    MongodbLockAcquireTimeMetricConfig                    `mapstructure:"mongodb.lock.acquire.time"`
-	MongodbLockAcquireWaitCount               MongodbLockAcquireWaitCountMetricConfig               `mapstructure:"mongodb.lock.acquire.wait_count"`
-	MongodbLockDeadlockCount                  MongodbLockDeadlockCountMetricConfig                  `mapstructure:"mongodb.lock.deadlock.count"`
-	MongodbMemoryUsage                        MongodbMemoryUsageMetricConfig                        `mapstructure:"mongodb.memory.usage"`
-	MongodbNetworkIoReceive                   MongodbNetworkIoReceiveMetricConfig                   `mapstructure:"mongodb.network.io.receive"`
-	MongodbNetworkIoTransmit                  MongodbNetworkIoTransmitMetricConfig                  `mapstructure:"mongodb.network.io.transmit"`
-	MongodbNetworkRequestCount                MongodbNetworkRequestCountMetricConfig                `mapstructure:"mongodb.network.request.count"`
-	MongodbObjectCount                        MongodbObjectCountMetricConfig                        `mapstructure:"mongodb.object.count"`
-	MongodbOperationCount                     MongodbOperationCountMetricConfig                     `mapstructure:"mongodb.operation.count"`
-	MongodbOperationLatencyTime               MongodbOperationLatencyTimeMetricConfig               `mapstructure:"mongodb.operation.latency.time"`
-	MongodbOperationReplCount                 MongodbOperationReplCountMetricConfig                 `mapstructure:"mongodb.operation.repl.count"`
-	MongodbOperationTime                      MongodbOperationTimeMetricConfig                      `mapstructure:"mongodb.operation.time"`
-	MongodbOplogLimit                         MongodbOplogLimitMetricConfig                         `mapstructure:"mongodb.oplog.limit"`
-	MongodbOplogUsage                         MongodbOplogUsageMetricConfig                         `mapstructure:"mongodb.oplog.usage"`
-	MongodbOplogWindow                        MongodbOplogWindowMetricConfig                        `mapstructure:"mongodb.oplog.window"`
-	MongodbPageFaults                         MongodbPageFaultsMetricConfig                         `mapstructure:"mongodb.page_faults"`
-	MongodbQueriesRate                        MongodbQueriesRateMetricConfig                        `mapstructure:"mongodb.queries.rate"`
-	MongodbReplCommandsPerSec                 MongodbReplCommandsPerSecMetricConfig                 `mapstructure:"mongodb.repl_commands_per_sec"`
-	MongodbReplDeletesPerSec                  MongodbReplDeletesPerSecMetricConfig                  `mapstructure:"mongodb.repl_deletes_per_sec"`
-	MongodbReplGetmoresPerSec                 MongodbReplGetmoresPerSecMetricConfig                 `mapstructure:"mongodb.repl_getmores_per_sec"`
-	MongodbReplInsertsPerSec                  MongodbReplInsertsPerSecMetricConfig                  `mapstructure:"mongodb.repl_inserts_per_sec"`
-	MongodbReplQueriesPerSec                  MongodbReplQueriesPerSecMetricConfig                  `mapstructure:"mongodb.repl_queries_per_sec"`
-	MongodbReplUpdatesPerSec                  MongodbReplUpdatesPerSecMetricConfig                  `mapstructure:"mongodb.repl_updates_per_sec"`
-	MongodbReplicaStatus                      MongodbReplicaStatusMetricConfig                      `mapstructure:"mongodb.replica.status"`
-	MongodbReplicaSetHeadroom                 MongodbReplicaSetHeadroomMetricConfig                 `mapstructure:"mongodb.replica_set.headroom"`
-	MongodbReplicaSetLag                      MongodbReplicaSetLagMetricConfig                      `mapstructure:"mongodb.replica_set.lag"`
-	MongodbReplicaSetMemberCount              MongodbReplicaSetMemberCountMetricConfig              `mapstructure:"mongodb.replica_set.member.count"`
-	MongodbSessionCount                       MongodbSessionCountMetricConfig                       `mapstructure:"mongodb.session.count"`
-	MongodbStorageSize                        MongodbStorageSizeMetricConfig                        `mapstructure:"mongodb.storage.size"`
-	MongodbUpdatesRate                        MongodbUpdatesRateMetricConfig                        `mapstructure:"mongodb.updates.rate"`
-	MongodbUptime                             MongodbUptimeMetricConfig                             `mapstructure:"mongodb.uptime"`
-	MongodbWtConcurrentTransactionTicketInUse MongodbWtConcurrentTransactionTicketInUseMetricConfig `mapstructure:"mongodb.wt.concurrent_transaction.ticket.in_use"`
-	MongodbWtFsyncCount                       MongodbWtFsyncCountMetricConfig                       `mapstructure:"mongodb.wt.fsync.count"`
-	MongodbWtLogOperationCount                MongodbWtLogOperationCountMetricConfig                `mapstructure:"mongodb.wt.log.operation.count"`
-	MongodbWtLogSyncTime                      MongodbWtLogSyncTimeMetricConfig                      `mapstructure:"mongodb.wt.log.sync.time"`
-	MongodbWtLogWrite                         MongodbWtLogWriteMetricConfig                         `mapstructure:"mongodb.wt.log.write"`
-	MongodbWtcacheBytesRead                   MongodbWtcacheBytesReadMetricConfig                   `mapstructure:"mongodb.wtcache.bytes.read"`
+	MongodbActiveReads                                 MongodbActiveReadsMetricConfig                                 `mapstructure:"mongodb.active.reads"`
+	MongodbActiveWrites                                MongodbActiveWritesMetricConfig                                `mapstructure:"mongodb.active.writes"`
+	MongodbAssertCount                                 MongodbAssertCountMetricConfig                                 `mapstructure:"mongodb.assert.count"`
+	MongodbCacheOperations                             MongodbCacheOperationsMetricConfig                             `mapstructure:"mongodb.cache.operations"`
+	MongodbCollectionCount                             MongodbCollectionCountMetricConfig                             `mapstructure:"mongodb.collection.count"`
+	MongodbCommandsRate                                MongodbCommandsRateMetricConfig                                `mapstructure:"mongodb.commands.rate"`
+	MongodbConnectionCount                             MongodbConnectionCountMetricConfig                             `mapstructure:"mongodb.connection.count"`
+	MongodbCursorCount                                 MongodbCursorCountMetricConfig                                 `mapstructure:"mongodb.cursor.count"`
+	MongodbCursorTimeoutCount                          MongodbCursorTimeoutCountMetricConfig                          `mapstructure:"mongodb.cursor.timeout.count"`
+	MongodbDataSize                                    MongodbDataSizeMetricConfig                                    `mapstructure:"mongodb.data.size"`
+	MongodbDatabaseCount                               MongodbDatabaseCountMetricConfig                               `mapstructure:"mongodb.database.count"`
+	MongodbDeletesRate                                 MongodbDeletesRateMetricConfig                                 `mapstructure:"mongodb.deletes.rate"`
+	MongodbDocumentOperationCount                      MongodbDocumentOperationCountMetricConfig                      `mapstructure:"mongodb.document.operation.count"`
+	MongodbExtentCount                                 MongodbExtentCountMetricConfig                                 `mapstructure:"mongodb.extent.count"`
+	MongodbFlushesRate                                 MongodbFlushesRateMetricConfig                                 `mapstructure:"mongodb.flushes.rate"`
+	MongodbGetmoresRate                                MongodbGetmoresRateMetricConfig                                `mapstructure:"mongodb.getmores.rate"`
+	MongodbGlobalLockQueueCount                        MongodbGlobalLockQueueCountMetricConfig                        `mapstructure:"mongodb.global_lock.queue.count"`
+	MongodbGlobalLockTime                              MongodbGlobalLockTimeMetricConfig                              `mapstructure:"mongodb.global_lock.time"`
+	MongodbHealth                                      MongodbHealthMetricConfig                                      `mapstructure:"mongodb.health"`
+	MongodbIndexAccessCount                            MongodbIndexAccessCountMetricConfig                            `mapstructure:"mongodb.index.access.count"`
+	MongodbIndexCount                                  MongodbIndexCountMetricConfig                                  `mapstructure:"mongodb.index.count"`
+	MongodbIndexSize                                   MongodbIndexSizeMetricConfig                                   `mapstructure:"mongodb.index.size"`
+	MongodbInsertsRate                                 MongodbInsertsRateMetricConfig                                 `mapstructure:"mongodb.inserts.rate"`
+	MongodbLockAcquireCount                            MongodbLockAcquireCountMetricConfig                            `mapstructure:"mongodb.lock.acquire.count"`
+	MongodbLockAcquireTime                             MongodbLockAcquireTimeMetricConfig                             `mapstructure:"mongodb.lock.acquire.time"`
+	MongodbLockAcquireWaitCount                        MongodbLockAcquireWaitCountMetricConfig                        `mapstructure:"mongodb.lock.acquire.wait_count"`
+	MongodbLockDeadlockCount                           MongodbLockDeadlockCountMetricConfig                           `mapstructure:"mongodb.lock.deadlock.count"`
+	MongodbMemoryUsage                                 MongodbMemoryUsageMetricConfig                                 `mapstructure:"mongodb.memory.usage"`
+	MongodbNetworkIoReceive                            MongodbNetworkIoReceiveMetricConfig                            `mapstructure:"mongodb.network.io.receive"`
+	MongodbNetworkIoTransmit                           MongodbNetworkIoTransmitMetricConfig                           `mapstructure:"mongodb.network.io.transmit"`
+	MongodbNetworkRequestCount                         MongodbNetworkRequestCountMetricConfig                         `mapstructure:"mongodb.network.request.count"`
+	MongodbObjectCount                                 MongodbObjectCountMetricConfig                                 `mapstructure:"mongodb.object.count"`
+	MongodbOperationCount                              MongodbOperationCountMetricConfig                              `mapstructure:"mongodb.operation.count"`
+	MongodbOperationLatencyCount                       MongodbOperationLatencyCountMetricConfig                       `mapstructure:"mongodb.operation.latency.count"`
+	MongodbOperationLatencyTime                        MongodbOperationLatencyTimeMetricConfig                        `mapstructure:"mongodb.operation.latency.time"`
+	MongodbOperationReplCount                          MongodbOperationReplCountMetricConfig                          `mapstructure:"mongodb.operation.repl.count"`
+	MongodbOperationTime                               MongodbOperationTimeMetricConfig                               `mapstructure:"mongodb.operation.time"`
+	MongodbOplogLimit                                  MongodbOplogLimitMetricConfig                                  `mapstructure:"mongodb.oplog.limit"`
+	MongodbOplogUsage                                  MongodbOplogUsageMetricConfig                                  `mapstructure:"mongodb.oplog.usage"`
+	MongodbOplogWindow                                 MongodbOplogWindowMetricConfig                                 `mapstructure:"mongodb.oplog.window"`
+	MongodbPageFaults                                  MongodbPageFaultsMetricConfig                                  `mapstructure:"mongodb.page_faults"`
+	MongodbQueriesRate                                 MongodbQueriesRateMetricConfig                                 `mapstructure:"mongodb.queries.rate"`
+	MongodbQueryExecutorCollectionScanCount            MongodbQueryExecutorCollectionScanCountMetricConfig            `mapstructure:"mongodb.query_executor.collection_scan.count"`
+	MongodbQueryExecutorCollectionScanNonTailableCount MongodbQueryExecutorCollectionScanNonTailableCountMetricConfig `mapstructure:"mongodb.query_executor.collection_scan.non_tailable.count"`
+	MongodbQueryExecutorDocumentScannedCount           MongodbQueryExecutorDocumentScannedCountMetricConfig           `mapstructure:"mongodb.query_executor.document.scanned.count"`
+	MongodbQueryExecutorIndexKeyScannedCount           MongodbQueryExecutorIndexKeyScannedCountMetricConfig           `mapstructure:"mongodb.query_executor.index_key.scanned.count"`
+	MongodbReplCommandsPerSec                          MongodbReplCommandsPerSecMetricConfig                          `mapstructure:"mongodb.repl_commands_per_sec"`
+	MongodbReplDeletesPerSec                           MongodbReplDeletesPerSecMetricConfig                           `mapstructure:"mongodb.repl_deletes_per_sec"`
+	MongodbReplGetmoresPerSec                          MongodbReplGetmoresPerSecMetricConfig                          `mapstructure:"mongodb.repl_getmores_per_sec"`
+	MongodbReplInsertsPerSec                           MongodbReplInsertsPerSecMetricConfig                           `mapstructure:"mongodb.repl_inserts_per_sec"`
+	MongodbReplQueriesPerSec                           MongodbReplQueriesPerSecMetricConfig                           `mapstructure:"mongodb.repl_queries_per_sec"`
+	MongodbReplUpdatesPerSec                           MongodbReplUpdatesPerSecMetricConfig                           `mapstructure:"mongodb.repl_updates_per_sec"`
+	MongodbReplicaStatus                               MongodbReplicaStatusMetricConfig                               `mapstructure:"mongodb.replica.status"`
+	MongodbReplicaSetHeadroom                          MongodbReplicaSetHeadroomMetricConfig                          `mapstructure:"mongodb.replica_set.headroom"`
+	MongodbReplicaSetLag                               MongodbReplicaSetLagMetricConfig                               `mapstructure:"mongodb.replica_set.lag"`
+	MongodbReplicaSetMemberCount                       MongodbReplicaSetMemberCountMetricConfig                       `mapstructure:"mongodb.replica_set.member.count"`
+	MongodbSessionCount                                MongodbSessionCountMetricConfig                                `mapstructure:"mongodb.session.count"`
+	MongodbStorageSize                                 MongodbStorageSizeMetricConfig                                 `mapstructure:"mongodb.storage.size"`
+	MongodbUpdatesRate                                 MongodbUpdatesRateMetricConfig                                 `mapstructure:"mongodb.updates.rate"`
+	MongodbUptime                                      MongodbUptimeMetricConfig                                      `mapstructure:"mongodb.uptime"`
+	MongodbWriteConcernWaitTime                        MongodbWriteConcernWaitTimeMetricConfig                        `mapstructure:"mongodb.write_concern.wait.time"`
+	MongodbWtConcurrentTransactionTicketInUse          MongodbWtConcurrentTransactionTicketInUseMetricConfig          `mapstructure:"mongodb.wt.concurrent_transaction.ticket.in_use"`
+	MongodbWtFsyncCount                                MongodbWtFsyncCountMetricConfig                                `mapstructure:"mongodb.wt.fsync.count"`
+	MongodbWtLogOperationCount                         MongodbWtLogOperationCountMetricConfig                         `mapstructure:"mongodb.wt.log.operation.count"`
+	MongodbWtLogSyncTime                               MongodbWtLogSyncTimeMetricConfig                               `mapstructure:"mongodb.wt.log.sync.time"`
+	MongodbWtLogWrite                                  MongodbWtLogWriteMetricConfig                                  `mapstructure:"mongodb.wt.log.write"`
+	MongodbWtcacheBytesRead                            MongodbWtcacheBytesReadMetricConfig                            `mapstructure:"mongodb.wtcache.bytes.read"`
 }
 
 func DefaultMetricsConfig() MetricsConfig {
@@ -2001,6 +2253,11 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		MongodbActiveWrites: MongodbActiveWritesMetricConfig{
 			Enabled: false,
+		},
+		MongodbAssertCount: MongodbAssertCountMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []MongodbAssertCountMetricAttributeKey{MongodbAssertCountMetricAttributeKeyMongodbAssertType},
 		},
 		MongodbCacheOperations: MongodbCacheOperationsMetricConfig{
 			Enabled:             true,
@@ -2052,6 +2309,11 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		MongodbGetmoresRate: MongodbGetmoresRateMetricConfig{
 			Enabled: false,
+		},
+		MongodbGlobalLockQueueCount: MongodbGlobalLockQueueCountMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []MongodbGlobalLockQueueCountMetricAttributeKey{MongodbGlobalLockQueueCountMetricAttributeKeyMongodbGlobalLockQueueType},
 		},
 		MongodbGlobalLockTime: MongodbGlobalLockTimeMetricConfig{
 			Enabled: true,
@@ -2121,9 +2383,14 @@ func DefaultMetricsConfig() MetricsConfig {
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []MongodbOperationCountMetricAttributeKey{MongodbOperationCountMetricAttributeKeyOperation},
 		},
+		MongodbOperationLatencyCount: MongodbOperationLatencyCountMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []MongodbOperationLatencyCountMetricAttributeKey{MongodbOperationLatencyCountMetricAttributeKeyOperationLatency},
+		},
 		MongodbOperationLatencyTime: MongodbOperationLatencyTimeMetricConfig{
 			Enabled:             false,
-			AggregationStrategy: AggregationStrategyAvg,
+			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []MongodbOperationLatencyTimeMetricAttributeKey{MongodbOperationLatencyTimeMetricAttributeKeyOperationLatency},
 		},
 		MongodbOperationReplCount: MongodbOperationReplCountMetricConfig{
@@ -2149,6 +2416,18 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled: false,
 		},
 		MongodbQueriesRate: MongodbQueriesRateMetricConfig{
+			Enabled: false,
+		},
+		MongodbQueryExecutorCollectionScanCount: MongodbQueryExecutorCollectionScanCountMetricConfig{
+			Enabled: false,
+		},
+		MongodbQueryExecutorCollectionScanNonTailableCount: MongodbQueryExecutorCollectionScanNonTailableCountMetricConfig{
+			Enabled: false,
+		},
+		MongodbQueryExecutorDocumentScannedCount: MongodbQueryExecutorDocumentScannedCountMetricConfig{
+			Enabled: false,
+		},
+		MongodbQueryExecutorIndexKeyScannedCount: MongodbQueryExecutorIndexKeyScannedCountMetricConfig{
 			Enabled: false,
 		},
 		MongodbReplCommandsPerSec: MongodbReplCommandsPerSecMetricConfig{
@@ -2201,6 +2480,9 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled: false,
 		},
 		MongodbUptime: MongodbUptimeMetricConfig{
+			Enabled: false,
+		},
+		MongodbWriteConcernWaitTime: MongodbWriteConcernWaitTimeMetricConfig{
 			Enabled: false,
 		},
 		MongodbWtConcurrentTransactionTicketInUse: MongodbWtConcurrentTransactionTicketInUseMetricConfig{
@@ -2271,18 +2553,18 @@ type DbSystemVersionResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2306,18 +2588,18 @@ type ServerAddressResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2341,18 +2623,18 @@ type ServerPortResourceAttributeConfig struct {
 	OverrideValue *int64 `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2376,18 +2658,18 @@ type ServiceInstanceIDResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2411,18 +2693,18 @@ type ServiceNameResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2446,18 +2728,18 @@ type ServiceNamespaceResourceAttributeConfig struct {
 	OverrideValue *string `mapstructure:"override_value"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 	// Experimental: EventsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only events with matching resource attribute values will be emitted.
-	EventsInclude []filter.Config `mapstructure:"events_include"`
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
 	// Experimental: EventsExclude defines a list of filters for attribute values.
 	// If the list is not empty, events with matching resource attribute values will not be emitted.
 	// EventsInclude has higher priority than EventsExclude.
-	EventsExclude []filter.Config `mapstructure:"events_exclude"`
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2493,7 +2775,7 @@ func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 			Enabled: true,
 		},
 		ServerPort: ServerPortResourceAttributeConfig{
-			Enabled: false,
+			Enabled: true,
 		},
 		ServiceInstanceID: ServiceInstanceIDResourceAttributeConfig{
 			Enabled: true,

@@ -35,13 +35,25 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					ContainerFilesystemAvailable: ContainerFilesystemAvailableMetricConfig{
 						Enabled: true,
 					},
+					ContainerFilesystemAvailableV1: ContainerFilesystemAvailableV1MetricConfig{
+						Enabled: true,
+					},
 					ContainerFilesystemCapacity: ContainerFilesystemCapacityMetricConfig{
+						Enabled: true,
+					},
+					ContainerFilesystemCapacityV1: ContainerFilesystemCapacityV1MetricConfig{
 						Enabled: true,
 					},
 					ContainerFilesystemUsage: ContainerFilesystemUsageMetricConfig{
 						Enabled: true,
 					},
+					ContainerFilesystemUsageV1: ContainerFilesystemUsageV1MetricConfig{
+						Enabled: true,
+					},
 					ContainerMemoryAvailable: ContainerMemoryAvailableMetricConfig{
+						Enabled: true,
+					},
+					ContainerMemoryAvailableV1: ContainerMemoryAvailableV1MetricConfig{
 						Enabled: true,
 					},
 					ContainerMemoryMajorPageFaults: ContainerMemoryMajorPageFaultsMetricConfig{
@@ -53,10 +65,19 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					ContainerMemoryRss: ContainerMemoryRssMetricConfig{
 						Enabled: true,
 					},
+					ContainerMemoryRssV1: ContainerMemoryRssV1MetricConfig{
+						Enabled: true,
+					},
 					ContainerMemoryUsage: ContainerMemoryUsageMetricConfig{
 						Enabled: true,
 					},
+					ContainerMemoryUsageV1: ContainerMemoryUsageV1MetricConfig{
+						Enabled: true,
+					},
 					ContainerMemoryWorkingSet: ContainerMemoryWorkingSetMetricConfig{
+						Enabled: true,
+					},
+					ContainerMemoryWorkingSetV1: ContainerMemoryWorkingSetV1MetricConfig{
 						Enabled: true,
 					},
 					ContainerUptime: ContainerUptimeMetricConfig{
@@ -94,7 +115,13 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sNodeFilesystemAvailable: K8sNodeFilesystemAvailableMetricConfig{
 						Enabled: true,
 					},
+					K8sNodeFilesystemAvailableV1: K8sNodeFilesystemAvailableV1MetricConfig{
+						Enabled: true,
+					},
 					K8sNodeFilesystemCapacity: K8sNodeFilesystemCapacityMetricConfig{
+						Enabled: true,
+					},
+					K8sNodeFilesystemCapacityV1: K8sNodeFilesystemCapacityV1MetricConfig{
 						Enabled: true,
 					},
 					K8sNodeFilesystemInodeCount: K8sNodeFilesystemInodeCountMetricConfig{
@@ -106,7 +133,13 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sNodeFilesystemUsage: K8sNodeFilesystemUsageMetricConfig{
 						Enabled: true,
 					},
+					K8sNodeFilesystemUsageV1: K8sNodeFilesystemUsageV1MetricConfig{
+						Enabled: true,
+					},
 					K8sNodeMemoryAvailable: K8sNodeMemoryAvailableMetricConfig{
+						Enabled: true,
+					},
+					K8sNodeMemoryAvailableV1: K8sNodeMemoryAvailableV1MetricConfig{
 						Enabled: true,
 					},
 					K8sNodeMemoryMajorPageFaults: K8sNodeMemoryMajorPageFaultsMetricConfig{
@@ -118,10 +151,19 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sNodeMemoryRss: K8sNodeMemoryRssMetricConfig{
 						Enabled: true,
 					},
+					K8sNodeMemoryRssV1: K8sNodeMemoryRssV1MetricConfig{
+						Enabled: true,
+					},
 					K8sNodeMemoryUsage: K8sNodeMemoryUsageMetricConfig{
 						Enabled: true,
 					},
+					K8sNodeMemoryUsageV1: K8sNodeMemoryUsageV1MetricConfig{
+						Enabled: true,
+					},
 					K8sNodeMemoryWorkingSet: K8sNodeMemoryWorkingSetMetricConfig{
+						Enabled: true,
+					},
+					K8sNodeMemoryWorkingSetV1: K8sNodeMemoryWorkingSetV1MetricConfig{
 						Enabled: true,
 					},
 					K8sNodeNetworkErrors: K8sNodeNetworkErrorsMetricConfig{
@@ -133,6 +175,12 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []K8sNodeNetworkIoMetricAttributeKey{K8sNodeNetworkIoMetricAttributeKeyInterface, K8sNodeNetworkIoMetricAttributeKeyDirection},
+					},
+					K8sNodePidLimit: K8sNodePidLimitMetricConfig{
+						Enabled: true,
+					},
+					K8sNodePidUsage: K8sNodePidUsageMetricConfig{
+						Enabled: true,
 					},
 					K8sNodeSystemContainerCPUTime: K8sNodeSystemContainerCPUTimeMetricConfig{
 						Enabled: true,
@@ -167,13 +215,28 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sPodFilesystemAvailable: K8sPodFilesystemAvailableMetricConfig{
 						Enabled: true,
 					},
+					K8sPodFilesystemAvailableV1: K8sPodFilesystemAvailableV1MetricConfig{
+						Enabled: true,
+					},
 					K8sPodFilesystemCapacity: K8sPodFilesystemCapacityMetricConfig{
+						Enabled: true,
+					},
+					K8sPodFilesystemCapacityV1: K8sPodFilesystemCapacityV1MetricConfig{
+						Enabled: true,
+					},
+					K8sPodFilesystemInodeUsed: K8sPodFilesystemInodeUsedMetricConfig{
 						Enabled: true,
 					},
 					K8sPodFilesystemUsage: K8sPodFilesystemUsageMetricConfig{
 						Enabled: true,
 					},
+					K8sPodFilesystemUsageV1: K8sPodFilesystemUsageV1MetricConfig{
+						Enabled: true,
+					},
 					K8sPodMemoryAvailable: K8sPodMemoryAvailableMetricConfig{
+						Enabled: true,
+					},
+					K8sPodMemoryAvailableV1: K8sPodMemoryAvailableV1MetricConfig{
 						Enabled: true,
 					},
 					K8sPodMemoryMajorPageFaults: K8sPodMemoryMajorPageFaultsMetricConfig{
@@ -188,10 +251,19 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sPodMemoryRss: K8sPodMemoryRssMetricConfig{
 						Enabled: true,
 					},
+					K8sPodMemoryRssV1: K8sPodMemoryRssV1MetricConfig{
+						Enabled: true,
+					},
 					K8sPodMemoryUsage: K8sPodMemoryUsageMetricConfig{
 						Enabled: true,
 					},
+					K8sPodMemoryUsageV1: K8sPodMemoryUsageV1MetricConfig{
+						Enabled: true,
+					},
 					K8sPodMemoryWorkingSet: K8sPodMemoryWorkingSetMetricConfig{
+						Enabled: true,
+					},
+					K8sPodMemoryWorkingSetV1: K8sPodMemoryWorkingSetV1MetricConfig{
 						Enabled: true,
 					},
 					K8sPodMemoryLimitUtilization: K8sPodMemoryLimitUtilizationMetricConfig{
@@ -233,12 +305,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 				},
 				ResourceAttributes: ResourceAttributesConfig{
-					AwsVolumeID:                  ResourceAttributeConfig{Enabled: true},
 					ContainerID:                  ResourceAttributeConfig{Enabled: true},
-					FsType:                       ResourceAttributeConfig{Enabled: true},
-					GcePdName:                    ResourceAttributeConfig{Enabled: true},
-					GlusterfsEndpointsName:       ResourceAttributeConfig{Enabled: true},
-					GlusterfsPath:                ResourceAttributeConfig{Enabled: true},
 					K8sContainerName:             ResourceAttributeConfig{Enabled: true},
 					K8sNamespaceName:             ResourceAttributeConfig{Enabled: true},
 					K8sNodeName:                  ResourceAttributeConfig{Enabled: true},
@@ -248,7 +315,6 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sPodUID:                    ResourceAttributeConfig{Enabled: true},
 					K8sVolumeName:                ResourceAttributeConfig{Enabled: true},
 					K8sVolumeType:                ResourceAttributeConfig{Enabled: true},
-					Partition:                    ResourceAttributeConfig{Enabled: true},
 				},
 			},
 		},
@@ -265,13 +331,25 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					ContainerFilesystemAvailable: ContainerFilesystemAvailableMetricConfig{
 						Enabled: false,
 					},
+					ContainerFilesystemAvailableV1: ContainerFilesystemAvailableV1MetricConfig{
+						Enabled: false,
+					},
 					ContainerFilesystemCapacity: ContainerFilesystemCapacityMetricConfig{
+						Enabled: false,
+					},
+					ContainerFilesystemCapacityV1: ContainerFilesystemCapacityV1MetricConfig{
 						Enabled: false,
 					},
 					ContainerFilesystemUsage: ContainerFilesystemUsageMetricConfig{
 						Enabled: false,
 					},
+					ContainerFilesystemUsageV1: ContainerFilesystemUsageV1MetricConfig{
+						Enabled: false,
+					},
 					ContainerMemoryAvailable: ContainerMemoryAvailableMetricConfig{
+						Enabled: false,
+					},
+					ContainerMemoryAvailableV1: ContainerMemoryAvailableV1MetricConfig{
 						Enabled: false,
 					},
 					ContainerMemoryMajorPageFaults: ContainerMemoryMajorPageFaultsMetricConfig{
@@ -283,10 +361,19 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					ContainerMemoryRss: ContainerMemoryRssMetricConfig{
 						Enabled: false,
 					},
+					ContainerMemoryRssV1: ContainerMemoryRssV1MetricConfig{
+						Enabled: false,
+					},
 					ContainerMemoryUsage: ContainerMemoryUsageMetricConfig{
 						Enabled: false,
 					},
+					ContainerMemoryUsageV1: ContainerMemoryUsageV1MetricConfig{
+						Enabled: false,
+					},
 					ContainerMemoryWorkingSet: ContainerMemoryWorkingSetMetricConfig{
+						Enabled: false,
+					},
+					ContainerMemoryWorkingSetV1: ContainerMemoryWorkingSetV1MetricConfig{
 						Enabled: false,
 					},
 					ContainerUptime: ContainerUptimeMetricConfig{
@@ -324,7 +411,13 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sNodeFilesystemAvailable: K8sNodeFilesystemAvailableMetricConfig{
 						Enabled: false,
 					},
+					K8sNodeFilesystemAvailableV1: K8sNodeFilesystemAvailableV1MetricConfig{
+						Enabled: false,
+					},
 					K8sNodeFilesystemCapacity: K8sNodeFilesystemCapacityMetricConfig{
+						Enabled: false,
+					},
+					K8sNodeFilesystemCapacityV1: K8sNodeFilesystemCapacityV1MetricConfig{
 						Enabled: false,
 					},
 					K8sNodeFilesystemInodeCount: K8sNodeFilesystemInodeCountMetricConfig{
@@ -336,7 +429,13 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sNodeFilesystemUsage: K8sNodeFilesystemUsageMetricConfig{
 						Enabled: false,
 					},
+					K8sNodeFilesystemUsageV1: K8sNodeFilesystemUsageV1MetricConfig{
+						Enabled: false,
+					},
 					K8sNodeMemoryAvailable: K8sNodeMemoryAvailableMetricConfig{
+						Enabled: false,
+					},
+					K8sNodeMemoryAvailableV1: K8sNodeMemoryAvailableV1MetricConfig{
 						Enabled: false,
 					},
 					K8sNodeMemoryMajorPageFaults: K8sNodeMemoryMajorPageFaultsMetricConfig{
@@ -348,10 +447,19 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sNodeMemoryRss: K8sNodeMemoryRssMetricConfig{
 						Enabled: false,
 					},
+					K8sNodeMemoryRssV1: K8sNodeMemoryRssV1MetricConfig{
+						Enabled: false,
+					},
 					K8sNodeMemoryUsage: K8sNodeMemoryUsageMetricConfig{
 						Enabled: false,
 					},
+					K8sNodeMemoryUsageV1: K8sNodeMemoryUsageV1MetricConfig{
+						Enabled: false,
+					},
 					K8sNodeMemoryWorkingSet: K8sNodeMemoryWorkingSetMetricConfig{
+						Enabled: false,
+					},
+					K8sNodeMemoryWorkingSetV1: K8sNodeMemoryWorkingSetV1MetricConfig{
 						Enabled: false,
 					},
 					K8sNodeNetworkErrors: K8sNodeNetworkErrorsMetricConfig{
@@ -363,6 +471,12 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []K8sNodeNetworkIoMetricAttributeKey{K8sNodeNetworkIoMetricAttributeKeyInterface, K8sNodeNetworkIoMetricAttributeKeyDirection},
+					},
+					K8sNodePidLimit: K8sNodePidLimitMetricConfig{
+						Enabled: false,
+					},
+					K8sNodePidUsage: K8sNodePidUsageMetricConfig{
+						Enabled: false,
 					},
 					K8sNodeSystemContainerCPUTime: K8sNodeSystemContainerCPUTimeMetricConfig{
 						Enabled: false,
@@ -397,13 +511,28 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sPodFilesystemAvailable: K8sPodFilesystemAvailableMetricConfig{
 						Enabled: false,
 					},
+					K8sPodFilesystemAvailableV1: K8sPodFilesystemAvailableV1MetricConfig{
+						Enabled: false,
+					},
 					K8sPodFilesystemCapacity: K8sPodFilesystemCapacityMetricConfig{
+						Enabled: false,
+					},
+					K8sPodFilesystemCapacityV1: K8sPodFilesystemCapacityV1MetricConfig{
+						Enabled: false,
+					},
+					K8sPodFilesystemInodeUsed: K8sPodFilesystemInodeUsedMetricConfig{
 						Enabled: false,
 					},
 					K8sPodFilesystemUsage: K8sPodFilesystemUsageMetricConfig{
 						Enabled: false,
 					},
+					K8sPodFilesystemUsageV1: K8sPodFilesystemUsageV1MetricConfig{
+						Enabled: false,
+					},
 					K8sPodMemoryAvailable: K8sPodMemoryAvailableMetricConfig{
+						Enabled: false,
+					},
+					K8sPodMemoryAvailableV1: K8sPodMemoryAvailableV1MetricConfig{
 						Enabled: false,
 					},
 					K8sPodMemoryMajorPageFaults: K8sPodMemoryMajorPageFaultsMetricConfig{
@@ -418,10 +547,19 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sPodMemoryRss: K8sPodMemoryRssMetricConfig{
 						Enabled: false,
 					},
+					K8sPodMemoryRssV1: K8sPodMemoryRssV1MetricConfig{
+						Enabled: false,
+					},
 					K8sPodMemoryUsage: K8sPodMemoryUsageMetricConfig{
 						Enabled: false,
 					},
+					K8sPodMemoryUsageV1: K8sPodMemoryUsageV1MetricConfig{
+						Enabled: false,
+					},
 					K8sPodMemoryWorkingSet: K8sPodMemoryWorkingSetMetricConfig{
+						Enabled: false,
+					},
+					K8sPodMemoryWorkingSetV1: K8sPodMemoryWorkingSetV1MetricConfig{
 						Enabled: false,
 					},
 					K8sPodMemoryLimitUtilization: K8sPodMemoryLimitUtilizationMetricConfig{
@@ -463,12 +601,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 				},
 				ResourceAttributes: ResourceAttributesConfig{
-					AwsVolumeID:                  ResourceAttributeConfig{Enabled: false},
 					ContainerID:                  ResourceAttributeConfig{Enabled: false},
-					FsType:                       ResourceAttributeConfig{Enabled: false},
-					GcePdName:                    ResourceAttributeConfig{Enabled: false},
-					GlusterfsEndpointsName:       ResourceAttributeConfig{Enabled: false},
-					GlusterfsPath:                ResourceAttributeConfig{Enabled: false},
 					K8sContainerName:             ResourceAttributeConfig{Enabled: false},
 					K8sNamespaceName:             ResourceAttributeConfig{Enabled: false},
 					K8sNodeName:                  ResourceAttributeConfig{Enabled: false},
@@ -478,7 +611,6 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					K8sPodUID:                    ResourceAttributeConfig{Enabled: false},
 					K8sVolumeName:                ResourceAttributeConfig{Enabled: false},
 					K8sVolumeType:                ResourceAttributeConfig{Enabled: false},
-					Partition:                    ResourceAttributeConfig{Enabled: false},
 				},
 			},
 		},
@@ -486,7 +618,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(ContainerCPUTimeMetricConfig{}, ContainerCPUUsageMetricConfig{}, ContainerFilesystemAvailableMetricConfig{}, ContainerFilesystemCapacityMetricConfig{}, ContainerFilesystemUsageMetricConfig{}, ContainerMemoryAvailableMetricConfig{}, ContainerMemoryMajorPageFaultsMetricConfig{}, ContainerMemoryPageFaultsMetricConfig{}, ContainerMemoryRssMetricConfig{}, ContainerMemoryUsageMetricConfig{}, ContainerMemoryWorkingSetMetricConfig{}, ContainerUptimeMetricConfig{}, K8sContainerCPUNodeUtilizationMetricConfig{}, K8sContainerCPULimitUtilizationMetricConfig{}, K8sContainerCPURequestUtilizationMetricConfig{}, K8sContainerEphemeralStorageUsageMetricConfig{}, K8sContainerMemoryNodeUtilizationMetricConfig{}, K8sContainerMemoryLimitUtilizationMetricConfig{}, K8sContainerMemoryRequestUtilizationMetricConfig{}, K8sNodeCPUTimeMetricConfig{}, K8sNodeCPUUsageMetricConfig{}, K8sNodeFilesystemAvailableMetricConfig{}, K8sNodeFilesystemCapacityMetricConfig{}, K8sNodeFilesystemInodeCountMetricConfig{}, K8sNodeFilesystemInodeFreeMetricConfig{}, K8sNodeFilesystemUsageMetricConfig{}, K8sNodeMemoryAvailableMetricConfig{}, K8sNodeMemoryMajorPageFaultsMetricConfig{}, K8sNodeMemoryPageFaultsMetricConfig{}, K8sNodeMemoryRssMetricConfig{}, K8sNodeMemoryUsageMetricConfig{}, K8sNodeMemoryWorkingSetMetricConfig{}, K8sNodeNetworkErrorsMetricConfig{}, K8sNodeNetworkIoMetricConfig{}, K8sNodeSystemContainerCPUTimeMetricConfig{}, K8sNodeSystemContainerCPUUsageMetricConfig{}, K8sNodeSystemContainerMemoryUsageMetricConfig{}, K8sNodeSystemContainerMemoryWorkingSetMetricConfig{}, K8sNodeUptimeMetricConfig{}, K8sPodCPUNodeUtilizationMetricConfig{}, K8sPodCPUTimeMetricConfig{}, K8sPodCPUUsageMetricConfig{}, K8sPodCPULimitUtilizationMetricConfig{}, K8sPodCPURequestUtilizationMetricConfig{}, K8sPodFilesystemAvailableMetricConfig{}, K8sPodFilesystemCapacityMetricConfig{}, K8sPodFilesystemUsageMetricConfig{}, K8sPodMemoryAvailableMetricConfig{}, K8sPodMemoryMajorPageFaultsMetricConfig{}, K8sPodMemoryNodeUtilizationMetricConfig{}, K8sPodMemoryPageFaultsMetricConfig{}, K8sPodMemoryRssMetricConfig{}, K8sPodMemoryUsageMetricConfig{}, K8sPodMemoryWorkingSetMetricConfig{}, K8sPodMemoryLimitUtilizationMetricConfig{}, K8sPodMemoryRequestUtilizationMetricConfig{}, K8sPodNetworkErrorsMetricConfig{}, K8sPodNetworkIoMetricConfig{}, K8sPodUptimeMetricConfig{}, K8sPodVolumeUsageMetricConfig{}, K8sVolumeAvailableMetricConfig{}, K8sVolumeCapacityMetricConfig{}, K8sVolumeInodesMetricConfig{}, K8sVolumeInodesFreeMetricConfig{}, K8sVolumeInodesUsedMetricConfig{}, ResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(ContainerCPUTimeMetricConfig{}, ContainerCPUUsageMetricConfig{}, ContainerFilesystemAvailableMetricConfig{}, ContainerFilesystemAvailableV1MetricConfig{}, ContainerFilesystemCapacityMetricConfig{}, ContainerFilesystemCapacityV1MetricConfig{}, ContainerFilesystemUsageMetricConfig{}, ContainerFilesystemUsageV1MetricConfig{}, ContainerMemoryAvailableMetricConfig{}, ContainerMemoryAvailableV1MetricConfig{}, ContainerMemoryMajorPageFaultsMetricConfig{}, ContainerMemoryPageFaultsMetricConfig{}, ContainerMemoryRssMetricConfig{}, ContainerMemoryRssV1MetricConfig{}, ContainerMemoryUsageMetricConfig{}, ContainerMemoryUsageV1MetricConfig{}, ContainerMemoryWorkingSetMetricConfig{}, ContainerMemoryWorkingSetV1MetricConfig{}, ContainerUptimeMetricConfig{}, K8sContainerCPUNodeUtilizationMetricConfig{}, K8sContainerCPULimitUtilizationMetricConfig{}, K8sContainerCPURequestUtilizationMetricConfig{}, K8sContainerEphemeralStorageUsageMetricConfig{}, K8sContainerMemoryNodeUtilizationMetricConfig{}, K8sContainerMemoryLimitUtilizationMetricConfig{}, K8sContainerMemoryRequestUtilizationMetricConfig{}, K8sNodeCPUTimeMetricConfig{}, K8sNodeCPUUsageMetricConfig{}, K8sNodeFilesystemAvailableMetricConfig{}, K8sNodeFilesystemAvailableV1MetricConfig{}, K8sNodeFilesystemCapacityMetricConfig{}, K8sNodeFilesystemCapacityV1MetricConfig{}, K8sNodeFilesystemInodeCountMetricConfig{}, K8sNodeFilesystemInodeFreeMetricConfig{}, K8sNodeFilesystemUsageMetricConfig{}, K8sNodeFilesystemUsageV1MetricConfig{}, K8sNodeMemoryAvailableMetricConfig{}, K8sNodeMemoryAvailableV1MetricConfig{}, K8sNodeMemoryMajorPageFaultsMetricConfig{}, K8sNodeMemoryPageFaultsMetricConfig{}, K8sNodeMemoryRssMetricConfig{}, K8sNodeMemoryRssV1MetricConfig{}, K8sNodeMemoryUsageMetricConfig{}, K8sNodeMemoryUsageV1MetricConfig{}, K8sNodeMemoryWorkingSetMetricConfig{}, K8sNodeMemoryWorkingSetV1MetricConfig{}, K8sNodeNetworkErrorsMetricConfig{}, K8sNodeNetworkIoMetricConfig{}, K8sNodePidLimitMetricConfig{}, K8sNodePidUsageMetricConfig{}, K8sNodeSystemContainerCPUTimeMetricConfig{}, K8sNodeSystemContainerCPUUsageMetricConfig{}, K8sNodeSystemContainerMemoryUsageMetricConfig{}, K8sNodeSystemContainerMemoryWorkingSetMetricConfig{}, K8sNodeUptimeMetricConfig{}, K8sPodCPUNodeUtilizationMetricConfig{}, K8sPodCPUTimeMetricConfig{}, K8sPodCPUUsageMetricConfig{}, K8sPodCPULimitUtilizationMetricConfig{}, K8sPodCPURequestUtilizationMetricConfig{}, K8sPodFilesystemAvailableMetricConfig{}, K8sPodFilesystemAvailableV1MetricConfig{}, K8sPodFilesystemCapacityMetricConfig{}, K8sPodFilesystemCapacityV1MetricConfig{}, K8sPodFilesystemInodeUsedMetricConfig{}, K8sPodFilesystemUsageMetricConfig{}, K8sPodFilesystemUsageV1MetricConfig{}, K8sPodMemoryAvailableMetricConfig{}, K8sPodMemoryAvailableV1MetricConfig{}, K8sPodMemoryMajorPageFaultsMetricConfig{}, K8sPodMemoryNodeUtilizationMetricConfig{}, K8sPodMemoryPageFaultsMetricConfig{}, K8sPodMemoryRssMetricConfig{}, K8sPodMemoryRssV1MetricConfig{}, K8sPodMemoryUsageMetricConfig{}, K8sPodMemoryUsageV1MetricConfig{}, K8sPodMemoryWorkingSetMetricConfig{}, K8sPodMemoryWorkingSetV1MetricConfig{}, K8sPodMemoryLimitUtilizationMetricConfig{}, K8sPodMemoryRequestUtilizationMetricConfig{}, K8sPodNetworkErrorsMetricConfig{}, K8sPodNetworkIoMetricConfig{}, K8sPodUptimeMetricConfig{}, K8sPodVolumeUsageMetricConfig{}, K8sVolumeAvailableMetricConfig{}, K8sVolumeCapacityMetricConfig{}, K8sVolumeInodesMetricConfig{}, K8sVolumeInodesFreeMetricConfig{}, K8sVolumeInodesUsedMetricConfig{}, ResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -574,12 +706,7 @@ func TestResourceAttributesConfig(t *testing.T) {
 		{
 			name: "all_set",
 			want: ResourceAttributesConfig{
-				AwsVolumeID:                  ResourceAttributeConfig{Enabled: true},
 				ContainerID:                  ResourceAttributeConfig{Enabled: true},
-				FsType:                       ResourceAttributeConfig{Enabled: true},
-				GcePdName:                    ResourceAttributeConfig{Enabled: true},
-				GlusterfsEndpointsName:       ResourceAttributeConfig{Enabled: true},
-				GlusterfsPath:                ResourceAttributeConfig{Enabled: true},
 				K8sContainerName:             ResourceAttributeConfig{Enabled: true},
 				K8sNamespaceName:             ResourceAttributeConfig{Enabled: true},
 				K8sNodeName:                  ResourceAttributeConfig{Enabled: true},
@@ -589,18 +716,12 @@ func TestResourceAttributesConfig(t *testing.T) {
 				K8sPodUID:                    ResourceAttributeConfig{Enabled: true},
 				K8sVolumeName:                ResourceAttributeConfig{Enabled: true},
 				K8sVolumeType:                ResourceAttributeConfig{Enabled: true},
-				Partition:                    ResourceAttributeConfig{Enabled: true},
 			},
 		},
 		{
 			name: "none_set",
 			want: ResourceAttributesConfig{
-				AwsVolumeID:                  ResourceAttributeConfig{Enabled: false},
 				ContainerID:                  ResourceAttributeConfig{Enabled: false},
-				FsType:                       ResourceAttributeConfig{Enabled: false},
-				GcePdName:                    ResourceAttributeConfig{Enabled: false},
-				GlusterfsEndpointsName:       ResourceAttributeConfig{Enabled: false},
-				GlusterfsPath:                ResourceAttributeConfig{Enabled: false},
 				K8sContainerName:             ResourceAttributeConfig{Enabled: false},
 				K8sNamespaceName:             ResourceAttributeConfig{Enabled: false},
 				K8sNodeName:                  ResourceAttributeConfig{Enabled: false},
@@ -610,7 +731,6 @@ func TestResourceAttributesConfig(t *testing.T) {
 				K8sPodUID:                    ResourceAttributeConfig{Enabled: false},
 				K8sVolumeName:                ResourceAttributeConfig{Enabled: false},
 				K8sVolumeType:                ResourceAttributeConfig{Enabled: false},
-				Partition:                    ResourceAttributeConfig{Enabled: false},
 			},
 		},
 	}

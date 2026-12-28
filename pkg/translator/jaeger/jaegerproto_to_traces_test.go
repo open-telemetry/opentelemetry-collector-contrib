@@ -307,7 +307,7 @@ func TestProtoToTraces(t *testing.T) {
 				span.SetKind(ptrace.SpanKindClient)
 				span.SetKind(ptrace.SpanKindServer)
 				span.Status().SetCode(ptrace.StatusCodeUnset)
-				span.Attributes().PutStr("http.status_code", "404")
+				span.Attributes().PutStr("http.response.status_code", "404")
 				return traces
 			}(),
 		},
@@ -640,6 +640,29 @@ func TestRegroup(t *testing.T) {
 	assert.ElementsMatch(t, expected, result)
 }
 
+func TestRegroupKeepsUnhashableProcessesSeparate(t *testing.T) {
+	process := &model.Process{
+		ServiceName: "service",
+		Tags:        []model.KeyValue{{Key: "unsupported", VType: model.ValueType(99)}},
+	}
+	otherProcess := &model.Process{
+		ServiceName: process.ServiceName,
+		Tags:        process.Tags,
+	}
+
+	result := regroup([]*model.Batch{{
+		Process: process,
+		Spans: []*model.Span{
+			{OperationName: "batch process"},
+			{OperationName: "span process", Process: otherProcess},
+		},
+	}})
+	require.Len(t, result, 2)
+	for _, batch := range result {
+		require.Len(t, batch.Spans, 1)
+	}
+}
+
 func TestChecksum(t *testing.T) {
 	testCases := []struct {
 		desc     string
@@ -661,7 +684,8 @@ func TestChecksum(t *testing.T) {
 	}
 	for _, tC := range testCases {
 		t.Run(tC.desc, func(t *testing.T) {
-			out := checksum(tC.input)
+			out, err := checksum(tC.input)
+			require.NoError(t, err)
 			assert.Equal(t, tC.expected, out)
 		})
 	}
@@ -890,7 +914,7 @@ func generateTracesTwoSpansChildParent() ptrace.Traces {
 	span.SetStartTimestamp(spans.At(0).StartTimestamp())
 	span.SetEndTimestamp(spans.At(0).EndTimestamp())
 	span.Status().SetCode(ptrace.StatusCodeUnset)
-	span.Attributes().PutInt("http.status_code", 404)
+	span.Attributes().PutInt("http.response.status_code", 404)
 	return td
 }
 
@@ -907,7 +931,7 @@ func generateProtoChildSpan() *model.Span {
 		Duration:      testSpanEndTime.Sub(testSpanStartTime),
 		Tags: []model.KeyValue{
 			{
-				Key:    "http.status_code",
+				Key:    "http.response.status_code",
 				VType:  model.ValueType_INT64,
 				VInt64: 404,
 			},
@@ -1124,8 +1148,8 @@ func TestJTagsToInternalAttributesHTTPConventionsMigration(t *testing.T) {
 			err = featuregate.GlobalRegistry().Set("pkg.translator.jaeger.DontEmitV0HttpConventions", tc.dontEmitV0)
 			assert.NoError(t, err)
 			t.Cleanup(func() {
-				assert.NoError(t, featuregate.GlobalRegistry().Set("pkg.translator.jaeger.DontEmitV0HttpConventions", false))
-				assert.NoError(t, featuregate.GlobalRegistry().Set("pkg.translator.jaeger.EmitV1HttpConventions", false))
+				assert.NoError(t, featuregate.GlobalRegistry().Set("pkg.translator.jaeger.DontEmitV0HttpConventions", true))
+				assert.NoError(t, featuregate.GlobalRegistry().Set("pkg.translator.jaeger.EmitV1HttpConventions", true))
 			})
 
 			tags := []model.KeyValue{{Key: "http.status_code", VType: model.ValueType_STRING, VStr: "500"}}

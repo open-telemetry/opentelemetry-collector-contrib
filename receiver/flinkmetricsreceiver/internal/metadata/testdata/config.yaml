@@ -11,6 +11,8 @@ all_set:
       enabled: true
     flink.job.restart.count:
       enabled: true
+    flink.job.restarting.time:
+      enabled: true
     flink.jvm.class_loader.classes_loaded:
       enabled: true
     flink.jvm.cpu.load:
@@ -62,6 +64,8 @@ all_set:
     flink.task.record.count:
       enabled: true
   resource_attributes:
+    flink.job.id:
+      enabled: true
     flink.job.name:
       enabled: true
     flink.resource.type:
@@ -85,6 +89,8 @@ reaggregate_set:
     flink.job.last_checkpoint.time:
       enabled: true
     flink.job.restart.count:
+      enabled: true
+    flink.job.restarting.time:
       enabled: true
     flink.jvm.class_loader.classes_loaded:
       enabled: true
@@ -137,6 +143,8 @@ reaggregate_set:
     flink.task.record.count:
       enabled: true
   resource_attributes:
+    flink.job.id:
+      enabled: true
     flink.job.name:
       enabled: true
     flink.resource.type:
@@ -160,6 +168,8 @@ none_set:
     flink.job.last_checkpoint.time:
       enabled: false
     flink.job.restart.count:
+      enabled: false
+    flink.job.restarting.time:
       enabled: false
     flink.jvm.class_loader.classes_loaded:
       enabled: false
@@ -212,6 +222,8 @@ none_set:
     flink.task.record.count:
       enabled: false
   resource_attributes:
+    flink.job.id:
+      enabled: false
     flink.job.name:
       enabled: false
     flink.resource.type:
@@ -226,6 +238,10 @@ none_set:
       enabled: false
 filter_set_include:
   resource_attributes:
+    flink.job.id:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
     flink.job.name:
       enabled: true
       metrics_include:
@@ -252,6 +268,10 @@ filter_set_include:
         - regexp: ".*"
 filter_set_exclude:
   resource_attributes:
+    flink.job.id:
+      enabled: true
+      metrics_exclude:
+        - strict: "flink.job.id-val"
     flink.job.name:
       enabled: true
       metrics_exclude:

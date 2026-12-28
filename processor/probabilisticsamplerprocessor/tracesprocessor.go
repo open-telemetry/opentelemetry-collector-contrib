@@ -185,6 +185,7 @@ func (tp *traceProcessor) processTraces(ctx context.Context, td ptrace.Traces) (
 					"traces sampler",
 					tp.logger,
 					tp.telemetryBuilder.ProcessorProbabilisticSamplerCountTracesSampled,
+					tp.telemetryBuilder.ProcessorProbabilisticSamplerCountSpansProcessed,
 				)
 			})
 			// Filter out empty ScopeMetrics
@@ -264,6 +265,8 @@ func parseSpanSamplingPriority(span ptrace.Span) samplingPriority {
 				decision = mustSampleSpan
 			}
 		}
+	default:
+		return deferDecision
 	}
 
 	return decision

@@ -7,10 +7,50 @@ package winperfcounters // import "github.com/open-telemetry/opentelemetry-colle
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/winperfcounters/internal/third_party/telegraf/win_perf_counters"
 )
+
+type failingCollectQuery struct {
+	win_perf_counters.PerformanceQuery
+	err   error
+	calls int
+}
+
+func (q *failingCollectQuery) CollectData() error {
+	q.calls++
+	return q.err
+}
+
+func TestCollectDataForScrapeNegativeDenominator(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		query := &failingCollectQuery{
+			err: &win_perf_counters.PdhError{ErrorCode: win_perf_counters.PDH_CALC_NEGATIVE_DENOMINATOR},
+		}
+		core, logs := observer.New(zap.DebugLevel)
+		pc := perfCounter{path: "test counter", query: query, logger: zap.New(core)}
+
+		start := time.Now()
+		hasData, err := pc.collectDataForScrape()
+		assert.Zero(t, time.Since(start))
+		assert.Equal(t, 1, query.calls)
+		assert.False(t, hasData)
+		assert.ErrorContains(t, err, "failed to collect data for performance counter 'test counter'")
+		assert.ErrorIs(t, err, query.err)
+		assert.True(t, IsIgnorableError(err))
+		entries := logs.All()
+		require.Len(t, entries, 1)
+		assert.Equal(t, zap.DebugLevel, entries[0].Level)
+		assert.Equal(t, pc.path, entries[0].ContextMap()["counter"])
+	})
+}
 
 func TestCounterPath(t *testing.T) {
 	testCases := []struct {
@@ -47,6 +87,9 @@ func TestCounterPath(t *testing.T) {
 func Test_Scraping_Wildcard(t *testing.T) {
 	watcher, err := NewWatcher("LogicalDisk", "*", "Free Megabytes")
 	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, watcher.Close())
+	}()
 
 	values, err := watcher.ScrapeData()
 	require.NoError(t, err)
@@ -98,6 +141,9 @@ func TestNewPerfCounter_InvalidPath(t *testing.T) {
 func TestNewPerfCounter(t *testing.T) {
 	pc, err := newPerfCounter(`\Memory\Committed Bytes`, false)
 	require.NoError(t, err, "Failed to create performance counter: %v", err)
+	defer func() {
+		require.NoError(t, pc.Close())
+	}()
 
 	assert.NotNil(t, pc.query)
 	assert.NotNil(t, pc.handle)
@@ -107,14 +153,14 @@ func TestNewPerfCounter(t *testing.T) {
 	vals, err = pc.query.GetFormattedCounterArrayDouble(pc.handle)
 	require.NoError(t, err)
 	assert.Equal(t, []CounterValue{{InstanceName: "", Value: 0}}, vals)
-
-	err = pc.query.Close()
-	require.NoError(t, err, "Failed to close initialized performance counter query: %v", err)
 }
 
 func TestNewPerfCounter_CollectOnStartup(t *testing.T) {
 	pc, err := newPerfCounter(`\Memory\Committed Bytes`, true)
 	require.NoError(t, err, "Failed to create performance counter: %v", err)
+	defer func() {
+		require.NoError(t, pc.Close())
+	}()
 
 	assert.NotNil(t, pc.query)
 	assert.NotNil(t, pc.handle)
@@ -124,9 +170,6 @@ func TestNewPerfCounter_CollectOnStartup(t *testing.T) {
 	vals, err = pc.query.GetFormattedCounterArrayDouble(pc.handle)
 	require.NoError(t, err)
 	assert.Greater(t, vals[0].Value, float64(0))
-
-	err = pc.query.Close()
-	require.NoError(t, err, "Failed to close initialized performance counter query: %v", err)
 }
 
 func TestPerfCounter_Close(t *testing.T) {
@@ -145,6 +188,9 @@ func TestPerfCounter_Close(t *testing.T) {
 func TestPerfCounter_NonExistentInstance_NoError(t *testing.T) {
 	pc, err := newPerfCounter(`\Process(NonExistentInstance)\% Processor Time`, true)
 	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, pc.Close())
+	}()
 
 	data, err := pc.ScrapeData()
 	require.NoError(t, err)
@@ -160,6 +206,9 @@ func TestPerfCounter_Reset(t *testing.T) {
 		WithIncludeAggregationInstance(),
 	)
 	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, pc.Close())
+	}()
 
 	path, handle, query := pc.Path(), pc.handle, pc.query
 	assert.Equal(t, "_Global_", pc.aggregationName)
@@ -252,6 +301,9 @@ func TestPerfCounter_Scrape(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			pc, err := newPerfCounter(test.path, false, test.options...)
 			require.NoError(t, err)
+			defer func() {
+				require.NoError(t, pc.Close())
+			}()
 
 			data, err := pc.ScrapeData()
 			require.NoError(t, err, "Failed to scrape data: %v", err)

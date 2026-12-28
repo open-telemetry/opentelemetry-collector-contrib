@@ -39,6 +39,13 @@ $defs:
           enabled:
             type: boolean
             default: true
+      cloud.resource_id:
+        description: ResourceAttributeConfig provides common config for a cloud.resource_id resource attribute.
+        type: object
+        properties:
+          enabled:
+            type: boolean
+            default: true
       faas.instance:
         description: ResourceAttributeConfig provides common config for a faas.instance resource attribute.
         type: object

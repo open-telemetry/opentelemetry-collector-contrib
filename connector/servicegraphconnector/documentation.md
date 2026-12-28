@@ -12,7 +12,7 @@ Number of spans dropped when trying to add edges
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {span} | Sum | Int | true | Development |
 
 ### otelcol_connector_servicegraph_expired_edges
 
@@ -20,7 +20,7 @@ Number of edges that expired before finding its matching span
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {edge} | Sum | Int | true | Development |
 
 ### otelcol_connector_servicegraph_total_edges
 
@@ -28,16 +28,4 @@ Total number of unique edges
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
-
-## Feature Gates
-
-This component has the following feature gates:
-
-| Feature Gate | Stage | Description | From Version | To Version | Reference |
-| ------------ | ----- | ----------- | ------------ | ---------- | --------- |
-| `connector.servicegraph.legacyLatencyMetricNames` | deprecated | When enabled, connector uses legacy latency metric names. | v0.80.0 | v0.154.0 | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/18743) |
-| `connector.servicegraph.legacyLatencyUnitMs` | deprecated | When enabled, connector reports latency in milliseconds, instead of seconds. | v0.89.0 | v0.154.0 | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/27488) |
-| `connector.servicegraph.virtualNode` | stable | When enabled and setting `virtual_node_peer_attributes` is not empty, the connector looks for the presence of these attributes in span to create virtual server nodes. | v0.73.0 | v0.154.0 | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/17196) |
-
-For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.
+| {edge} | Sum | Int | true | Development |

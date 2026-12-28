@@ -292,7 +292,7 @@ Number of times users manually issue the ROLLBACK statement or an error occurs d
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {rollback} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -1702,6 +1702,20 @@ events:
     enabled: true
 ```
 
+### db.server.procedure_definition
+
+The SQL source text of stored procedures observed in db.server.top_procedure. Correlates with db.server.top_procedure via oracledb.procedure_id and db.namespace.
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| db.system.name | The database management system (DBMS) product as identified by the client instrumentation. | Any Str | - |
+| db.namespace | The database name. | Any Str | - |
+| oracledb.procedure_id | The identifier of the stored procedure or function being executed by the query. | Any Int | - |
+| oracledb.procedure_name | Name of the database object that a query is accessing. | Any Str | - |
+| oracledb.procedure.definition | The SQL source text of the stored procedure. Empty string when the procedure is encrypted (WRAPPED) or the source is unavailable. | Any Str | - |
+
 ### db.server.query_plan
 
 The execution plan for a query.
@@ -1710,6 +1724,7 @@ The execution plan for a query.
 
 | Name | Description | Values | Semantic Convention |
 | ---- | ----------- | ------ | ------------------- |
+| db.system.name | The database management system (DBMS) product as identified by the client instrumentation. | Any Str | - |
 | oracledb.sql_id | The SQL ID of the query. | Any Str | - |
 | oracledb.child_number | The child number of the query. | Any Str | - |
 | oracledb.child_address | Address of the child cursor. | Any Str | - |
@@ -1749,6 +1764,7 @@ sample query
 | oracledb.wait_class | The category of wait events a query or session is currently experiencing in Oracle Database. | Any Str | - |
 | oracledb.event | The specific wait event that a query or session is currently experiencing. | Any Str | - |
 | oracledb.query.wait_time | The wait time in seconds. If the session is currently waiting, the value is the time spent waiting in the current wait. Returns 0 if the session is not currently waiting. | Any Double | - |
+| oracledb.wait.start_time | Timestamp of when the current wait started (ISO 8601 UTC format). Empty if the session is not currently waiting. | Any Str | - |
 | oracledb.procedure_id | The identifier of the stored procedure or function being executed by the query. | Any Int | - |
 | oracledb.procedure_name | Name of the database object that a query is accessing. | Any Str | - |
 | oracledb.procedure_type | Type of the database object that a query is accessing. | Any Str | - |
@@ -1776,6 +1792,7 @@ Per-session wait event statistics from v$session_event.
 
 | Name | Description | Values | Semantic Convention |
 | ---- | ----------- | ------ | ------------------- |
+| db.system.name | The database management system (DBMS) product as identified by the client instrumentation. | Any Str | - |
 | oracledb.sid | ID of the Oracle Server session. | Any Str | - |
 | oracledb.serial | Serial number associated with a session. | Any Str | - |
 | oracledb.event | The specific wait event that a query or session is currently experiencing. | Any Str | - |
@@ -1861,6 +1878,7 @@ Collection of event metrics for top N queries, filtered based on the highest CPU
 | Name | Description | Values | Enabled | Semantic Convention | Stability |
 | ---- | ----------- | ------ | ------- | ------------------- | --------- |
 | host.name | The host name of Oracle Server | Any Str | true | - | - |
+| oracle.db.edition | The edition of the Oracle Database instance (e.g. "EE", "SE2", "XE"). | Any Str | false | - | - |
 | oracle.db.hosting_type | The hosting environment of the Oracle instance. One of "self-managed", "rds", or "oci". | Any Str | true | - | - |
 | oracle.db.open_mode | The open mode of the Oracle database (e.g. "READ WRITE", "READ ONLY", "MOUNTED"). | Any Str | true | - | - |
 | oracle.db.role | The database role of the Oracle instance (e.g. "PRIMARY", "PHYSICAL STANDBY"). | Any Str | true | - | - |

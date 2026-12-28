@@ -5,7 +5,7 @@ deprecated_type: k8sattributes
 description: |
   The Kubernetes Attributes Processor allows adding k8s metadata to resource attributes for spans, metrics and logs.
 
-sem_conv_version: 1.42.0
+sem_conv_version: 1.45.0
 
 status:
   class: processor
@@ -15,8 +15,8 @@ status:
   distributions: [contrib, k8s]
   warnings: [Memory consumption, Other]
   codeowners:
-    active: [dmitryax, TylerHelmuth, ChrsMark, odubajDT]
-    emeritus: [rmfitzpatrick, fatsheep9146]
+    active: [TylerHelmuth, ChrsMark, odubajDT, jinja2]
+    emeritus: [rmfitzpatrick, fatsheep9146, dmitryax]
 # resource attributes are exposed through a different configuration interface (extract::metadata).
 resource_attributes:
   container.id:
@@ -247,6 +247,12 @@ feature_gates:
       When enabled, semconv stable attributes are enabled.
     from_version: v0.145.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/44589
+  - id: processor.k8sattributes.EnableKubeletPodSource
+    stage: alpha
+    description: >-
+      When enabled, k8sattributesprocessor can use kubelet /pods polling as the pod metadata source.
+    from_version: v0.164.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/14475
   - id: processor.k8sattributes.ShareProcessorBetweenPipelines
     stage: alpha
     description: >-
@@ -306,7 +312,7 @@ telemetry:
       enabled: true
       description: Number of cronjob add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -315,7 +321,7 @@ telemetry:
       enabled: true
       description: Number of cronjob delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -324,7 +330,7 @@ telemetry:
       enabled: true
       description: Number of cronjob update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -333,7 +339,7 @@ telemetry:
       enabled: false
       description: Number of daemonset add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -342,7 +348,7 @@ telemetry:
       enabled: false
       description: Number of daemonset delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -351,7 +357,7 @@ telemetry:
       enabled: false
       description: Number of daemonset update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -360,7 +366,7 @@ telemetry:
       enabled: false
       description: Number of deployment add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -369,7 +375,7 @@ telemetry:
       enabled: false
       description: Number of deployment delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -378,7 +384,34 @@ telemetry:
       enabled: false
       description: Number of deployment update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
+      sum:
+        value_type: int
+        monotonic: true
+    k8s.watcher.hpa.added:
+      prefix: otelcol.
+      enabled: true
+      description: Number of horizontalpodautoscaler add events received
+      stability: development
+      unit: "{event}"
+      sum:
+        value_type: int
+        monotonic: true
+    k8s.watcher.hpa.deleted:
+      prefix: otelcol.
+      enabled: true
+      description: Number of horizontalpodautoscaler delete events received
+      stability: development
+      unit: "{event}"
+      sum:
+        value_type: int
+        monotonic: true
+    k8s.watcher.hpa.updated:
+      prefix: otelcol.
+      enabled: true
+      description: Number of horizontalpodautoscaler update events received
+      stability: development
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -387,7 +420,7 @@ telemetry:
       enabled: true
       description: Number of job add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -396,7 +429,7 @@ telemetry:
       enabled: true
       description: Number of job delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -405,7 +438,7 @@ telemetry:
       enabled: true
       description: Number of job update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -414,7 +447,7 @@ telemetry:
       enabled: true
       description: Number of namespace add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -423,7 +456,7 @@ telemetry:
       enabled: true
       description: Number of namespace delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -432,7 +465,7 @@ telemetry:
       enabled: true
       description: Number of namespace update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -441,7 +474,7 @@ telemetry:
       enabled: true
       description: Number of node add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -450,7 +483,7 @@ telemetry:
       enabled: true
       description: Number of node delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -459,7 +492,7 @@ telemetry:
       enabled: true
       description: Number of node update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -468,7 +501,7 @@ telemetry:
       enabled: true
       description: Number of pod add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -477,7 +510,7 @@ telemetry:
       enabled: true
       description: Number of pod delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -486,16 +519,16 @@ telemetry:
       enabled: true
       description: Number of pod update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
     k8s.watcher.pod_cache.size:
       prefix: otelcol.
       enabled: true
-      description: Size of cache table containing pod info
+      description: Number of lookup entries in the pod metadata cache
       stability: development
-      unit: "1"
+      unit: "{entry}"
       gauge:
         value_type: int
     k8s.watcher.replicaset.added:
@@ -503,7 +536,7 @@ telemetry:
       enabled: true
       description: Number of ReplicaSet add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -512,7 +545,7 @@ telemetry:
       enabled: true
       description: Number of ReplicaSet delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -521,7 +554,7 @@ telemetry:
       enabled: true
       description: Number of ReplicaSet update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -530,7 +563,7 @@ telemetry:
       enabled: true
       description: Number of statefulset add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -539,7 +572,7 @@ telemetry:
       enabled: true
       description: Number of statefulset delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -548,7 +581,7 @@ telemetry:
       enabled: true
       description: Number of statefulset update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -556,7 +589,7 @@ telemetry:
       enabled: false
       description: Number of daemonset add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -564,7 +597,7 @@ telemetry:
       enabled: false
       description: Number of daemonset delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -572,7 +605,7 @@ telemetry:
       enabled: false
       description: Number of daemonset update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -580,7 +613,7 @@ telemetry:
       enabled: false
       description: Number of deployment add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -588,7 +621,7 @@ telemetry:
       enabled: false
       description: Number of deployment delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -596,7 +629,7 @@ telemetry:
       enabled: false
       description: Number of deployment update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -607,7 +640,7 @@ telemetry:
         since: 0.146.0
         note: "Use otelcol.k8s.pod.association instead"
       stability: deprecated
-      unit: "1"
+      unit: "{miss}"
       sum:
         value_type: int
         monotonic: true
@@ -615,7 +648,7 @@ telemetry:
       enabled: false
       description: Number of job add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -623,7 +656,7 @@ telemetry:
       enabled: false
       description: Number of job delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -631,7 +664,7 @@ telemetry:
       enabled: false
       description: Number of job update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -639,7 +672,7 @@ telemetry:
       enabled: true
       description: Number of namespace add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -647,7 +680,7 @@ telemetry:
       enabled: true
       description: Number of namespace delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -655,7 +688,7 @@ telemetry:
       enabled: true
       description: Number of namespace update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -663,7 +696,7 @@ telemetry:
       enabled: true
       description: Number of node add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -671,7 +704,7 @@ telemetry:
       enabled: true
       description: Number of node delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -679,7 +712,7 @@ telemetry:
       enabled: true
       description: Number of node update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -687,7 +720,7 @@ telemetry:
       enabled: true
       description: Number of pod add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -695,13 +728,13 @@ telemetry:
       enabled: true
       description: Number of pod delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
     otelsvc_k8s_pod_table_size:
       enabled: true
-      description: Size of table containing pod info
+      description: Number of lookup entries in the pod metadata cache
       stability: development
       unit: "1"
       gauge:
@@ -710,7 +743,7 @@ telemetry:
       enabled: true
       description: Number of pod update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -718,7 +751,7 @@ telemetry:
       enabled: true
       description: Number of ReplicaSet add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -726,7 +759,7 @@ telemetry:
       enabled: true
       description: Number of ReplicaSet delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -734,7 +767,7 @@ telemetry:
       enabled: true
       description: Number of ReplicaSet update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -742,7 +775,7 @@ telemetry:
       enabled: false
       description: Number of statefulset add events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -750,7 +783,7 @@ telemetry:
       enabled: false
       description: Number of statefulset delete events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -758,7 +791,7 @@ telemetry:
       enabled: false
       description: Number of statefulset update events received
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true

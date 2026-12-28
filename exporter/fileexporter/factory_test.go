@@ -5,14 +5,19 @@ package fileexporter
 
 import (
 	"io"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/DeRuina/timberjack"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/exporter/exportertest"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/fileexporter/internal/metadata"
 )
@@ -21,6 +26,27 @@ func TestCreateDefaultConfig(t *testing.T) {
 	cfg := createDefaultConfig()
 	assert.NotNil(t, cfg, "failed to create default config")
 	assert.NoError(t, componenttest.CheckConfigStruct(cfg))
+}
+
+type nopComponent struct {
+	component.StartFunc
+	component.ShutdownFunc
+}
+
+func TestCreateWithUnexpectedSharedComponent(t *testing.T) {
+	cfg := createDefaultConfig()
+	sc := exporters.GetOrAdd(cfg, func() component.Component { return nopComponent{} })
+	t.Cleanup(func() { require.NoError(t, sc.Shutdown(t.Context())) })
+	set := exportertest.NewNopSettings(metadata.Type)
+
+	_, err := createTracesExporter(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "unexpected shared component type")
+	_, err = createMetricsExporter(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "unexpected shared component type")
+	_, err = createLogsExporter(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "unexpected shared component type")
+	_, err = createProfilesExporter(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "unexpected shared component type")
 }
 
 func TestCreateMetricsError(t *testing.T) {
@@ -204,12 +230,31 @@ func TestNewFileWriter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := newFileWriter(tt.args.cfg.Path, tt.args.cfg.Append, tt.args.cfg.Rotation, tt.args.cfg.FlushInterval, nil, "", 0)
+			got, err := newFileWriter(tt.args.cfg.Path, tt.args.cfg.Append, tt.args.cfg.Rotation, tt.args.cfg.FlushInterval, nil, "", 0, zap.NewNop())
 			defer func() {
 				assert.NoError(t, got.file.Close())
 			}()
 			assert.NoError(t, err)
 			tt.validate(t, got)
 		})
+	}
+}
+
+func TestTruncateRegularFile(t *testing.T) {
+	dir := t.TempDir()
+
+	regular := filepath.Join(dir, "regular.log")
+	require.NoError(t, os.WriteFile(regular, []byte("old data"), 0o600))
+	require.NoError(t, truncateRegularFile(regular))
+	content, err := os.ReadFile(regular)
+	require.NoError(t, err)
+	assert.Empty(t, content)
+
+	assert.NoError(t, truncateRegularFile(filepath.Join(dir, "missing.log")))
+	assert.NoError(t, truncateRegularFile(dir))
+
+	if runtime.GOOS != "windows" {
+		// os.Truncate rejects device files; O_TRUNC used to ignore them.
+		assert.NoError(t, truncateRegularFile("/dev/null"))
 	}
 }

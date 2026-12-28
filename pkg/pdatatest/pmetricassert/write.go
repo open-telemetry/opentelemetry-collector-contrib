@@ -4,14 +4,19 @@
 package pmetricassert // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetricassert"
 
 import (
+	"maps"
+	"os"
 	"testing"
 
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.yaml.in/yaml/v4"
 )
 
 type writeOptions struct {
 	includeValues                  bool
 	includeHistogramExplicitBounds bool
+	attributeExists                map[string]struct{}
+	attributeRegex                 map[string]string
 }
 
 // WriteOption configures the snapshot generation.
@@ -42,6 +47,39 @@ func IncludeHistogramExplicitBounds() WriteOption {
 	return includeHistogramExplicitBoundsOption{}
 }
 
+type attributeExistsOption []string
+
+func (o attributeExistsOption) apply(opts *writeOptions) {
+	if opts.attributeExists == nil {
+		opts.attributeExists = make(map[string]struct{}, len(o))
+	}
+	for _, key := range o {
+		opts.attributeExists[key] = struct{}{}
+	}
+}
+
+// WithAttributeExists generates /exists matchers for the selected resource and
+// datapoint attribute keys.
+func WithAttributeExists(keys ...string) WriteOption {
+	return attributeExistsOption(append([]string(nil), keys...))
+}
+
+type attributeRegexOption map[string]string
+
+func (o attributeRegexOption) apply(opts *writeOptions) {
+	if opts.attributeRegex == nil {
+		opts.attributeRegex = make(map[string]string, len(o))
+	}
+	maps.Copy(opts.attributeRegex, o)
+}
+
+// WithAttributeRegex generates /regex matchers for the selected resource and
+// datapoint attribute keys. Each encountered value must be a string that fully
+// matches its pattern.
+func WithAttributeRegex(patterns map[string]string) WriteOption {
+	return attributeRegexOption(maps.Clone(patterns))
+}
+
 // WriteAssertionFile regenerates the default-strict assertion snapshot at path
 // from actual. It is intended to be called manually during test authoring,
 // analogous to golden.WriteMetrics, and removed before committing.
@@ -60,6 +98,66 @@ func WriteAssertionFile(tb testing.TB, path string, actual pmetric.Metrics, opts
 	for _, opt := range opts {
 		opt.apply(&o)
 	}
-	doc := normalize(actual, o)
-	return writeDocument(path, doc)
+	snap := normalize(actual)
+	project(snap, o)
+	if err := applyWriteAttributeMatchers(snap, o); err != nil {
+		return err
+	}
+	return writeSnapshot(path, snap)
+}
+
+// project drops the datapoint fields the write options do not opt into.
+func project(snap *snapshot, opts writeOptions) {
+	if opts.includeValues {
+		return
+	}
+	forEachMetric(snap, func(m *metricSnapshot) {
+		for i := range m.Datapoints {
+			kept := datapointSnapshot{Attributes: m.Datapoints[i].Attributes}
+			if opts.includeHistogramExplicitBounds {
+				kept.ExplicitBounds = m.Datapoints[i].ExplicitBounds
+			}
+			m.Datapoints[i] = kept
+		}
+	})
+}
+
+func writeSnapshot(path string, snap *snapshot) error {
+	compactShorthand(snap)
+	b, err := yaml.Marshal(snap)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o600)
+}
+
+// compactShorthand is the inverse of expandShorthand: it drops a single datapoint that pins nothing.
+func compactShorthand(snap *snapshot) {
+	forEachMetric(snap, func(m *metricSnapshot) {
+		if len(m.Datapoints) == 1 && isEmptyDatapointSnapshot(m.Datapoints[0]) {
+			m.Datapoints = nil
+		}
+	})
+}
+
+func isEmptyDatapointSnapshot(dp datapointSnapshot) bool {
+	return len(dp.Attributes) == 0 &&
+		dp.IntValue == nil &&
+		dp.DoubleValue == nil &&
+		dp.Count == nil &&
+		dp.Sum == nil &&
+		dp.ExplicitBounds == nil &&
+		len(dp.BucketCounts) == 0 &&
+		dp.Min == nil &&
+		dp.Max == nil
+}
+
+func forEachMetric(snap *snapshot, fn func(*metricSnapshot)) {
+	for i := range snap.Resources {
+		for j := range snap.Resources[i].Scopes {
+			for k := range snap.Resources[i].Scopes[j].Metrics {
+				fn(&snap.Resources[i].Scopes[j].Metrics[k])
+			}
+		}
+	}
 }

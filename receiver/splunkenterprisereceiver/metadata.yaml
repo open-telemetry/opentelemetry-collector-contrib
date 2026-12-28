@@ -5,7 +5,7 @@ deprecated_type: splunkenterprise
 description: |
   The Splunk Enterprise Receiver is a pull based tool which enables the ingestion of performance metrics describing the operational status of a user's Splunk Enterprise deployment to an appropriate observability tool.
   It is designed to leverage several different data sources to gather these metrics including the [introspection api endpoint](https://help.splunk.com/en/splunk-enterprise/leverage-rest-apis/rest-api-reference/9.1/introspection-endpoints/introspection-endpoint-descriptions) and serializing
-  results from ad-hoc searches. Because of this, care must be taken by users when enabling metrics as running searches can effect your Splunk Enterprise Deployment and introspection may fail to report for Splunk
+  results from ad-hoc searches. Because of this, care must be taken by users when enabling metrics as running searches can affect your Splunk Enterprise Deployment and introspection may fail to report for Splunk
   Cloud deployments. The primary purpose of this receiver is to empower those tasked with the maintenance and care of a Splunk Enterprise deployment to leverage opentelemetry and their observability toolset in their
   jobs.
 
@@ -24,10 +24,6 @@ attributes:
     requirement_level: recommended
   splunk.feature:
     description: The Feature name from the Splunk Health Introspection Endpoint
-    type: string
-    requirement_level: recommended
-  splunk.feature.health:
-    description: The Health (in color form) of a Splunk Feature from the Splunk Health Introspection Endpoint
     type: string
     requirement_level: recommended
   splunk.host:
@@ -177,12 +173,20 @@ metrics:
   #`services/server/health/splunkd/details`
   splunk.health:
     enabled: true
-    description: The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.
+    description: Gauge value containing the health status of a Splunk feature.
+    extended_documentation: |
+      Gauge values map to feature health as follows:
+      1 - Green
+      2 - Yellow
+      3 - Red
+
+      Each data point represents one feature. Health status is encoded in the gauge value and is not emitted as an attribute.
+      Nested subfeatures are included when enable_health_feature_recursion is enabled.
     stability: development
-    unit: "{status}"
+    unit: "1"
     gauge:
       value_type: int
-    attributes: [splunk.feature, splunk.feature.health, splunk.splunkd.build, splunk.splunkd.version]
+    attributes: [splunk.feature, splunk.splunkd.build, splunk.splunkd.version]
   splunk.indexer.avg.rate:
     enabled: false
     description: Gauge tracking the average rate of indexed data. **Note:** Search is best run against a Cluster Manager.

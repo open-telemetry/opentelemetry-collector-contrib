@@ -12,7 +12,13 @@ Number of metric data points dropped by the filter processor
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {datapoint} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| filter | The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`. | Any Str | - |
 
 ### otelcol_processor_filter_logs.filtered
 
@@ -20,7 +26,13 @@ Number of logs dropped by the filter processor
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {log} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| filter | The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`. | Any Str | - |
 
 ### otelcol_processor_filter_profiles.filtered
 
@@ -28,7 +40,13 @@ Number of profiles dropped by the filter processor
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {profile} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| filter | The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`. | Any Str | - |
 
 ### otelcol_processor_filter_spans.filtered
 
@@ -36,7 +54,13 @@ Number of spans dropped by the filter processor
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {span} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| filter | The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`. | Any Str | - |
 
 ## Feature Gates
 
@@ -44,6 +68,7 @@ This component has the following feature gates:
 
 | Feature Gate | Stage | Description | From Version | To Version | Reference |
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
-| `processor.filter.defaultErrorModeIgnore` | stable | Changes the default error_mode of the filter processor from propagate to ignore | v0.150.0 | v0.159.0 | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47232) |
+| `processor.filter.enableExperimentalFunctions` | alpha | Allow the filter processor's experimental functions to be used in conditions. When disabled, experimental functions are rejected. | v0.168.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52995) |
+| `processor.filter.enableProfiles` | beta | Enables support for the profiles signal, including the `profile_conditions` and `profiles` configuration options. | v0.168.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52994) |
 
 For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.

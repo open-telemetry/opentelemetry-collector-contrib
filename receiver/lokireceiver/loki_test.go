@@ -4,15 +4,20 @@
 package lokireceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/lokireceiver"
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -495,6 +500,222 @@ func TestNewLokiReceiver_SupportedContentTypeWithCharset(t *testing.T) {
 	defer resp.Body.Close()
 
 	require.Equal(t, 204, resp.StatusCode)
+}
+
+func TestHTTPMaxRequestBodySize(t *testing.T) {
+	startServer := func(t *testing.T, maxRequestBodySize int64) (string, *consumertest.LogsSink) {
+		t.Helper()
+		httpServerConfig := confighttp.NewDefaultServerConfig()
+		httpServerConfig.NetAddr = confignet.AddrConfig{
+			Transport: confignet.TransportTypeTCP,
+			Endpoint:  "localhost:0",
+		}
+		httpServerConfig.MaxRequestBodySize = maxRequestBodySize
+		cfg := &Config{
+			Protocols: Protocols{
+				HTTP: &httpServerConfig,
+			},
+			KeepTimestamp: true,
+		}
+		sink := new(consumertest.LogsSink)
+		lr, err := newLokiReceiver(cfg, sink, receivertest.NewNopSettings(metadata.Type))
+		require.NoError(t, err)
+
+		ctx := t.Context()
+		require.NoError(t, lr.Start(ctx, componenttest.NewNopHost()))
+		t.Cleanup(func() {
+			require.NoError(t, lr.Shutdown(context.WithoutCancel(ctx)))
+		})
+
+		return lr.httpAddr, sink
+	}
+
+	t.Run("rejects snappy payload with varint DecodedLen exceeding default limit without large allocation", func(t *testing.T) {
+		addr, sink := startServer(t, 0)
+		endpoint := fmt.Sprintf("http://%s/loki/api/v1/push", addr)
+
+		payload := make([]byte, binary.MaxVarintLen64)
+		n := binary.PutUvarint(payload, math.MaxInt32)
+		payload = payload[:n]
+
+		for _, encoding := range []string{"", "snappy"} {
+			req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", pbContentType)
+			if encoding != "" {
+				req.Header.Set("Content-Encoding", encoding)
+			}
+
+			var resp *http.Response
+			var reqErr error
+			allocated := measureAllocatedBytes(func() {
+				resp, reqErr = http.DefaultClient.Do(req)
+			})
+			require.NoError(t, reqErr)
+			bodyBytes, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			assert.Contains(t, string(bodyBytes), "received message larger than max")
+			assert.Less(t, allocated, uint64(16*1024*1024), "must not allocate 2GiB for crafted snappy varint")
+			assert.Empty(t, sink.AllLogs())
+		}
+	})
+
+	t.Run("enforces configured MaxRequestBodySize for snappy amplification and valid payloads", func(t *testing.T) {
+		const maxBodySize = 1024
+		addr, sink := startServer(t, maxBodySize)
+		endpoint := fmt.Sprintf("http://%s/loki/api/v1/push", addr)
+
+		// Valid payload within limit succeeds.
+		smallPush := &push.PushRequest{
+			Streams: []push.Stream{
+				{
+					Labels: `{foo="bar"}`,
+					Entries: []push.Entry{
+						{
+							Timestamp: time.Unix(0, 1676888496000000000),
+							Line:      "within limit",
+						},
+					},
+				},
+			},
+		}
+		smallProto, err := proto.Marshal(smallPush)
+		require.NoError(t, err)
+		require.Less(t, len(smallProto), maxBodySize)
+		require.NoError(t, sendToCollector(endpoint, pbContentType, "snappy", smallProto))
+		require.Len(t, sink.AllLogs(), 1)
+		sink.Reset()
+
+		// Compressed payload smaller than limit whose uncompressed size exceeds limit is rejected.
+		largePush := &push.PushRequest{
+			Streams: []push.Stream{
+				{
+					Labels: `{foo="bar"}`,
+					Entries: []push.Entry{
+						{
+							Timestamp: time.Unix(0, 1676888496000000000),
+							Line:      strings.Repeat("a", 8*1024),
+						},
+					},
+				},
+			},
+		}
+		largeProto, err := proto.Marshal(largePush)
+		require.NoError(t, err)
+		compressedLarge := snappy.Encode(nil, largeProto)
+		require.Less(t, len(compressedLarge), maxBodySize, "compressed payload must be under limit to exercise snappy amplification")
+		require.Greater(t, len(largeProto), maxBodySize)
+
+		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(compressedLarge))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", pbContentType)
+		req.Header.Set("Content-Encoding", "snappy")
+
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		bodyBytes, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		assert.Contains(t, string(bodyBytes), "received message larger than max")
+		assert.Empty(t, sink.AllLogs())
+	})
+
+	t.Run("rejects oversized Content-Length and avoids large allocation for spoofed Content-Length", func(t *testing.T) {
+		httpServerConfig := confighttp.NewDefaultServerConfig()
+		httpServerConfig.NetAddr = confignet.AddrConfig{
+			Transport: confignet.TransportTypeTCP,
+			Endpoint:  "localhost:0",
+		}
+		cfg := &Config{
+			Protocols: Protocols{
+				HTTP: &httpServerConfig,
+			},
+		}
+		sink := new(consumertest.LogsSink)
+		lr, err := newLokiReceiver(cfg, sink, receivertest.NewNopSettings(metadata.Type))
+		require.NoError(t, err)
+
+		// Content-Length exceeding default 20 MiB limit is rejected upfront.
+		reqOver := httptest.NewRequest(http.MethodPost, "/loki/api/v1/push", bytes.NewReader([]byte("small")))
+		reqOver.Header.Set("Content-Type", pbContentType)
+		reqOver.ContentLength = math.MaxInt32
+		wOver := httptest.NewRecorder()
+		allocatedOver := measureAllocatedBytes(func() {
+			lr.httpMux.ServeHTTP(wOver, reqOver)
+		})
+		assert.Equal(t, http.StatusBadRequest, wOver.Code)
+		assert.Contains(t, wOver.Body.String(), "received message larger than max")
+		assert.Less(t, allocatedOver, uint64(1*1024*1024))
+		assert.Empty(t, sink.AllLogs())
+
+		// Large spoofed Content-Length equal to default 20 MiB limit on a tiny body does not preallocate 20 MiB.
+		smallPush := &push.PushRequest{
+			Streams: []push.Stream{
+				{
+					Labels: `{foo="bar"}`,
+					Entries: []push.Entry{
+						{
+							Timestamp: time.Unix(0, 1676888496000000000),
+							Line:      "hello",
+						},
+					},
+				},
+			},
+		}
+		smallProto, err := proto.Marshal(smallPush)
+		require.NoError(t, err)
+		reqSpoof := httptest.NewRequest(http.MethodPost, "/loki/api/v1/push", bytes.NewReader(snappy.Encode(nil, smallProto)))
+		reqSpoof.Header.Set("Content-Type", pbContentType)
+		reqSpoof.ContentLength = 20 * 1024 * 1024
+		wSpoof := httptest.NewRecorder()
+		allocatedSpoof := measureAllocatedBytes(func() {
+			lr.httpMux.ServeHTTP(wSpoof, reqSpoof)
+		})
+		assert.Equal(t, http.StatusNoContent, wSpoof.Code)
+		assert.Less(t, allocatedSpoof, uint64(2*1024*1024), "must not preallocate 20 MiB for spoofed Content-Length")
+	})
+
+	t.Run("rejects oversized Content-Length header over HTTP server without reading body", func(t *testing.T) {
+		addr, sink := startServer(t, 0)
+
+		var dialer net.Dialer
+		conn, err := dialer.DialContext(t.Context(), "tcp", addr)
+		require.NoError(t, err)
+		defer conn.Close()
+
+		rawReq := fmt.Sprintf(
+			"POST /loki/api/v1/push HTTP/1.1\r\nHost: %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+			addr,
+			pbContentType,
+			math.MaxInt32,
+		)
+		_, err = io.WriteString(conn, rawReq)
+		require.NoError(t, err)
+
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		require.NoError(t, err)
+		bodyBytes, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		assert.Contains(t, string(bodyBytes), "received message larger than max")
+		assert.Empty(t, sink.AllLogs())
+	})
+}
+
+func measureAllocatedBytes(fn func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	fn()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
 }
 
 type logRecord struct {

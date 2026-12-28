@@ -102,17 +102,26 @@ func newSapHanaClient(cfg *Config, factory sapHanaConnectionFactory) client {
 }
 
 func (c *sapHanaClient) Connect(ctx context.Context) error {
-	connector, err := sapdriver.NewDSNConnector(fmt.Sprintf("hdb://%s:%s@%s", c.receiverConfig.Username, string(c.receiverConfig.Password), c.receiverConfig.TCPAddrConfig.Endpoint))
+	// Only the endpoint goes through the DSN parser. The credentials are set on the parsed config below, so that
+	// they are used verbatim and can never end up in a DSN parsing error.
+	connectorConfig, err := sapdriver.ParseDSNConfig("hdb://" + c.receiverConfig.TCPAddrConfig.Endpoint)
 	if err != nil {
 		return fmt.Errorf("error generating DSN for SAP HANA connection: %w", err)
 	}
+	connectorConfig.Username = c.receiverConfig.Username
+	connectorConfig.Password = string(c.receiverConfig.Password)
 
 	tls, err := c.receiverConfig.ClientConfig.LoadTLSConfig(ctx)
 	if err != nil {
 		return fmt.Errorf("error generating TLS config for SAP HANA connection: %w", err)
 	}
-	connector.SetTLSConfig(tls)
-	connector.SetApplicationName("OpenTelemetry Collector")
+	connectorConfig.TLSConfig = tls
+	connectorConfig.ApplicationName = "OpenTelemetry Collector"
+
+	connector, err := sapdriver.NewConfigConnector(connectorConfig)
+	if err != nil {
+		return fmt.Errorf("error creating SAP HANA connector: %w", err)
+	}
 
 	client := c.connectionFactory.getConnection(connector)
 

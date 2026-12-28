@@ -3,7 +3,7 @@
 
 The Splunk Enterprise Receiver is a pull based tool which enables the ingestion of performance metrics describing the operational status of a user's Splunk Enterprise deployment to an appropriate observability tool.
 It is designed to leverage several different data sources to gather these metrics including the [introspection api endpoint](https://help.splunk.com/en/splunk-enterprise/leverage-rest-apis/rest-api-reference/9.1/introspection-endpoints/introspection-endpoint-descriptions) and serializing
-results from ad-hoc searches. Because of this, care must be taken by users when enabling metrics as running searches can effect your Splunk Enterprise Deployment and introspection may fail to report for Splunk
+results from ad-hoc searches. Because of this, care must be taken by users when enabling metrics as running searches can affect your Splunk Enterprise Deployment and introspection may fail to report for Splunk
 Cloud deployments. The primary purpose of this receiver is to empower those tasked with the maintenance and care of a Splunk Enterprise deployment to leverage opentelemetry and their observability toolset in their
 jobs.
 
@@ -36,6 +36,13 @@ The following settings are optional:
 * `collection_interval` (default: 10m): The time between scrape attempts.
 * `timeout` (default: 60s): The time the scrape function will wait for a response before returning empty.
 * `build_version_info` (default: false): Elect to run an additional scrape which will retrieve build and version info for the configured endpoints and attach this as attributes to the selected metrics. A value of false will report an empty string as the attribute value but will speed up the receiver slightly.
+* `enable_health_feature_recursion` (default: false): Include health metrics for nested subfeatures. Enabling it can increase `splunk.health` time series cardinality.
+
+### `splunk.health` data points
+
+Each Splunk feature produces one `splunk.health` Gauge data point. Its numeric value encodes the current status: `1` for green, `2` for yellow, and `3` for red. The status is not emitted as an attribute. An unrecognized status is logged and that feature's data point is skipped. When `enable_health_feature_recursion` is enabled, nested subfeatures follow the same format.
+
+Consumers can filter or compare the Gauge value to identify health status. The metric retains the `splunk.feature` attribute to identify each feature.
 
 > **Note:** The receiver type has been renamed from `splunkenterprise` to `splunk_enterprise`. The old name is still accepted but will log a deprecation warning.
 

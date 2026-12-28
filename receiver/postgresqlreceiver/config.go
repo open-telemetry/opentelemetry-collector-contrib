@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -29,8 +31,14 @@ const (
 	ErrTransportsSupported = "invalid config: 'transport' must be 'tcp' or 'unix'"
 	ErrHostPort            = "invalid config: 'endpoint' must be in the form <host>:<port> no matter what 'transport' is configured"
 	// #nosec G101 - not hardcoded credentials
-	ErrPasswordAndDBAuth = "invalid config: set either 'password' or 'db_auth', not both"
+	ErrPasswordAndDBAuth    = "invalid config: set either 'password' or 'db_auth', not both"
+	ErrEmptyConnectDatabase = "invalid config: 'connect_database' cannot be empty"
 )
+
+// db.server.query_plan is collected as part of top query collection, so on its own it reports nothing.
+var errQueryPlanWithoutTopQuery = errors.New("`db.server.query_plan` requires `db.server.top_query` to be enabled")
+
+var explainFunctionNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
 
 type TopQueryCollection struct {
 	MaxRowsPerQuery        int64         `mapstructure:"max_rows_per_query"`
@@ -39,6 +47,10 @@ type TopQueryCollection struct {
 	QueryPlanCacheSize     int           `mapstructure:"query_plan_cache_size"`
 	QueryPlanCacheTTL      time.Duration `mapstructure:"query_plan_cache_ttl"`
 	CollectionInterval     time.Duration `mapstructure:"collection_interval"`
+	// ExplainFunctionName names a DBA-provisioned SECURITY DEFINER function. Empty disables it.
+	ExplainFunctionName string `mapstructure:"explain_function_name"`
+	// ExplainFunctionCacheTTL controls how often the function is probed per database.
+	ExplainFunctionCacheTTL time.Duration `mapstructure:"explain_function_cache_ttl"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
@@ -50,18 +62,23 @@ type QuerySampleCollection struct {
 }
 
 type Config struct {
-	ControllerConfig      scraperhelper.ControllerConfig `mapstructure:",squash"`
-	Username              string                         `mapstructure:"username"`
-	Password              configopaque.String            `mapstructure:"password"`
-	Databases             []string                       `mapstructure:"databases"`
-	ExcludeDatabases      []string                       `mapstructure:"exclude_databases"`
-	AddrConfig            confignet.AddrConfig           `mapstructure:",squash"`       // provides Endpoint and Transport
-	ClientConfig          configtls.ClientConfig         `mapstructure:"tls,omitempty"` // provides SSL details
-	ConnectionPool        ConnectionPool                 `mapstructure:"connection_pool,omitempty"`
-	MetricsBuilderConfig  metadata.MetricsBuilderConfig  `mapstructure:",squash"`
-	LogsBuilderConfig     metadata.LogsBuilderConfig     `mapstructure:",squash"`
-	QuerySampleCollection QuerySampleCollection          `mapstructure:"query_sample_collection,omitempty"`
-	TopQueryCollection    TopQueryCollection             `mapstructure:"top_query_collection,omitempty"`
+	ControllerConfig scraperhelper.ControllerConfig `mapstructure:",squash"`
+	Username         string                         `mapstructure:"username"`
+	Password         configopaque.String            `mapstructure:"password"`
+	Databases        []string                       `mapstructure:"databases"`
+	ExcludeDatabases []string                       `mapstructure:"exclude_databases"`
+	ExcludeUsers     []string                       `mapstructure:"exclude_users"`
+	// ConnectDatabase is the connection target for cluster-wide queries.
+	// Defaults to "postgres" (see createDefaultConfig). Independent of
+	// Databases (the reporting scope).
+	ConnectDatabase       string                        `mapstructure:"connect_database"`
+	AddrConfig            confignet.AddrConfig          `mapstructure:",squash"`       // provides Endpoint and Transport
+	ClientConfig          configtls.ClientConfig        `mapstructure:"tls,omitempty"` // provides SSL details
+	ConnectionPool        ConnectionPool                `mapstructure:"connection_pool,omitempty"`
+	MetricsBuilderConfig  metadata.MetricsBuilderConfig `mapstructure:",squash"`
+	LogsBuilderConfig     metadata.LogsBuilderConfig    `mapstructure:",squash"`
+	QuerySampleCollection QuerySampleCollection         `mapstructure:"query_sample_collection,omitempty"`
+	TopQueryCollection    TopQueryCollection            `mapstructure:"top_query_collection,omitempty"`
 	// DBAuth optionally sources the connection credential from a db_auth provider
 	// extension (e.g. AWS IAM) instead of a static password. When set, the provider
 	// supplies the password at connection-open time. Mutually exclusive with the
@@ -80,6 +97,14 @@ func (cfg *Config) Validate() error {
 	var err error
 	if cfg.Username == "" {
 		err = multierr.Append(err, errors.New(ErrNoUsername))
+	}
+
+	// ConnectDatabase must never resolve to empty: an empty database name key
+	// collides in the connection pool with an explicit "postgres" entry, and
+	// silently relies on ConnectionString's own empty-database fallback
+	// instead of this receiver's documented default.
+	if strings.TrimSpace(cfg.ConnectDatabase) == "" {
+		err = multierr.Append(err, errors.New(ErrEmptyConnectDatabase))
 	}
 
 	// Credential source precedence (R12): a static password and a db_auth block
@@ -114,6 +139,18 @@ func (cfg *Config) Validate() error {
 		}
 	default:
 		err = multierr.Append(err, errors.New(ErrTransportsSupported))
+	}
+
+	if cfg.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled && !cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled {
+		err = multierr.Append(err, errQueryPlanWithoutTopQuery)
+	}
+	if name := cfg.TopQueryCollection.ExplainFunctionName; name != "" {
+		if !explainFunctionNamePattern.MatchString(name) {
+			err = multierr.Append(err, errors.New("'top_query_collection.explain_function_name' must be a valid [schema.]function_name identifier"))
+		}
+		if cfg.TopQueryCollection.ExplainFunctionCacheTTL <= 0 {
+			err = multierr.Append(err, errors.New("'top_query_collection.explain_function_cache_ttl' must be positive"))
+		}
 	}
 
 	return err

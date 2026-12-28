@@ -13,42 +13,24 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configopaque"
-	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
-	"go.opentelemetry.io/collector/exporter/exporterhelper"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/logicmonitorexporter/internal/metadata"
 )
 
 func TestConfigValidation(t *testing.T) {
 	emptyEndpointClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	emptyEndpointClientConfig.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	emptyEndpointClientConfig.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	emptyEndpointClientConfig.ForceAttemptHTTP2 = false
 	emptyEndpointClientConfig.Endpoint = ""
 
 	missingSchemeClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	missingSchemeClientConfig.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	missingSchemeClientConfig.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	missingSchemeClientConfig.ForceAttemptHTTP2 = false
 	missingSchemeClientConfig.Endpoint = "test.com/dummy"
 
 	invalidFormatClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	invalidFormatClientConfig.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	invalidFormatClientConfig.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	invalidFormatClientConfig.ForceAttemptHTTP2 = false
 	invalidFormatClientConfig.Endpoint = "invalid.com@#$%"
 
 	validClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	validClientConfig.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	validClientConfig.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	validClientConfig.ForceAttemptHTTP2 = false
 	validClientConfig.Endpoint = "http://validurl.com/rest"
 
 	testcases := []struct {
@@ -117,27 +99,15 @@ func TestLoadConfig(t *testing.T) {
 	require.NoError(t, err)
 
 	apitokenClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	apitokenClientConfig.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	apitokenClientConfig.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	apitokenClientConfig.ForceAttemptHTTP2 = false
 	apitokenClientConfig.Endpoint = "https://company.logicmonitor.com/rest"
 
 	bearertokenClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	bearertokenClientConfig.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	bearertokenClientConfig.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	bearertokenClientConfig.ForceAttemptHTTP2 = false
 	bearertokenClientConfig.Endpoint = "https://company.logicmonitor.com/rest"
 	bearertokenClientConfig.Headers = configopaque.MapList{
 		{Name: "Authorization", Value: "Bearer <token>"},
 	}
 
 	resourceMappingClientConfig := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	resourceMappingClientConfig.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	resourceMappingClientConfig.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	resourceMappingClientConfig.ForceAttemptHTTP2 = false
 	resourceMappingClientConfig.Endpoint = "https://company.logicmonitor.com/rest"
 	resourceMappingClientConfig.Headers = configopaque.MapList{
 		{Name: "Authorization", Value: "Bearer <token>"},
@@ -151,7 +121,7 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "apitoken"),
 			expected: &Config{
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:  apitokenClientConfig,
 				APIToken: APIToken{
 					AccessID:  "accessid",
@@ -163,7 +133,7 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "bearertoken"),
 			expected: &Config{
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:  bearertokenClientConfig,
 			},
 		},
@@ -171,7 +141,7 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "resource-mapping-op"),
 			expected: &Config{
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:  resourceMappingClientConfig,
 				Logs: LogsConfig{
 					ResourceMappingOperation: "or",

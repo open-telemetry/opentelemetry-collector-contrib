@@ -43,6 +43,19 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/ptracetest"
 )
 
+func TestExportDataWithUnexpectedPoolEntry(t *testing.T) {
+	config := createDefaultConfig().(*Config)
+	exp, fakeCluster := newKgoMockTracesExporter(t, *config, componenttest.NewNopHost(), config.Traces.Topic)
+	exp.recordsPool.New = func() any { return "not a records buffer" }
+
+	require.NoError(t, exp.exportData(t.Context(), testdata.GenerateTraces(1)))
+
+	records := fetchKgoRecords(t, fakeCluster.ListenAddrs(), config.Traces.Topic, 1)
+	fakeCluster.Close()
+	require.Len(t, records, 1)
+	assert.NotEmpty(t, records[0].Value)
+}
+
 func TestTracesPusher_attr_Kgo(t *testing.T) {
 	config := createDefaultConfig().(*Config)
 	attributeKey := "my_custom_topic_key_traces"
@@ -949,11 +962,11 @@ func Test_GetTopic(t *testing.T) {
 			topic := ""
 			switch r := tests[i].resource.(type) {
 			case pmetric.ResourceMetricsSlice:
-				topic = getTopic[pmetric.ResourceMetrics](tests[i].ctx, tests[i].signalCfg, tests[i].topicFromAttribute, r)
+				topic = getTopic[pmetric.ResourceMetrics](tests[i].ctx, tests[i].signalCfg, tests[i].topicFromAttribute, r.All())
 			case ptrace.ResourceSpansSlice:
-				topic = getTopic[ptrace.ResourceSpans](tests[i].ctx, tests[i].signalCfg, tests[i].topicFromAttribute, r)
+				topic = getTopic[ptrace.ResourceSpans](tests[i].ctx, tests[i].signalCfg, tests[i].topicFromAttribute, r.All())
 			case plog.ResourceLogsSlice:
-				topic = getTopic[plog.ResourceLogs](tests[i].ctx, tests[i].signalCfg, tests[i].topicFromAttribute, r)
+				topic = getTopic[plog.ResourceLogs](tests[i].ctx, tests[i].signalCfg, tests[i].topicFromAttribute, r.All())
 			}
 			assert.Equal(t, tests[i].wantTopic, topic)
 		})
@@ -1597,10 +1610,20 @@ func configureExporter[T any](tb testing.TB,
 	cluster, kcfg := kafkatest.NewCluster(tb, kfake.SeedTopics(1, topics...))
 
 	// Create a kgo.Client using the broker addresses from the fake cluster.
+	partitioner, err := buildPartitioner(cfg.RecordPartitioner, host)
+	require.NoError(tb, err)
+	if cfg.PartitionAwareBatching.Enabled {
+		exp.partitioner = newPartitionAwarePartitioner(
+			partitioner,
+			cfg.PartitionAwareBatching.TopicCacheSize,
+		)
+		partitioner = exp.partitioner
+	}
 	kgoClientOpts := []kgo.Opt{
 		kgo.SeedBrokers(kcfg.Brokers...),
 		kgo.ClientID(cfg.ClientConfig.ClientID),
 		kgo.WithHooks(kafkaclient.NewStatusReporter(host)),
+		kgo.RecordPartitioner(partitioner),
 	}
 
 	client, err := kafka.NewFranzSyncProducer(tb.Context(), host, kcfg,

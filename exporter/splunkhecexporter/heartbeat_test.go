@@ -17,6 +17,8 @@ import (
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/splunkhecexporter/internal/metadata"
 )
 
 const (
@@ -41,7 +43,9 @@ func createTestConfig(metricsOverrides map[string]string, enableMetrics bool) *C
 
 func initHeartbeater(t *testing.T, metricsOverrides map[string]string, enableMetrics bool, consumeFn func(ctx context.Context, ld plog.Logs) error, mp *sdkmetric.MeterProvider) {
 	config := createTestConfig(metricsOverrides, enableMetrics)
-	hbter := newHeartbeater(config, component.NewDefaultBuildInfo(), consumeFn, mp.Meter("test"))
+	tb, err := metadata.NewTelemetryBuilder(component.TelemetrySettings{MeterProvider: mp})
+	require.NoError(t, err)
+	hbter := newHeartbeater(config, component.NewDefaultBuildInfo(), consumeFn, tb, mp.Meter("test"))
 	t.Cleanup(func() {
 		hbter.shutdown()
 	})
@@ -82,12 +86,33 @@ func getAttributes(reader *sdkmetric.ManualReader, name string) ([]attribute.Set
 	return ret, err
 }
 
+func TestHeartbeatCounterOverrideUnit(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	const customName = "custom_heartbeat_count"
+	counter, err := heartbeatCounter(provider.Meter("test"), nil, map[string]string{
+		defaultHBSentMetricsName: customName,
+	}, defaultHBSentMetricsName, "number of heartbeats sent")
+	require.NoError(t, err)
+	counter.Add(t.Context(), 1)
+
+	var metrics metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &metrics))
+	require.Len(t, metrics.ScopeMetrics, 1)
+	require.Len(t, metrics.ScopeMetrics[0].Metrics, 1)
+	got := metrics.ScopeMetrics[0].Metrics[0]
+	assert.Equal(t, customName, got.Name)
+	assert.Equal(t, "{heartbeat}", got.Unit)
+}
+
 func Test_newHeartbeater_disabled(t *testing.T) {
 	config := createTestConfig(map[string]string{}, false)
 	config.Heartbeat.Interval = 0
+	tb, err := metadata.NewTelemetryBuilder(component.TelemetrySettings{MeterProvider: metricnoop.NewMeterProvider()})
+	require.NoError(t, err)
 	hb := newHeartbeater(config, component.NewDefaultBuildInfo(), func(_ context.Context, _ plog.Logs) error {
 		return nil
-	}, metricnoop.NewMeterProvider().Meter("test"))
+	}, tb, metricnoop.NewMeterProvider().Meter("test"))
 	assert.Nil(t, hb)
 }
 
@@ -110,12 +135,20 @@ func Test_Heartbeat_success(t *testing.T) {
 			metricsOverrides: map[string]string{},
 			enableMetrics:    false,
 		},
+		{
+			// No overrides: the metric defined in metadata.yaml is used.
+			metricsOverrides: map[string]string{},
+			enableMetrics:    true,
+		},
 	}
 
 	for _, tt := range tests {
 		consumeLogsChan := make(chan plog.Logs, 10)
 		consumeFn := func(_ context.Context, ld plog.Logs) error {
-			consumeLogsChan <- ld
+			select {
+			case consumeLogsChan <- ld:
+			default:
+			}
 			return nil
 		}
 		reader := sdkmetric.NewManualReader()
@@ -136,9 +169,10 @@ func Test_Heartbeat_success(t *testing.T) {
 			assert.EventuallyWithT(t, func(tt *assert.CollectT) {
 				got, err = getMetricValue(reader, sentMetricsName)
 				require.NoError(tt, err)
-				assert.NotEmpty(tt, got)
+				if assert.NotEmpty(tt, got) {
+					assert.Positive(tt, got[0], "there should be at least one success metric datapoint")
+				}
 			}, time.Second, 10*time.Millisecond)
-			assert.Positive(t, got[0], "there should be at least one success metric datapoint")
 			attrs, err := getAttributes(reader, sentMetricsName)
 			require.NoError(t, err)
 			assert.Equal(t, attribute.NewSet(attribute.String(metricLabelKey, metricLabelVal)), attrs[0])
@@ -159,9 +193,10 @@ func Test_Heartbeat_failure(t *testing.T) {
 	assert.EventuallyWithT(t, func(tt *assert.CollectT) {
 		got, err = getMetricValue(reader, defaultHBFailedMetricsName)
 		require.NoError(tt, err)
-		assert.NotEmpty(tt, got)
+		if assert.NotEmpty(tt, got) {
+			assert.Positive(tt, got[0], "there should be at least one failure metric datapoint")
+		}
 	}, time.Second, 10*time.Millisecond)
-	assert.Positive(t, got[0], "there should be at least one failure metric datapoint")
 	attrs, err := getAttributes(reader, defaultHBFailedMetricsName)
 	require.NoError(t, err)
 	assert.Equal(t, attribute.NewSet(attribute.String(metricLabelKey, metricLabelVal)), attrs[0])

@@ -8,7 +8,15 @@ status:
     beta: [traces, metrics, logs]
   distributions: [contrib]
   codeowners:
-    active: [pcwiese, hgaol]
+    active: [hgaol]
+    emeritus: [pcwiese]
+
+sending_queue:
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true
 
 tests:
   config:
