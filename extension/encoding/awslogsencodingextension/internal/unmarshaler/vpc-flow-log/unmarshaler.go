@@ -333,7 +333,6 @@ func (v *VPCFlowLogUnmarshaler) fromCloudWatch(fields []string, reader *bufio.Re
 			} else {
 				fields = defaultVPCFormat
 			}
-			v.cfg.parsedFormat = fields
 		}
 	}
 
