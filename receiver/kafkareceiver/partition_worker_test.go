@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -1083,6 +1084,252 @@ func TestPartitionWindowPrefixAcrossFetches(t *testing.T) {
 	partitionConsumer.window.wg.Wait()
 }
 
+// TestMarkedOffsetGauge verifies kafka_receiver_marked_offset tracks contiguous
+// mark progress across sequential, message_marking.after=false, cross_fetch,
+// rewind, backpressure pause, and terminal pause paths.
+func TestMarkedOffsetGauge(t *testing.T) {
+	t.Run("advances on mark not dispatch", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newMaxInFlightConsumer(t, 1)
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		entered, releases, _ := blockingConsume(consumer, 2)
+
+		runBatch := func(batch kgo.FetchTopicPartition) <-chan struct{} {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				consumer.processPartitionBatch(partitionConsumer, batch)
+			}()
+			return done
+		}
+
+		// Record 0 is dispatched and blocked before marking: gauge must stay unreported.
+		done0 := runBatch(offsetBatchFrom(0, 1))
+		waitEntered(t, entered, 1)
+		_, err := telemetry.GetMetric("otelcol_kafka_receiver_marked_offset")
+		require.Error(t, err, "marked offset must not report before the first record is marked")
+		require.Empty(t, kafkaClient.MarkedOffsets()["test"])
+
+		releases[0] <- nil
+		<-done0
+		metadatatest.AssertEqualKafkaReceiverCurrentOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 0}}, metricdatatest.IgnoreTimestamp())
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 0)
+
+		// Record 1 is dispatched and blocked: current_offset advances to 1 while marked_offset stays at 0.
+		done1 := runBatch(offsetBatchFrom(1, 1))
+		waitEntered(t, entered, 1)
+		metadatatest.AssertEqualKafkaReceiverCurrentOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 0)
+
+		releases[1] <- nil
+		<-done1
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 1)
+	})
+
+	t.Run("message_marking.after false advances on dispatch", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newMaxInFlightConsumer(t, 1)
+		consumer.config.MessageMarking.After = false
+		consumer.config.ErrorBackOff.Enabled = false
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		entered, releases, _ := blockingConsume(consumer, 2)
+
+		runBatch := func(batch kgo.FetchTopicPartition) <-chan partitionBatchResult {
+			done := make(chan partitionBatchResult, 1)
+			go func() {
+				done <- consumer.processPartitionBatch(partitionConsumer, batch)
+			}()
+			return done
+		}
+
+		// Record 0 is marked immediately on dispatch while Consume is blocked.
+		done0 := runBatch(offsetBatchFrom(0, 1))
+		waitEntered(t, entered, 1)
+		require.Equal(t, int64(0), partitionConsumer.currentOffset.Load())
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 0)
+		releases[0] <- nil
+		require.Nil(t, (<-done0).rewindRecord)
+
+		// Record 1 advances both gauges on dispatch even when Consume later fails.
+		done1 := runBatch(offsetBatchFrom(1, 1))
+		waitEntered(t, entered, 1)
+		metadatatest.AssertEqualKafkaReceiverCurrentOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 1)
+		releases[1] <- errors.New("transient error")
+		res1 := <-done1
+		require.False(t, res1.terminal)
+		require.Nil(t, res1.rewindRecord)
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 1)
+	})
+
+	t.Run("cross_fetch stays frozen on stall then jumps across contiguous range", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newCrossFetchConsumer(t, 6)
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		entered, releases, _ := blockingConsume(consumer, 6)
+
+		// First record (0) stalls while records 1 and 2 are dispatched and complete out of order.
+		consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(0, 2))
+		consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(2, 1))
+		waitEntered(t, entered, 3)
+
+		releases[1] <- nil
+		releases[2] <- nil
+		waitWindowInFlight(t, partitionConsumer, 1)
+		metadatatest.AssertEqualKafkaReceiverCurrentOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 2}}, metricdatatest.IgnoreTimestamp())
+		_, err := telemetry.GetMetric("otelcol_kafka_receiver_marked_offset")
+		require.Error(t, err, "marked offset must remain unreported while the first record is stalled")
+		require.Empty(t, kafkaClient.MarkedOffsets()["test"])
+
+		// Completing record 0 marks the entire contiguous prefix 0..2 at once.
+		releases[0] <- nil
+		waitWindowInFlight(t, partitionConsumer, 0)
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 2)
+
+		// Record 3 stalls while records 4 and 5 are dispatched and complete out of order.
+		consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(3, 2))
+		consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(5, 1))
+		waitEntered(t, entered, 3)
+
+		releases[4] <- nil
+		releases[5] <- nil
+		waitWindowInFlight(t, partitionConsumer, 1)
+		metadatatest.AssertEqualKafkaReceiverCurrentOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 5}}, metricdatatest.IgnoreTimestamp())
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 2)
+
+		// Completing record 3 jumps marked_offset across the contiguous range 3..5.
+		releases[3] <- nil
+		waitWindowInFlight(t, partitionConsumer, 0)
+		partitionConsumer.window.wg.Wait()
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 5)
+	})
+
+	t.Run("cross_fetch transient rewind keeps marked_offset frozen during pause then advances on replay", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newCrossFetchConsumer(t, 4)
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		consumer.config.MessageMarking.OnError = false
+		entered, releases, calls := blockingConsume(consumer, 3)
+
+		mailbox := startPartitionWorker(t, consumer, partitionConsumer)
+		t.Cleanup(func() {
+			partitionConsumer.cancelContext(nil)
+			partitionConsumer.wg.Wait()
+		})
+
+		require.True(t, mailbox.enqueue(offsetBatchFrom(0, 1), func(partitionPauseReason) {}))
+		waitEntered(t, entered, 1)
+		releases[0] <- nil
+		require.EventuallyWithT(t, func(ct *assert.CollectT) {
+			assertSingleMarkedOffset(ct, telemetry, kafkaClient, 0)
+		}, 5*time.Second, time.Millisecond)
+
+		require.True(t, mailbox.enqueue(offsetBatchFrom(1, 1), func(partitionPauseReason) {}))
+		require.True(t, mailbox.enqueue(offsetBatchFrom(2, 1), func(partitionPauseReason) {}))
+		waitEntered(t, entered, 2)
+		releases[2] <- nil
+		waitWindowInFlight(t, partitionConsumer, 1)
+
+		releases[1] <- errors.New("transient failure")
+		var control partitionControl
+		select {
+		case control = <-consumer.controls:
+		case <-time.After(10 * time.Second):
+			t.Fatal("worker did not request a rewind")
+		}
+
+		// Rewind pause keeps reporting 0 (never regresses, never skips 1, never suppresses gauge).
+		require.NotZero(t, partitionConsumer.pauseReasons.Load()&uint32(partitionPauseRewind))
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 0)
+		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 0}}, metricdatatest.IgnoreTimestamp())
+
+		require.Equal(t, int64(1), mailbox.takeOffsetChange().Offset)
+		control.applied <- true
+
+		require.True(t, mailbox.enqueue(offsetBatchFrom(1, 2), func(partitionPauseReason) {}))
+		waitEntered(t, entered, 1)
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 0)
+
+		releases[1] <- nil
+		require.EventuallyWithT(t, func(ct *assert.CollectT) {
+			assertSingleMarkedOffset(ct, telemetry, kafkaClient, 2)
+		}, 5*time.Second, time.Millisecond)
+		require.Equal(t, int64(2), calls[1].Load())
+		require.Equal(t, int64(1), calls[2].Load())
+	})
+
+	t.Run("cross_fetch temporary backpressure pause keeps reporting last marked_offset", func(t *testing.T) {
+		const recordSize = 10
+		consumer, kafkaClient, partitionConsumer, telemetry := newCrossFetchConsumer(t, 8)
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		consumer.config.PartitionProcessing.MaxInFlight.Bytes = 3 * (recordSize + recordOverhead)
+		entered, releases, _ := blockingConsume(consumer, 6)
+
+		partitionConsumer.mailbox = newPartitionMailbox(partitionConsumer.ctx, 1, 0)
+		partitionConsumer.mailbox.telemetry = partitionConsumer.telemetry
+		require.True(t, partitionConsumer.add())
+		go consumer.runPartitionWorker(partitionConsumer, topicPartition{topic: "test", partition: 0})
+		t.Cleanup(func() {
+			partitionConsumer.cancelContext(nil)
+			partitionConsumer.wg.Wait()
+		})
+
+		sizedBatch := func(start, n int) kgo.FetchTopicPartition {
+			b := offsetBatchFrom(start, n)
+			for _, r := range b.Records {
+				r.Value = make([]byte, recordSize)
+			}
+			return b
+		}
+		pauseFn := func(reason partitionPauseReason) {
+			partitionConsumer.addPauseReason(reason)
+			kafkaClient.PauseFetchPartitions(map[string][]int32{"test": {0}})
+		}
+
+		require.True(t, partitionConsumer.mailbox.enqueue(sizedBatch(0, 1), pauseFn))
+		waitEntered(t, entered, 1)
+		releases[0] <- nil
+		require.EventuallyWithT(t, func(ct *assert.CollectT) {
+			assertSingleMarkedOffset(ct, telemetry, kafkaClient, 0)
+		}, 5*time.Second, time.Millisecond)
+
+		require.True(t, partitionConsumer.mailbox.enqueue(sizedBatch(1, 4), pauseFn))
+		waitEntered(t, entered, 3)
+		waitAcquireBlocked(t)
+		releases[2] <- nil
+		releases[3] <- nil
+		waitWindowInFlight(t, partitionConsumer, 1)
+
+		// Backpressure pause keeps reporting 0 (unlike terminal pause).
+		require.True(t, partitionConsumer.mailbox.enqueue(sizedBatch(5, 1), pauseFn))
+		require.Equal(t, uint32(partitionPauseBackpressure), partitionConsumer.pauseReasons.Load())
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 0)
+		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 0}}, metricdatatest.IgnoreTimestamp())
+
+		releases[1] <- nil
+		waitEntered(t, entered, 2)
+		releases[4] <- nil
+		releases[5] <- nil
+		require.EventuallyWithT(t, func(ct *assert.CollectT) {
+			assertSingleMarkedOffset(ct, telemetry, kafkaClient, 5)
+		}, 5*time.Second, time.Millisecond)
+	})
+
+	t.Run("partial batch terminal pause marks accepted prefix and suppresses gauge", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newMaxInFlightConsumer(t, 1)
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		consumer.consumeMessage = func(_ context.Context, r *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
+			if r.Offset == 1 {
+				return consumererror.NewPermanent(errors.New("permanent failure"))
+			}
+			return nil
+		}
+
+		result := consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(0, 2))
+		require.True(t, result.terminal)
+		requireMarked(t, kafkaClient, 1)
+		require.False(t, partitionConsumer.markedOffsetReportable.Load())
+		_, err := telemetry.GetMetric("otelcol_kafka_receiver_marked_offset")
+		require.Error(t, err, "marked offset must stay suppressed after terminal pause in partial batch")
+	})
+}
+
 // TestPartitionWindowFailureWakesIdleWorker checks that a failure wakes a
 // worker with an empty mailbox, so it rewinds without waiting for a new fetch.
 func TestPartitionWindowFailureWakesIdleWorker(t *testing.T) {
@@ -1484,6 +1731,40 @@ func requireMarked(t *testing.T, kafkaClient *kgo.Client, want int64) {
 		marked := kafkaClient.MarkedOffsets()["test"]
 		return len(marked) == 1 && marked[0].Offset == want
 	}, 10*time.Second, time.Millisecond, "marked offset did not reach %d", want)
+}
+
+func waitWindowInFlight(t *testing.T, partitionConsumer *pc, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		partitionConsumer.window.mu.Lock()
+		defer partitionConsumer.window.mu.Unlock()
+		return partitionConsumer.window.inflight == want
+	}, 10*time.Second, time.Millisecond, "window inflight did not reach %d", want)
+}
+
+func requireSingleMarkedOffset(t *testing.T, telemetry *componenttest.Telemetry, kafkaClient *kgo.Client, want int64) {
+	t.Helper()
+	metadatatest.AssertEqualKafkaReceiverMarkedOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: want}}, metricdatatest.IgnoreTimestamp())
+	marked := kafkaClient.MarkedOffsets()["test"]
+	off, ok := marked[0]
+	require.True(t, ok, "missing franz-go marked offset for test[0]")
+	require.Equal(t, want+1, off.Offset, "franz-go marked offset mismatch for test[0]")
+}
+
+func assertSingleMarkedOffset(t assert.TestingT, telemetry *componenttest.Telemetry, kafkaClient *kgo.Client, want int64) {
+	got, err := telemetry.GetMetric("otelcol_kafka_receiver_marked_offset")
+	if !assert.NoError(t, err) {
+		return
+	}
+	gauge, ok := got.Data.(metricdata.Gauge[int64])
+	if !assert.True(t, ok) || !assert.Len(t, gauge.DataPoints, 1) {
+		return
+	}
+	assert.Equal(t, want, gauge.DataPoints[0].Value)
+	off, ok := kafkaClient.MarkedOffsets()["test"][0]
+	if assert.True(t, ok, "missing franz-go marked offset for test[0]") {
+		assert.Equal(t, want+1, off.Offset, "franz-go marked offset mismatch for test[0]")
+	}
 }
 
 // requireNotClosed fails if ch closes within a short wait.

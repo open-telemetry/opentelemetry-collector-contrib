@@ -143,6 +143,23 @@ Only produced when franz-go is enabled. Deprecated in favor of kafka_receiver_re
 | partition | The Kafka topic partition. | Any Int | - |
 | outcome | The operation outcome. | Str: ``success``, ``failure`` | - |
 
+### otelcol_kafka_receiver_marked_offset
+
+Highest contiguous message offset marked ready to commit
+
+Reports the offset of the last marked record (Kafka commits offset + 1). With message_marking.after set to false, this equals current_offset. Reported only for currently assigned partitions after marking at least one record. Under concurrent processing (max_in_flight.records above 1), this offset advances only when the contiguous completed prefix moves forward, so it stays at the last marked offset while an earlier record is still in flight. Reporting stops when a partition is lost, revoked, or terminally paused, and resumes after a reassigned partition marks a record. Temporary backpressure and rewind pauses continue reporting the last marked offset.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {record} | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| topic | The Kafka topic. | Any Str | - |
+| partition | The Kafka topic partition. | Any Int | - |
+
 ### otelcol_kafka_receiver_messages
 
 The number of received messages.

@@ -492,6 +492,13 @@ func TestReceiver_InternalTelemetry(t *testing.T) {
 				attribute.Int64("partition", 0),
 			),
 		}}, metricdatatest.IgnoreTimestamp())
+		metadatatest.AssertEqualKafkaReceiverMarkedOffset(t, tel, []metricdata.DataPoint[int64]{{
+			Value: 4, // offset of the final marked message
+			Attributes: attribute.NewSet(
+				attribute.String("topic", "otlp_spans"),
+				attribute.Int64("partition", 0),
+			),
+		}}, metricdatatest.IgnoreTimestamp())
 
 		// Shut down and check that the partition close metric is updated.
 		err = r.Shutdown(t.Context())

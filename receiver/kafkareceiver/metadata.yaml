@@ -131,6 +131,16 @@ telemetry:
       attributes: [node_id, topic, partition, outcome]
       warnings:
         if_enabled: This metric is deprecated in favor of kafka_receiver_read_latency and will be removed soon.
+    kafka_receiver_marked_offset:
+      enabled: true
+      description: Highest contiguous message offset marked ready to commit
+      extended_documentation: Reports the offset of the last marked record (Kafka commits offset + 1). With message_marking.after set to false, this equals current_offset. Reported only for currently assigned partitions after marking at least one record. Under concurrent processing (max_in_flight.records above 1), this offset advances only when the contiguous completed prefix moves forward, so it stays at the last marked offset while an earlier record is still in flight. Reporting stops when a partition is lost, revoked, or terminally paused, and resumes after a reassigned partition marks a record. Temporary backpressure and rewind pauses continue reporting the last marked offset.
+      stability: development
+      unit: "{record}"
+      gauge:
+        value_type: int
+        async: true
+      attributes: [topic, partition]
     kafka_receiver_messages:
       enabled: true
       stability: deprecated
