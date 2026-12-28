@@ -10,7 +10,7 @@ component: pkg/fileconsumer
 note: "Fix `otelcol_fileconsumer_open_files` staying too high when `skip_unmodified_files` is enabled."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [55044]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
