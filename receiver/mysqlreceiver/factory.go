@@ -47,7 +47,6 @@ func createDefaultConfig() component.Config {
 			TimeLimit:       defaultStatementEventsTimeLimit,
 		},
 		TopQueryCollection: TopQueryCollection{
-			LookbackTime:        60,
 			MaxQuerySampleCount: 1000,
 			TopQueryCount:       200,
 			CollectionInterval:  60 * time.Second,
