@@ -10,7 +10,7 @@ component: receiver/mysql
 note: Report `mysql.events_statements_summary_by_digest.count_star`, `mysql.events_statements_summary_by_digest.examined_rows` and `mysql.events_statements_summary_by_digest.returned_rows` on `db.server.top_query` over the same interval as `mysql.events_statements_summary_by_digest.sum_timer_wait`.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [ISSUE_NUMBER]
+issues: [55027]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
