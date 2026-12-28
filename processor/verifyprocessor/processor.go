@@ -250,6 +250,7 @@ func (p *verifyProcessor) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 
 		scopeLogs := rl.ScopeLogs()
 		scopeOutcomes := make([][]recordOutcome, scopeLogs.Len())
+		stream := ""
 		for j := 0; j < scopeLogs.Len(); j++ {
 			sl := scopeLogs.At(j)
 			records := sl.LogRecords()
@@ -268,7 +269,10 @@ func (p *verifyProcessor) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 					zap.String("reason", fail.reason),
 					zap.Error(fail.err),
 				)
-				if err := p.writeDeadLetter(ctx, rl, sl, lr, i, j, k, algorithm, outcomes[k].id, fail); err != nil {
+				if stream == "" && p.config.DeadLetter.needsStream(p.config.FailureMode, fail.reason) {
+					stream = deadLetterStreamID(rl.Resource())
+				}
+				if err := p.writeDeadLetter(ctx, rl, sl, lr, i, j, k, algorithm, outcomes[k].id, stream, fail); err != nil {
 					if !errors.Is(err, errDeadLetterTooLarge) && p.config.DeadLetter.failOnStorageError() {
 						return fmt.Errorf("dead letter write: %w", err)
 					}

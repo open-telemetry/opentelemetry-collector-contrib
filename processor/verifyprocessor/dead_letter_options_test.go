@@ -137,12 +137,68 @@ func TestDeadLetterPartitionByStream(t *testing.T) {
 		assert.Len(t, ids, 4)
 	})
 
+	t.Run("nested map int and double stay distinct", func(t *testing.T) {
+		intRes := plog.NewResourceLogs()
+		intRes.Resource().Attributes().PutEmptyMap("nested").PutInt("n", 1)
+		dblRes := plog.NewResourceLogs()
+		dblRes.Resource().Attributes().PutEmptyMap("nested").PutDouble("n", 1.0)
+
+		assert.NotEqual(t, deadLetterStreamID(intRes.Resource()), deadLetterStreamID(dblRes.Resource()))
+	})
+
+	t.Run("nested slice int and double stay distinct", func(t *testing.T) {
+		intRes := plog.NewResourceLogs()
+		intRes.Resource().Attributes().PutEmptySlice("nested").AppendEmpty().SetInt(1)
+		dblRes := plog.NewResourceLogs()
+		dblRes.Resource().Attributes().PutEmptySlice("nested").AppendEmpty().SetDouble(1.0)
+
+		assert.NotEqual(t, deadLetterStreamID(intRes.Resource()), deadLetterStreamID(dblRes.Resource()))
+	})
+
+	t.Run("nested bytes bool and empty stay distinct", func(t *testing.T) {
+		bytesRes := plog.NewResourceLogs()
+		bytesRes.Resource().Attributes().PutEmptySlice("nested").AppendEmpty().SetEmptyBytes().FromRaw([]byte("1"))
+		boolRes := plog.NewResourceLogs()
+		boolRes.Resource().Attributes().PutEmptySlice("nested").AppendEmpty().SetBool(true)
+		emptyRes := plog.NewResourceLogs()
+		emptyRes.Resource().Attributes().PutEmptySlice("nested").AppendEmpty()
+
+		ids := map[string]struct{}{}
+		for _, rl := range []plog.ResourceLogs{bytesRes, boolRes, emptyRes} {
+			ids[deadLetterStreamID(rl.Resource())] = struct{}{}
+		}
+		assert.Len(t, ids, 3)
+	})
+
+	t.Run("nested map key order does not change the stream", func(t *testing.T) {
+		first := plog.NewResourceLogs()
+		firstMap := first.Resource().Attributes().PutEmptyMap("nested")
+		firstMap.PutStr("b", "2")
+		firstMap.PutInt("a", 1)
+		second := plog.NewResourceLogs()
+		secondMap := second.Resource().Attributes().PutEmptyMap("nested")
+		secondMap.PutInt("a", 1)
+		secondMap.PutStr("b", "2")
+
+		assert.Equal(t, deadLetterStreamID(first.Resource()), deadLetterStreamID(second.Resource()))
+	})
+
 	t.Run("separators in values cannot merge streams", func(t *testing.T) {
 		a := plog.NewResourceLogs()
 		a.Resource().Attributes().PutStr("k", "v|Str|1:x")
 		b := plog.NewResourceLogs()
 		b.Resource().Attributes().PutStr("k", "v")
 		b.Resource().Attributes().PutStr("x", "")
+		assert.NotEqual(t, deadLetterStreamID(a.Resource()), deadLetterStreamID(b.Resource()))
+	})
+
+	t.Run("scalar values cannot run into the next key", func(t *testing.T) {
+		a := plog.NewResourceLogs()
+		a.Resource().Attributes().PutInt("a", 1)
+		a.Resource().Attributes().PutStr("xx:Str:14:ab", "hello")
+		b := plog.NewResourceLogs()
+		b.Resource().Attributes().PutInt("a", 11)
+		b.Resource().Attributes().PutStr("xx", "ab:Str:5:hello")
 		assert.NotEqual(t, deadLetterStreamID(a.Resource()), deadLetterStreamID(b.Resource()))
 	})
 
@@ -163,7 +219,7 @@ func TestDeadLetterPartitionByStream(t *testing.T) {
 		require.NoError(t, p.ConsumeLogs(t.Context(), failedLogsForTenant("a1", "one", "acme")))
 		keys := store.keys()
 		require.Len(t, keys, 1)
-		assert.False(t, strings.Contains(strings.TrimPrefix(keys[0], "dlq/"), "/"), keys[0])
+		assert.NotContains(t, strings.TrimPrefix(keys[0], "dlq/"), "/")
 	})
 }
 
@@ -250,6 +306,25 @@ func TestDeadLetterDeduplicateByRecordID(t *testing.T) {
 		assert.Contains(t, joined, `"a"`)
 		assert.Contains(t, joined, `"c"`)
 		assert.NotContains(t, joined, `"b"`)
+	})
+
+	t.Run("with partitioning nested int and double keep separate entries", func(t *testing.T) {
+		store := newMemStorage()
+		p := dlqProc(t, failureModeMark, DeadLetterConfig{DeduplicateByRecordID: true, PartitionByStream: true}, store)
+
+		intLogs := failedLogs("rec-1", "int-body")
+		intLogs.ResourceLogs().At(0).Resource().Attributes().PutEmptyMap("nested").PutInt("n", 1)
+		dblLogs := failedLogs("rec-1", "dbl-body")
+		dblLogs.ResourceLogs().At(0).Resource().Attributes().PutEmptyMap("nested").PutDouble("n", 1.0)
+
+		require.NoError(t, p.ConsumeLogs(t.Context(), intLogs))
+		require.NoError(t, p.ConsumeLogs(t.Context(), dblLogs))
+
+		entries := decodeEntries(t, store)
+		require.Len(t, entries, 2)
+		joined := string(entries[0].Logs) + string(entries[1].Logs)
+		assert.Contains(t, joined, "int-body")
+		assert.Contains(t, joined, "dbl-body")
 	})
 }
 

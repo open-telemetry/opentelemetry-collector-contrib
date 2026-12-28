@@ -6,11 +6,14 @@ package verifyprocessor // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,10 +28,13 @@ import (
 )
 
 const (
-	deadLetterStorageClient = "dead_letter"
-	deadLetterIndexSegment  = "index/"
-	deadLetterIDKeyPart     = "id-"
-	deadLetterHashBytes     = 16
+	deadLetterStorageClient    = "dead_letter"
+	deadLetterIndexSegment     = "index/"
+	deadLetterIDKeyPart        = "id-"
+	deadLetterHashBytes        = 16
+	deadLetterMaxSnapshotDepth = 128
+	deadLetterHashChunk        = 4096
+	deadLetterMaxNumberLen     = 32
 )
 
 var (
@@ -120,7 +126,7 @@ func (p *verifyProcessor) writeDeadLetter(
 	sl plog.ScopeLogs,
 	lr plog.LogRecord,
 	resourceIdx, scopeIdx, recordIdx int,
-	algorithm, logID string,
+	algorithm, logID, stream string,
 	fail *verifyFailure,
 ) error {
 	dl := p.config.DeadLetter
@@ -136,10 +142,6 @@ func (p *verifyProcessor) writeDeadLetter(
 		return err
 	}
 	seq := p.dlqSeq.Add(1)
-	stream := ""
-	if dl.PartitionByStream {
-		stream = deadLetterStreamID(rl.Resource())
-	}
 	suffix := dl.keySuffix(p.dlqInstance, now, seq, stream, logID)
 	key := dl.KeyPrefix + suffix
 	if !dl.MaintainIndex {
@@ -178,23 +180,134 @@ func shortHash(data []byte) string {
 	return hex.EncodeToString(sha256Sum(data)[:deadLetterHashBytes])
 }
 
+func (dl DeadLetterConfig) needsStream(mode, reason string) bool {
+	return dl.Enabled && dl.PartitionByStream && dl.matchesFailure(mode, reason)
+}
+
+// deadLetterStreamID hashes a type-preserving encoding of the resource
+// attributes. Strings, bytes, maps and slices carry a length prefix and other
+// values end with a separator, so different attribute sets cannot encode to the
+// same input. The encoding is streamed to keep memory use independent of the
+// size of the attribute values.
 func deadLetterStreamID(res pcommon.Resource) string {
-	attrs := res.Attributes()
-	keys := make([]string, 0, attrs.Len())
-	attrs.Range(func(k string, _ pcommon.Value) bool {
-		if !strings.HasPrefix(k, attrVerificationPrefix) {
-			keys = append(keys, k)
+	e := &streamEncoder{h: sha256.New(), buf: make([]byte, 0, deadLetterHashChunk)}
+	e.writeMap(res.Attributes(), attrVerificationPrefix, 0)
+	e.flush()
+	return hex.EncodeToString(e.h.Sum(nil)[:deadLetterHashBytes])
+}
+
+// streamEncoder buffers writes to h in a fixed-capacity buffer.
+type streamEncoder struct {
+	h   hash.Hash
+	buf []byte
+}
+
+func (e *streamEncoder) flush() {
+	e.h.Write(e.buf)
+	e.buf = e.buf[:0]
+}
+
+func (e *streamEncoder) reserve(n int) {
+	if cap(e.buf)-len(e.buf) < n {
+		e.flush()
+	}
+}
+
+func (e *streamEncoder) writeByte(b byte) {
+	e.reserve(1)
+	e.buf = append(e.buf, b)
+}
+
+func (e *streamEncoder) writeString(s string) {
+	for s != "" {
+		e.reserve(1)
+		n := min(cap(e.buf)-len(e.buf), len(s))
+		e.buf = append(e.buf, s[:n]...)
+		s = s[n:]
+	}
+}
+
+func (e *streamEncoder) writeInt(v int64) {
+	e.reserve(deadLetterMaxNumberLen)
+	e.buf = strconv.AppendInt(e.buf, v, 10)
+}
+
+func (e *streamEncoder) writeFloat(v float64) {
+	e.reserve(deadLetterMaxNumberLen)
+	e.buf = strconv.AppendFloat(e.buf, v, 'g', -1, 64)
+}
+
+func (e *streamEncoder) writeHeader(kind string, length int) {
+	e.writeString(kind)
+	e.writeInt(int64(length))
+	e.writeByte(':')
+}
+
+func (e *streamEncoder) writeMap(attrs pcommon.Map, skipPrefix string, depth int) {
+	if depth > deadLetterMaxSnapshotDepth {
+		e.writeString("MaxDepth;")
+		return
+	}
+	type entry struct {
+		key   string
+		value pcommon.Value
+	}
+	entries := make([]entry, 0, attrs.Len())
+	attrs.Range(func(k string, v pcommon.Value) bool {
+		if skipPrefix == "" || !strings.HasPrefix(k, skipPrefix) {
+			entries = append(entries, entry{key: k, value: v})
 		}
 		return true
 	})
-	slices.Sort(keys)
-	var buf []byte
-	for _, k := range keys {
-		v, _ := attrs.Get(k)
-		value := v.AsString()
-		buf = fmt.Appendf(buf, "%d:%s|%s|%d:%s|", len(k), k, v.Type(), len(value), value)
+	slices.SortStableFunc(entries, func(a, b entry) int {
+		return strings.Compare(a.key, b.key)
+	})
+	e.writeHeader("Map:", len(entries))
+	for _, item := range entries {
+		e.writeHeader("Key:", len(item.key))
+		e.writeString(item.key)
+		e.writeValue(item.value, depth+1)
 	}
-	return shortHash(buf)
+}
+
+func (e *streamEncoder) writeValue(v pcommon.Value, depth int) {
+	if depth > deadLetterMaxSnapshotDepth {
+		e.writeString("MaxDepth;")
+		return
+	}
+	switch v.Type() {
+	case pcommon.ValueTypeStr:
+		e.writeHeader("Str:", len(v.Str()))
+		e.writeString(v.Str())
+	case pcommon.ValueTypeInt:
+		e.writeString("Int:")
+		e.writeInt(v.Int())
+		e.writeByte(';')
+	case pcommon.ValueTypeDouble:
+		e.writeString("Double:")
+		e.writeFloat(v.Double())
+		e.writeByte(';')
+	case pcommon.ValueTypeBool:
+		e.writeString("Bool:")
+		e.writeString(strconv.FormatBool(v.Bool()))
+		e.writeByte(';')
+	case pcommon.ValueTypeBytes:
+		raw := v.Bytes()
+		e.writeHeader("Bytes:", raw.Len())
+		for i := 0; i < raw.Len(); i++ {
+			e.writeByte(raw.At(i))
+		}
+	case pcommon.ValueTypeMap:
+		e.writeMap(v.Map(), "", depth)
+	case pcommon.ValueTypeSlice:
+		vals := v.Slice()
+		e.writeHeader("Slice:", vals.Len())
+		for i := 0; i < vals.Len(); i++ {
+			e.writeValue(vals.At(i), depth+1)
+		}
+	default:
+		e.writeString("Empty;")
+	}
 }
 
 // deadLetterWriteErrors collects dead letter write failures for one batch so
@@ -307,15 +420,15 @@ func buildDeadLetterPayload(
 func snapshotLogsTooLarge(rl plog.ResourceLogs, sl plog.ScopeLogs, lr plog.LogRecord, includeResource, includeRecord bool, maxBytes int) bool {
 	size := 0
 	if includeResource {
-		size += len(rl.SchemaUrl())
-		if size > maxBytes || mapSizeExceeds(rl.Resource().Attributes(), maxBytes, &size) {
+		size += encodedLen(rl.SchemaUrl())
+		if size > maxBytes || mapSizeExceeds(rl.Resource().Attributes(), maxBytes, &size, 0) {
 			return true
 		}
 	}
 	if includeRecord {
 		scope := sl.Scope()
-		size += len(sl.SchemaUrl()) + len(scope.Name()) + len(scope.Version())
-		if size > maxBytes || mapSizeExceeds(scope.Attributes(), maxBytes, &size) {
+		size += encodedLen(sl.SchemaUrl()) + encodedLen(scope.Name()) + encodedLen(scope.Version())
+		if size > maxBytes || mapSizeExceeds(scope.Attributes(), maxBytes, &size, 0) {
 			return true
 		}
 		size += (&plog.ProtoMarshaler{}).LogRecordSize(lr)
@@ -323,11 +436,25 @@ func snapshotLogsTooLarge(rl plog.ResourceLogs, sl plog.ScopeLogs, lr plog.LogRe
 	return size > maxBytes
 }
 
-func mapSizeExceeds(attrs pcommon.Map, maxBytes int, size *int) bool {
+func encodedLen(s string) int {
+	if s == "" {
+		return 1
+	}
+	return len(s)
+}
+
+func mapSizeExceeds(attrs pcommon.Map, maxBytes int, size *int, depth int) bool {
+	if depth > deadLetterMaxSnapshotDepth {
+		return true
+	}
+	*size++
+	if *size > maxBytes {
+		return true
+	}
 	exceeded := false
 	attrs.Range(func(k string, v pcommon.Value) bool {
-		*size += len(k) + valueSize(v)
-		if *size > maxBytes {
+		*size += encodedLen(k)
+		if *size > maxBytes || valueSizeExceeds(v, maxBytes, size, depth+1) {
 			exceeded = true
 			return false
 		}
@@ -336,29 +463,37 @@ func mapSizeExceeds(attrs pcommon.Map, maxBytes int, size *int) bool {
 	return exceeded
 }
 
-func valueSize(v pcommon.Value) int {
+func valueSizeExceeds(v pcommon.Value, maxBytes int, size *int, depth int) bool {
+	if depth > deadLetterMaxSnapshotDepth {
+		return true
+	}
 	switch v.Type() {
 	case pcommon.ValueTypeStr:
-		return len(v.Str())
+		*size += encodedLen(v.Str())
 	case pcommon.ValueTypeBytes:
-		return v.Bytes().Len()
+		n := v.Bytes().Len()
+		if n == 0 {
+			n = 1
+		}
+		*size += n
 	case pcommon.ValueTypeMap:
-		size := 0
-		v.Map().Range(func(k string, nested pcommon.Value) bool {
-			size += len(k) + valueSize(nested)
-			return true
-		})
-		return size
+		return mapSizeExceeds(v.Map(), maxBytes, size, depth)
 	case pcommon.ValueTypeSlice:
-		size := 0
+		*size++
+		if *size > maxBytes {
+			return true
+		}
 		vals := v.Slice()
 		for i := 0; i < vals.Len(); i++ {
-			size += valueSize(vals.At(i))
+			if valueSizeExceeds(vals.At(i), maxBytes, size, depth+1) {
+				return true
+			}
 		}
-		return size
+		return false
 	default:
-		return 1
+		*size++
 	}
+	return *size > maxBytes
 }
 
 func snapshotLogs(rl plog.ResourceLogs, sl plog.ScopeLogs, lr plog.LogRecord, includeResource, includeRecord bool) ([]byte, error) {

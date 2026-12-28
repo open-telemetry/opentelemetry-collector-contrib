@@ -41,13 +41,13 @@ func deadLetterRecordedAt(value []byte) (time.Time, bool) {
 		field, _ := keyTok.(string)
 		if field != deadLetterRecordedAtField {
 			var skipped json.RawMessage
-			if err := dec.Decode(&skipped); err != nil {
+			if decodeErr := dec.Decode(&skipped); decodeErr != nil {
 				return time.Time{}, false
 			}
 			continue
 		}
 		var raw string
-		if err := dec.Decode(&raw); err != nil {
+		if decodeErr := dec.Decode(&raw); decodeErr != nil {
 			return time.Time{}, false
 		}
 		recordedAt, err := time.Parse(time.RFC3339Nano, raw)
