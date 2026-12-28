@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
 
@@ -28,6 +29,9 @@ type podEndpointOptions struct {
 	initContainers bool
 	// ephemeralContainers also reports the ephemeral containers of a pod.
 	ephemeralContainers bool
+	// terminatedContainers also reports containers that ran and are not running now, in a pod of
+	// any phase.
+	terminatedContainers bool
 }
 
 // convertPodToEndpoints converts a pod instance into a slice of endpoints. The endpoints
@@ -38,6 +42,7 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 	podIP := pod.Status.PodIP
 	podRunning := pod.Status.Phase == v1.PodRunning
 	podPending := pod.Status.Phase == v1.PodPending
+	podFinished := pod.Status.Phase == v1.PodSucceeded || pod.Status.Phase == v1.PodFailed
 
 	podDetails := observer.Pod{
 		UID:         string(pod.UID),
@@ -65,7 +70,13 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 		for i := range containers {
 			container := &containers[i]
 			status, ok := statusByName[container.Name]
-			if !ok || status.State.Running == nil {
+			if !ok {
+				continue
+			}
+			// The status of a container can still say running after the pod finished.
+			running := status.State.Running != nil && !podFinished
+			// A container that is not running is reported only when it ran.
+			if !running && (!opts.terminatedContainers || status.ContainerID == "") {
 				continue
 			}
 			rc := containerIDWithRuntime(status)
@@ -78,12 +89,13 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 					ContainerID: rc.ID,
 					Image:       container.Image,
 					Kind:        kind,
+					Running:     running,
 					Pod:         podDetails,
 				},
 			})
 
-			// Only app containers get port endpoints.
-			if kind != containerKindApp {
+			// Only app containers get port endpoints, and only while they run in a running pod.
+			if kind != containerKindApp || !running || !podRunning {
 				continue
 			}
 			// Create endpoint for each named container port.
@@ -106,10 +118,10 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 	}
 
 	// Init containers run while the pod is still pending.
-	if opts.initContainers && (podRunning || podPending) {
+	if opts.initContainers && (podRunning || podPending || opts.terminatedContainers) {
 		appendContainers(withoutSidecars(pod.Spec.InitContainers), pod.Status.InitContainerStatuses, containerKindInit)
 	}
-	if !podRunning {
+	if !podRunning && !opts.terminatedContainers {
 		return endpoints
 	}
 	appendContainers(pod.Spec.Containers, pod.Status.ContainerStatuses, containerKindApp)
@@ -142,6 +154,36 @@ func podEndpointID(idNamespace string, pod *v1.Pod) observer.EndpointID {
 
 func containerEndpointID(podID observer.EndpointID, containerName string) observer.EndpointID {
 	return observer.EndpointID(fmt.Sprintf("%s/%s", podID, containerName))
+}
+
+// containerFinishTimes returns when the containers of a pod that are not running last finished,
+// by the ID of the container endpoint.
+func containerFinishTimes(idNamespace string, pod *v1.Pod) map[observer.EndpointID]time.Time {
+	podID := podEndpointID(idNamespace, pod)
+	finished := map[observer.EndpointID]time.Time{}
+	for _, statuses := range [][]v1.ContainerStatus{
+		pod.Status.InitContainerStatuses,
+		pod.Status.ContainerStatuses,
+		pod.Status.EphemeralContainerStatuses,
+	} {
+		for i := range statuses {
+			status := &statuses[i]
+			var terminated *v1.ContainerStateTerminated
+			switch {
+			case status.State.Running != nil:
+				continue
+			case status.State.Terminated != nil:
+				terminated = status.State.Terminated
+			default:
+				// A container that waits for its next start, as in a crash loop.
+				terminated = status.LastTerminationState.Terminated
+			}
+			if terminated != nil && !terminated.FinishedAt.IsZero() {
+				finished[containerEndpointID(podID, status.Name)] = terminated.FinishedAt.Time
+			}
+		}
+	}
+	return finished
 }
 
 func getTransport(protocol v1.Protocol) observer.Transport {
