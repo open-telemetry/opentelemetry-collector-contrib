@@ -119,6 +119,12 @@ func TestInferServiceAndRegion(t *testing.T) {
 	req8, err := http.NewRequest(http.MethodGet, "https://monitoring.us-east-1.amazonaws.com/v1/metrics", http.NoBody)
 	assert.NoError(t, err)
 
+	req9, err := http.NewRequest(http.MethodGet, "http://logs-proxy:4318/v1/logs", http.NoBody)
+	assert.NoError(t, err)
+
+	req10, err := http.NewRequest(http.MethodGet, "http://xray.internal/v1/traces", http.NoBody)
+	assert.NoError(t, err)
+
 	tests := []struct {
 		name            string
 		request         *http.Request
@@ -181,6 +187,20 @@ func TestInferServiceAndRegion(t *testing.T) {
 			createDefaultConfig().(*Config),
 			"monitoring",
 			"us-east-1",
+		},
+		{
+			"logs_host_without_region_with_no_config",
+			req9,
+			createDefaultConfig().(*Config),
+			"logs",
+			"",
+		},
+		{
+			"xray_host_without_region_with_no_config",
+			req10,
+			createDefaultConfig().(*Config),
+			"xray",
+			"",
 		},
 	}
 

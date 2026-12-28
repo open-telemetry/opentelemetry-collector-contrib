@@ -141,7 +141,9 @@ func extractServiceAndRegion(service, region, host, defaultService string) (stri
 	}
 	rest := host[strings.Index(host, ".")+1:]
 	if region == "" {
-		region = rest[0:strings.Index(rest, ".")]
+		if i := strings.Index(rest, "."); i != -1 {
+			region = rest[:i]
+		}
 	}
 	return service, region
 }
