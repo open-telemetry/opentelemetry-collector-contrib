@@ -735,8 +735,7 @@ func baseURL() (string, error) {
 	}
 
 	defer c.Close()
-	a := c.LocalAddr().(*net.UDPAddr)
-	h, _, err := net.SplitHostPort(a.String())
+	h, _, err := net.SplitHostPort(c.LocalAddr().String())
 	if err != nil {
 		return "", err
 	}
