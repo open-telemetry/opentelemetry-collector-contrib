@@ -82,8 +82,8 @@ github.com/cenkalti/backoff/v7 v7.0.3 h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqM
 github.com/cenkalti/backoff/v7 v7.0.3/go.mod h1:qcKBGwsu4hpxHtQ8tWYsQ+ifzx2+sS+Xx/3jfe30lI8=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
-github.com/cforce/opamp-go v0.23.1-0.20261219160706-f63d5310808b h1:Bruwmbdd/vIVn0mtYibkT3DqbUh9zHX9MeHF/FnBbRs=
-github.com/cforce/opamp-go v0.23.1-0.20261219160706-f63d5310808b/go.mod h1:oQC3rSozqXVWh8oVz75eEqNIgaco24rAj98Nn1trSF8=
+github.com/cforce/opamp-go v0.23.1-0.20261228163719-0edd3860f803 h1:xTP3f70Gny1lbwL6cRdONiSu54VcAbmSU7+MpjwGd9Y=
+github.com/cforce/opamp-go v0.23.1-0.20261228163719-0edd3860f803/go.mod h1:oQC3rSozqXVWh8oVz75eEqNIgaco24rAj98Nn1trSF8=
 github.com/codahale/rfc6979 v0.0.0-20141003034818-6a90f24967eb h1:EDmT6Q9Zs+SbUoc7Ik9EfrFqcylYqgPZ9ANSbTAntnE=
 github.com/codahale/rfc6979 v0.0.0-20141003034818-6a90f24967eb/go.mod h1:ZjrT6AXHbDs86ZSdt/osfBi5qfexBrKUdONk989Wnk4=
 github.com/coreos/go-oidc/v3 v3.17.0 h1:hWBGaQfbi0iVviX4ibC7bk8OKT5qNr4klBaCHVNvehc=
