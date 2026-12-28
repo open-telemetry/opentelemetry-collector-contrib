@@ -37,15 +37,19 @@ const (
 
 type fileStorageClient struct {
 	logger          *zap.Logger
+	filePath        string
 	compactionMutex sync.RWMutex
 	db              *bbolt.DB
 	dbOptions       bbolt.Options
 	compactionCfg   *CompactionConfig
 	compactFunc     func(*bbolt.DB, *bbolt.DB, int64) error
+	openDBFunc      func(string, os.FileMode, *bbolt.Options) (*bbolt.DB, error)
+	isUnmappedFunc  func(*bbolt.DB) bool
 	stopCh          chan struct{}
 	stopOnce        sync.Once
 	wg              sync.WaitGroup
 	closed          bool
+	needsReopen     bool
 }
 
 func bboltOptions(cfg *Config) bbolt.Options {
@@ -78,13 +82,16 @@ func newClient(logger *zap.Logger, filePath string, cfg *Config) (*fileStorageCl
 	}
 
 	client := &fileStorageClient{
-		logger:        logger,
-		db:            db,
-		dbOptions:     options,
-		compactionCfg: cfg.Compaction,
-		compactFunc:   bbolt.Compact,
-		stopCh:        make(chan struct{}),
-		wg:            sync.WaitGroup{},
+		logger:         logger,
+		filePath:       filePath,
+		db:             db,
+		dbOptions:      options,
+		compactionCfg:  cfg.Compaction,
+		compactFunc:    bbolt.Compact,
+		openDBFunc:     bbolt.Open,
+		isUnmappedFunc: isDBUnmapped,
+		stopCh:         make(chan struct{}),
+		wg:             sync.WaitGroup{},
 	}
 	if cfg.Compaction.OnRebound {
 		client.startCompactionLoop()
@@ -125,9 +132,7 @@ func (c *fileStorageClient) Batch(_ context.Context, ops ...*storage.Operation) 
 		return updateBucket(bucket, ops...)
 	}
 
-	c.compactionMutex.RLock()
-	defer c.compactionMutex.RUnlock()
-	return normalizeStorageError(c.db.Update(batch))
+	return c.updateWithReopen(batch, berrors.ErrDatabaseNotOpen)
 }
 
 // Walk implements storage.Walker.
@@ -136,14 +141,7 @@ func (c *fileStorageClient) Walk(ctx context.Context, fn storage.WalkFunc) error
 		return err
 	}
 
-	c.compactionMutex.RLock()
-	defer c.compactionMutex.RUnlock()
-
-	if c.closed {
-		return errors.New("storage is closed")
-	}
-
-	return normalizeStorageError(c.db.Update(func(tx *bbolt.Tx) error {
+	return c.updateWithReopen(func(tx *bbolt.Tx) error {
 		bucket := tx.Bucket(defaultBucket)
 		if bucket == nil {
 			return errors.New("storage not initialized")
@@ -167,7 +165,112 @@ func (c *fileStorageClient) Walk(ctx context.Context, fn storage.WalkFunc) error
 		}
 
 		return updateBucket(bucket, opBatch...)
-	}))
+	}, errors.New("storage is closed"))
+}
+
+func (c *fileStorageClient) updateWithReopen(fn func(*bbolt.Tx) error, closedErr error) error {
+	for attempt := range 2 {
+		c.compactionMutex.RLock()
+		if c.closed {
+			c.compactionMutex.RUnlock()
+			return closedErr
+		}
+		if c.needsReopen {
+			db := c.db
+			c.compactionMutex.RUnlock()
+			if err := c.reopenDB(db, true); err != nil {
+				return err
+			}
+			c.compactionMutex.RLock()
+			if c.closed {
+				c.compactionMutex.RUnlock()
+				return closedErr
+			}
+		}
+
+		db := c.db
+		err := db.Update(fn)
+		if err == nil {
+			c.compactionMutex.RUnlock()
+			return nil
+		}
+
+		isInvalidMapping := errors.Is(err, berrors.ErrInvalidMapping)
+		unmapped := isInvalidMapping || (shouldCheckUnmapped(err) && c.isUnmappedFunc(db))
+		c.compactionMutex.RUnlock()
+
+		if !unmapped {
+			return normalizeStorageError(err)
+		}
+
+		if reopenErr := c.reopenDB(db, false); reopenErr != nil {
+			return fmt.Errorf("%w (reopen failed: %w)", err, reopenErr)
+		}
+
+		// Retry once only when the transaction never started due to ErrInvalidMapping.
+		// If the mapping failure happened during this write (for example, file growth failed),
+		// return the original error so the caller knows the write did not commit.
+		if !isInvalidMapping || attempt == 1 {
+			return normalizeStorageError(err)
+		}
+	}
+	return nil
+}
+
+func (c *fileStorageClient) reopenDB(failedDB *bbolt.DB, force bool) error {
+	c.compactionMutex.Lock()
+	defer c.compactionMutex.Unlock()
+
+	if c.closed {
+		return errors.New("storage is closed")
+	}
+	if c.db != failedDB {
+		// Another goroutine already replaced c.db.
+		return nil
+	}
+	if !force && !c.isUnmappedFunc(c.db) {
+		return nil
+	}
+
+	dbPath := c.filePath
+	options := c.dbOptions
+	if !c.needsReopen {
+		if err := c.db.Close(); err != nil {
+			c.logger.Warn("failed to close unmapped database before reopen",
+				zap.String(directoryKey, dbPath),
+				zap.Error(err))
+		}
+		c.needsReopen = true
+	}
+
+	newDb, err := c.openDBFunc(dbPath, 0o600, &options)
+	if err != nil {
+		c.logger.Error("failed to reopen database after mapping failure",
+			zap.String(directoryKey, dbPath),
+			zap.Error(err))
+		return err
+	}
+	c.db = newDb
+	c.needsReopen = false
+	c.logger.Info("reopened database after mapping failure",
+		zap.String(directoryKey, dbPath))
+	return nil
+}
+
+func isDBUnmapped(db *bbolt.DB) bool {
+	err := db.View(func(*bbolt.Tx) error { return nil })
+	return errors.Is(err, berrors.ErrInvalidMapping)
+}
+
+func shouldCheckUnmapped(err error) bool {
+	return err != nil &&
+		!errors.Is(err, berrors.ErrMaxSizeReached) &&
+		!errors.Is(err, berrors.ErrDatabaseNotOpen) &&
+		!errors.Is(err, berrors.ErrValueTooLarge) &&
+		!errors.Is(err, berrors.ErrKeyRequired) &&
+		!errors.Is(err, berrors.ErrKeyTooLarge) &&
+		!errors.Is(err, context.Canceled) &&
+		!errors.Is(err, context.DeadlineExceeded)
 }
 
 // updateBucket executes the specified operations in order for a given bucket. Get operation results are updated in place
@@ -284,13 +387,15 @@ func (c *fileStorageClient) Compact(compactionDirectory string, timeout time.Dur
 	// replace current db file with compacted db file
 	// we reopen the DB file irrespective of the success of the replace, as we can't leave it closed
 	moveErr := moveFileWithFallback(compactedDbPath, dbPath)
-	newDb, openErr := bbolt.Open(dbPath, 0o600, &options)
+	newDb, openErr := c.openDBFunc(dbPath, 0o600, &options)
 	if openErr != nil {
 		// Leave c.db pointing at the old (closed) DB so that callers get
 		// errors from the closed DB instead of panicking on a nil pointer.
+		c.needsReopen = true
 		return fmt.Errorf("failed to open db after compaction: %w", openErr)
 	}
 	c.db = newDb
+	c.needsReopen = false
 
 	if moveErr != nil {
 		// if we only failed the remove, we're mostly ok and should just log a warning
@@ -355,7 +460,9 @@ func (c *fileStorageClient) shouldCompact() bool {
 		return false
 	}
 
+	c.compactionMutex.RLock()
 	totalSizeBytes, dataSizeBytes, err := c.getDbSize()
+	c.compactionMutex.RUnlock()
 	if err != nil {
 		c.logger.Error("failed to get db size", zap.Error(err))
 		return false

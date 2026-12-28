@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1136,4 +1138,223 @@ func TestWalk(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, map[string]string{"a": "val-a", "b": "val-b"}, got)
 	})
+}
+
+func TestReopenAfterMappingFailure(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "my_db")
+	client, err := newTestClient(zap.NewNop(), dbFile, time.Second, 0, &CompactionConfig{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, client.Close(t.Context()))
+	})
+
+	ctx := t.Context()
+	require.NoError(t, client.Set(ctx, "key", []byte("value")))
+
+	origDB := client.db
+	var reopenCalls atomic.Int32
+	client.isUnmappedFunc = func(db *bbolt.DB) bool {
+		return db == origDB
+	}
+	client.openDBFunc = func(path string, mode os.FileMode, options *bbolt.Options) (*bbolt.DB, error) {
+		reopenCalls.Add(1)
+		return bbolt.Open(path, mode, options)
+	}
+
+	mmapErr := errors.New("mmap allocate error: truncate: simulated disk full")
+	err = client.Walk(ctx, func(_ string, _ []byte) ([]*storage.Operation, error) {
+		return nil, mmapErr
+	})
+	require.ErrorIs(t, err, mmapErr)
+	require.Equal(t, int32(1), reopenCalls.Load())
+	require.NotSame(t, origDB, client.db)
+	require.False(t, client.needsReopen)
+
+	val, err := client.Get(ctx, "key")
+	require.NoError(t, err)
+	require.Equal(t, []byte("value"), val)
+	require.NoError(t, client.Set(ctx, "key2", []byte("value2")))
+	val, err = client.Get(ctx, "key2")
+	require.NoError(t, err)
+	require.Equal(t, []byte("value2"), val)
+}
+
+func TestReopenAndRetryOnErrInvalidMapping(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "my_db")
+	client, err := newTestClient(zap.NewNop(), dbFile, time.Second, 0, &CompactionConfig{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, client.Close(t.Context()))
+	})
+
+	ctx := t.Context()
+	require.NoError(t, client.Set(ctx, "key", []byte("value")))
+
+	origDB := client.db
+	var reopenCalls atomic.Int32
+	client.isUnmappedFunc = func(db *bbolt.DB) bool {
+		return db == origDB
+	}
+	client.openDBFunc = func(path string, mode os.FileMode, options *bbolt.Options) (*bbolt.DB, error) {
+		reopenCalls.Add(1)
+		return bbolt.Open(path, mode, options)
+	}
+
+	var calls int
+	err = client.Walk(ctx, func(_ string, _ []byte) ([]*storage.Operation, error) {
+		calls++
+		if calls == 1 {
+			return nil, berrors.ErrInvalidMapping
+		}
+		return nil, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+	require.Equal(t, int32(1), reopenCalls.Load())
+	require.NotSame(t, origDB, client.db)
+}
+
+func TestReopenFailureRecoversOnSubsequentCall(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "my_db")
+	client, err := newTestClient(zap.NewNop(), dbFile, time.Second, 0, &CompactionConfig{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, client.Close(t.Context()))
+	})
+
+	ctx := t.Context()
+	require.NoError(t, client.Set(ctx, "key", []byte("value")))
+
+	origDB := client.db
+	openErr := errors.New("simulated open failure")
+	var reopenCalls atomic.Int32
+	client.isUnmappedFunc = func(db *bbolt.DB) bool {
+		return db == origDB
+	}
+	client.openDBFunc = func(path string, mode os.FileMode, options *bbolt.Options) (*bbolt.DB, error) {
+		if reopenCalls.Add(1) == 1 {
+			return nil, openErr
+		}
+		return bbolt.Open(path, mode, options)
+	}
+
+	mmapErr := errors.New("mmap allocate error: simulated")
+	err = client.Walk(ctx, func(_ string, _ []byte) ([]*storage.Operation, error) {
+		return nil, mmapErr
+	})
+	require.ErrorIs(t, err, mmapErr)
+	require.ErrorIs(t, err, openErr)
+	require.True(t, client.needsReopen)
+
+	val, err := client.Get(ctx, "key")
+	require.NoError(t, err)
+	require.Equal(t, []byte("value"), val)
+	require.Equal(t, int32(2), reopenCalls.Load())
+	require.False(t, client.needsReopen)
+}
+
+func TestReopenConcurrentCallsOnlyReopenOnce(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "my_db")
+	client, err := newTestClient(zap.NewNop(), dbFile, time.Second, 0, &CompactionConfig{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, client.Close(t.Context()))
+	})
+
+	ctx := t.Context()
+	require.NoError(t, client.Set(ctx, "key", []byte("value")))
+
+	origDB := client.db
+	var reopenCalls atomic.Int32
+	client.isUnmappedFunc = func(db *bbolt.DB) bool {
+		return db == origDB
+	}
+	client.openDBFunc = func(path string, mode os.FileMode, options *bbolt.Options) (*bbolt.DB, error) {
+		reopenCalls.Add(1)
+		return bbolt.Open(path, mode, options)
+	}
+
+	const goroutines = 8
+	var wg sync.WaitGroup
+	errs := make([]error, goroutines)
+	for i := range goroutines {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			errs[idx] = client.reopenDB(origDB, false)
+		}(i)
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	require.Equal(t, int32(1), reopenCalls.Load())
+
+	val, err := client.Get(ctx, "key")
+	require.NoError(t, err)
+	require.Equal(t, []byte("value"), val)
+}
+
+func TestReopenSkippedForNonMappingErrorsAndClose(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "my_db")
+	client, err := newTestClient(zap.NewNop(), dbFile, time.Second, 0, &CompactionConfig{})
+	require.NoError(t, err)
+
+	var reopenCalls atomic.Int32
+	client.openDBFunc = func(path string, mode os.FileMode, options *bbolt.Options) (*bbolt.DB, error) {
+		reopenCalls.Add(1)
+		return bbolt.Open(path, mode, options)
+	}
+
+	ctx := t.Context()
+	require.NoError(t, client.Set(ctx, "key", []byte("value")))
+
+	cbErr := errors.New("callback error")
+	err = client.Walk(ctx, func(_ string, _ []byte) ([]*storage.Operation, error) {
+		return nil, cbErr
+	})
+	require.ErrorIs(t, err, cbErr)
+	require.ErrorIs(t, client.Batch(ctx, storage.SetOperation("big", make([]byte, bbolt.MaxValueSize+1))), berrors.ErrValueTooLarge)
+	require.Equal(t, int32(0), reopenCalls.Load())
+
+	origDB := client.db
+	require.NoError(t, client.Close(ctx))
+	require.EqualError(t, client.reopenDB(origDB, true), "storage is closed")
+	require.Equal(t, int32(0), reopenCalls.Load())
+}
+
+func TestCompactReopenFailureRecoversOnSubsequentCall(t *testing.T) {
+	tempDir := t.TempDir()
+	dbFile := filepath.Join(tempDir, "my_db")
+	compactionDir := filepath.Join(tempDir, "compaction")
+	require.NoError(t, os.MkdirAll(compactionDir, 0o755))
+
+	client, err := newTestClient(zap.NewNop(), dbFile, time.Second, 0, &CompactionConfig{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, client.Close(t.Context()))
+	})
+
+	ctx := t.Context()
+	require.NoError(t, client.Set(ctx, "key", []byte("value")))
+
+	openErr := errors.New("simulated compact reopen failure")
+	var openCalls atomic.Int32
+	client.openDBFunc = func(path string, mode os.FileMode, options *bbolt.Options) (*bbolt.DB, error) {
+		if openCalls.Add(1) == 1 {
+			return nil, openErr
+		}
+		return bbolt.Open(path, mode, options)
+	}
+
+	err = client.Compact(compactionDir, time.Second, 65536)
+	require.ErrorIs(t, err, openErr)
+	require.True(t, client.needsReopen)
+
+	val, err := client.Get(ctx, "key")
+	require.NoError(t, err)
+	require.Equal(t, []byte("value"), val)
+	require.Equal(t, int32(2), openCalls.Load())
+	require.False(t, client.needsReopen)
 }
