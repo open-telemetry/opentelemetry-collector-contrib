@@ -7,7 +7,7 @@ change_type: bug_fix
 component: extension/avro_log_encoding
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Return an error instead of panicking when a message does not decode to a record or map.
+note: Reject schemas that cannot decode to a record or map at startup, and return an error instead of panicking when a message in a union does not decode to one.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54404]
