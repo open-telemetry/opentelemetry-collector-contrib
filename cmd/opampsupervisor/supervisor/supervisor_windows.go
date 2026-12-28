@@ -44,7 +44,7 @@ func (ws *windowsService) Execute(args []string, requests <-chan svc.ChangeReque
 	changes <- svc.Status{State: svc.StartPending}
 	if err = ws.start(elog); err != nil {
 		//nolint:errcheck // Event Log is the last-resort sink; its failure must not replace the Win32 exit code returned to SCM.
-		elog.Error(3, fmt.Sprintf("failed to start service: %v", err))
+		_ = elog.Error(3, fmt.Sprintf("failed to start service: %v", err))
 		return false, uint32(windows.ERROR_EXCEPTION_IN_SERVICE)
 	}
 	changes <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
@@ -62,7 +62,7 @@ func (ws *windowsService) Execute(args []string, requests <-chan svc.ChangeReque
 
 		default:
 			//nolint:errcheck // Event Log is the last-resort sink; its failure must not replace the Win32 exit code returned to SCM.
-			elog.Error(3, fmt.Sprintf("unexpected service control request #%d", req.Cmd))
+			_ = elog.Error(3, fmt.Sprintf("unexpected service control request #%d", req.Cmd))
 			return false, uint32(windows.ERROR_INVALID_SERVICE_CONTROL)
 		}
 	}

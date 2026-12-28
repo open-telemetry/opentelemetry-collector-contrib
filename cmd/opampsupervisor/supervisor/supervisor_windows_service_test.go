@@ -77,7 +77,7 @@ func TestSupervisorAsService(t *testing.T) {
 	require.NoError(t, err)
 
 	var e Event
-	require.NoError(t, xml.Unmarshal(out, &e))
+	require.NoError(t, xml.Unmarshal([]byte(out), &e))
 
 	eventTime, err := time.Parse("2006-01-02T15:04:05.9999999Z07:00", e.System.TimeCreated.SystemTime)
 	require.NoError(t, err)
