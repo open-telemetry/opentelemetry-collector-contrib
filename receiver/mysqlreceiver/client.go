@@ -1616,8 +1616,6 @@ func isQueryExplainable(query string) bool {
 		"insert",
 		"replace",
 		"update",
-		// A statement with a common table expression (MySQL 8.0+) starts with
-		// WITH; EXPLAIN accepts it like the statement that follows the CTEs.
 		"with",
 	}
 
