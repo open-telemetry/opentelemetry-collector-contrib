@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -111,6 +112,15 @@ func (cfg *Config) Validate() error {
 	// instead of this receiver's documented default.
 	if strings.TrimSpace(cfg.ConnectDatabase) == "" {
 		err = multierr.Append(err, errors.New(ErrEmptyConnectDatabase))
+	}
+
+	// An empty name, such as an unset environment variable, matches no database,
+	// so it would silently report nothing for databases.
+	if slices.Contains(cfg.Databases, "") {
+		err = multierr.Append(err, errors.New("invalid config: 'databases' must not contain an empty name"))
+	}
+	if slices.Contains(cfg.ExcludeDatabases, "") {
+		err = multierr.Append(err, errors.New("invalid config: 'exclude_databases' must not contain an empty name"))
 	}
 
 	// Database names become wildcard patterns, which must be valid UTF-8.

@@ -48,6 +48,19 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
+			desc: "empty database names",
+			defaultConfigModifier: func(cfg *Config) {
+				cfg.Username = "otel"
+				cfg.Password = "otel"
+				cfg.Databases = []string{"app", ""}
+				cfg.ExcludeDatabases = []string{""}
+			},
+			expected: []error{
+				errors.New("invalid config: 'databases' must not contain an empty name"),
+				errors.New("invalid config: 'exclude_databases' must not contain an empty name"),
+			},
+		},
+		{
 			desc: "missing password",
 			defaultConfigModifier: func(cfg *Config) {
 				cfg.Username = "otel"
