@@ -47,20 +47,20 @@ host_metrics:
 
 The available scrapers are:
 
-| Scraper      | Supported OSs                | Description                                            |
-|--------------| ---------------------------- | ------------------------------------------------------ |
-| [cpu]        | All                          | CPU utilization metrics                                |
-| [disk]       | All                          | Disk I/O metrics                                       |
-| [filesystem] | All                          | File System utilization metrics                        |
-| [hardware]   | Linux                        | Hardware sensor metrics (temperature)          |
-| [load]       | All                          | CPU load metrics                                       |
-| [memory]     | All                          | Memory utilization metrics                             |
-| [network]    | All                          | Network interface I/O metrics & TCP connection metrics |
-| [nfs]        | Linux                        | NFS server and client metrics                          |
-| [paging]     | All                          | Paging/Swap space utilization and I/O metrics          |
-| [processes]  | Linux, Mac, FreeBSD, OpenBSD | Process count metrics                                  |
-| [process]    | Linux, Windows, Mac, FreeBSD | Per process CPU, Memory, and Disk I/O metrics          |
-| [system]     | Linux, Windows, Mac          | Miscellaneous system metrics                           |
+| Scraper      | Supported OSs                                      | Description                                            |
+|--------------|----------------------------------------------------|--------------------------------------------------------|
+| [cpu]        | All                                                | CPU utilization metrics                                |
+| [disk]       | All                                                | Disk I/O metrics                                       |
+| [filesystem] | All                                                | File System utilization metrics                        |
+| [hardware]   | Linux                                              | Hardware sensor metrics (temperature)                  |
+| [load]       | All                                                | CPU load metrics                                       |
+| [memory]     | All                                                | Memory utilization metrics                             |
+| [network]    | All                                                | Network interface I/O metrics & TCP connection metrics |
+| [nfs]        | Linux                                              | NFS server and client metrics                          |
+| [paging]     | All                                                | Paging/Swap space utilization and I/O metrics          |
+| [processes]  | Linux, Mac, FreeBSD, OpenBSD                       | Process count metrics                                  |
+| [process]    | Linux, Windows, Mac, AIX, FreeBSD, Android         | Per process CPU, Memory, and Disk I/O metrics          |
+| [system]     | Linux, Windows, Mac, AIX, FreeBSD, OpenBSD, NetBSD | Miscellaneous system metrics                           |
 
 [cpu]: ./internal/scraper/cpuscraper/documentation.md
 [disk]: ./internal/scraper/diskscraper/documentation.md
@@ -271,6 +271,16 @@ receivers:
   host_metrics:
     root_path: /hostfs
 ```
+
+Setting `root_path` configures the receiver to read the `proc`, `sys`, `dev`, `etc`, `run`, and `var` directories under `root_path` instead of the default system paths.
+
+You can override specific paths with [gopsutil](https://github.com/shirou/gopsutil#usage) environment variables:
+
+- `HOST_PROC`, `HOST_SYS`, `HOST_DEV`, `HOST_ETC`, `HOST_RUN`, `HOST_VAR`: Each variable sets the path for one system directory from the Collector's environment. For example, setting `HOST_PROC` replaces `<root_path>/proc` without affecting the other five directories. These variables also work when `root_path` is not set.
+- `HOST_PROC_MOUNTINFO`: Only the `filesystem` scraper uses this variable to override which mount table it reads.
+  - When set to a non-empty value, the scraper uses every `mountpoint` in the mount table as listed without prepending `root_path`. That applies to reading usage, reporting the `mountpoint` attribute, and matching filters.
+  - Point it to a mount table whose paths are reachable from the Collector container. For example, set it to `/proc/self/mountinfo` to include the container's own mounts while `root_path` is set.
+  - Do not point it at the host's `<root_path>/proc/1/mountinfo`, since the scraper skips the `root_path` prefix when this variable is set to a non-empty value and already reads that table when it is unset or empty.
 
 ## Resource attributes
 

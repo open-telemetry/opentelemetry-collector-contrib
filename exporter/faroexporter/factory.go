@@ -44,7 +44,7 @@ func createDefaultConfig() component.Config {
 
 	return &Config{
 		RetryConfig:  configretry.NewDefaultBackOffConfig(),
-		QueueConfig:  configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueConfig:  metadata.NewDefaultSendingQueueConfig(),
 		ClientConfig: clientConfig,
 	}
 }

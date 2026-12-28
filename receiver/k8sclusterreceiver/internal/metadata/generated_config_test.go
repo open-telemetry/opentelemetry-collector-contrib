@@ -248,6 +248,25 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					OsDescription:                          ResourceAttributeConfig{Enabled: true},
 					OsType:                                 ResourceAttributeConfig{Enabled: true},
 				},
+				Entities: EntitiesConfig{
+					K8sNamespace:             K8sNamespaceEntityConfig{Enabled: true},
+					K8sNode:                  K8sNodeEntityConfig{Enabled: true},
+					K8sDeployment:            K8sDeploymentEntityConfig{Enabled: true},
+					K8sReplicaset:            K8sReplicasetEntityConfig{Enabled: true},
+					K8sStatefulset:           K8sStatefulsetEntityConfig{Enabled: true},
+					K8sDaemonset:             K8sDaemonsetEntityConfig{Enabled: true},
+					K8sCronjob:               K8sCronjobEntityConfig{Enabled: true},
+					K8sJob:                   K8sJobEntityConfig{Enabled: true},
+					K8sPod:                   K8sPodEntityConfig{Enabled: true},
+					K8sContainer:             K8sContainerEntityConfig{Enabled: true},
+					K8sReplicationcontroller: K8sReplicationcontrollerEntityConfig{Enabled: true},
+					K8sResourcequota:         K8sResourcequotaEntityConfig{Enabled: true},
+					K8sService:               K8sServiceEntityConfig{Enabled: true},
+					K8sPersistentvolume:      K8sPersistentvolumeEntityConfig{Enabled: true},
+					K8sPersistentvolumeclaim: K8sPersistentvolumeclaimEntityConfig{Enabled: true},
+					K8sHpa:                   K8sHpaEntityConfig{Enabled: true},
+					OpenshiftClusterquota:    OpenshiftClusterquotaEntityConfig{Enabled: true},
+				},
 			},
 		},
 		{
@@ -476,6 +495,25 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					OsDescription:                          ResourceAttributeConfig{Enabled: false},
 					OsType:                                 ResourceAttributeConfig{Enabled: false},
 				},
+				Entities: EntitiesConfig{
+					K8sNamespace:             K8sNamespaceEntityConfig{Enabled: false},
+					K8sNode:                  K8sNodeEntityConfig{Enabled: false},
+					K8sDeployment:            K8sDeploymentEntityConfig{Enabled: false},
+					K8sReplicaset:            K8sReplicasetEntityConfig{Enabled: false},
+					K8sStatefulset:           K8sStatefulsetEntityConfig{Enabled: false},
+					K8sDaemonset:             K8sDaemonsetEntityConfig{Enabled: false},
+					K8sCronjob:               K8sCronjobEntityConfig{Enabled: false},
+					K8sJob:                   K8sJobEntityConfig{Enabled: false},
+					K8sPod:                   K8sPodEntityConfig{Enabled: false},
+					K8sContainer:             K8sContainerEntityConfig{Enabled: false},
+					K8sReplicationcontroller: K8sReplicationcontrollerEntityConfig{Enabled: false},
+					K8sResourcequota:         K8sResourcequotaEntityConfig{Enabled: false},
+					K8sService:               K8sServiceEntityConfig{Enabled: false},
+					K8sPersistentvolume:      K8sPersistentvolumeEntityConfig{Enabled: false},
+					K8sPersistentvolumeclaim: K8sPersistentvolumeclaimEntityConfig{Enabled: false},
+					K8sHpa:                   K8sHpaEntityConfig{Enabled: false},
+					OpenshiftClusterquota:    OpenshiftClusterquotaEntityConfig{Enabled: false},
+				},
 			},
 		},
 	}
@@ -674,5 +712,81 @@ func loadResourceAttributesConfig(t *testing.T, name string) ResourceAttributesC
 	require.NoError(t, err)
 	cfg := DefaultResourceAttributesConfig()
 	require.NoError(t, sub.Unmarshal(&cfg))
+	return cfg
+}
+
+func TestEntitiesConfig(t *testing.T) {
+	tests := []struct {
+		name string
+		want EntitiesConfig
+	}{
+		{
+			name: "default",
+			want: DefaultEntitiesConfig(),
+		},
+		{
+			name: "all_set",
+			want: EntitiesConfig{
+				K8sNamespace:             K8sNamespaceEntityConfig{Enabled: true},
+				K8sNode:                  K8sNodeEntityConfig{Enabled: true},
+				K8sDeployment:            K8sDeploymentEntityConfig{Enabled: true},
+				K8sReplicaset:            K8sReplicasetEntityConfig{Enabled: true},
+				K8sStatefulset:           K8sStatefulsetEntityConfig{Enabled: true},
+				K8sDaemonset:             K8sDaemonsetEntityConfig{Enabled: true},
+				K8sCronjob:               K8sCronjobEntityConfig{Enabled: true},
+				K8sJob:                   K8sJobEntityConfig{Enabled: true},
+				K8sPod:                   K8sPodEntityConfig{Enabled: true},
+				K8sContainer:             K8sContainerEntityConfig{Enabled: true},
+				K8sReplicationcontroller: K8sReplicationcontrollerEntityConfig{Enabled: true},
+				K8sResourcequota:         K8sResourcequotaEntityConfig{Enabled: true},
+				K8sService:               K8sServiceEntityConfig{Enabled: true},
+				K8sPersistentvolume:      K8sPersistentvolumeEntityConfig{Enabled: true},
+				K8sPersistentvolumeclaim: K8sPersistentvolumeclaimEntityConfig{Enabled: true},
+				K8sHpa:                   K8sHpaEntityConfig{Enabled: true},
+				OpenshiftClusterquota:    OpenshiftClusterquotaEntityConfig{Enabled: true},
+			},
+		},
+		{
+			name: "none_set",
+			want: EntitiesConfig{
+				K8sNamespace:             K8sNamespaceEntityConfig{Enabled: false},
+				K8sNode:                  K8sNodeEntityConfig{Enabled: false},
+				K8sDeployment:            K8sDeploymentEntityConfig{Enabled: false},
+				K8sReplicaset:            K8sReplicasetEntityConfig{Enabled: false},
+				K8sStatefulset:           K8sStatefulsetEntityConfig{Enabled: false},
+				K8sDaemonset:             K8sDaemonsetEntityConfig{Enabled: false},
+				K8sCronjob:               K8sCronjobEntityConfig{Enabled: false},
+				K8sJob:                   K8sJobEntityConfig{Enabled: false},
+				K8sPod:                   K8sPodEntityConfig{Enabled: false},
+				K8sContainer:             K8sContainerEntityConfig{Enabled: false},
+				K8sReplicationcontroller: K8sReplicationcontrollerEntityConfig{Enabled: false},
+				K8sResourcequota:         K8sResourcequotaEntityConfig{Enabled: false},
+				K8sService:               K8sServiceEntityConfig{Enabled: false},
+				K8sPersistentvolume:      K8sPersistentvolumeEntityConfig{Enabled: false},
+				K8sPersistentvolumeclaim: K8sPersistentvolumeclaimEntityConfig{Enabled: false},
+				K8sHpa:                   K8sHpaEntityConfig{Enabled: false},
+				OpenshiftClusterquota:    OpenshiftClusterquotaEntityConfig{Enabled: false},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := loadEntitiesConfig(t, tt.name)
+			diff := cmp.Diff(tt.want, cfg)
+			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
+		})
+	}
+}
+
+func loadEntitiesConfig(tb testing.TB, name string) EntitiesConfig {
+	tb.Helper()
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(tb, err)
+	sub, err := cm.Sub(name)
+	require.NoError(tb, err)
+	sub, err = sub.Sub("entities")
+	require.NoError(tb, err)
+	cfg := DefaultEntitiesConfig()
+	require.NoError(tb, sub.Unmarshal(&cfg))
 	return cfg
 }

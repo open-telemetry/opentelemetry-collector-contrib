@@ -606,12 +606,12 @@ func (r *receiverStream) recvOne(streamCtx context.Context, serverStream anyStre
 
 	// Authorize the request, if configured, prior to acquiring resources.
 	if r.authServer != nil {
-		var authErr error
-		inflightCtx, authErr = r.authServer.Authenticate(inflightCtx, authHdrs)
+		authCtx, authErr := r.authServer.Authenticate(inflightCtx, authHdrs)
 		if authErr != nil {
 			flight.replyToCaller(inflightCtx, status.Error(codes.Unauthenticated, authErr.Error()))
 			return nil
 		}
+		inflightCtx = authCtx
 	}
 
 	var callerCancel context.CancelFunc
@@ -751,7 +751,23 @@ func (r *receiverStream) flushSender(serverStream anyStreamServer, recvWG *sync.
 	recvWG.Wait()
 
 	// wait for all responses to be sent
-	r.inFlightWG.Wait()
+	inFlightDone := make(chan struct{})
+	go func() {
+		r.inFlightWG.Wait()
+		close(inFlightDone)
+	}()
+
+	// keep sending so in-flight requests can reply while pendingCh is full
+	for flushing := true; flushing; {
+		select {
+		case resp := <-pendingCh:
+			if err := r.sendOne(serverStream, resp); err != nil {
+				return err
+			}
+		case <-inFlightDone:
+			flushing = false
+		}
+	}
 
 	for {
 		select {

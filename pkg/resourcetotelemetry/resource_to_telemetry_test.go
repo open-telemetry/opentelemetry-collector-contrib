@@ -3,13 +3,17 @@
 package resourcetotelemetry
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/testdata"
 )
@@ -174,8 +178,8 @@ func TestWrapMetricsExporterWithConfigResourceConstantLabels(t *testing.T) {
 
 func TestWrapMetricsExporterDefault(t *testing.T) {
 	exp := &wrapperMetricsExporter{}
-	wrapped := WrapMetricsExporter(Config{}, exp)
-	assert.Same(t, exp, wrapped)
+	assert.Same(t, exp, WrapMetricsExporter(Config{}, exp))
+	assert.Same(t, exp, WrapMetricsExporter(Config{ExcludeServiceAttributes: true}, exp))
 }
 
 func TestConvertResourceToAttributesWithWildcardAllAndNewline(t *testing.T) {
@@ -308,4 +312,105 @@ func TestWrapMetricsExporterBatchingEnabled(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, enabled, b.ExporterHelperBatchingEnabled())
 	}
+}
+
+type fakeMetricsExporter struct {
+	exporter.Metrics
+	consumed pmetric.Metrics
+	err      error
+}
+
+func (f *fakeMetricsExporter) ConsumeMetrics(_ context.Context, md pmetric.Metrics) error {
+	f.consumed = md
+	return f.err
+}
+
+func TestWrapMetricsExporterConsumeAndCapabilities(t *testing.T) {
+	t.Run("included patterns", func(t *testing.T) {
+		inner := &fakeMetricsExporter{}
+		wrapped := WrapMetricsExporter(Config{
+			Included: []string{"k8s.*"},
+			Excluded: []string{"k8s.secret"},
+		}, inner)
+		assert.Equal(t, consumer.Capabilities{MutatesData: true}, wrapped.Capabilities())
+
+		md := testdata.GenerateMetricsOneMetric()
+		resAttrs := md.ResourceMetrics().At(0).Resource().Attributes()
+		resAttrs.PutStr("k8s.pod.name", "pod-1")
+		resAttrs.PutStr("k8s.secret", "hidden")
+		resAttrs.PutStr("other.attr", "ignored")
+
+		require.NoError(t, wrapped.ConsumeMetrics(t.Context(), md))
+		dpAttrs := inner.consumed.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+		val, ok := dpAttrs.Get("k8s.pod.name")
+		require.True(t, ok)
+		assert.Equal(t, "pod-1", val.Str())
+		_, ok = dpAttrs.Get("k8s.secret")
+		assert.False(t, ok)
+		_, ok = dpAttrs.Get("other.attr")
+		assert.False(t, ok)
+	})
+
+	t.Run("legacy enabled without exclude service attributes", func(t *testing.T) {
+		inner := &fakeMetricsExporter{}
+		wrapped := WrapMetricsExporter(Config{
+			Enabled: true,
+		}, inner)
+		assert.Equal(t, consumer.Capabilities{MutatesData: true}, wrapped.Capabilities())
+
+		md := testdata.GenerateMetricsOneMetric()
+		resAttrs := md.ResourceMetrics().At(0).Resource().Attributes()
+		resAttrs.PutStr("service.name", "svc")
+		resAttrs.PutStr("custom.attr", "val")
+
+		require.NoError(t, wrapped.ConsumeMetrics(t.Context(), md))
+		dpAttrs := inner.consumed.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+		svcVal, ok := dpAttrs.Get("service.name")
+		require.True(t, ok)
+		assert.Equal(t, "svc", svcVal.Str())
+		customVal, ok := dpAttrs.Get("custom.attr")
+		require.True(t, ok)
+		assert.Equal(t, "val", customVal.Str())
+	})
+
+	t.Run("legacy enabled with exclude service attributes", func(t *testing.T) {
+		inner := &fakeMetricsExporter{}
+		wrapped := WrapMetricsExporter(Config{
+			Enabled:                  true,
+			ExcludeServiceAttributes: true,
+		}, inner)
+		assert.Equal(t, consumer.Capabilities{MutatesData: true}, wrapped.Capabilities())
+
+		md := testdata.GenerateMetricsOneMetric()
+		resAttrs := md.ResourceMetrics().At(0).Resource().Attributes()
+		resAttrs.PutStr("service.name", "svc")
+		resAttrs.PutStr("custom.attr", "val")
+
+		require.NoError(t, wrapped.ConsumeMetrics(t.Context(), md))
+		dpAttrs := inner.consumed.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+		val, ok := dpAttrs.Get("custom.attr")
+		require.True(t, ok)
+		assert.Equal(t, "val", val.Str())
+		_, ok = dpAttrs.Get("service.name")
+		assert.False(t, ok)
+	})
+
+	t.Run("no matching resource attributes", func(t *testing.T) {
+		inner := &fakeMetricsExporter{}
+		wrapped := WrapMetricsExporter(Config{Included: []string{"nonexistent.*"}}, inner)
+
+		md := testdata.GenerateMetricsOneMetric()
+		require.NoError(t, wrapped.ConsumeMetrics(t.Context(), md))
+		dpAttrs := inner.consumed.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+		assert.Equal(t, 1, dpAttrs.Len())
+	})
+
+	t.Run("propagates wrapped exporter error", func(t *testing.T) {
+		wantErr := errors.New("export failed")
+		inner := &fakeMetricsExporter{err: wantErr}
+		wrapped := WrapMetricsExporter(Config{Included: []string{"*"}}, inner)
+
+		err := wrapped.ConsumeMetrics(t.Context(), testdata.GenerateMetricsOneMetric())
+		require.ErrorIs(t, err, wantErr)
+	})
 }

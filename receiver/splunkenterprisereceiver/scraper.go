@@ -1901,12 +1901,30 @@ func (s *splunkScraper) scrapeHealth(_ context.Context, now pcommon.Timestamp, i
 	if !s.conf.MetricsBuilderConfig.Metrics.SplunkHealth.Enabled {
 		return
 	}
-	i := info[typeCm].Entries[0].Content
+	var endpointType string
+	switch {
+	case s.conf.IdxEndpoint.Endpoint != "":
+		endpointType = typeIdx
+	case s.conf.SHEndpoint.Endpoint != "":
+		endpointType = typeSh
+	case s.conf.CMEndpoint.Endpoint != "":
+		endpointType = typeCm
+	default:
+		errs <- errors.New("no endpoint set for scraping")
+		return
+	}
+
+	serverInfo, ok := info[endpointType]
+	if !ok || len(serverInfo.Entries) == 0 {
+		errs <- errors.New("server info is missing for health metric")
+		return
+	}
+	i := serverInfo.Entries[0].Content
 
 	ept := apiDict[`SplunkHealth`]
 	var ha healthArtifacts
 
-	req, err := s.splunkClient.createAPIRequest(typeCm, ept)
+	req, err := s.splunkClient.createAPIRequest(endpointType, ept)
 	if err != nil {
 		errs <- err
 		return
@@ -1936,14 +1954,27 @@ func (s *splunkScraper) traverseHealthDetailFeatures(details healthDetails, now 
 	}
 
 	for k, feature := range details.Features {
-		if feature.Health != "red" {
-			s.settings.Logger.Debug(feature.Health)
-			s.mb.RecordSplunkHealthDataPoint(now, 1, k, feature.Health, i.Build, i.Version)
-		} else {
-			s.settings.Logger.Debug(feature.Health)
-			s.mb.RecordSplunkHealthDataPoint(now, 0, k, feature.Health, i.Build, i.Version)
+		s.settings.Logger.Debug(feature.Health)
+		var health int64
+		validHealth := true
+		switch feature.Health {
+		case "green":
+			health = 1
+		case "yellow":
+			health = 2
+		case "red":
+			health = 3
+		default:
+			s.settings.Logger.Warn(fmt.Sprintf("Skipping splunk.health data point for feature %q with unrecognized health status %q", k, feature.Health))
+			validHealth = false
 		}
-		s.traverseHealthDetailFeatures(feature, now, i)
+		if validHealth {
+			// Encode the feature's health directly in the gauge value.
+			s.mb.RecordSplunkHealthDataPoint(now, health, k, i.Build, i.Version)
+		}
+		if s.conf.EnableHealthFeatureRecursion {
+			s.traverseHealthDetailFeatures(feature, now, i)
+		}
 	}
 }
 

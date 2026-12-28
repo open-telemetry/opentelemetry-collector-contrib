@@ -266,12 +266,19 @@ func testIntegrationWithImage(t *testing.T, clickhouseImage string) {
 	}, true))
 }
 
+// TestIntegration runs integration tests.
+// These image versions should be kept in sync with https://github.com/ClickHouse/ClickHouse/blob/master/SECURITY.md
+// unless it is pinned to test a specific feature being present/missing.
 func TestIntegration(t *testing.T) {
-	// Update versions according to oldest and newest supported here: https://github.com/clickhouse/clickhouse/security
-	// 25.8 tests the bloom_filter fallback (CH < 26.2), 26.2 tests full text search indexes.
-	t.Run("26.2", func(t *testing.T) {
-		testIntegrationWithImage(t, "clickhouse/clickhouse-server:26.2-alpine")
+	// Latest release, uses the latest preferred schema/features
+	t.Run("26.11", func(t *testing.T) {
+		testIntegrationWithImage(t, "clickhouse/clickhouse-server:26.11-alpine")
 	})
+	// LTS release, also for 26.3 tests pre-text index block size
+	t.Run("26.3", func(t *testing.T) {
+		testIntegrationWithImage(t, "clickhouse/clickhouse-server:26.3-alpine")
+	})
+	// 25.8 tests bloom filters for users without text indices
 	t.Run("25.8", func(t *testing.T) {
 		testIntegrationWithImage(t, "clickhouse/clickhouse-server:25.8-alpine")
 	})

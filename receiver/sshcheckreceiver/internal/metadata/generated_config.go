@@ -64,7 +64,7 @@ func (ms *SshcheckErrorMetricConfig) Validate() error {
 		switch val {
 		case SshcheckErrorMetricAttributeKeyErrorMessage:
 		default:
-			return fmt.Errorf("metric sshcheck.error doesn't have an attribute %v, valid attributes: [error.message]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sshcheck.error", val, "error.message")
 		}
 	}
 
@@ -132,7 +132,7 @@ func (ms *SshcheckSftpErrorMetricConfig) Validate() error {
 		switch val {
 		case SshcheckSftpErrorMetricAttributeKeyErrorMessage:
 		default:
-			return fmt.Errorf("metric sshcheck.sftp_error doesn't have an attribute %v, valid attributes: [error.message]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sshcheck.sftp_error", val, "error.message")
 		}
 	}
 

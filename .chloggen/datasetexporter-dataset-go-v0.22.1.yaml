@@ -1,0 +1,6 @@
+change_type: enhancement
+component: exporter/dataset
+note: Update `github.com/scalyr/dataset-go` to v0.22.1.
+issues: [54553]
+subtext: The client refuses redirects from `https` to `http`, so the API token is not sent in clear text.
+change_logs: [user]

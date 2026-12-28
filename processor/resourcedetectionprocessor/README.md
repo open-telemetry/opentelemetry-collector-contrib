@@ -973,10 +973,9 @@ The list of the populated resource attributes can be found at [kubeadm Detector 
 
 ### Oracle Cloud Infrastructure (OCI) metadata
 
-The OCI detector implements a *fast probe* to the instance metadata service (IMDS) endpoint to quickly verify if the collector is running on OCI. If this probe fails, the detector returns an empty resource and no error. If the probe succeeds, it then fetches instance metadata; if this fetch fails, the detector logs and returns an error so that partial detection is not silently ignored. This behavior makes it possible to differentiate between the case where the collector is not running on OCI, vs it is running on OCI but the IMDS request failed.
-
-Queries the [Oracle Cloud Infrastructure (OCI) metadata service](https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm)
-to retrieve resource attributes related to the OCI instance environment.
+Detection is delegated to [go.opentelemetry.io/contrib/detectors/oraclecloud](https://pkg.go.dev/go.opentelemetry.io/contrib/detectors/oraclecloud),
+which queries the [Oracle Cloud Infrastructure (OCI) metadata service](https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm)
+to retrieve resource attributes related to the OCI instance environment. IMDS requests bypass configured HTTP proxies.
 
 The list of the populated resource attributes can be found at [OracleCloud Detector Resource Attributes](./internal/oraclecloud/documentation.md).
 
@@ -990,6 +989,8 @@ processors:
     override: false
 ```
 
+> **Note**: When [`fail_on_missing_metadata`](#using-the-fail_on_missing_metadata-parameter) is `true`, this detector returns an error if the IMDS metadata service is unavailable or the Collector is not running on OCI. Partial responses containing some instance metadata are retained without error. When `false` (default), failures are logged at debug level and an empty resource is returned.
+
 **Populated resource attributes:**
 - `cloud.provider`
 - `cloud.platform`
@@ -1000,6 +1001,7 @@ processors:
 - `host.name`
 - `host.type`
 - `k8s.cluster.name`
+- `oracle_cloud.realm`
 
 See [internal/oraclecloud/documentation.md](./internal/oraclecloud/documentation.md) for detailed attribute definitions.
 
@@ -1541,6 +1543,62 @@ For the latest benchmark results, see the [GitHub Actions workflow runs](https:/
 ## Internal Telemetry
 
 The processor emits internal telemetry to observe resource detection. For the complete list of metrics and their attributes, see the [Internal Telemetry documentation](./documentation.md#internal-telemetry).
+
+## Detecting `host.id`
+
+The [`host.id` semantic convention](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/resource/host.md)
+defines a priority order for its value. To follow this order, use either the default detection or a
+manual configuration.
+
+> **Note**: `k8s_api` requires the `K8S_NODE_NAME` environment variable and the permissions listed in [K8S API Metadata](#k8s-api-metadata).
+
+> **Note**: `eks` requires the `K8S_NODE_NAME` environment variable set as described in [Node Name Env Variable](#node-name-env-variable).
+
+> **Note**: Both configurations detect the host the Collector runs on, so do not use them in gateways. In a gateway,
+> telemetry from other hosts that has no `host.id` would get the gateway's own `host.id`.
+
+Known limitations:
+
+* Outside of a cloud, the cloud detectors wait for their metadata endpoints, which can delay startup
+  by up to `timeout`.
+* The `system` detector is not included, as it reads the container's machine ID when running in a container. Therefore,
+  `host.id` is not detected outside of a cloud or Kubernetes.
+
+### Default detection
+
+When the `processor.resource_detection.DetectHostIDByDefault` feature gate is enabled and the processor is not
+configured (`resource_detection:` without any settings), it detects `host.id` following the [`host.id` semantic convention](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/resource/host.md)
+priority order instead of only running the `env` detector:
+
+* It runs the `env`, `eks`, `ec2`, `azure`, `gcp` and `k8s_api` detectors, in this order, skipping
+  detectors that are not compiled into the binary. The first detector to set an attribute wins.
+* If `OTEL_RESOURCE_ATTRIBUTES` contains `host.id`, only the `env` detector runs.
+* These detectors (except for `env`) only emit `host.id`, `cloud.provider` and `cloud.platform` attributes.
+* The detected attributes do not override existing ones, as with `override: false`.
+
+Configuring any setting disables default detection. To customize the processor or the detectors, start from the
+[manual configuration](#manual-configuration) below.
+
+### Manual configuration
+
+Unlike default detection, this configuration also emits the other resource attributes the detectors enable by default.
+
+```yaml
+processors:
+  resource_detection:
+    detectors: [env, eks, ec2, azure, gcp, k8s_api]
+    override: false  # do not overwrite incoming host.id
+    fail_on_missing_metadata: false  # return no attributes instead of failing outside the detector's platform
+    eks:
+      node_from_env_var: K8S_NODE_NAME
+      resource_attributes:
+        host.id:
+          enabled: true
+    k8s_api:
+      resource_attributes:
+        host.id:
+          enabled: true
+```
 
 ## Ordering
 

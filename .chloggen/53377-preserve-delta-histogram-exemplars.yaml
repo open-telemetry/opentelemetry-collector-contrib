@@ -1,5 +1,0 @@
-change_type: bug_fix
-component: exporter/prometheus
-note: Preserve bounded exemplars when accumulating aligned delta classic and exponential histograms.
-issues: [53377]
-change_logs: [user]

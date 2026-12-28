@@ -4,9 +4,12 @@
 package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureblobreceiver"
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
@@ -17,17 +20,19 @@ import (
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xstreamencoding"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureblobreceiver/internal/metadata"
 )
 
 type logsDataConsumer interface {
-	consumeLogs(ctx context.Context, data []byte) error
+	consumeLogs(ctx context.Context, data io.Reader) error
 	setNextLogsConsumer(nextLogsConsumer consumer.Logs)
 }
 
 type tracesDataConsumer interface {
-	consumeTraces(ctx context.Context, data []byte) error
+	consumeTraces(ctx context.Context, data io.Reader) error
 	setNextTracesConsumer(nextracesConsumer consumer.Traces)
 }
 
@@ -37,8 +42,8 @@ type blobReceiver struct {
 	logsEncoding       string
 	tracesEncoding     string
 	compression        string
-	gzipReader         xcompression.Reader
-	logsUnmarshaler    plog.Unmarshaler
+	gzipReader         xcompression.ReadLeaser
+	logsDecoder        encoding.LogsDecoderFactory
 	tracesUnmarshaler  ptrace.Unmarshaler
 	nextLogsConsumer   consumer.Logs
 	nextTracesConsumer consumer.Traces
@@ -46,21 +51,17 @@ type blobReceiver struct {
 }
 
 func (b *blobReceiver) Start(ctx context.Context, host component.Host) error {
-	// Unmarshalers are resolved here rather than at construction because
-	// extension-based encodings are only available once the host's extensions
-	// have been started.
-	if err := b.resolveUnmarshalers(host); err != nil {
+	// Encoding extensions are available after the host has started them.
+	if err := b.resolveEncodings(host); err != nil {
 		return err
 	}
 
 	return b.blobEventHandler.run(ctx)
 }
 
-// resolveUnmarshalers resolves the configured logs and traces encodings into
-// unmarshalers, looking up encoding extensions from the host as needed.
-func (b *blobReceiver) resolveUnmarshalers(host component.Host) error {
+func (b *blobReceiver) resolveEncodings(host component.Host) error {
 	var err error
-	if b.logsUnmarshaler, err = newLogsUnmarshaler(b.logsEncoding, host); err != nil {
+	if b.logsDecoder, err = newLogsDecoder(b.logsEncoding, host); err != nil {
 		return err
 	}
 	if b.tracesUnmarshaler, err = newTracesUnmarshaler(b.tracesEncoding, host); err != nil {
@@ -83,70 +84,110 @@ func (b *blobReceiver) setNextTracesConsumer(nextTracesConsumer consumer.Traces)
 	b.blobEventHandler.setTracesDataConsumer(b)
 }
 
-func (b *blobReceiver) consumeLogs(ctx context.Context, data []byte) error {
+func (b *blobReceiver) consumeLogs(ctx context.Context, data io.Reader) error {
 	if b.nextLogsConsumer == nil {
 		return nil
 	}
 
-	data, err := b.decompress(data)
-	if err != nil {
-		return fmt.Errorf("failed to decompress logs: %w", err)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
-	logsContext := b.obsrecv.StartLogsOp(ctx)
+	source := &downloadReader{Reader: data}
+	return b.withDecompressed(ctx, source, func(reader io.Reader) error {
+		decoder, err := b.logsDecoder.NewLogsDecoder(reader)
+		if err != nil {
+			return fmt.Errorf("failed to create logs decoder: %w", source.decodingError(ctx, err))
+		}
 
-	logs, err := b.logsUnmarshaler.UnmarshalLogs(data)
-	if err != nil {
-		return fmt.Errorf("failed to unmarshal logs: %w", err)
-	}
+		for {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			logs, err := decoder.DecodeLogs()
+			if errors.Is(err, io.EOF) {
+				if source.err != nil {
+					return fmt.Errorf("failed to read logs: %w", source.err)
+				}
+				// A decoder can finish before reading the gzip trailer.
+				if _, readErr := io.Copy(io.Discard, reader); readErr != nil {
+					return fmt.Errorf("failed to finish reading logs: %w", source.decodingError(ctx, readErr))
+				}
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("failed to decode logs: %w", source.decodingError(ctx, err))
+			}
+			count := logs.LogRecordCount()
+			if count == 0 {
+				continue
+			}
 
-	err = b.nextLogsConsumer.ConsumeLogs(logsContext, logs)
-
-	b.obsrecv.EndLogsOp(logsContext, metadata.Type.String(), 1, err)
-
-	return err
+			logsContext := b.obsrecv.StartLogsOp(ctx)
+			err = b.nextLogsConsumer.ConsumeLogs(logsContext, logs)
+			b.obsrecv.EndLogsOp(logsContext, metadata.Type.String(), count, err)
+			if err != nil {
+				return err
+			}
+		}
+	})
 }
 
-func (b *blobReceiver) consumeTraces(ctx context.Context, data []byte) error {
+func (b *blobReceiver) consumeTraces(ctx context.Context, data io.Reader) error {
 	if b.nextTracesConsumer == nil {
 		return nil
 	}
 
-	data, err := b.decompress(data)
-	if err != nil {
-		return fmt.Errorf("failed to decompress traces: %w", err)
-	}
+	source := &downloadReader{Reader: data}
+	return b.withDecompressed(ctx, source, func(reader io.Reader) error {
+		payload, err := io.ReadAll(reader)
+		if err != nil {
+			return fmt.Errorf("failed to read traces: %w", source.decodingError(ctx, err))
+		}
 
-	tracesContext := b.obsrecv.StartTracesOp(ctx)
+		tracesContext := b.obsrecv.StartTracesOp(ctx)
 
-	traces, err := b.tracesUnmarshaler.UnmarshalTraces(data)
-	if err != nil {
-		return fmt.Errorf("failed to unmarshal traces: %w", err)
-	}
+		traces, err := b.tracesUnmarshaler.UnmarshalTraces(payload)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal traces: %w", source.decodingError(ctx, err))
+		}
 
-	err = b.nextTracesConsumer.ConsumeTraces(tracesContext, traces)
+		err = b.nextTracesConsumer.ConsumeTraces(tracesContext, traces)
 
-	b.obsrecv.EndTracesOp(tracesContext, metadata.Type.String(), 1, err)
+		b.obsrecv.EndTracesOp(tracesContext, metadata.Type.String(), 1, err)
 
-	return err
+		return err
+	})
 }
 
 // gzipMagic is the two byte header every gzip stream starts with, see RFC 1952.
 var gzipMagic = []byte{0x1f, 0x8b}
 
-// decompress returns the decompressed payload according to the configured
-// compression format. In "auto" mode, payloads without a gzip header are
-// returned unchanged.
-func (b *blobReceiver) decompress(data []byte) ([]byte, error) {
-	if b.compression == CompressionNone || (b.compression == CompressionAuto && !bytes.HasPrefix(data, gzipMagic)) {
-		return data, nil
+func (b *blobReceiver) withDecompressed(ctx context.Context, source *downloadReader, consume func(io.Reader) error) error {
+	if b.compression == CompressionNone {
+		return consume(source)
 	}
 
-	var payload bytes.Buffer
-	if _, err := b.gzipReader.DecompressBytes(&payload, data); err != nil {
-		return nil, err
+	var data io.Reader = source
+	if b.compression == CompressionAuto {
+		buffered := bufio.NewReader(data)
+		header, err := buffered.Peek(len(gzipMagic))
+		if err != nil && !errors.Is(err, io.EOF) {
+			return fmt.Errorf("failed to detect blob compression: %w", source.decodingError(ctx, err))
+		}
+		if !bytes.Equal(header, gzipMagic) {
+			return consume(buffered)
+		}
+		data = buffered
 	}
-	return payload.Bytes(), nil
+
+	return b.gzipReader.LeaseReader(func(reader xcompression.ResettableReader) error {
+		if err := reader.Reset(data); err != nil {
+			return fmt.Errorf("failed to decompress blob: %w", source.decodingError(ctx, err))
+		}
+		defer reader.Close()
+		return consume(reader)
+	})
 }
 
 // Returns a new instance of the log receiver
@@ -160,9 +201,9 @@ func newReceiver(set receiver.Settings, eventHandler eventHandler, logsEncoding,
 		return nil, err
 	}
 
-	var gzipReader xcompression.Reader
+	var gzipReader xcompression.ReadLeaser
 	if compression != CompressionNone {
-		gzipReader, err = xcompression.NewReaderFactory().NewReader(configcompression.TypeGzip, configcompression.CompressionParams{})
+		gzipReader, err = xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
 		if err != nil {
 			return nil, err
 		}
@@ -179,25 +220,25 @@ func newReceiver(set receiver.Settings, eventHandler eventHandler, logsEncoding,
 	}, nil
 }
 
-// newLogsUnmarshaler resolves encoding into a plog.Unmarshaler. Built-in
-// encodings are handled directly; any other value is treated as the ID of an
-// encoding extension looked up from the host.
-func newLogsUnmarshaler(encoding string, host component.Host) (plog.Unmarshaler, error) {
-	switch encoding {
+func newLogsDecoder(name string, host component.Host) (encoding.LogsDecoderFactory, error) {
+	switch name {
 	case EncodingOTLPJSON:
-		return &plog.JSONUnmarshaler{}, nil
+		return xstreamencoding.NewLogsUnmarshalerDecoderFactory(&plog.JSONUnmarshaler{}), nil
 	case EncodingOTLPProto:
-		return &plog.ProtoUnmarshaler{}, nil
+		return xstreamencoding.NewLogsUnmarshalerDecoderFactory(&plog.ProtoUnmarshaler{}), nil
 	}
-	ext, err := encodingExtension(encoding, host)
+	ext, err := encodingExtension(name, host)
 	if err != nil {
 		return nil, fmt.Errorf("logs.%w", err)
 	}
+	if decoder, ok := ext.(encoding.LogsDecoderExtension); ok {
+		return decoder, nil
+	}
 	unmarshaler, ok := ext.(plog.Unmarshaler)
 	if !ok {
-		return nil, fmt.Errorf("logs.encoding extension %q is not a logs unmarshaler", encoding)
+		return nil, fmt.Errorf("logs.encoding extension %q is not a logs decoder or unmarshaler", name)
 	}
-	return unmarshaler, nil
+	return xstreamencoding.NewLogsUnmarshalerDecoderFactory(unmarshaler), nil
 }
 
 // newTracesUnmarshaler resolves encoding into a ptrace.Unmarshaler. Built-in

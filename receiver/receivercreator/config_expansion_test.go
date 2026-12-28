@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 )
@@ -190,4 +191,44 @@ func Test_userConfigMap_resolve(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func Test_expandConfig_errorLocation(t *testing.T) {
+	_, err := expandConfig(userConfigMap{
+		"targets": []any{
+			"localhost",
+			map[string]any{"endpoint": "`unbalanced"},
+		},
+	}, observer.EndpointEnv{})
+	require.EqualError(t, err,
+		"failed evaluating config expression at [\"targets\"][1][\"endpoint\"]: "+
+			"expression was unbalanced starting at character 1")
+}
+
+func Test_expandConfig_errorDoesNotIncludeConfigValues(t *testing.T) {
+	_, err := expandConfig(userConfigMap{
+		"targets": []any{
+			map[string]any{
+				"endpoint": "`unbalanced",
+				"headers":  map[string]any{"Authorization": "Bearer hunter2"},
+			},
+			"another-hunter2",
+		},
+	}, observer.EndpointEnv{})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "hunter2")
+}
+
+func Test_expandConfig_errorOfDeeplyNestedValue(t *testing.T) {
+	// The error must name the failing location once, rather than grow with the
+	// size of every enclosing map and list.
+	const depth = 500
+	var nested any = "`"
+	for range depth {
+		nested = []any{nested}
+	}
+	_, err := expandConfig(userConfigMap{"x": nested}, observer.EndpointEnv{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `at ["x"][0][0]`)
+	assert.Less(t, len(err.Error()), 10*depth)
 }

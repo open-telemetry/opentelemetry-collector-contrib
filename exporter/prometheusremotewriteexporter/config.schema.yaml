@@ -40,11 +40,6 @@ $defs:
 description: Config defines configuration for Remote Write exporter.
 type: object
 properties:
-  add_metric_suffixes:
-    description: 'AddMetricSuffixes controls whether unit and type suffixes are added
-      to metrics on export Deprecated: Use TranslationStrategy instead. It will be
-      removed in v0.153.0.'
-    type: boolean
   convert_explicit_histograms_to_nhcb:
     description: ConvertExplicitHistogramsToNHCB converts explicit-bucket histograms
       to NHCB (schema -53) instead of classic series.
@@ -116,8 +111,7 @@ properties:
     $ref: target_info
   translation_strategy:
     description: TranslationStrategy controls how OTLP metric and attribute names
-      are translated into Prometheus metric and label names. When set, this takes
-      precedence over AddMetricSuffixes.
+      are translated into Prometheus metric and label names.
     type: string
   wal:
     description: WAL enables persisting metrics to a write-ahead-log before sending

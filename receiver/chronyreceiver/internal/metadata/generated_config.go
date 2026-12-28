@@ -43,7 +43,7 @@ func (ms *NtpFrequencyOffsetMetricConfig) Validate() error {
 		switch val {
 		case NtpFrequencyOffsetMetricAttributeKeyLeapStatus:
 		default:
-			return fmt.Errorf("metric ntp.frequency.offset doesn't have an attribute %v, valid attributes: [leap.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "ntp.frequency.offset", val, "leap.status")
 		}
 	}
 
@@ -131,7 +131,7 @@ func (ms *NtpTimeCorrectionMetricConfig) Validate() error {
 		switch val {
 		case NtpTimeCorrectionMetricAttributeKeyLeapStatus:
 		default:
-			return fmt.Errorf("metric ntp.time.correction doesn't have an attribute %v, valid attributes: [leap.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "ntp.time.correction", val, "leap.status")
 		}
 	}
 
@@ -179,7 +179,7 @@ func (ms *NtpTimeLastOffsetMetricConfig) Validate() error {
 		switch val {
 		case NtpTimeLastOffsetMetricAttributeKeyLeapStatus:
 		default:
-			return fmt.Errorf("metric ntp.time.last_offset doesn't have an attribute %v, valid attributes: [leap.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "ntp.time.last_offset", val, "leap.status")
 		}
 	}
 
@@ -227,7 +227,7 @@ func (ms *NtpTimeRmsOffsetMetricConfig) Validate() error {
 		switch val {
 		case NtpTimeRmsOffsetMetricAttributeKeyLeapStatus:
 		default:
-			return fmt.Errorf("metric ntp.time.rms_offset doesn't have an attribute %v, valid attributes: [leap.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "ntp.time.rms_offset", val, "leap.status")
 		}
 	}
 
@@ -275,7 +275,7 @@ func (ms *NtpTimeRootDelayMetricConfig) Validate() error {
 		switch val {
 		case NtpTimeRootDelayMetricAttributeKeyLeapStatus:
 		default:
-			return fmt.Errorf("metric ntp.time.root_delay doesn't have an attribute %v, valid attributes: [leap.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "ntp.time.root_delay", val, "leap.status")
 		}
 	}
 

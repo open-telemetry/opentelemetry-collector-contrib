@@ -44,6 +44,7 @@ type Config struct {
 	Username              string                         `mapstructure:"username,omitempty"`
 	Password              configopaque.String            `mapstructure:"password,omitempty"`
 	Database              string                         `mapstructure:"database,omitempty"`
+	ExplainProcedure      string                         `mapstructure:"explain_procedure,omitempty"`
 	AllowNativePasswords  bool                           `mapstructure:"allow_native_passwords,omitempty"`
 	AddrConfig            confignet.AddrConfig           `mapstructure:",squash"`
 	TLS                   configtls.ClientConfig         `mapstructure:"tls,omitempty"`
@@ -129,4 +130,11 @@ func (cfg *Config) resolveCredentialProvider(extensions map[component.ID]compone
 		return nil, nil
 	}
 	return cfg.DBAuth.GetProvider(extensions)
+}
+
+func (cfg *Config) effectiveLookbackTime() uint64 {
+	if cfg.TopQueryCollection.LookbackTime == 0 {
+		return uint64(2 * max(cfg.ControllerConfig.CollectionInterval, cfg.TopQueryCollection.CollectionInterval) / time.Second)
+	}
+	return cfg.TopQueryCollection.LookbackTime
 }
