@@ -131,7 +131,10 @@ func (r *kubeletScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	metaD := kubelet.NewMetadata(r.extraMetadataLabels, podsMetadata, nodeInfo, r.detailedPVCLabelsSetter(volumeSources))
 
 	mds := kubelet.MetricsData(r.logger, summary, metaD, r.metricGroupsToCollect, r.allNetworkInterfaces, r.mbs, r.cpuUsageCalculator)
-	r.cachedVolumeSource = volumeSources
+	// Without pod metadata no volume source is looked up, so an empty result does not mean the pods are gone.
+	if podsErr == nil {
+		r.cachedVolumeSource = volumeSources
+	}
 	md := pmetric.NewMetrics()
 	for i := range mds {
 		mds[i].ResourceMetrics().MoveAndAppendTo(md.ResourceMetrics())
