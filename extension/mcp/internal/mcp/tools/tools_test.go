@@ -70,6 +70,20 @@ func TestGetAllTools(t *testing.T) {
 	}, names)
 }
 
+func TestToolRejectsInvalidArguments(t *testing.T) {
+	sm, version := setupSchemaManager(t)
+	tool := getCollectorChangelogTool(sm, version)
+	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Arguments: json.RawMessage(`[]`)}}
+
+	result, err := tool.Handler(t.Context(), req)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Len(t, result.Content, 1)
+	content, ok := result.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.Contains(t, content.Text, "invalid tool arguments")
+}
+
 func TestCollectorVersionsTool(t *testing.T) {
 	sm, _ := setupSchemaManager(t)
 	tool := getCollectorVersionsTool(sm)

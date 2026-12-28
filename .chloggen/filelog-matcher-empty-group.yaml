@@ -1,0 +1,12 @@
+change_type: bug_fix
+
+component: pkg/fileconsumer
+
+note: "Keep matching files from other groups when one `group_by` group filters down to zero files"
+
+issues: [54194]
+
+subtext: |
+  A group emptied by the sort regex or by `exclude_older_than` no longer drops the files of every other group.
+
+change_logs: [user]

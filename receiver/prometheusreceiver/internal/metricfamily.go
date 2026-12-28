@@ -535,6 +535,8 @@ func (mf *metricFamily) loadMetricGroupOrCreate(groupKey uint64, ls labels.Label
 			// Pre-allocate to 5 to accommodate the 5 quantiles of Prometheus's default
 			// go_gc_duration_seconds summary (0, 0.25, 0.5, 0.75, 1).
 			mg.complexValue = make([]dataPoint, 0, 5)
+		case pmetric.MetricTypeEmpty, pmetric.MetricTypeGauge, pmetric.MetricTypeSum, pmetric.MetricTypeExponentialHistogram:
+			// These types do not use the complex value buffer.
 		}
 		mf.groups[groupKey] = mg
 		// maintaining data insertion order is helpful to generate stable/reproducible metric output
