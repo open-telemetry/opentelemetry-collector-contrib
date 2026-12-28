@@ -140,3 +140,45 @@ func TestConfigValidate_QueryPlanEventWithSource(t *testing.T) {
 		})
 	}
 }
+
+func TestEffectiveLookbackTime(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		configure func(cfg *Config)
+		want      uint64
+	}{
+		{
+			name:      "default is twice the top query collection interval",
+			configure: func(*Config) {},
+			want:      120,
+		},
+		{
+			name:      "default follows a custom collection interval",
+			configure: func(cfg *Config) { cfg.TopQueryCollection.CollectionInterval = 5 * time.Minute },
+			want:      600,
+		},
+		{
+			name: "default uses the receiver collection interval when it is larger",
+			configure: func(cfg *Config) {
+				cfg.ControllerConfig.CollectionInterval = 10 * time.Second
+				cfg.TopQueryCollection.CollectionInterval = 5 * time.Second
+			},
+			want: 20,
+		},
+		{
+			name: "explicit value is used as is",
+			configure: func(cfg *Config) {
+				cfg.TopQueryCollection.CollectionInterval = 5 * time.Minute
+				cfg.TopQueryCollection.LookbackTime = 30
+			},
+			want: 30,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			tc.configure(cfg)
+
+			assert.Equal(t, tc.want, cfg.effectiveLookbackTime())
+		})
+	}
+}
