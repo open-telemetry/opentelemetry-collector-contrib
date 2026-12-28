@@ -691,10 +691,8 @@ service:
 				pidProvider:                    staticPIDProvider(1234),
 				hasNewConfig:                   make(chan struct{}, 1),
 				agentConfigOwnTelemetrySection: &atomic.Value{},
-				cfgState:                       &atomic.Value{},
 			}
-			agentDesc := &atomic.Value{}
-			agentDesc.Store(&protobufs.AgentDescription{
+			agentDesc := &protobufs.AgentDescription{
 				IdentifyingAttributes: []*protobufs.KeyValue{
 					{
 						Key: "service.name",
@@ -703,8 +701,8 @@ service:
 						},
 					},
 				},
-			})
-			s.agentDescription = agentDesc
+			}
+			s.agentDescription.Store(agentDesc)
 
 			require.NoError(t, s.createTemplates())
 			require.NoError(t, s.loadAndWriteInitialMergedConfig())
@@ -716,7 +714,7 @@ service:
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.wantChanged, changed)
-			got := s.cfgState.Load().(*configState).mergedConfig
+			got := s.cfgState.Load().mergedConfig
 
 			wantConf, err := config.NewConfFromYAML(tt.wantConfig)
 			require.NoError(t, err)
@@ -931,8 +929,7 @@ service:
 		invalidCfg := filepath.Join(t.TempDir(), "invalid.yaml")
 		require.NoError(t, os.WriteFile(invalidCfg, []byte("service: ["), 0o600))
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{})
+		agentDesc := &protobufs.AgentDescription{}
 
 		s := Supervisor{
 			telemetrySettings: newNopTelemetrySettings(),
@@ -945,11 +942,10 @@ service:
 					},
 				},
 			},
-			agentDescription: agentDesc,
-			persistentState:  &persistentState{},
-			cfgState:         &atomic.Value{},
-			pidProvider:      staticPIDProvider(1234),
+			persistentState: &persistentState{},
+			pidProvider:     staticPIDProvider(1234),
 		}
+		s.agentDescription.Store(agentDesc)
 
 		got, err := s.composeAgentConfigFiles(nil, s.config.Agent.ConfigFiles)
 		require.NoError(t, err)
@@ -987,8 +983,7 @@ service:
           value: svc
 `), 0o600))
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			NonIdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.version",
@@ -997,7 +992,7 @@ service:
 					},
 				},
 			},
-		})
+		}
 
 		s := Supervisor{
 			telemetrySettings: newNopTelemetrySettings(),
@@ -1009,12 +1004,11 @@ service:
 					string(config.SpecialConfigFileOpAMPExtension),
 				}},
 			},
-			agentDescription:               agentDesc,
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			persistentState:                &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-			cfgState:                       &atomic.Value{},
 			pidProvider:                    staticPIDProvider(1234),
 		}
+		s.agentDescription.Store(agentDesc)
 		require.NoError(t, s.createTemplates())
 
 		got, err := s.composeAgentConfigFiles(nil, s.config.Agent.ConfigFiles)
@@ -1041,8 +1035,7 @@ service:
       deployment.environment: prod
 `), 0o600))
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			NonIdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.version",
@@ -1051,7 +1044,7 @@ service:
 					},
 				},
 			},
-		})
+		}
 
 		s := Supervisor{
 			telemetrySettings: newNopTelemetrySettings(),
@@ -1063,12 +1056,11 @@ service:
 					string(config.SpecialConfigFileOpAMPExtension),
 				}},
 			},
-			agentDescription:               agentDesc,
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			persistentState:                &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-			cfgState:                       &atomic.Value{},
 			pidProvider:                    staticPIDProvider(1234),
 		}
+		s.agentDescription.Store(agentDesc)
 		require.NoError(t, s.createTemplates())
 
 		got, err := s.composeAgentConfigFiles(nil, s.config.Agent.ConfigFiles)
@@ -1109,8 +1101,7 @@ service:
           value: prod
 `), 0o600))
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			NonIdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.version",
@@ -1119,7 +1110,7 @@ service:
 					},
 				},
 			},
-		})
+		}
 
 		s := Supervisor{
 			telemetrySettings: newNopTelemetrySettings(),
@@ -1130,12 +1121,11 @@ service:
 					string(config.SpecialConfigFileRemoteConfig),
 				}},
 			},
-			agentDescription:               agentDesc,
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			persistentState:                &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-			cfgState:                       &atomic.Value{},
 			pidProvider:                    staticPIDProvider(1234),
 		}
+		s.agentDescription.Store(agentDesc)
 
 		got, err := s.composeAgentConfigFiles(&protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
@@ -1197,7 +1187,6 @@ service:
 				}},
 			},
 			persistentState: &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-			cfgState:        &atomic.Value{},
 			pidProvider:     staticPIDProvider(1234),
 		}
 
@@ -1238,8 +1227,7 @@ service:
 	})
 
 	t.Run("remote declarative attributes override stale agent description attributes", func(t *testing.T) {
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -1262,7 +1250,7 @@ service:
 					},
 				},
 			},
-		})
+		}
 
 		supervisorTelemetrySettings := newNopTelemetrySettings()
 		supervisorTelemetrySettings.Resource.Attributes().PutStr("service.instance.id", "supervisor-instance")
@@ -1277,11 +1265,10 @@ service:
 					Description: config.AgentDescription{IncludeSupervisorInstanceID: true},
 				},
 			},
-			agentDescription: agentDesc,
-			persistentState:  &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-			cfgState:         &atomic.Value{},
-			pidProvider:      staticPIDProvider(1234),
+			persistentState: &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
+			pidProvider:     staticPIDProvider(1234),
 		}
+		s.agentDescription.Store(agentDesc)
 
 		got, err := s.composeAgentConfigFiles(&protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
@@ -1326,8 +1313,7 @@ service:
 	})
 
 	t.Run("remote legacy attributes override stale agent description attributes", func(t *testing.T) {
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -1350,7 +1336,7 @@ service:
 					},
 				},
 			},
-		})
+		}
 
 		s := Supervisor{
 			telemetrySettings: newNopTelemetrySettings(),
@@ -1360,11 +1346,10 @@ service:
 					string(config.SpecialConfigFileRemoteConfig),
 				}},
 			},
-			agentDescription: agentDesc,
-			persistentState:  &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-			cfgState:         &atomic.Value{},
-			pidProvider:      staticPIDProvider(1234),
+			persistentState: &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
+			pidProvider:     staticPIDProvider(1234),
 		}
+		s.agentDescription.Store(agentDesc)
 
 		got, err := s.composeAgentConfigFiles(&protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{
@@ -1405,8 +1390,7 @@ service:
 }
 
 func TestComposeExtraTelemetryConfigUsesDeclarativeResourceAttributes(t *testing.T) {
-	agentDesc := &atomic.Value{}
-	agentDesc.Store(&protobufs.AgentDescription{
+	agentDesc := &protobufs.AgentDescription{
 		IdentifyingAttributes: []*protobufs.KeyValue{
 			{
 				Key: "service.name",
@@ -1423,7 +1407,7 @@ func TestComposeExtraTelemetryConfigUsesDeclarativeResourceAttributes(t *testing
 				},
 			},
 		},
-	})
+	}
 
 	for _, tc := range []struct {
 		name                        string
@@ -1455,8 +1439,8 @@ func TestComposeExtraTelemetryConfigUsesDeclarativeResourceAttributes(t *testing
 				config: config.Supervisor{Agent: config.Agent{
 					Description: config.AgentDescription{IncludeSupervisorInstanceID: tc.includeSupervisorInstanceID},
 				}},
-				agentDescription: agentDesc,
 			}
+			s.agentDescription.Store(agentDesc)
 			require.NoError(t, s.createTemplates())
 
 			conf, err := config.NewConfFromYAML(s.composeExtraTelemetryConfig())
@@ -1473,18 +1457,17 @@ func TestComposeExtraTelemetryConfigUsesDeclarativeResourceAttributes(t *testing
 }
 
 func TestComposeExtraTelemetryConfigTemplateError(t *testing.T) {
-	agentDesc := &atomic.Value{}
-	agentDesc.Store(&protobufs.AgentDescription{})
+	agentDesc := &protobufs.AgentDescription{}
 
 	s := Supervisor{
 		telemetrySettings: newNopTelemetrySettings(),
-		agentDescription:  agentDesc,
 		extraTelemetryConfigTemplate: template.Must(template.New("bad").Funcs(template.FuncMap{
 			"boom": func() (string, error) {
 				return "", errors.New("boom")
 			},
 		}).Parse(`{{boom}}`)),
 	}
+	s.agentDescription.Store(agentDesc)
 
 	assert.Nil(t, s.composeExtraTelemetryConfig())
 }
@@ -1528,8 +1511,7 @@ func TestMergeConfMergesResourceAttributes(t *testing.T) {
 
 func Test_onMessage(t *testing.T) {
 	t.Run("AgentIdentification - New instance ID is valid", func(t *testing.T) {
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{})
+		agentDesc := &protobufs.AgentDescription{}
 		initialID := uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")
 		newID := uuid.MustParse("018fef3f-14a8-73ef-b63e-3b96b146ea38")
 		s := Supervisor{
@@ -1538,12 +1520,11 @@ func Test_onMessage(t *testing.T) {
 			config:                         config.Supervisor{},
 			hasNewConfig:                   make(chan struct{}, 1),
 			persistentState:                &persistentState{InstanceID: initialID},
-			agentDescription:               agentDesc,
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			opampClient:                    client.NewHTTP(newLoggerFromZap(zap.NewNop(), "opamp-client")),
 		}
+		s.agentDescription.Store(agentDesc)
 		require.NoError(t, s.createTemplates())
 
 		s.onMessage(t.Context(), &types.MessageData{
@@ -1556,8 +1537,7 @@ func Test_onMessage(t *testing.T) {
 	})
 
 	t.Run("AgentIdentification - New instance ID is invalid", func(t *testing.T) {
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{})
+		agentDesc := &protobufs.AgentDescription{}
 
 		testUUID := uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")
 		s := Supervisor{
@@ -1566,11 +1546,10 @@ func Test_onMessage(t *testing.T) {
 			config:                         config.Supervisor{},
 			hasNewConfig:                   make(chan struct{}, 1),
 			persistentState:                &persistentState{InstanceID: testUUID},
-			agentDescription:               agentDesc,
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 		}
+		s.agentDescription.Store(agentDesc)
 		require.NoError(t, s.createTemplates())
 
 		s.onMessage(t.Context(), &types.MessageData{
@@ -1613,7 +1592,6 @@ func Test_onMessage(t *testing.T) {
 			hasNewConfig:                   make(chan struct{}, 1),
 			persistentState:                &persistentState{InstanceID: testUUID},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			agentConn:                      agentConnAtomic,
 			customMessageToServer:          make(chan *protobufs.CustomMessage, 10),
@@ -1669,8 +1647,7 @@ func Test_onMessage(t *testing.T) {
 	})
 
 	t.Run("Processes all ServerToAgent fields", func(t *testing.T) {
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			NonIdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "runtime.type",
@@ -1681,7 +1658,7 @@ func Test_onMessage(t *testing.T) {
 					},
 				},
 			},
-		})
+		}
 		initialID := uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")
 		newID := uuid.MustParse("018fef3f-14a8-73ef-b63e-3b96b146ea38")
 		s := Supervisor{
@@ -1694,12 +1671,11 @@ func Test_onMessage(t *testing.T) {
 			},
 			hasNewConfig:                   make(chan struct{}, 1),
 			persistentState:                &persistentState{InstanceID: initialID},
-			agentDescription:               agentDesc,
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			opampClient:                    client.NewHTTP(newLoggerFromZap(zap.NewNop(), "opamp-client")),
 		}
+		s.agentDescription.Store(agentDesc)
 		require.NoError(t, s.createTemplates())
 
 		s.onMessage(t.Context(), &types.MessageData{
@@ -1728,7 +1704,7 @@ func Test_onMessage(t *testing.T) {
 
 		require.Equal(t, newID, s.persistentState.InstanceID)
 		t.Log(s.cfgState.Load())
-		mergedCfg := s.cfgState.Load().(*configState).mergedConfig
+		mergedCfg := s.cfgState.Load().mergedConfig
 		require.Contains(t, mergedCfg, newID.String())
 		require.Contains(t, mergedCfg, "- name: runtime.type")
 		require.Contains(t, mergedCfg, "value: test")
@@ -1814,8 +1790,6 @@ service:
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			opampClient:                    mc,
-			agentDescription:               &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			customMessageToServer:          make(chan *protobufs.CustomMessage, 10),
 			doneChan:                       make(chan struct{}),
 		}
@@ -1834,7 +1808,7 @@ service:
 		fileContent, err := os.ReadFile(filepath.Join(configStorageDir, lastRecvRemoteConfigFile))
 		require.NoError(t, err)
 		assert.Contains(t, string(fileContent), testConfigMessage)
-		assert.Equal(t, expectedMergedConfig, s.cfgState.Load().(*configState).mergedConfig)
+		assert.Equal(t, expectedMergedConfig, s.cfgState.Load().mergedConfig)
 		assert.True(t, remoteConfigStatusUpdated)
 	})
 	t.Run("RemoteConfig - Remote Config message is processed but OpAmp Client fails", func(t *testing.T) {
@@ -1918,8 +1892,6 @@ service:
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			opampClient:                    mc,
-			agentDescription:               &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			customMessageToServer:          make(chan *protobufs.CustomMessage, 10),
 			doneChan:                       make(chan struct{}),
 		}
@@ -1938,7 +1910,7 @@ service:
 		fileContent, err := os.ReadFile(filepath.Join(configStorageDir, lastRecvRemoteConfigFile))
 		require.NoError(t, err)
 		assert.Contains(t, string(fileContent), testConfigMessage)
-		assert.Equal(t, expectedMergedConfig, s.cfgState.Load().(*configState).mergedConfig)
+		assert.Equal(t, expectedMergedConfig, s.cfgState.Load().mergedConfig)
 		assert.True(t, remoteConfigStatusUpdated)
 	})
 	t.Run("RemoteConfig - Invalid Remote Config message is detected and status is set appropriately", func(t *testing.T) {
@@ -1993,8 +1965,6 @@ service:
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			opampClient:                    mc,
-			agentDescription:               &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			customMessageToServer:          make(chan *protobufs.CustomMessage, 10),
 			doneChan:                       make(chan struct{}),
 			metrics:                        metrics,
@@ -2116,8 +2086,6 @@ service:
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			opampClient:                    mc,
-			agentDescription:               &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			customMessageToServer:          make(chan *protobufs.CustomMessage, 10),
 			doneChan:                       make(chan struct{}),
 		}
@@ -2147,7 +2115,7 @@ service:
 		fileContent, err := os.ReadFile(filepath.Join(configStorageDir, lastRecvRemoteConfigFile))
 		require.NoError(t, err)
 		assert.Contains(t, string(fileContent), remoteConfigMessage)
-		assert.Equal(t, mergedConfig, s.cfgState.Load().(*configState).mergedConfig)
+		assert.Equal(t, mergedConfig, s.cfgState.Load().mergedConfig)
 	})
 
 	t.Run("RemoteConfig - do nothing if not capable of accepting remote config", func(t *testing.T) {
@@ -2226,8 +2194,6 @@ service:
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			opampClient:                    mc,
-			agentDescription:               &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			customMessageToServer:          make(chan *protobufs.CustomMessage, 10),
 			doneChan:                       make(chan struct{}),
 		}
@@ -2248,7 +2214,7 @@ service:
 			RemoteConfig: remoteConfig,
 		})
 
-		assert.Equal(t, expectedEffectiveConfig, s.cfgState.Load().(*configState).mergedConfig)
+		assert.Equal(t, expectedEffectiveConfig, s.cfgState.Load().mergedConfig)
 		assert.False(t, remoteConfigStatusUpdated)
 	})
 }
@@ -2460,7 +2426,6 @@ func Test_handleAgentOpAMPMessage(t *testing.T) {
 			},
 			hasNewConfig:                   make(chan struct{}, 1),
 			persistentState:                &persistentState{InstanceID: testUUID},
-			agentDescription:               &atomic.Value{},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			agentConn:                      &atomic.Value{},
@@ -2510,7 +2475,6 @@ func Test_handleAgentOpAMPMessage(t *testing.T) {
 			config:                         config.Supervisor{},
 			hasNewConfig:                   make(chan struct{}, 1),
 			persistentState:                &persistentState{InstanceID: testUUID},
-			agentDescription:               &atomic.Value{},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
 			agentConn:                      &atomic.Value{},
@@ -2771,7 +2735,6 @@ func Test_handleAgentOpAMPMessage(t *testing.T) {
 			persistentState:                &persistentState{InstanceID: testUUID},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			agentConn:                      &atomic.Value{},
 			opampClient:                    mc,
 			customMessageToServer:          make(chan *protobufs.CustomMessage, 10),
@@ -3053,7 +3016,6 @@ func TestSupervisor_reportLastWorkingRemoteConfigStatus(t *testing.T) {
 
 func TestSupervisor_setAgentDescription(t *testing.T) {
 	s := &Supervisor{
-		agentDescription: &atomic.Value{},
 		config: config.Supervisor{
 			Agent: config.Agent{
 				Description: config.AgentDescription{
@@ -3291,14 +3253,12 @@ func TestSupervisor_setupOwnTelemetry(t *testing.T) {
 		s := Supervisor{
 			telemetrySettings:              newNopTelemetrySettings(),
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			persistentState:                &persistentState{InstanceID: testUUID},
 			pidProvider:                    staticPIDProvider(1234),
 		}
 		require.NoError(t, s.createTemplates())
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -3309,9 +3269,9 @@ func TestSupervisor_setupOwnTelemetry(t *testing.T) {
 					},
 				},
 			},
-		})
+		}
 
-		s.agentDescription = agentDesc
+		s.agentDescription.Store(agentDesc)
 
 		configChanged := s.setupOwnTelemetry(t.Context(), &protobufs.ConnectionSettingsOffers{OwnMetrics: &protobufs.TelemetryConnectionSettings{
 			DestinationEndpoint: "",
@@ -3324,7 +3284,6 @@ func TestSupervisor_setupOwnTelemetry(t *testing.T) {
 		s := Supervisor{
 			telemetrySettings:              newNopTelemetrySettings(),
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			persistentState:                &persistentState{InstanceID: testUUID},
 			pidProvider:                    staticPIDProvider(1234),
 			config: config.Supervisor{
@@ -3335,8 +3294,7 @@ func TestSupervisor_setupOwnTelemetry(t *testing.T) {
 		}
 		err := s.createTemplates()
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -3347,9 +3305,9 @@ func TestSupervisor_setupOwnTelemetry(t *testing.T) {
 					},
 				},
 			},
-		})
+		}
 
-		s.agentDescription = agentDesc
+		s.agentDescription.Store(agentDesc)
 
 		require.NoError(t, err)
 
@@ -3467,13 +3425,10 @@ func TestSupervisor_rejectedOwnTelemetrySettings(t *testing.T) {
 		DestinationEndpoint: "http://a.invalid\nreceivers:\n  filelog:\n    include: [/etc/hostname]",
 	}}
 	newSupervisor := func(t *testing.T) (*Supervisor, string) {
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{})
+		agentDesc := &protobufs.AgentDescription{}
 		s := &Supervisor{
 			telemetrySettings:              newNopTelemetrySettings(),
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
-			agentDescription:               agentDesc,
 			persistentState:                &persistentState{InstanceID: uuid.New()},
 			pidProvider:                    staticPIDProvider(1234),
 			config: config.Supervisor{
@@ -3481,6 +3436,7 @@ func TestSupervisor_rejectedOwnTelemetrySettings(t *testing.T) {
 				Storage:      config.Storage{Directory: t.TempDir()},
 			},
 		}
+		s.agentDescription.Store(agentDesc)
 		require.NoError(t, s.createTemplates())
 		return s, filepath.Join(s.config.Storage.Directory, lastRecvOwnTelemetryConfigFile)
 	}
@@ -3488,13 +3444,13 @@ func TestSupervisor_rejectedOwnTelemetrySettings(t *testing.T) {
 	t.Run("received settings are not applied or saved", func(t *testing.T) {
 		s, savedSettingsFile := newSupervisor(t)
 		require.True(t, s.processOwnTelemetryConnSettingsMessage(t.Context(), accepted))
-		wantCfg := s.cfgState.Load().(*configState).mergedConfig
+		wantCfg := s.cfgState.Load().mergedConfig
 		wantSaved, err := os.ReadFile(savedSettingsFile)
 		require.NoError(t, err)
 
 		assert.False(t, s.processOwnTelemetryConnSettingsMessage(t.Context(), rejected))
 
-		assert.Equal(t, wantCfg, s.cfgState.Load().(*configState).mergedConfig)
+		assert.Equal(t, wantCfg, s.cfgState.Load().mergedConfig)
 		gotSaved, err := os.ReadFile(savedSettingsFile)
 		require.NoError(t, err)
 		assert.Equal(t, wantSaved, gotSaved)
@@ -3563,13 +3519,10 @@ func TestSupervisor_loadLastReceivedOwnTelemetryConfig(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			agentDesc := &atomic.Value{}
-			agentDesc.Store(&protobufs.AgentDescription{})
+			agentDesc := &protobufs.AgentDescription{}
 			s := &Supervisor{
 				telemetrySettings:              newNopTelemetrySettings(),
 				agentConfigOwnTelemetrySection: &atomic.Value{},
-				cfgState:                       &atomic.Value{},
-				agentDescription:               agentDesc,
 				persistentState:                &persistentState{InstanceID: uuid.New()},
 				pidProvider:                    staticPIDProvider(1234),
 				config: config.Supervisor{
@@ -3577,6 +3530,7 @@ func TestSupervisor_loadLastReceivedOwnTelemetryConfig(t *testing.T) {
 					Storage:      config.Storage{Directory: t.TempDir()},
 				},
 			}
+			s.agentDescription.Store(agentDesc)
 			require.NoError(t, s.createTemplates())
 			require.NoError(t, os.WriteFile(filepath.Join(s.config.Storage.Directory, lastRecvOwnTelemetryConfigFile), saved, 0o600))
 
@@ -3599,7 +3553,6 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		s := Supervisor{
 			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
-			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
 		}
 		got := s.getEffectiveConfig()
@@ -3610,7 +3563,6 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		s := Supervisor{
 			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
-			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
 		}
 
@@ -3621,7 +3573,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 				},
 			},
 		})
-		s.cfgState.Store("merged")
+		s.cfgState.Store(&configState{mergedConfig: "merged"})
 
 		got := s.getEffectiveConfig()
 
@@ -3631,7 +3583,6 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		s := Supervisor{
 			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
-			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
 		}
 
@@ -3645,7 +3596,6 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		s := Supervisor{
 			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
-			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
 		}
 
@@ -3667,7 +3617,6 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		s := Supervisor{
 			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
-			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
 		}
 
@@ -3691,7 +3640,6 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 	t.Run("capability disabled - nothing is reported", func(t *testing.T) {
 		s := Supervisor{
 			effectiveConfig:   &atomic.Value{},
-			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
 		}
 
@@ -3757,13 +3705,12 @@ func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
 			metrics, err := telemetry.NewMetrics(mp)
 			require.NoError(t, err)
 
-			agentDesc := &atomic.Value{}
-			agentDesc.Store(&protobufs.AgentDescription{
+			agentDesc := &protobufs.AgentDescription{
 				IdentifyingAttributes: []*protobufs.KeyValue{{
 					Key:   "service.name",
 					Value: &protobufs.AnyValue{Value: &protobufs.AnyValue_StringValue{StringValue: "test-collector"}},
 				}},
-			})
+			}
 
 			ctx, cancel := context.WithCancel(t.Context())
 			s := &Supervisor{
@@ -3779,14 +3726,13 @@ func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
 				},
 				heartbeatIntervalSeconds:       30,
 				persistentState:                &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-				agentDescription:               agentDesc,
 				availableComponents:            &atomic.Value{},
 				effectiveConfig:                &atomic.Value{},
-				cfgState:                       &atomic.Value{},
 				agentConfigOwnTelemetrySection: &atomic.Value{},
 				agentConn:                      &atomic.Value{},
 				metrics:                        metrics,
 			}
+			s.agentDescription.Store(agentDesc)
 			t.Cleanup(func() {
 				cancel()
 				stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
@@ -3881,11 +3827,9 @@ func newComposeMergedConfigTestSupervisor(t *testing.T, executablePath string, v
 		pidProvider:                    staticPIDProvider(1234),
 		hasNewConfig:                   make(chan struct{}, 1),
 		agentConfigOwnTelemetrySection: &atomic.Value{},
-		cfgState:                       &atomic.Value{},
 		runCtx:                         t.Context(),
 	}
-	agentDesc := &atomic.Value{}
-	agentDesc.Store(&protobufs.AgentDescription{
+	agentDesc := &protobufs.AgentDescription{
 		IdentifyingAttributes: []*protobufs.KeyValue{
 			{
 				Key: "service.name",
@@ -3894,8 +3838,8 @@ func newComposeMergedConfigTestSupervisor(t *testing.T, executablePath string, v
 				},
 			},
 		},
-	})
-	s.agentDescription = agentDesc
+	}
+	s.agentDescription.Store(agentDesc)
 
 	require.NoError(t, s.createTemplates())
 
@@ -3914,7 +3858,7 @@ func TestComposeMergedConfigValidationBranches(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, changed)
 
-		state := s.cfgState.Load().(*configState)
+		state := s.cfgState.Load()
 		require.False(t, state.configMapIsEmpty)
 		require.Contains(t, state.mergedConfig, "journald")
 	})
@@ -3936,7 +3880,7 @@ func TestComposeMergedConfigValidationBranches(t *testing.T) {
 		require.Error(t, err)
 		require.False(t, changed)
 
-		state := s.cfgState.Load().(*configState)
+		state := s.cfgState.Load()
 		require.Equal(t, "receivers:\n  nop: {}\n", state.mergedConfig)
 		require.False(t, state.configMapIsEmpty)
 	})
@@ -3954,7 +3898,7 @@ func TestComposeMergedConfigValidationBranches(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, changed)
 
-		state := s.cfgState.Load().(*configState)
+		state := s.cfgState.Load()
 		require.True(t, state.configMapIsEmpty)
 		require.Contains(t, state.mergedConfig, "opamp")
 	})
@@ -4066,14 +4010,12 @@ service:
 				},
 			},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			persistentState: &persistentState{
 				InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb"),
 			},
 			pidProvider: staticPIDProvider(1234),
 		}
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -4084,9 +4026,9 @@ service:
 					},
 				},
 			},
-		})
+		}
 
-		s.agentDescription = agentDesc
+		s.agentDescription.Store(agentDesc)
 
 		s.loadRemoteConfig()
 		require.NoError(t, s.createTemplates())
@@ -4094,7 +4036,7 @@ service:
 
 		assert.Equal(t, remoteCfg.String(), s.remoteConfig.Load().String())
 
-		gotMergedConfig := s.cfgState.Load().(*configState).mergedConfig
+		gotMergedConfig := s.cfgState.Load().mergedConfig
 		gotMergedConfig = strings.ReplaceAll(gotMergedConfig, "\r\n", "\n")
 		// replace random port numbers
 		portRegex := regexp.MustCompile(`:\d{5}`)
@@ -4147,7 +4089,6 @@ service:
 				},
 			},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			persistentState: &persistentState{
 				InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb"),
 				LastRemoteConfigStatus: &RemoteConfigStatus{
@@ -4159,8 +4100,7 @@ service:
 			pidProvider: staticPIDProvider(1234),
 		}
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -4171,8 +4111,8 @@ service:
 					},
 				},
 			},
-		})
-		s.agentDescription = agentDesc
+		}
+		s.agentDescription.Store(agentDesc)
 
 		require.NoError(t, s.createTemplates())
 		require.NoError(t, s.loadAndWriteInitialMergedConfig())
@@ -4603,7 +4543,6 @@ func TestSupervisor_HealthCheckServer(t *testing.T) {
 	s := &Supervisor{
 		telemetrySettings: newNopTelemetrySettings(),
 		persistentState:   &persistentState{InstanceID: testUUID},
-		cfgState:          &atomic.Value{},
 		doneChan:          make(chan struct{}),
 		runCtx:            runCtx,
 		runCtxCancel:      runCtxCancel,
@@ -4681,7 +4620,7 @@ func TestSupervisor_HealthCheckServer(t *testing.T) {
 		t.Cleanup(func() {
 			s.cfgState.Store(originalCfgState)
 		})
-		s.cfgState = &atomic.Value{}
+		s.cfgState.Store(nil)
 
 		resp, respErr := sendHealthCheckRequest()
 		require.NoError(t, respErr)
@@ -4694,7 +4633,7 @@ func TestSupervisor_HealthCheckServer(t *testing.T) {
 		t.Cleanup(func() {
 			s.cfgState.Store(originalCfgState)
 		})
-		s.cfgState = &atomic.Value{}
+		s.cfgState.Store(nil)
 
 		resp, respErr := sendHealthCheckRequest()
 		require.NoError(t, respErr)
@@ -4712,7 +4651,6 @@ func TestSupervisor_HealthCheckServer(t *testing.T) {
 			runCtx:            t.Context(),
 			telemetrySettings: newNopTelemetrySettings(),
 			persistentState:   &persistentState{InstanceID: testUUID},
-			cfgState:          &atomic.Value{},
 			doneChan:          make(chan struct{}),
 			config: config.Supervisor{
 				HealthCheck: config.HealthCheck{
@@ -4793,8 +4731,7 @@ func TestSupervisor_healthSurvivesOpAMPClientReplacement(t *testing.T) {
 		metrics, err := telemetry.NewMetrics(mp)
 		require.NoError(t, err)
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -4803,7 +4740,7 @@ func TestSupervisor_healthSurvivesOpAMPClientReplacement(t *testing.T) {
 					},
 				},
 			},
-		})
+		}
 
 		s := &Supervisor{
 			runCtx:       ctx,
@@ -4822,13 +4759,12 @@ func TestSupervisor_healthSurvivesOpAMPClientReplacement(t *testing.T) {
 			},
 			heartbeatIntervalSeconds:       30,
 			persistentState:                &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-			agentDescription:               agentDesc,
 			availableComponents:            &atomic.Value{},
 			effectiveConfig:                &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			metrics:                        metrics,
 		}
+		s.agentDescription.Store(agentDesc)
 
 		t.Cleanup(func() {
 			cancel()
@@ -5037,8 +4973,7 @@ func TestSupervisor_onOpampConnectionSettings(t *testing.T) {
 		metrics, err := telemetry.NewMetrics(mp)
 		require.NoError(t, err)
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -5047,7 +4982,7 @@ func TestSupervisor_onOpampConnectionSettings(t *testing.T) {
 					},
 				},
 			},
-		})
+		}
 		availComp := &atomic.Value{}
 
 		s := &Supervisor{
@@ -5069,13 +5004,12 @@ func TestSupervisor_onOpampConnectionSettings(t *testing.T) {
 			},
 			heartbeatIntervalSeconds:       30,
 			persistentState:                &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
-			agentDescription:               agentDesc,
 			availableComponents:            availComp,
 			effectiveConfig:                &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
 			metrics:                        metrics,
 		}
+		s.agentDescription.Store(agentDesc)
 
 		t.Cleanup(func() {
 			cancel()
@@ -5443,11 +5377,9 @@ service:
 				},
 				hasNewConfig:                   make(chan struct{}, 1),
 				agentConfigOwnTelemetrySection: &atomic.Value{},
-				cfgState:                       &atomic.Value{},
 			}
 
-			agentDesc := &atomic.Value{}
-			agentDesc.Store(&protobufs.AgentDescription{
+			agentDesc := &protobufs.AgentDescription{
 				IdentifyingAttributes: []*protobufs.KeyValue{
 					{
 						Key: "service.name",
@@ -5458,8 +5390,8 @@ service:
 						},
 					},
 				},
-			})
-			s.agentDescription = agentDesc
+			}
+			s.agentDescription.Store(agentDesc)
 
 			// Store own telemetry config if provided
 			if tt.ownTelemetryConfig != "" {
@@ -5479,7 +5411,7 @@ service:
 			require.NoError(t, err)
 			require.Equal(t, tt.wantChanged, configChanged)
 
-			cfgState := s.cfgState.Load().(*configState)
+			cfgState := s.cfgState.Load()
 			require.NotNil(t, cfgState)
 
 			gotConfig := strings.ReplaceAll(cfgState.mergedConfig, "\r\n", "\n")
@@ -5502,12 +5434,10 @@ service:
 			},
 			hasNewConfig:                   make(chan struct{}, 1),
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 		}
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{})
-		s.agentDescription = agentDesc
+		agentDesc := &protobufs.AgentDescription{}
+		s.agentDescription.Store(agentDesc)
 
 		require.NoError(t, s.createTemplates())
 
@@ -5535,11 +5465,9 @@ service:
 			},
 			hasNewConfig:                   make(chan struct{}, 1),
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 		}
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -5550,8 +5478,8 @@ service:
 					},
 				},
 			},
-		})
-		s.agentDescription = agentDesc
+		}
+		s.agentDescription.Store(agentDesc)
 
 		require.NoError(t, s.createTemplates())
 
@@ -5630,11 +5558,9 @@ service:
 			},
 			hasNewConfig:                   make(chan struct{}, 1),
 			agentConfigOwnTelemetrySection: &atomic.Value{},
-			cfgState:                       &atomic.Value{},
 		}
 
-		agentDesc := &atomic.Value{}
-		agentDesc.Store(&protobufs.AgentDescription{
+		agentDesc := &protobufs.AgentDescription{
 			IdentifyingAttributes: []*protobufs.KeyValue{
 				{
 					Key: "service.name",
@@ -5645,8 +5571,8 @@ service:
 					},
 				},
 			},
-		})
-		s.agentDescription = agentDesc
+		}
+		s.agentDescription.Store(agentDesc)
 
 		require.NoError(t, s.createTemplates())
 
@@ -5654,7 +5580,7 @@ service:
 		require.NoError(t, err)
 		require.True(t, configChanged)
 
-		cfgState := s.cfgState.Load().(*configState)
+		cfgState := s.cfgState.Load()
 		require.NotNil(t, cfgState)
 		gotConfig := strings.ReplaceAll(cfgState.mergedConfig, "\r\n", "\n")
 		require.Equal(t, expectedMergedConfigMulti, gotConfig)
@@ -5701,7 +5627,7 @@ func TestRestoreLocalConfigAfterFirstRemoteConfigFails(t *testing.T) {
 	restoredConfig, err := os.ReadFile(s.agentConfigFilePath())
 	require.NoError(t, err)
 	require.Equal(t, localConfig, restoredConfig)
-	require.Equal(t, string(localConfig), s.cfgState.Load().(*configState).mergedConfig)
+	require.Equal(t, string(localConfig), s.cfgState.Load().mergedConfig)
 	require.Nil(t, s.remoteConfig.Load())
 	require.False(t, s.restoreLastWorkingRemoteConfig(), "do not restore the same local config again")
 
