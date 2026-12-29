@@ -1185,28 +1185,17 @@ func (c *mySQLClient) getReplicaStatusStats(supportsReplicaStatus bool) ([]repli
 
 // templateFuncs lets a query template write the database filter condition with
 // {{ databaseFilter "<database expression>" }}, before its LIMIT. Each condition
-// has its own parameters, so the number returned counts the conditions the
-// template wrote and filterArgs binds the parameters of that many.
-func (c *mySQLClient) templateFuncs() (template.FuncMap, *int) {
-	conditions := new(int)
+// has its own parameters, so the slice returned collects the arguments of every
+// condition the template wrote, in the order they appear in the query.
+func (c *mySQLClient) templateFuncs() (template.FuncMap, *[]any) {
+	args := new([]any)
 	return template.FuncMap{"databaseFilter": func(expression string) string {
 		condition := c.databaseFilter.condition(expression)
 		if condition != "" {
-			*conditions++
+			*args = append(*args, c.databaseFilter.args()...)
 		}
 		return condition
-	}}, conditions
-}
-
-// filterArgs binds the database filter parameters of a query whose template
-// wrote conditions database filter conditions, in the order they appear.
-func (c *mySQLClient) filterArgs(conditions int) []any {
-	args := c.databaseFilter.args()
-	var bound []any
-	for range conditions {
-		bound = append(bound, args...)
-	}
-	return bound
+	}}, args
 }
 
 //go:embed templates/topQuery.tmpl
@@ -1225,7 +1214,7 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 		tmplSrc = topQueryNoSampleTextTemplate
 	}
 
-	funcs, conditions := c.templateFuncs()
+	funcs, args := c.templateFuncs()
 	tmpl, tmplErr := template.New("topQuery").Option("missingkey=error").Funcs(funcs).Parse(tmplSrc)
 	if tmplErr != nil {
 		return nil, 0, fmt.Errorf("failed to parse top query template: %w", tmplErr)
@@ -1239,7 +1228,7 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 		return nil, 0, fmt.Errorf("failed to execute template: %w", tmplErr)
 	}
 
-	rows, err := c.client.Query(buf.String(), c.filterArgs(*conditions)...)
+	rows, err := c.client.Query(buf.String(), *args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1336,7 +1325,7 @@ var querySampleTemplate string
 const maxBlockerChainDepth = 10
 
 func (c *mySQLClient) getQuerySamples(limit uint64, supportsProcesslist, supportsDataLockWaits bool) ([]querySample, error) {
-	funcs, conditions := c.templateFuncs()
+	funcs, args := c.templateFuncs()
 	tmpl := template.Must(template.New("querySample").Option("missingkey=error").Funcs(funcs).Parse(querySampleTemplate))
 	buf := bytes.Buffer{}
 
@@ -1349,7 +1338,7 @@ func (c *mySQLClient) getQuerySamples(limit uint64, supportsProcesslist, support
 		return nil, fmt.Errorf("failed to execute template: %w", err)
 	}
 
-	rows, err := c.client.Query(buf.String(), c.filterArgs(*conditions)...)
+	rows, err := c.client.Query(buf.String(), *args...)
 	if err != nil {
 		return nil, err
 	}
