@@ -68,7 +68,9 @@ the K8s API server. This can be one of `none` (for no auth), `serviceAccount`
 - `objects[*].interval`: per-resource pull interval override. When set, takes precedence over the top-level `interval`. Only applies to `pull` mode objects.
 - `initial_delay`: exact delay applied before the first pull for an object. Use this to stagger large pull workloads while preserving the configured `interval` cadence afterward. Non-positive values behave like `0`. Must be less than the resolved pull interval when set. Only useful for `pull` mode.
 - `exclude_watch_type`: allows excluding specific watch types. Valid values are `ADDED`, `MODIFIED`, `DELETED`, `BOOKMARK`, and `ERROR`. Only usable in `watch` mode.
-- `resource_version`: allows watching resources starting from a specific version (default = `1`). Only available for `watch` mode. If not specified, the receiver will do an initial list to get the resourceVersion before starting the watch. See [Efficient Detection of Change](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes) for details on why this is necessary.
+- `resource_version` (watch mode only): Starts a watch at a specific Kubernetes resource version.
+  Without a configured version or a saved checkpoint, the receiver [lists the objects first](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes) to obtain a starting version.
+  You cannot set `resource_version` together with `storage`. The receiver ignores `resource_version` when the `receiver.k8sobjects.useInformerObserver` feature gate is enabled.
 - `namespaces`: An array of `namespaces` to collect events from. (default = `all`)
 - `exclude_namespaces`: allows excluding namespaces from being watched/pulled, (NOTE: if a new namespace that matches the regex is added, the collector will need to be restarted)
 - `group`: API group name. It is an optional config. When given resource object is present in multiple groups,
@@ -78,7 +80,9 @@ this case, it will select `v1` by default.
 - `kube_api_qps` (default = `5`): Maximum number of queries per second to the Kubernetes API. Increase this if you see `client-side throttling` warnings in the collector logs when watching or polling many resources simultaneously.
 - `kube_api_burst` (default = `10`): Maximum burst size for requests to the Kubernetes API. Increase this alongside `kube_api_qps` if you see `client-side throttling` warnings.
 - `k8s_leader_elector` (default: none): if specified, will enable Leader Election by using `k8sleaderelector` extension
-- `storage` (default: none): specifies the storage extension to use for persisting resourceVersions. When configured, the receiver automatically persists the resourceVersion after processing each event for all watch-mode objects. On restart, each watch-mode object resumes from its persisted resourceVersion, preventing duplicate events. Pull-mode objects are unaffected.
+- `storage` (default: none): Specifies the storage extension used to save resource versions for watch-mode objects. Pull-mode objects are unaffected.
+  The receiver buffers checkpoints in memory and flushes them to storage every 5 seconds and on graceful shutdown.
+  After an abrupt stop, the receiver may emit objects again if it processed them after the last successful flush.
   > **Important storage considerations:**
   > - **Local or node-pinned volumes** (`hostPath`, local PV): the collector pod becomes tied to a specific node. If that node fails or the pod is rescheduled elsewhere, the persisted data will not be accessible and persistence will not work correctly.
   > - **Network-attached volumes** (`ReadWriteMany`): the volume is accessible from any node, so the collector pod can be freely rescheduled or fail over to a different node while still resuming from the correct resourceVersion. This is the recommended approach, especially when used with `k8s_leader_elector`.
