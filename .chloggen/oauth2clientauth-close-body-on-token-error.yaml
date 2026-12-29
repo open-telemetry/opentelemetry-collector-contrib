@@ -1,7 +1,6 @@
 change_type: bug_fix
 component: extension/oauth2client
 note: Close the request body when the OAuth2 token cannot be fetched.
-# Add the PR number once the PR is opened.
-issues: []
+issues: [55087]
 subtext:
 change_logs: [user]
