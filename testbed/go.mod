@@ -95,23 +95,23 @@ require (
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 // indirect
 	github.com/Code-Hex/go-generics-cache v1.5.1 // indirect
 	github.com/DataDog/agent-payload/v5 v5.0.219 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.85.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.87.0 // indirect
 	github.com/DataDog/datadog-agent/pkg/obfuscate v0.87.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/metrics v0.84.0-devel.0.20261201123825-949f1ac28c4c // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/metrics v0.87.0 // indirect
 	github.com/DataDog/datadog-agent/pkg/proto v0.87.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/template v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
+	github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/template v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace v0.87.0 // indirect
 	github.com/DataDog/datadog-agent/pkg/trace/exportable v0.0.0-20201016145401-4646cf596b02 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/log v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/stats v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/log v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/quantile v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/version v0.85.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/log v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/stats v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/log v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/quantile v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/version v0.87.0 // indirect
 	github.com/DataDog/datadog-api-client-go/v2 v2.69.0 // indirect
 	github.com/DataDog/datadog-go/v5 v5.9.1 // indirect
 	github.com/DataDog/go-sqllexer v0.2.7 // indirect
@@ -221,7 +221,7 @@ require (
 	github.com/gobwas/glob v1.1.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
-	github.com/gofrs/flock v0.13.1 // indirect
+	github.com/gofrs/flock v0.13.2 // indirect
 	github.com/gogo/googleapis v1.4.1 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
@@ -349,7 +349,7 @@ require (
 	github.com/shurcooL/httpfs v0.0.0-20230704072500-f1e31cf0ba5c // indirect
 	github.com/sony/gobreaker/v2 v2.4.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
-	github.com/spf13/pflag v1.0.10 // indirect
+	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/splunk/stef/go/grpc v0.1.2 // indirect
 	github.com/splunk/stef/go/otel v0.1.2 // indirect
 	github.com/splunk/stef/go/pdata v0.1.2 // indirect
