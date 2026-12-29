@@ -10,7 +10,7 @@ var DatadogEnableOTLPTracesV1FeatureGate = featuregate.GlobalRegistry().MustRegi
 	"datadog.EnableOTLPTracesV1",
 	featuregate.StageBeta,
 	featuregate.WithRegisterDescription("When enabled, datadogexporter sends traces in the string-indexed v1.0 Datadog trace format. Disable to send them in the legacy format. Has no effect with Datadog Agent dependencies that only support the legacy format for OTLP traces."),
-	featuregate.WithRegisterReferenceURL("https://github.com/DataDog/datadog-agent/pull/60346"),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/55130"),
 	featuregate.WithRegisterFromVersion("v0.168.0"),
 )
 
