@@ -205,8 +205,8 @@ func (t *transaction) detectAndStoreNativeHistogramStaleness(atMs int64, key res
 	curMF := t.getOrCreateMetricFamily(key, scope, metricName)
 	seriesRef := t.getSeriesRef(ls, curMF.mtype, hasScopeLabels)
 
+	//nolint:errcheck // Staleness markers are best effort and must not fail the scrape.
 	_ = curMF.addExponentialHistogramSeries(seriesRef, metricName, ls, atMs, &histogram.Histogram{Sum: math.Float64frombits(value.StaleNaN)}, nil)
-	// ignore errors here, this is best effort.
 
 	return true
 }

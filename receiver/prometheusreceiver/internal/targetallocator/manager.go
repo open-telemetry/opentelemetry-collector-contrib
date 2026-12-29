@@ -294,6 +294,8 @@ func getScrapeConfigHash(jobToScrapeConfig map[string]*promconfig.ScrapeConfig) 
 			return 0, err
 		}
 	}
-	yamlEncoder.Close()
-	return hash.Sum64(), err
+	if err := yamlEncoder.Close(); err != nil {
+		return 0, err
+	}
+	return hash.Sum64(), nil
 }
