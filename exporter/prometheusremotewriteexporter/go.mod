@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/exporter/promet
 go 1.26.7
 
 require (
-	github.com/cenkalti/backoff/v7 v7.1.4
+	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/gogo/protobuf v1.3.2
 	github.com/golang/snappy v1.0.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
