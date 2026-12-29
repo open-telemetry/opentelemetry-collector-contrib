@@ -34,6 +34,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheusremotewrite"
 )
 
@@ -720,7 +721,10 @@ func (prwe *prwExporter) execute(ctx context.Context, buf []byte) error {
 			return resp.StatusCode, nil
 		}
 
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		body, readErr := boundedio.ReadAll(resp.Body, 1024)
+		if readErr != nil && !errors.Is(readErr, boundedio.ErrTooLarge) {
+			prwe.settings.Logger.Debug("failed to read remote write error response", zap.Error(readErr))
+		}
 		prwe.settings.Logger.Error("failed to send WriteRequest to remote endpoint",
 			zap.Int("status_code", resp.StatusCode),
 			zap.String("status", resp.Status),
