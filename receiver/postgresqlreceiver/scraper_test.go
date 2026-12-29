@@ -2569,7 +2569,7 @@ func TestExplainQueryErrorStillCleansUp(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 
-	logger := zap.NewNop()
+	core, logs := observer.New(zapcore.WarnLevel)
 	client := &postgreSQLClient{
 		client:  db,
 		closeFn: func() error { return nil },
@@ -2584,9 +2584,160 @@ func TestExplainQueryErrorStillCleansUp(t *testing.T) {
 	mock.ExpectExec("/* otel-collector-ignore */ DEALLOCATE PREPARE otel_12345").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	_, err = client.explainQuery(t.Context(), "SELECT * FROM users", "12345", "", logger)
-	require.Error(t, err)
+	_, err = client.explainQuery(t.Context(), "SELECT * FROM users", "12345", "", zap.New(core))
+	require.ErrorContains(t, err, "preparing query plan: syntax error")
+	assert.Empty(t, logs.All())
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+type failingDBClientFactory struct {
+	mockSimpleClientFactory
+	failDatabase       string
+	failErr            error
+	requestedDatabases []string
+}
+
+func (f *failingDBClientFactory) getClient(ctx context.Context, database string) (client, error) {
+	f.requestedDatabases = append(f.requestedDatabases, database)
+	if database == f.failDatabase {
+		return nil, f.failErr
+	}
+	return f.mockSimpleClientFactory.getClient(ctx, database)
+}
+
+func TestCollectTopQueryLogsPlanFailureAsWarnWithoutQueryText(t *testing.T) {
+	newTopQueryRow := func(database, totalExecTime string) *sqlmock.Rows {
+		rows := sqlmock.NewRows(topQueryColumns)
+		values := map[string]driver.Value{
+			"datname":               database,
+			"rolname":               "app",
+			"userid":                "101",
+			"query":                 "UPDATE secrets SET token = $1",
+			queryidColumnName:       "42",
+			totalExecTimeColumnName: totalExecTime,
+		}
+		row := make([]driver.Value, len(topQueryColumns))
+		for i, col := range topQueryColumns {
+			if v, ok := values[col]; ok {
+				row[i] = v
+			} else {
+				row[i] = "10000"
+			}
+		}
+		return rows.AddRow(row...)
+	}
+
+	t.Run("explain failure logs single warn without query text and caches failure", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+		cfg.TopQueryCollection.MaxRowsPerQuery = 3
+		cfg.TopQueryCollection.TopNQuery = 3
+		cfg.TopQueryCollection.MaxExplainEachInterval = 3
+
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, db.Close()) })
+
+		core, recorded := observer.New(zapcore.WarnLevel)
+		settings := receivertest.NewNopSettings(metadata.Type)
+		settings.Logger = zap.New(core)
+
+		factory := &recordingClientFactory{mockSimpleClientFactory: mockSimpleClientFactory{db: db}}
+		scraper, err := newTopQueryScraper(settings, cfg, factory)
+		require.NoError(t, err)
+		recorded.TakeAll()
+		// Seed a baseline so the first scrape reports the statement.
+		scraper.cache.Add("appdb\x00101\x0042", statementSnapshot{counters: statementCounters{}})
+
+		mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
+		mock.ExpectQuery("LIMIT 3").WillReturnRows(newTopQueryRow("appdb", "10000"))
+		mock.ExpectQuery(regexp.QuoteMeta("/* otel-collector-ignore */ SET plan_cache_mode = force_generic_plan;PREPARE otel_42 AS UPDATE secrets SET token = $1;")).
+			WillReturnError(errors.New("permission denied for table secrets"))
+		mock.ExpectExec(regexp.QuoteMeta("/* otel-collector-ignore */ DEALLOCATE PREPARE otel_42")).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+
+		_, err = scraper.scrapeTopQuery(t.Context(), cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{defaultPostgreSQLDatabase, "appdb"}, factory.requestedDatabases)
+
+		entries := recorded.TakeAll()
+		require.Len(t, entries, 1)
+		assert.Equal(t, zapcore.WarnLevel, entries[0].Level)
+		assert.Equal(t, "query plan unavailable", entries[0].Message)
+		ctxMap := entries[0].ContextMap()
+		assert.Equal(t, "42", ctxMap["query_id"])
+		assert.Equal(t, "appdb", ctxMap["database"])
+		assert.Contains(t, ctxMap["error"], "preparing query plan")
+		assert.NotContains(t, ctxMap, "query")
+		assert.NotContains(t, ctxMap, "preparedQuery")
+
+		// Second scrape uses the cached empty plan instead of retrying EXPLAIN.
+		factory.requestedDatabases = nil
+		mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
+		mock.ExpectQuery("LIMIT 3").WillReturnRows(newTopQueryRow("appdb", "20000"))
+		_, err = scraper.scrapeTopQuery(t.Context(), cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{defaultPostgreSQLDatabase}, factory.requestedDatabases)
+		assert.Empty(t, recorded.TakeAll())
+
+		require.NoError(t, mock.ExpectationsWereMet())
+		mock.ExpectClose()
+	})
+
+	t.Run("client connection failure logs warn and caches failure", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+		cfg.TopQueryCollection.MaxRowsPerQuery = 3
+		cfg.TopQueryCollection.TopNQuery = 3
+		cfg.TopQueryCollection.MaxExplainEachInterval = 3
+
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, db.Close()) })
+
+		core, recorded := observer.New(zapcore.WarnLevel)
+		settings := receivertest.NewNopSettings(metadata.Type)
+		settings.Logger = zap.New(core)
+
+		factory := &failingDBClientFactory{
+			mockSimpleClientFactory: mockSimpleClientFactory{db: db},
+			failDatabase:            "restricted_db",
+			failErr:                 errors.New("permission denied for database restricted_db"),
+		}
+		scraper, err := newTopQueryScraper(settings, cfg, factory)
+		require.NoError(t, err)
+		recorded.TakeAll()
+		// Seed a baseline so the first scrape reports the statement.
+		scraper.cache.Add("restricted_db\x00101\x0042", statementSnapshot{counters: statementCounters{}})
+
+		mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
+		mock.ExpectQuery("LIMIT 3").WillReturnRows(newTopQueryRow("restricted_db", "10000"))
+		_, err = scraper.scrapeTopQuery(t.Context(), cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{defaultPostgreSQLDatabase, "restricted_db"}, factory.requestedDatabases)
+
+		entries := recorded.TakeAll()
+		require.Len(t, entries, 1)
+		assert.Equal(t, zapcore.WarnLevel, entries[0].Level)
+		assert.Equal(t, "query plan unavailable", entries[0].Message)
+		ctxMap := entries[0].ContextMap()
+		assert.Equal(t, "42", ctxMap["query_id"])
+		assert.Equal(t, "restricted_db", ctxMap["database"])
+		assert.Contains(t, ctxMap["error"], "permission denied for database restricted_db")
+		assert.NotContains(t, ctxMap, "query")
+
+		// Second scrape uses the cached empty plan instead of retrying getClient.
+		factory.requestedDatabases = nil
+		mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
+		mock.ExpectQuery("LIMIT 3").WillReturnRows(newTopQueryRow("restricted_db", "20000"))
+		_, err = scraper.scrapeTopQuery(t.Context(), cfg.TopQueryCollection.MaxRowsPerQuery, cfg.TopQueryCollection.TopNQuery, cfg.TopQueryCollection.MaxExplainEachInterval, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{defaultPostgreSQLDatabase}, factory.requestedDatabases)
+		assert.Empty(t, recorded.TakeAll())
+
+		require.NoError(t, mock.ExpectationsWereMet())
+		mock.ExpectClose()
+	})
 }
 
 func TestExplainQueryUsesContext(t *testing.T) {
@@ -2857,6 +3008,14 @@ func (m *mockClient) getMaxConnections(ctx context.Context) (int64, error) {
 func (m *mockClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) {
 	args := m.Called(ctx)
 	return args.Get(0).(int64), args.Error(1)
+}
+
+func (m *mockClient) getArchiverStats(ctx context.Context) (*archiverStats, error) {
+	args := m.Called(ctx)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*archiverStats), args.Error(1)
 }
 
 func (m *mockClient) getReplicationStats(ctx context.Context) ([]replicationStats, error) {
@@ -3296,6 +3455,11 @@ func TestScraperSkipsServerWideQueriesForDisabledMetrics(t *testing.T) {
 			disableMetrics: func(cfg *Config) { cfg.MetricsBuilderConfig.Metrics.PostgresqlWalAge.Enabled = false },
 			mockMethod:     "getLatestWalAgeSeconds",
 		},
+		{
+			name:           "getArchiverStats skipped when archiver metrics are disabled",
+			disableMetrics: func(_ *Config) {},
+			mockMethod:     "getArchiverStats",
+		},
 	}
 
 	for _, tc := range tests {
@@ -3457,6 +3621,7 @@ var queryGuards = []queryGuard{
 	{"databaseLocksMetricsEnabled", (*postgreSQLScraper).databaseLocksMetricsEnabled, []string{"PostgresqlDatabaseLocks"}},
 	{"maxConnectionsMetricsEnabled", (*postgreSQLScraper).maxConnectionsMetricsEnabled, []string{"PostgresqlConnectionMax"}},
 	{"walAgeMetricsEnabled", (*postgreSQLScraper).walAgeMetricsEnabled, []string{"PostgresqlWalAge"}},
+	{"archiverMetricsEnabled", (*postgreSQLScraper).archiverMetricsEnabled, []string{"PostgresqlArchiverArchived", "PostgresqlArchiverFailed"}},
 	{"databaseStatsMetricsEnabled", (*postgreSQLScraper).databaseStatsMetricsEnabled, []string{
 		"PostgresqlCommits", "PostgresqlRollbacks", "PostgresqlDeadlocks",
 		"PostgresqlTempFiles", "PostgresqlTempIo", "PostgresqlTupUpdated",
@@ -3973,4 +4138,94 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+func TestCollectArchiverStats(t *testing.T) {
+	c := new(mockClient)
+	c.On("getArchiverStats", mock.Anything).Return(&archiverStats{archivedCount: 42, failedCount: 3}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlArchiverArchived.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlArchiverFailed.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectArchiverStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+
+	got := map[string]int64{}
+	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	for i := 0; i < sms.Len(); i++ {
+		m := sms.At(i)
+		require.True(t, m.Sum().IsMonotonic(), m.Name())
+		require.Equal(t, 1, m.Sum().DataPoints().Len(), m.Name())
+		got[m.Name()] = m.Sum().DataPoints().At(0).IntValue()
+	}
+	assert.Equal(t, map[string]int64{
+		"postgresql.archiver.archived": 42,
+		"postgresql.archiver.failed":   3,
+	}, got)
+}
+
+func TestCollectArchiverStatsOnlyEnabledMetricEmitted(t *testing.T) {
+	c := new(mockClient)
+	c.On("getArchiverStats", mock.Anything).Return(&archiverStats{archivedCount: 7, failedCount: 9}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlArchiverFailed.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectArchiverStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+
+	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	require.Equal(t, 1, sms.Len())
+	assert.Equal(t, "postgresql.archiver.failed", sms.At(0).Name())
+	assert.Equal(t, int64(9), sms.At(0).Sum().DataPoints().At(0).IntValue())
+}
+
+func TestCollectArchiverStatsError(t *testing.T) {
+	c := new(mockClient)
+	c.On("getArchiverStats", mock.Anything).Return(nil, errors.New("some error"))
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlArchiverArchived.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectArchiverStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.True(t, scrapererror.IsPartialScrapeError(errs.combine()))
+	assert.Zero(t, scraper.mb.Emit().DataPointCount())
+}
+
+func TestGetArchiverStats(t *testing.T) {
+	db, mockDB, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery(`(?s)SELECT\s+archived_count,\s+failed_count\s+FROM pg_stat_archiver`).
+		WillReturnRows(sqlmock.NewRows([]string{"archived_count", "failed_count"}).AddRow(100, 5))
+
+	stats, err := c.getArchiverStats(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, &archiverStats{archivedCount: 100, failedCount: 5}, stats)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetArchiverStatsQueryError(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("FROM pg_stat_archiver").WillReturnError(errors.New("permission denied"))
+
+	stats, err := c.getArchiverStats(t.Context())
+	require.ErrorContains(t, err, "unable to query pg_stat_archiver")
+	require.Nil(t, stats)
 }

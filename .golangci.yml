@@ -149,11 +149,6 @@ linters:
         path: extension/jaegerremotesampling/internal/server/http/
         text: "var-naming: avoid package names that conflict with Go standard library package names"
 
-      # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45008
-      - linters:
-          - revive
-        path: extension/sumologicextension/internal/api/
-        text: "var-naming: avoid meaningless package names"
 
       # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47586
       - linters:
@@ -260,9 +255,6 @@ linters:
       - linters:
           - errcheck
         path: ^extension/healthcheckextension/
-      - linters:
-          - errcheck
-        path: ^extension/solarwindsapmsettingsextension/
       - linters:
           - errcheck
         path: ^internal/aws/containerinsight/
@@ -679,7 +671,7 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/splunkhecreceiver/
-        text: (NewScanner|ReadAll)
+        text: (ReadAll)
       - linters:
           - forbidigo
         path: ^receiver/tlscheckreceiver/
@@ -746,9 +738,6 @@ linters:
       - linters:
           - exhaustive
         path: ^receiver/datadogreceiver/
-      - linters:
-          - exhaustive
-        path: ^receiver/prometheusremotewritereceiver/
       - linters:
           - exhaustive
         path: ^receiver/yanggrpcreceiver/
@@ -828,9 +817,6 @@ linters:
         path: ^extension/bearertokenauthextension/
       - linters:
           - forcetypeassert
-        path: ^extension/encoding/avrologencodingextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/encoding/awslogsencodingextension/
       - linters:
           - forcetypeassert
@@ -841,9 +827,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^extension/observer/
-      - linters:
-          - forcetypeassert
-        path: ^extension/sumologicextension/
       - linters:
           - forcetypeassert
         path: ^internal/aws/cwlogs/
@@ -963,9 +946,6 @@ linters:
         path: ^receiver/postgresqlreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/prometheusremotewritereceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/receivercreator/
       - linters:
           - forcetypeassert
@@ -1073,7 +1053,6 @@ linters:
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54648
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54651
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54652
-            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54663
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54664
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54744
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54745
