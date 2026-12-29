@@ -12,6 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pprofile"
+	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/clickhouseexporter/internal"
 )
 
 // buildTestDictionary builds a ProfilesDictionary testing interned strings,
@@ -61,9 +64,11 @@ func buildTestDictionary(dic pprofile.ProfilesDictionary) {
 	lineBar := locCaller.Lines().AppendEmpty()
 	lineBar.SetFunctionIndex(3)
 	lineBar.SetLine(10)
+	lineBar.SetColumn(7)
 	lineMain := locCaller.Lines().AppendEmpty()
 	lineMain.SetFunctionIndex(1)
 	lineMain.SetLine(99)
+	lineMain.SetColumn(23)
 
 	// StackTable: index 0 is the zero value.
 	dic.StackTable().AppendEmpty()
@@ -96,6 +101,7 @@ func TestResolveStackFlattensInlinedFramesLeafFirst(t *testing.T) {
 	assert.Equal(t, []string{"foo", "bar", "main"}, rs.functionNames)
 	assert.Equal(t, []string{"foo.go", "bar.go", "main.go"}, rs.fileNames)
 	assert.Equal(t, []int32{42, 10, 99}, rs.lineNumbers)
+	assert.Equal(t, []int64{0, 7, 23}, rs.columnNumbers)
 	assert.Equal(t, []uint64{0x1000, 0x2000, 0x2000}, rs.addresses)
 	assert.Equal(t, []string{"libc.so", "libc.so", "libc.so"}, rs.mappingFileNames)
 	assert.NotZero(t, rs.hash)
@@ -120,7 +126,72 @@ func TestResolveStackOutOfRangeIsEmpty(t *testing.T) {
 
 	rs := resolveStack(dic, 999)
 	assert.Empty(t, rs.functionNames)
+	assert.Empty(t, rs.columnNumbers)
 	assert.Zero(t, rs.hash)
+}
+
+func TestPushProfilesDataColumnNumbers(t *testing.T) {
+	profiles := pprofile.NewProfiles()
+	dic := profiles.Dictionary()
+	buildTestDictionary(dic)
+	// Two frames on the same line of a minified script differ only by column.
+	const largeColumn = 1<<32 + 1
+	dic.StringTable().SetAt(4, "app.min.js")
+	lines := dic.LocationTable().At(2).Lines()
+	for i, column := range []int64{17, largeColumn} {
+		line := lines.At(i)
+		line.SetFunctionIndex(1)
+		line.SetLine(1)
+		line.SetColumn(column)
+	}
+	// An address without line information still occupies a frame.
+	dic.LocationTable().AppendEmpty().SetAddress(0x3000)
+	dic.StackTable().AppendEmpty().LocationIndices().Append(2, 3)
+	profile := profiles.ResourceProfiles().AppendEmpty().ScopeProfiles().AppendEmpty().Profiles().AppendEmpty()
+	profile.Samples().AppendEmpty().SetStackIndex(1)
+	profile.Samples().AppendEmpty().SetStackIndex(2)
+
+	withColumnNumbers := func(typ, defaultType string) []internal.TableColumn {
+		return []internal.TableColumn{{Name: "ColumnNumbers", Type: typ, DefaultType: defaultType}}
+	}
+	for _, tt := range []struct {
+		name              string
+		columns           []internal.TableColumn
+		wantColumnNumbers bool
+	}{
+		{"absent", []internal.TableColumn{{Name: "Values", Type: "Array(Int64)"}}, false},
+		{"plain", withColumnNumbers("Array(Int64)", ""), true},
+		{"default", withColumnNumbers("Array(Int64)", "DEFAULT"), true},
+		{"alias", withColumnNumbers("Array(Int64)", "ALIAS"), false},
+		{"materialized", withColumnNumbers("Array(Int64)", "MATERIALIZED"), false},
+		{"ephemeral", withColumnNumbers("Array(Int64)", "EPHEMERAL"), false},
+		{"string default", withColumnNumbers("String", "DEFAULT"), false},
+		{"lookup failed", nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			batch := &recordingBatch{}
+			exporter := newProfilesExporter(zap.NewNop(), withDefaultConfig())
+			exporter.db = recordingConn{batch: batch}
+			exporter.configureInsert(tt.columns)
+			require.NoError(t, exporter.pushProfilesData(t.Context(), profiles))
+			require.Len(t, batch.rows, 2)
+			columns, positions := insertColumnsAndPositions(t, exporter.insertSQL)
+			require.Len(t, positions, len(columns))
+			for _, row := range batch.rows {
+				require.Len(t, row, len(columns))
+			}
+			if !tt.wantColumnNumbers {
+				require.Len(t, columns, 24)
+				require.NotContains(t, columns, "ColumnNumbers")
+				return
+			}
+			require.Len(t, columns, 25)
+			require.Equal(t, "ColumnNumbers", columns[24])
+			assert.Equal(t, "?", positions[24])
+			assert.Equal(t, []int64{0, 17, largeColumn}, batch.rows[0][24])
+			assert.Equal(t, []int64{17, largeColumn, 0}, batch.rows[1][24])
+		})
+	}
 }
 
 func TestProfileAndSampleAttributesResolveSeparately(t *testing.T) {
@@ -178,9 +249,10 @@ func TestRenderProfilesSQL(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.Endpoint = defaultEndpoint
 
-	insertSQL := renderInsertProfilesSQL(cfg)
-	assert.Contains(t, insertSQL, `"default"."otel_profiles"`)
-	assert.True(t, strings.HasPrefix(insertSQL, "INSERT INTO"))
+	exporter := newProfilesExporter(zap.NewNop(), cfg)
+	exporter.configureInsert(nil)
+	assert.Contains(t, exporter.insertSQL, `"default"."otel_profiles"`)
+	assert.True(t, strings.HasPrefix(exporter.insertSQL, "INSERT INTO"))
 
 	createSQL := renderCreateProfilesTableSQL(cfg, proto.Version{Major: 26, Minor: 2})
 	assert.Contains(t, createSQL, `"default"."otel_profiles"`)
@@ -188,6 +260,7 @@ func TestRenderProfilesSQL(t *testing.T) {
 	assert.Contains(t, createSQL, "ORDER BY (ServiceName, SampleType, toDateTime(Timestamp))")
 
 	assert.Contains(t, createSQL, "FunctionNames Array(LowCardinality(String))")
+	assert.Contains(t, createSQL, "ColumnNumbers Array(Int64) DEFAULT arrayMap(_ -> toInt64(0), LineNumbers)")
 	assert.Contains(t, createSQL, "INDEX idx_function_names FunctionNames TYPE text(tokenizer = 'splitByNonAlpha')")
 
 	assert.Contains(t, createSQL, "`__otel_materialized_k8s.pod.name`")
@@ -208,6 +281,8 @@ func TestRenderProfilesSQLCustomTableName(t *testing.T) {
 	cfg.Endpoint = defaultEndpoint
 	cfg.ProfilesTableName = "custom_profiles"
 
-	assert.Contains(t, renderInsertProfilesSQL(cfg), `"default"."custom_profiles"`)
+	exporter := newProfilesExporter(zap.NewNop(), cfg)
+	exporter.configureInsert([]internal.TableColumn{{Name: "ColumnNumbers", Type: "Array(Int64)"}})
+	assert.Contains(t, exporter.insertSQL, `"default"."custom_profiles"`)
 	assert.Contains(t, renderCreateProfilesTableSQL(cfg, proto.Version{Major: 26, Minor: 2}), `"default"."custom_profiles"`)
 }

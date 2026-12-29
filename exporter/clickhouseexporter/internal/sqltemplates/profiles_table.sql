@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS %q.%q %s (
     FunctionNames Array(LowCardinality(String)) CODEC(ZSTD(3)),
     FileNames Array(LowCardinality(String)) CODEC(ZSTD(3)),
     LineNumbers Array(Int32) CODEC(ZSTD(3)),
+    ColumnNumbers Array(Int64) DEFAULT arrayMap(_ -> toInt64(0), LineNumbers) CODEC(ZSTD(3)),
     MappingFileNames Array(LowCardinality(String)) CODEC(ZSTD(3)),
     Values Array(Int64) CODEC(ZSTD(3)),
     TimestampsUnixNano Array(UInt64) CODEC(ZSTD(3)),

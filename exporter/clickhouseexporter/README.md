@@ -318,6 +318,11 @@ Profiles are stored as one denormalized row per OTLP `Sample`. The interned `Pro
 (strings, functions, locations, mappings, links, attributes) is resolved at write time so each row
 is self-contained and can be queried without joins.
 
+`ColumnNumbers` stores the source column of each frame in the same order as `LineNumbers`.
+For example, two frames on line 1 of a minified script can have different columns.
+Frames with no column information use `0`, including frames written before the
+[optional table upgrade](#optional-table-upgrades).
+
 ## Performance Guide
 
 A single ClickHouse instance with 32 CPU cores and 128 GB RAM can handle around 20 TB (20 Billion) logs per day,
@@ -460,7 +465,9 @@ The available `tls` options are inherited from [OpenTelemetry's TLS config struc
 By default, the exporter will create the database and tables under the names defined in the config. This is fine for simple deployments, but for production workloads, it is recommended that you manage your own schema by setting `create_schema` to `false` in the config.
 This prevents each exporter process from racing to create the database and tables, and makes it easier to upgrade the exporter in the future.
 
-In this mode, the only SQL sent to your server will be for `INSERT` statements.
+With `create_schema: false`, the exporter skips `CREATE DATABASE` and `CREATE TABLE`.
+The profiles exporter still runs `DESC TABLE` once at startup to choose its `INSERT` statement.
+The HTTP driver also runs `DESCRIBE TABLE` when preparing a batch.
 
 The default DDL used by the exporter can be found in `internal/sqltemplates`.
 Be sure to customize the indexes, TTL, and partitioning to fit your deployment.
@@ -481,6 +488,12 @@ Here is an example of a command you can use to update your existing table (adjus
 ALTER TABLE otel.otel_logs ADD COLUMN IF NOT EXISTS EventName String CODEC(ZSTD(3));
 ```
 
+For profiles, the exporter uses the 25-field `INSERT` only when `ColumnNumbers` has type `Array(Int64)`
+and `default_type` is empty or `DEFAULT`. It keeps the original 24-field `INSERT` if the lookup fails,
+the column is missing, or the definition uses `ALIAS`, `MATERIALIZED`, `EPHEMERAL`, or another data type.
+Restart the exporter after [adding the column](#optional-table-upgrades), changing its definition,
+or restoring access to `DESC TABLE` so it checks the schema again.
+
 To find the newest columns available check the `internal/sqltemplates` folder.
 The `CREATE TABLE` statements will always have the latest columns.
 
@@ -498,6 +511,10 @@ ALTER TABLE otel.otel_logs ADD COLUMN IF NOT EXISTS EventName String CODEC(ZSTD(
 
 -- ScopeAttributes. Map traces tables only.
 ALTER TABLE otel.otel_traces ADD COLUMN IF NOT EXISTS ScopeAttributes Map(LowCardinality(String), String) CODEC(ZSTD(3)) AFTER ScopeVersion;
+
+-- ColumnNumbers. The default supplies one zero per frame for existing rows and older exporters.
+ALTER TABLE otel.otel_profiles ADD COLUMN IF NOT EXISTS ColumnNumbers Array(Int64)
+  DEFAULT arrayMap(_ -> toInt64(0), LineNumbers) CODEC(ZSTD(3)) AFTER LineNumbers;
 
 -- JSON tables only. These 3 columns are part of one feature, you must add all 3 at once.
 ALTER TABLE otel.otel_logs

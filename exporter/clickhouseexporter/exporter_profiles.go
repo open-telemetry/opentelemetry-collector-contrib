@@ -6,6 +6,7 @@ package clickhouseexporter // import "github.com/open-telemetry/opentelemetry-co
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -22,8 +23,9 @@ import (
 )
 
 type profilesExporter struct {
-	db        driver.Conn
-	insertSQL string
+	db               driver.Conn
+	insertSQL        string
+	hasColumnNumbers bool
 
 	logger *zap.Logger
 	cfg    *Config
@@ -31,9 +33,8 @@ type profilesExporter struct {
 
 func newProfilesExporter(logger *zap.Logger, cfg *Config) *profilesExporter {
 	return &profilesExporter{
-		insertSQL: renderInsertProfilesSQL(cfg),
-		logger:    logger,
-		cfg:       cfg,
+		logger: logger,
+		cfg:    cfg,
 	}
 }
 
@@ -57,6 +58,12 @@ func (e *profilesExporter) start(ctx context.Context, _ component.Host) error {
 			return err
 		}
 	}
+
+	columns, lookupErr := internal.GetTableColumnMetadata(ctx, e.db, e.cfg.database(), e.cfg.ProfilesTableName)
+	if lookupErr != nil {
+		e.logger.Error("schema detection failed", zap.Error(lookupErr))
+	}
+	e.configureInsert(columns)
 
 	return nil
 }
@@ -86,6 +93,8 @@ func (e *profilesExporter) pushProfilesData(ctx context.Context, pd pprofile.Pro
 	stringTable := dic.StringTable()
 
 	var sampleCount int
+	// Reuse the row across samples, including space for the optional ColumnNumbers.
+	columnValues := make([]any, 0, 25)
 	rps := pd.ResourceProfiles()
 	for i := 0; i < rps.Len(); i++ {
 		rp := rps.At(i)
@@ -133,7 +142,7 @@ func (e *profilesExporter) pushProfilesData(ctx context.Context, pd pprofile.Pro
 					}
 					sampleAttrMap := internal.AttributesToMap(sampleAttrs)
 
-					appendErr := batch.Append(
+					columnValues = append(columnValues[:0],
 						profileTime,
 						profileID,
 						sampleType,
@@ -159,6 +168,10 @@ func (e *profilesExporter) pushProfilesData(ctx context.Context, pd pprofile.Pro
 						traceID,
 						spanID,
 					)
+					if e.hasColumnNumbers {
+						columnValues = append(columnValues, frames.columnNumbers)
+					}
+					appendErr := batch.Append(columnValues...)
 					if appendErr != nil {
 						return fmt.Errorf("failed to append profile sample row: %w", appendErr)
 					}
@@ -192,6 +205,7 @@ type resolvedStack struct {
 	functionNames    []string
 	fileNames        []string
 	lineNumbers      []int32
+	columnNumbers    []int64
 	mappingFileNames []string
 }
 
@@ -225,7 +239,7 @@ func resolveStack(dic pprofile.ProfilesDictionary, stackIndex int32) resolvedSta
 
 		lines := location.Lines()
 		if lines.Len() == 0 {
-			rs.appendFrame(hash, address, "", "", 0, mappingFile)
+			rs.appendFrame(hash, address, "", "", 0, 0, mappingFile)
 			continue
 		}
 
@@ -239,7 +253,7 @@ func resolveStack(dic pprofile.ProfilesDictionary, stackIndex int32) resolvedSta
 				fileName = stringAt(stringTable, fn.FilenameStrindex())
 			}
 
-			rs.appendFrame(hash, address, functionName, fileName, int32(line.Line()), mappingFile)
+			rs.appendFrame(hash, address, functionName, fileName, int32(line.Line()), line.Column(), mappingFile)
 		}
 	}
 
@@ -247,11 +261,12 @@ func resolveStack(dic pprofile.ProfilesDictionary, stackIndex int32) resolvedSta
 	return rs
 }
 
-func (rs *resolvedStack) appendFrame(hash *xxhash.Digest, address uint64, functionName, fileName string, lineNumber int32, mappingFile string) {
+func (rs *resolvedStack) appendFrame(hash *xxhash.Digest, address uint64, functionName, fileName string, lineNumber int32, columnNumber int64, mappingFile string) {
 	rs.addresses = append(rs.addresses, address)
 	rs.functionNames = append(rs.functionNames, functionName)
 	rs.fileNames = append(rs.fileNames, fileName)
 	rs.lineNumbers = append(rs.lineNumbers, lineNumber)
+	rs.columnNumbers = append(rs.columnNumbers, columnNumber)
 	rs.mappingFileNames = append(rs.mappingFileNames, mappingFile)
 
 	_, _ = hash.WriteString(functionName)
@@ -279,8 +294,16 @@ func stringAt(table pcommon.StringSlice, index int32) string {
 	return table.At(int(index))
 }
 
-func renderInsertProfilesSQL(cfg *Config) string {
-	return fmt.Sprintf(sqltemplates.ProfilesInsert, cfg.database(), cfg.ProfilesTableName)
+func (e *profilesExporter) configureInsert(columns []internal.TableColumn) {
+	const column = "ColumnNumbers"
+	e.hasColumnNumbers = slices.ContainsFunc(columns, func(c internal.TableColumn) bool {
+		return c.Name == column && c.Type == "Array(Int64)" && (c.DefaultType == "" || c.DefaultType == "DEFAULT")
+	})
+	var extraColumn, extraPosition string
+	if e.hasColumnNumbers {
+		extraColumn, extraPosition = ", "+column, ", ?"
+	}
+	e.insertSQL = fmt.Sprintf(sqltemplates.ProfilesInsert, e.cfg.database(), e.cfg.ProfilesTableName, extraColumn, extraPosition)
 }
 
 func renderCreateProfilesTableSQL(cfg *Config, serverVersion proto.Version) string {
