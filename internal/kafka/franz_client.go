@@ -408,11 +408,11 @@ func configureKgoSASL(ctx context.Context, cfg *configkafka.SASLConfig, host com
 	var m sasl.Mechanism
 	switch cfg.Mechanism {
 	case PLAIN:
-		m = plain.Auth{User: cfg.Username, Pass: cfg.Password}.AsMechanism()
+		m = plain.Auth{User: cfg.Username, Pass: string(cfg.Password)}.AsMechanism()
 	case SCRAMSHA256:
-		m = scram.Auth{User: cfg.Username, Pass: cfg.Password}.AsSha256Mechanism()
+		m = scram.Auth{User: cfg.Username, Pass: string(cfg.Password)}.AsSha256Mechanism()
 	case SCRAMSHA512:
-		m = scram.Auth{User: cfg.Username, Pass: cfg.Password}.AsSha512Mechanism()
+		m = scram.Auth{User: cfg.Username, Pass: string(cfg.Password)}.AsSha512Mechanism()
 	case AWSMSKIAMOAUTHBEARER:
 		// Resolve the credentials provider once per client so cached
 		// credentials are reused across SASL authentications.
@@ -470,7 +470,7 @@ func configureKgoKerberos(cfg *configkafka.KerberosConfig) (kgo.Opt, error) {
 		)
 	} else {
 		kAuth.Client = krb5client.NewWithPassword(
-			cfg.Username, cfg.Realm, cfg.Password, commonCfg, disableFAST,
+			cfg.Username, cfg.Realm, string(cfg.Password), commonCfg, disableFAST,
 		)
 	}
 	return kgo.SASL(kAuth.AsMechanism()), nil

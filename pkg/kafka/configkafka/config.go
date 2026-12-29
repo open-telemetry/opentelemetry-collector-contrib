@@ -13,6 +13,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kversion"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
+	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
 )
@@ -500,8 +501,8 @@ func (a AuthenticationConfig) Validate() error {
 
 // PlainTextConfig defines plaintext authentication.
 type PlainTextConfig struct {
-	Username string `mapstructure:"username"`
-	Password string `mapstructure:"password"`
+	Username string              `mapstructure:"username"`
+	Password configopaque.String `mapstructure:"password"`
 }
 
 // SASLConfig defines the configuration for the SASL authentication.
@@ -509,7 +510,7 @@ type SASLConfig struct {
 	// Username to be used on authentication
 	Username string `mapstructure:"username"`
 	// Password to be used on authentication
-	Password string `mapstructure:"password"`
+	Password configopaque.String `mapstructure:"password"`
 	// SASL Mechanism to be used, possible values are: (PLAIN, AWS_MSK_IAM_OAUTHBEARER, OAUTHBEARER,
 	// SCRAM-SHA-256 or SCRAM-SHA-512).
 	Mechanism string `mapstructure:"mechanism"`
@@ -558,12 +559,12 @@ type AWSMSKConfig struct {
 
 // KerberosConfig defines kerberos configuration.
 type KerberosConfig struct {
-	ServiceName     string `mapstructure:"service_name"`
-	Realm           string `mapstructure:"realm"`
-	UseKeyTab       bool   `mapstructure:"use_keytab"`
-	Username        string `mapstructure:"username"`
-	Password        string `mapstructure:"password" json:"-"`
-	ConfigPath      string `mapstructure:"config_file"`
-	KeyTabPath      string `mapstructure:"keytab_file"`
-	DisablePAFXFAST bool   `mapstructure:"disable_fast_negotiation"`
+	ServiceName     string              `mapstructure:"service_name"`
+	Realm           string              `mapstructure:"realm"`
+	UseKeyTab       bool                `mapstructure:"use_keytab"`
+	Username        string              `mapstructure:"username"`
+	Password        configopaque.String `mapstructure:"password" json:"-"`
+	ConfigPath      string              `mapstructure:"config_file"`
+	KeyTabPath      string              `mapstructure:"keytab_file"`
+	DisablePAFXFAST bool                `mapstructure:"disable_fast_negotiation"`
 }
