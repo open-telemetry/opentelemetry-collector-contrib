@@ -303,6 +303,7 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 	p.mb.RecordPostgresqlDatabaseCountDataPoint(now, int64(len(databases)))
 	p.collectBGWriterStats(ctx, now, listClient, &errs)
 	p.collectWalAge(ctx, now, listClient, &errs)
+	p.collectArchiverStats(ctx, now, listClient, &errs)
 	p.collectReplicationStats(ctx, now, listClient, &errs)
 	p.collectMaxConnections(ctx, now, listClient, &errs)
 	p.collectServerScopedLocks(ctx, now, listClient, &errs)
@@ -610,11 +611,14 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 		plan, ok := p.queryPlanCache.Get(planCacheKey)
 		if !ok && explained < maxExplainEachInterval {
 			dbClient, err := clientFactory.getClient(ctx, database)
-			if err == nil {
+			if err != nil {
+				logger.Warn("query plan unavailable", zap.String("query_id", queryID), zap.String("database", database), zap.Error(err))
+				p.queryPlanCache.Add(planCacheKey, "")
+			} else {
 				explainFunction := p.explainFunction(ctx, database, dbClient)
 				plan, err = dbClient.explainQuery(ctx, rawQuery, queryID, explainFunction, logger)
 				if err != nil {
-					logger.Error("failed to explain query", zap.String("query", rawQuery), zap.Error(err))
+					logger.Warn("query plan unavailable", zap.String("query_id", queryID), zap.String("database", database), zap.Error(err))
 				}
 				// to avoid flood the error message. there are some internal queries meant to not be
 				// explained. we wait for the cache to expire and report the error again.
@@ -1318,6 +1322,30 @@ func (p *postgreSQLScraper) collectWalAge(
 		return
 	}
 	p.mb.RecordPostgresqlWalAgeDataPoint(now, walAge)
+}
+
+func (p *postgreSQLScraper) archiverMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlArchiverArchived.Enabled || m.PostgresqlArchiverFailed.Enabled
+}
+
+func (p *postgreSQLScraper) collectArchiverStats(
+	ctx context.Context,
+	now pcommon.Timestamp,
+	client client,
+	errs *errsMux,
+) {
+	if !p.archiverMetricsEnabled() {
+		return
+	}
+
+	stats, err := client.getArchiverStats(ctx)
+	if err != nil {
+		errs.addPartial(err)
+		return
+	}
+	p.mb.RecordPostgresqlArchiverArchivedDataPoint(now, stats.archivedCount)
+	p.mb.RecordPostgresqlArchiverFailedDataPoint(now, stats.failedCount)
 }
 
 func (p *postgreSQLScraper) retrieveDatabaseStats(
