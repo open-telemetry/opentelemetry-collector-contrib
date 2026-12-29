@@ -134,6 +134,16 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 		}
 	}
 
+	// The saved offset belongs to the file it was recorded for. Two different gzip files
+	// can share a fingerprint, so reset the offset if it is not at a gzip header.
+	if !f.OffsetFits(file, m) {
+		r.set.Logger.Debug("Stored offset is not the start of a gzip member. Resetting offset to 0",
+			zap.Int64("old_offset", m.Offset),
+		)
+		m.Offset = 0
+		m.RecordNum = 0
+	}
+
 	if r.Fingerprint.Len() > r.fingerprintSize {
 		// User has reconfigured fingerprint_size
 		shorter, rereadErr := fingerprint.NewFromFile(file, r.fingerprintSize, r.compression != "", r.set.Logger)
@@ -184,4 +194,30 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 	r.FileAttributes = mergedAttributes
 
 	return r, nil
+}
+
+// OffsetFits reports whether the saved offset in m can be used to read file.
+// A gzip offset that is not at a gzip header belongs to a different file.
+func (f *Factory) OffsetFits(file *os.File, m *Metadata) bool {
+	if f.Compression == "" || m.FileType != gzipExtension || m.Offset <= 0 {
+		return true
+	}
+	return gzipMemberStartsAt(file, m.Offset)
+}
+
+// gzipMemberStartsAt reports whether a gzip header starts at offset.
+// An offset at the end of the file, and read errors, count as valid.
+func gzipMemberStartsAt(file *os.File, offset int64) bool {
+	info, err := file.Stat()
+	if err != nil || offset == info.Size() {
+		return true
+	}
+	if offset > info.Size() {
+		return false
+	}
+	var magic [3]byte
+	if _, err := file.ReadAt(magic[:], offset); err != nil {
+		return true
+	}
+	return magic[0] == 0x1f && magic[1] == 0x8b && magic[2] == 8
 }
