@@ -220,3 +220,14 @@ This can be done by using the `tsdb.out_of_order_time_window: 10m` settings. Ple
 
 See for more info:
 - https://prometheus.io/docs/prometheus/latest/configuration/configuration/#tsdb
+
+## Benchmark Results
+
+Current Prometheus Remote Write exporter benchmark results are published on the [Collector Benchmarks page](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/). The table below links directly to the current Prometheus Remote Write exporter charts by scenario and metric type.
+
+| Scenario | CPU | Memory |
+| --- | --- | --- |
+| Baseline, 1k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusremotewriteexporter-baseline-1k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusremotewriteexporter-baseline-1k-ram-mib) |
+| Baseline, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusremotewriteexporter-baseline-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusremotewriteexporter-baseline-10k-ram-mib) |
+| Native histograms, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusremotewriteexporter-nativehistogram-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusremotewriteexporter-nativehistogram-10k-ram-mib) |
+| `target_info` enabled, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusremotewriteexporter-withtargetinfo-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusremotewriteexporter-withtargetinfo-10k-ram-mib) |

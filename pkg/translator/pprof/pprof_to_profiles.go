@@ -299,7 +299,7 @@ func getValueHash(v any) uint64 {
 		var b [8]byte
 		for _, x := range val {
 			binary.LittleEndian.PutUint64(b[:], uint64(x))
-			_, _ = h.Write(b[:])
+			h.Write(b[:]) //nolint:errcheck // xxh3.Hasher.Write always returns nil.
 		}
 		return h.Sum64()
 	case []float64:
@@ -307,7 +307,7 @@ func getValueHash(v any) uint64 {
 		var b [8]byte
 		for _, x := range val {
 			binary.LittleEndian.PutUint64(b[:], math.Float64bits(x))
-			_, _ = h.Write(b[:])
+			h.Write(b[:]) //nolint:errcheck // xxh3.Hasher.Write always returns nil.
 		}
 		return h.Sum64()
 	case []byte:

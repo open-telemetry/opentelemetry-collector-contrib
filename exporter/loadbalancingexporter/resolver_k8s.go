@@ -218,12 +218,16 @@ func (r *k8sResolver) resolve(ctx context.Context) ([]string, error) {
 
 	var backends []string
 	var ep string
-	r.endpointsStore.Range(func(host, _ any) bool {
+	r.endpointsStore.Range(func(key, _ any) bool {
+		host, ok := key.(string)
+		if !ok {
+			return true
+		}
 		switch r.returnNames {
 		case true:
 			ep = fmt.Sprintf("%s.%s.%s", host, r.svcName, r.svcNs)
 		default:
-			ep = host.(string)
+			ep = host
 		}
 		if len(r.port) == 0 {
 			backends = append(backends, ep)
