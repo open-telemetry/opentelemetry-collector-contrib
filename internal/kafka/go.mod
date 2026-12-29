@@ -68,7 +68,7 @@ require (
 	github.com/mitchellh/copystructure v1.2.0 // indirect
 	github.com/mitchellh/reflectwalk v1.0.2 // indirect
 	github.com/pierrec/lz4/v4 v4.1.34 // indirect
-	github.com/twmb/franz-go v1.22.4
+	github.com/twmb/franz-go v1.22.5
 	github.com/twmb/franz-go/pkg/kadm v1.20.1
 	github.com/twmb/franz-go/pkg/kmsg v1.15.3
 	github.com/twmb/franz-go/plugin/kzap v1.1.2
