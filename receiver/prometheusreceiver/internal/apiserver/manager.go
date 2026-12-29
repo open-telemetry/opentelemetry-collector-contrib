@@ -184,6 +184,7 @@ func (m *Manager) Start(ctx context.Context, host component.Host, scrapeManager 
 		parser.NewParser(parser.Options{}),
 		o.EnableQueryCost, // false
 		o.QueryTimeout,    // 0
+		0,                 // metadataDefaultTimeRange
 	)
 
 	// Create listener in the same way as the Prometheus web package: https://github.com/prometheus/prometheus/blob/6150e1ca0ede508e56414363cc9062ef522db518/web/web.go#L564-L579
