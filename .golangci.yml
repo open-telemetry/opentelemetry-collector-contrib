@@ -257,9 +257,6 @@ linters:
         path: ^extension/healthcheckextension/
       - linters:
           - errcheck
-        path: ^extension/solarwindsapmsettingsextension/
-      - linters:
-          - errcheck
         path: ^internal/aws/containerinsight/
       - linters:
           - errcheck
@@ -490,10 +487,6 @@ linters:
       - linters:
           - forbidigo
         path: ^extension/oauth2clientauthextension/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^extension/solarwindsapmsettingsextension/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -794,9 +787,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/otelarrowexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/prometheusexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/prometheusremotewriteexporter/
