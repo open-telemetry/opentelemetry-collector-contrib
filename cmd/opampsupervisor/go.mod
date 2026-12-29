@@ -246,4 +246,4 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/extension/inte
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/extension/internal/secretprovider => ../../extension/internal/secretprovider
 
-replace github.com/open-telemetry/opamp-go => github.com/cforce/opamp-go v0.23.1-0.20261228163719-0edd3860f803
+replace github.com/open-telemetry/opamp-go => github.com/cforce/opamp-go v0.23.1-0.20261229215727-c6a97437f111
