@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/exporter/otelar
 go 1.26.0
 
 require (
-	github.com/cenkalti/backoff/v7 v7.0.3
+	github.com/cenkalti/backoff/v7 v7.1.4
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/grpcutil v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow v0.167.0
 	github.com/open-telemetry/otel-arrow/go v0.60.6
