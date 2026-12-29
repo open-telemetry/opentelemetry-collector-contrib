@@ -26,7 +26,7 @@ func TestJoinedError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lbi := &logBulkIndexer{errs: tt.errs}
+			lbi := &logBulkIndexer{bulkRequest: bulkRequest{errs: tt.errs}}
 			err := lbi.joinedError()
 			if (err != nil) != tt.hasError {
 				t.Errorf("joinedError() = %v, expected error: %v", err, tt.hasError)
@@ -49,7 +49,7 @@ func TestProcessItemFailure(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lbi := &logBulkIndexer{errs: make([]error, tt.initialErrs)}
+			lbi := &logBulkIndexer{bulkRequest: bulkRequest{errs: make([]error, tt.initialErrs)}}
 			resp := opensearchapi.BulkRespItem{Status: tt.status}
 			logs := plog.NewLogs()
 			lbi.processItemFailure(resp, nil, logs)

@@ -6,8 +6,6 @@ package opensearchexporter // import "github.com/open-telemetry/opentelemetry-co
 import (
 	"bytes"
 	"context"
-	"errors"
-	"net"
 	"time"
 
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
@@ -18,50 +16,20 @@ import (
 )
 
 type metricBulkIndexer struct {
-	bulkAction  string
-	pipeline    string
-	model       mappingModel
-	errs        []error
-	bulkIndexer opensearchutil.BulkIndexer
+	bulkAction string
+	pipeline   string
+	model      mappingModel
+	bulkRequest
 }
 
 func newMetricBulkIndexer(bulkAction string, model mappingModel, pipeline string) *metricBulkIndexer {
-	return &metricBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, model: model, errs: nil, bulkIndexer: nil}
+	return &metricBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, model: model}
 }
 
 func (mbi *metricBulkIndexer) start(client *opensearchapi.Client) error {
 	var startErr error
 	mbi.bulkIndexer, startErr = newOpenSearchBulkIndexer(client, mbi.onIndexerError, mbi.pipeline)
 	return startErr
-}
-
-func (mbi *metricBulkIndexer) joinedError() error {
-	return errors.Join(mbi.errs...)
-}
-
-func (mbi *metricBulkIndexer) close(ctx context.Context) {
-	closeErr := mbi.bulkIndexer.Close(ctx)
-	if closeErr != nil {
-		mbi.errs = append(mbi.errs, closeErr)
-	}
-}
-
-func (mbi *metricBulkIndexer) onIndexerError(_ context.Context, indexerErr error) {
-	if indexerErr != nil {
-		// Indexer-level errors are transport/flush failures (connection refused,
-		// timeout, DNS). They are transient, so surface them as a retryable error
-		// and let exporterhelper's retry_on_failure resend the batch instead of
-		// dropping it as permanent.
-		mbi.errs = append(mbi.errs, indexerErr)
-	}
-}
-
-func (mbi *metricBulkIndexer) appendPermanentError(e error) {
-	mbi.errs = append(mbi.errs, consumererror.NewPermanent(e))
-}
-
-func (mbi *metricBulkIndexer) appendRetryMetricError(err error, metrics pmetric.Metrics) {
-	mbi.errs = append(mbi.errs, consumererror.NewMetrics(err, metrics))
 }
 
 func (mbi *metricBulkIndexer) submit(ctx context.Context, md pmetric.Metrics, ir *indexResolver, cfg *Config, timestamp time.Time) {
@@ -136,19 +104,19 @@ func (mbi *metricBulkIndexer) processItem(
 ) {
 	payload, err := mbi.model.encodeMetric(resource, scope, scopeSchemaURL, metric, dp)
 	if err != nil {
-		mbi.appendPermanentError(err)
+		mbi.appendError(consumererror.NewPermanent(err))
 	} else {
 		ItemFailureHandler := func(_ context.Context, _ opensearchutil.BulkIndexerItem, resp opensearchapi.BulkRespItem, itemErr error) {
-			// Setup error handler. The handler handles the per item response status based on the
-			// selective ACKing in the bulk response.
-			mbi.processItemFailure(resp, itemErr, makeMetric(resource, resourceSchemaURL, scope, scopeSchemaURL, metric, dp))
+			// Only a document-level retry needs a copy of the failed item.
+			var failed pmetric.Metrics
+			if shouldRetryEvent(resp.Status) {
+				failed = makeMetric(resource, resourceSchemaURL, scope, scopeSchemaURL, metric, dp)
+			}
+			mbi.processItemFailure(resp, itemErr, failed)
 		}
 		bi := mbi.newBulkIndexerItem(payload, indexName)
 		bi.OnFailure = ItemFailureHandler
-		err = mbi.bulkIndexer.Add(ctx, bi)
-		if err != nil {
-			mbi.appendRetryMetricError(err, makeMetric(resource, resourceSchemaURL, scope, scopeSchemaURL, metric, dp))
-		}
+		mbi.add(ctx, bi)
 	}
 }
 
@@ -201,60 +169,11 @@ func makeMetric(
 }
 
 func (mbi *metricBulkIndexer) processItemFailure(resp opensearchapi.BulkRespItem, itemErr error, metrics pmetric.Metrics) {
-	switch {
-	case shouldRetryEvent(resp.Status):
-		// Recoverable OpenSearch error
-		mbi.appendRetryMetricError(responseAsError(resp), metrics)
-	case resp.Status != 0 && itemErr == nil:
-		// Non-recoverable OpenSearch error while indexing document
-		mbi.appendPermanentError(responseAsError(resp))
-	default:
-		// No server status classified the item, so this is either a flush/
-		// transport failure (retry) or an encoding failure we never sent
-		// (permanent). On a flush failure opensearchutil reports the same error
-		// through both this per-item path and onIndexerError, so both must land
-		// on retryable or the joined error is still permanent via errors.As.
-		//
-		// The retryable error is deliberately bare rather than carrying this one
-		// data point. A flush failure fires this callback for every buffered item,
-		// and exporterhelper's OnError resolves the first consumererror it finds
-		// and retries only that payload, so wrapping here would narrow the retry
-		// to a single data point and silently drop the rest of the batch. With no
-		// payload attached, OnError falls through and the whole request is resent.
-		if isRetryableError(itemErr) {
-			mbi.errs = append(mbi.errs, itemErr)
-		} else {
-			mbi.appendPermanentError(itemErr)
-		}
+	if shouldRetryEvent(resp.Status) {
+		mbi.appendError(consumererror.NewMetrics(responseAsError(resp), metrics))
+		return
 	}
-}
-
-// isRetryableError reports whether err is a transient transport/flush failure
-// (connection refused, timeout, DNS) that should be retried rather than dropped
-// as permanent. Encoding failures, which never leave the process, are not
-// transport errors and remain permanent.
-//
-// The net.Error check is deliberately broad. It also matches durable
-// misconfigurations that arrive wrapped in *net.OpError or *url.Error, such as
-// an untrusted certificate or a hostname that does not resolve, so those are
-// retried until the retry sender gives up rather than dropped immediately. That
-// is bounded by max_elapsed_time and is the safer default: misclassifying a
-// transient failure as permanent loses data, whereas misclassifying a permanent
-// one only costs retries.
-//
-// context.Canceled is included because a cancelled context reaches this path as
-// a flush failure for data that was never accepted. Treating it as permanent
-// would drop that batch on shutdown; treating it as retryable lets the retry
-// sender return immediately on ctx.Done() and leave the data to the queue.
-func isRetryableError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return true
-	}
-	var netErr net.Error
-	return errors.As(err, &netErr)
+	mbi.recordFailure(resp, itemErr)
 }
 
 func (mbi *metricBulkIndexer) newBulkIndexerItem(document []byte, indexName string) opensearchutil.BulkIndexerItem {

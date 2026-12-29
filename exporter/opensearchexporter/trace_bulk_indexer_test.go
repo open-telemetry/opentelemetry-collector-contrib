@@ -26,7 +26,7 @@ func TestTraceJoinedError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tbi := &traceBulkIndexer{errs: tt.errs}
+			tbi := &traceBulkIndexer{bulkRequest: bulkRequest{errs: tt.errs}}
 			err := tbi.joinedError()
 			if (err != nil) != tt.hasError {
 				t.Errorf("joinedError() = %v, expected error: %v", err, tt.hasError)
@@ -49,7 +49,7 @@ func TestTraceProcessItemFailure(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tbi := &traceBulkIndexer{errs: make([]error, tt.initialErrs)}
+			tbi := &traceBulkIndexer{bulkRequest: bulkRequest{errs: make([]error, tt.initialErrs)}}
 			resp := opensearchapi.BulkRespItem{Status: tt.status}
 			traces := ptrace.NewTraces()
 			tbi.processItemFailure(resp, nil, traces)
