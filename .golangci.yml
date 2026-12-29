@@ -447,10 +447,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/sematextexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/sentryexporter/
         text: (ReadAll)
       - linters:
