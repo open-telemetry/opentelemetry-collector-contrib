@@ -38,7 +38,9 @@ The Following settings are optional:
 
 - `aggregation_interval: 70s`(default value is 60s): The aggregation time that the receiver aggregates the metrics (similar to the flush interval in StatsD server)
 
-- `enable_metric_type: true`(default value is false): Enable the statsd receiver to be able to emit the metric type(gauge, counter, timer(in the future), histogram(in the future)) as a label.
+- `enable_metric_type` (default = `false`): Adds the original StatsD metric type as a `metric_type` attribute on each data point.
+  The possible values are `counter`, `gauge`, `timing`, `histogram`, and `distribution`.
+  For example, `request.duration:42|ms` has `metric_type=timing` even when the receiver maps timers to OTLP gauges.
 
 - `enable_ip_only_aggregation` (default value is false): Enables metric aggregation on `Client+IP` only. Normally, aggregation is performed on `Client+IP+Port`. This setting is useful when the client sends metrics from a random ports or the receiver should aggregate metrics from the same client but different ports.
 
