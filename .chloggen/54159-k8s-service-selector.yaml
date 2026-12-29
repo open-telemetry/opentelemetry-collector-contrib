@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: receiver/k8s_cluster
+note: Stop adding pod metadata tags for ExternalName Services and Services without a selector.
+issues: [54159]
+subtext:
+change_logs: [user]

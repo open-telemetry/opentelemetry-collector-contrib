@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/experimentalmetricmetadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver/internal/metadata"
@@ -408,4 +409,38 @@ func TestGetMetadata(t *testing.T) {
 
 	assert.Equal(t, "true", km.Metadata["k8s.service.annotation.prometheus.io/scrape"])
 	assert.NotContains(t, km.Metadata, "k8s.service.annotation.kubectl.kubernetes.io/last-applied-configuration")
+}
+
+func TestGetPodServiceTags(t *testing.T) {
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "default",
+		Labels:    map[string]string{"app": "web"},
+	}}
+	cluster := cache.NewStore(cache.MetaNamespaceKeyFunc)
+	stores := map[string]cache.Store{metadata.ClusterWideInformerKey: cluster}
+	for _, svc := range []*corev1.Service{
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "manual", Namespace: pod.Namespace},
+			Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeClusterIP},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "empty", Namespace: pod.Namespace},
+			Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeClusterIP, Selector: map[string]string{}},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "external", Namespace: pod.Namespace},
+			Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeExternalName, Selector: pod.Labels},
+		},
+	} {
+		require.NoError(t, cluster.Add(svc))
+	}
+	assert.Empty(t, GetPodServiceTags(pod, stores))
+
+	local := cache.NewStore(cache.MetaNamespaceKeyFunc)
+	stores[pod.Namespace] = local
+	require.NoError(t, local.Add(&corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: pod.Namespace},
+		Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeClusterIP, Selector: pod.Labels},
+	}))
+	assert.Equal(t, map[string]string{"k8s.service.web": ""}, GetPodServiceTags(pod, stores))
 }
