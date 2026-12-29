@@ -419,10 +419,6 @@ linters:
         text: (NewReader|NewScanner|ReadAll|ReadString)
       - linters:
           - forbidigo
-        path: ^exporter/alertmanagerexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/dorisexporter/
         text: (ReadAll)
       - linters:

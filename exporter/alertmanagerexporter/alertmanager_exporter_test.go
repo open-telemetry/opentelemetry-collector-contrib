@@ -390,6 +390,19 @@ func TestAlertManagerPostAlert(t *testing.T) {
 	assert.True(t, mock.fooCalledSuccessfully, "mock server wasn't called")
 }
 
+func TestAlertManagerPostAlertWithLargeResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, maxResponseDrainSize+1))
+	}))
+	defer server.Close()
+
+	exp := &alertmanagerExporter{
+		client:   server.Client(),
+		endpoint: server.URL,
+	}
+	require.NoError(t, exp.postAlert(t.Context(), nil))
+}
+
 func TestClientConfig(t *testing.T) {
 	endpoint := "http://" + testutil.GetAvailableLocalAddress(t)
 	fmt.Println(endpoint)
