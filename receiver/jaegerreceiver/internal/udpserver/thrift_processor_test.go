@@ -61,7 +61,7 @@ func createProcessor(t *testing.T, tFactory thrift.TProtocolFactory, handler Age
 	require.True(t, processor.IsServing(), "processor must be serving")
 
 	t.Cleanup(func() {
-		processor.Stop()
+		require.NoError(t, processor.Stop())
 	})
 
 	return transport.Addr().String(), processor
@@ -83,8 +83,7 @@ func (h failingHandler) Process(context.Context, thrift.TProtocol /* iprot */, t
 func TestProcessor_HandlerError(t *testing.T) {
 	handler := failingHandler{err: errors.New("doh")}
 
-	hostPort, processor := createProcessor(t, compactFactory, handler)
-	defer processor.Stop()
+	hostPort, _ := createProcessor(t, compactFactory, handler)
 
 	client, clientCloser, err := newJaegerThriftUDPClient(hostPort, compactFactory)
 	require.NoError(t, err)

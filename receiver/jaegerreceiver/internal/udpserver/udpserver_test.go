@@ -6,6 +6,8 @@
 package udpserver
 
 import (
+	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -15,6 +17,20 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/jaegerreceiver/internal/udpserver/thriftudp"
 )
 
+type failingCloseTransport struct {
+	io.Reader
+	err error
+}
+
+func (t failingCloseTransport) Close() error { return t.err }
+
+func TestUDPServerStopReturnsCloseError(t *testing.T) {
+	errClose := errors.New("could not close UDP transport")
+	server := NewUDPServer(failingCloseTransport{err: errClose}, 1, 128)
+	require.ErrorIs(t, server.Stop(), errClose)
+	require.NoError(t, server.Stop())
+}
+
 func TestTBufferedServerSendReceive(t *testing.T) {
 	transport, err := thriftudp.NewTUDPServerTransport("127.0.0.1:0")
 	require.NoError(t, err)
@@ -23,7 +39,7 @@ func TestTBufferedServerSendReceive(t *testing.T) {
 	const maxQueueSize = 100
 	server := NewUDPServer(transport, maxQueueSize, maxPacketSize)
 	go server.Serve()
-	defer server.Stop()
+	t.Cleanup(func() { require.NoError(t, server.Stop()) })
 
 	client, err := thriftudp.NewTUDPClientTransport(transport.Addr().String(), "")
 	require.NoError(t, err)

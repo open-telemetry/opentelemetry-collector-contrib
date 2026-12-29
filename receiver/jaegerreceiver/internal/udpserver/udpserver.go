@@ -112,7 +112,10 @@ func (s *UDPServer) Serve() {
 	}
 
 	for s.IsServing() {
-		buf := s.readBufPool.Get().(*bytes.Buffer)
+		buf, ok := s.readBufPool.Get().(*bytes.Buffer)
+		if !ok || buf == nil {
+			buf = new(bytes.Buffer)
+		}
 		_, err := pr.readPacket(buf)
 		if err == nil {
 			select {
@@ -138,9 +141,11 @@ func (s *UDPServer) IsServing() bool {
 
 // Stop stops the serving of traffic and waits until the queue is
 // emptied by the readers
-func (s *UDPServer) Stop() {
-	atomic.StoreUint32(&s.serving, stateStopped)
-	_ = s.transport.Close()
+func (s *UDPServer) Stop() error {
+	if atomic.SwapUint32(&s.serving, stateStopped) == stateStopped {
+		return nil
+	}
+	return s.transport.Close()
 }
 
 // DataChan returns the data chan of the buffered server
