@@ -6,9 +6,11 @@ package container
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -2030,4 +2032,25 @@ func TestParseCRIOFields(t *testing.T) {
 			require.Equal(t, tc.wantLog, m["log"])
 		})
 	}
+}
+
+// Files are read concurrently and share one parser.
+func TestProcessBatchConcurrentFormats(t *testing.T) {
+	p := newTestParser(t)
+	var wg sync.WaitGroup
+	for _, line := range []string{
+		`{"log":"hello","stream":"stdout","time":"2024-04-13T07:59:37.505201169Z"}`,
+		`2024-04-13T07:59:37.505201169-05:00 stdout F hello`,
+	} {
+		wg.Go(func() {
+			for range 1000 {
+				e := entry.New()
+				e.Body = line
+				e.Attributes = map[string]any{attrs.LogFilePath: "/var/log/pods/default_app_49cc7c1fd3702c40b2686ea7486091d3/app/1.log"}
+				assert.NoError(t, p.ProcessBatch(t.Context(), []*entry.Entry{e}))
+			}
+		})
+	}
+	wg.Wait()
+	require.NoError(t, p.Stop())
 }
