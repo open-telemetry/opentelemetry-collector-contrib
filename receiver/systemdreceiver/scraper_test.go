@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/containerd/cgroups/v3"
 	"github.com/containerd/cgroups/v3/cgroup2"
 	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/require"
@@ -145,6 +146,7 @@ func TestScraperScrape(t *testing.T) {
 		desc        string
 		config      func() *Config
 		units       []unitTuple
+		cgroupMode  cgroups.CGMode
 		goldenName  string
 		expectedErr error
 	}{
@@ -170,6 +172,7 @@ func TestScraperScrape(t *testing.T) {
 					JobPath:     "/",
 				},
 			},
+			cgroupMode:  cgroups.Unified,
 			goldenName:  "basic-scrape",
 			expectedErr: nil,
 		},
@@ -197,7 +200,37 @@ func TestScraperScrape(t *testing.T) {
 					JobPath:     "/",
 				},
 			},
+			cgroupMode:  cgroups.Unified,
 			goldenName:  "cgroups",
+			expectedErr: nil,
+		},
+		{
+			desc: "With cgroups on v1 host skips cgroup metrics without error",
+			config: func() *Config {
+				cfg := createDefaultDisabledConfig()
+				cfg.MetricsBuilderConfig.Metrics.SystemdUnitState.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled = true
+				return cfg
+			},
+			units: []unitTuple{
+				nginxService,
+				{
+					Name:        "rsyslog.service",
+					Description: "Advanced key-value store",
+					LoadState:   "loaded",
+					ActiveState: "failed",
+					SubState:    "failed",
+					Following:   "",
+					Path:        "/org/freedesktop/systemd1/unit/rsyslog_2eservice",
+					JobID:       uint32(0),
+					JobType:     "",
+					JobPath:     "/",
+				},
+			},
+			cgroupMode:  cgroups.Legacy,
+			goldenName:  "basic-scrape",
 			expectedErr: nil,
 		},
 		{
@@ -208,6 +241,7 @@ func TestScraperScrape(t *testing.T) {
 				return cfg
 			},
 			units:       []unitTuple{nginxService},
+			cgroupMode:  cgroups.Unified,
 			goldenName:  "restarts",
 			expectedErr: nil,
 		},
@@ -216,6 +250,7 @@ func TestScraperScrape(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			scraper := newTestScraper(tc.config(), tc.units)
+			scraper.cgroupMode = func() cgroups.CGMode { return tc.cgroupMode }
 			scraper.cgroupOpts = []cgroup2.InitOpts{cgroup2.WithMountpoint(filepath.Join("testdata", "cgroup"))}
 
 			actualMetrics, err := scraper.scrape(t.Context())
@@ -238,6 +273,17 @@ func TestScraperScrape(t *testing.T) {
 			))
 		})
 	}
+}
+
+func TestStartNonUnifiedCGroup(t *testing.T) {
+	cfg := createDefaultDisabledConfig()
+	cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled = true
+
+	scraper := newScraper(cfg, receivertest.NewNopSettings(metadata.Type))
+	scraper.cgroupMode = func() cgroups.CGMode { return cgroups.Legacy }
+
+	require.NoError(t, scraper.start(t.Context(), nil))
+	require.NoError(t, scraper.shutdown(t.Context()))
 }
 
 // Create a config where all metrics are disabled
