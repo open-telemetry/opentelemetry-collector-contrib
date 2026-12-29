@@ -1772,7 +1772,7 @@ type metricFlinkOperatorWatermarkOutput struct {
 // init fills flink.operator.watermark.output metric with initial data.
 func (m *metricFlinkOperatorWatermarkOutput) init() {
 	m.data.SetName("flink.operator.watermark.output")
-	m.data.SetDescription("The last watermark this operator has emitted.")
+	m.data.SetDescription("The last watermark this operator has emitted. Not reported until the operator has emitted a watermark.")
 	m.data.SetUnit("ms")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)

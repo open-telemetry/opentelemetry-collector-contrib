@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/awsecsattributesprocessor/internal/metadata"
 )
 
@@ -401,16 +401,16 @@ func (e *ecsCore) fetchMetadata(ctx context.Context, rawURL string) (containerMe
 
 	if resp.StatusCode != http.StatusOK {
 		// Avoid decoding/caching an error body (e.g. a 4xx/5xx page) as metadata.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxMetadataErrorBodyBytes))
+		body, _ := boundedio.ReadAll(resp.Body, maxMetadataErrorBodyBytes) //nolint:errcheck // the body only adds detail to the error
 		return md, fmt.Errorf("container metadata endpoint returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxContainerMetadataResponseBytes+1))
+	body, err := boundedio.ReadAll(resp.Body, maxContainerMetadataResponseBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		return md, errors.New("container metadata response exceeds maximum allowed size")
+	}
 	if err != nil {
 		return md, err
-	}
-	if len(body) > maxContainerMetadataResponseBytes {
-		return md, errors.New("container metadata response exceeds maximum allowed size")
 	}
 
 	if err := json.Unmarshal(body, &md); err != nil {

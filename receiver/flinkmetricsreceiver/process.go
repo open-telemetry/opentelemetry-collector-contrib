@@ -4,6 +4,8 @@
 package flinkmetricsreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver"
 
 import (
+	"math"
+	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -11,6 +13,11 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver/internal/models"
 )
+
+// uninitializedWatermark is what Flink reports for a watermark gauge until the
+// operator has emitted its first watermark (Long.MIN_VALUE). It's not a
+// timestamp, so the receiver doesn't record it.
+var uninitializedWatermark = strconv.FormatInt(math.MinInt64, 10)
 
 func (s *flinkmetricsScraper) processJobmanagerMetrics(now pcommon.Timestamp, jobmanagerMetrics *models.JobmanagerMetrics) {
 	if jobmanagerMetrics == nil {
@@ -195,6 +202,9 @@ func (s *flinkmetricsScraper) processSubtaskMetrics(now pcommon.Timestamp, subta
 				operatorName := strings.TrimSuffix(metric.ID, ".numLateRecordsDropped")
 				_ = s.mb.RecordFlinkOperatorRecordCountDataPoint(now, metric.Value, operatorName, metadata.AttributeRecordDropped)
 			case strings.HasSuffix(metric.ID, ".currentOutputWatermark"):
+				if metric.Value == uninitializedWatermark {
+					continue
+				}
 				operatorName := strings.TrimSuffix(metric.ID, ".currentOutputWatermark")
 				_ = s.mb.RecordFlinkOperatorWatermarkOutputDataPoint(now, metric.Value, operatorName)
 			}
