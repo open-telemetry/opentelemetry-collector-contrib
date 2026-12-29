@@ -1,0 +1,11 @@
+change_type: breaking
+component: receiver/prometheus
+note: >-
+  Upgrade the Prometheus dependency to 3.17.0, rejecting invalid static `__type__`
+  replacements and malformed OpenMetrics 2.0 composites and changing Kubernetes
+  load-balancer discovery labels.
+issues: [55131]
+subtext: >-
+  `__meta_kubernetes_service_loadbalancer_ip` now uses `spec.loadBalancerIP`;
+  use `__meta_kubernetes_service_loadbalancer_ips` for ingress IPs.
+change_logs: [user]
