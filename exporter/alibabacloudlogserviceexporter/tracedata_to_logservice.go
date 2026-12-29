@@ -123,8 +123,7 @@ func spanToLogServiceData(span ptrace.Span, resourceContents, instrumentationLib
 		sls.LogContent{
 			Key:   new(durationField),
 			Value: new(strconv.FormatUint(uint64((span.EndTimestamp()-span.StartTimestamp())/1000), 10)),
-		})
-	contentsBuffer = append(contentsBuffer,
+		},
 		sls.LogContent{
 			Key:   new(attributeField),
 			Value: new(marshalSpanField(logger, span, attributeField, span.Attributes().AsRaw(), "")),
