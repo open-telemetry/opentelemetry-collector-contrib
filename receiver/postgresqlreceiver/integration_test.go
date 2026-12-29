@@ -719,6 +719,8 @@ func testScrapeLogsFromContainer(t *testing.T, version string) {
 				Cmd: []string{
 					"-c",
 					"shared_preload_libraries=pg_stat_statements",
+					"-c",
+					"track_functions=pl",
 				},
 				WaitingFor: wait.ForLog("database system is ready to accept connections").
 					WithOccurrence(2),
@@ -1000,6 +1002,85 @@ FROM pg_stat_statements WHERE query LIKE 'SELECT id FROM test2 WHERE id = %'`).S
 			})
 		}
 	})
+	t.Run("top procedures", func(t *testing.T) {
+		testScrapeTopProcedures(t, db, connStr, cfg)
+	})
+}
+
+// testScrapeTopProcedures checks db.server.top_procedure and db.server.procedure_definition against a
+// server running with track_functions set to pl. db and connStr connect to the otel2 database as a
+// user that can create routines.
+func testScrapeTopProcedures(t *testing.T, db *sql.DB, connStr string, cfg Config) {
+	for _, statement := range []string{
+		"CREATE SCHEMA otel_procedures",
+		"CREATE FUNCTION otel_procedures.add_one(i integer) RETURNS integer LANGUAGE plpgsql AS $$ BEGIN RETURN i + 1; END $$",
+		"CREATE PROCEDURE otel_procedures.touch(note text) LANGUAGE plpgsql AS $$ BEGIN PERFORM otel_procedures.add_one(length(note || 'secret-literal')); END $$",
+	} {
+		_, err := db.ExecContext(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	// A session flushes its function statistics when it closes, so each batch of calls uses its own pool.
+	call := func(times int) {
+		callDB, err := sql.Open("postgres", connStr)
+		require.NoError(t, err)
+		for range times {
+			_, err = callDB.ExecContext(t.Context(), "CALL otel_procedures.touch('hello')")
+			require.NoError(t, err)
+		}
+		require.NoError(t, callDB.Close())
+	}
+	waitForCalls := func(want int64) {
+		require.Eventually(t, func() bool {
+			var calls int64
+			err := db.QueryRowContext(t.Context(), "SELECT COALESCE(sum(calls), 0) FROM pg_stat_user_functions WHERE schemaname = 'otel_procedures' AND funcname = 'touch'").Scan(&calls)
+			return err == nil && calls == want
+		}, 30*time.Second, 100*time.Millisecond)
+	}
+
+	procedureCfg := cfg
+	procedureCfg.Databases = []string{"otel2"}
+	procedureCfg.TopProcedureCollection = TopProcedureCollection{MaxProcedureSampleCount: 1000, TopProcedureCount: 100, DefinitionMaxLength: 1000}
+	procedureCfg.LogsBuilderConfig = metadata.DefaultLogsBuilderConfig()
+	procedureCfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
+	procedureCfg.LogsBuilderConfig.Events.DbServerProcedureDefinition.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), &procedureCfg,
+		newDefaultClientFactory(&procedureCfg), newCache(1), newTTLCache[string](1, 0))
+	require.NoError(t, err)
+
+	call(1)
+	waitForCalls(1)
+	logs, err := scraper.scrapeTopProcedures(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, logs.LogRecordCount(), "the first run only seeds the counters")
+
+	call(3)
+	waitForCalls(4)
+	logs, err = scraper.scrapeTopProcedures(t.Context())
+	require.NoError(t, err)
+	records := map[string]map[string]any{}
+	for _, resource := range logs.ResourceLogs().All() {
+		for _, scope := range resource.ScopeLogs().All() {
+			for _, record := range scope.LogRecords().All() {
+				attrs := record.Attributes().AsRaw()
+				records[record.EventName()+" "+attrs["db.stored_procedure.name"].(string)] = attrs
+			}
+		}
+	}
+	touch := records["db.server.top_procedure touch"]
+	require.NotNil(t, touch)
+	assert.Equal(t, "otel2|otel_procedures", touch["db.namespace"])
+	assert.Equal(t, "procedure", touch["postgresql.procedure.type"])
+	assert.Contains(t, touch["postgresql.procedure.arguments"], "note text")
+	assert.Equal(t, int64(3), touch["postgresql.procedure.execution_count"])
+	assert.Positive(t, touch["postgresql.procedure.total_elapsed_time"])
+	addOne := records["db.server.top_procedure add_one"]
+	require.NotNil(t, addOne)
+	assert.Equal(t, "function", addOne["postgresql.procedure.type"])
+	assert.Equal(t, int64(3), addOne["postgresql.procedure.execution_count"])
+	definition := records["db.server.procedure_definition touch"]
+	require.NotNil(t, definition)
+	assert.Contains(t, definition["postgresql.procedure.definition"], "otel_procedures.add_one")
+	assert.NotContains(t, definition["postgresql.procedure.definition"], "secret-literal")
 }
 
 // pgvector image published on Docker Hub (same registry as the postgres image used

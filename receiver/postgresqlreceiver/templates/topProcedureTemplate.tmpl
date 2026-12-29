@@ -1,0 +1,26 @@
+/* otel-collector-ignore */ SELECT
+  p.oid::TEXT,
+  COALESCE(s.schemaname, ''),
+  s.funcname,
+  COALESCE(pg_get_function_identity_arguments(p.oid), ''),
+  p.prokind = 'p',
+  l.lanname,
+  s.calls,
+  s.total_time,
+  s.self_time,
+{{- if .functionStatsReset }}
+  s.stats_reset
+{{- else }}
+  NULL::TIMESTAMPTZ
+{{- end }}
+FROM pg_stat_user_functions s
+JOIN pg_proc p ON p.oid = s.funcid
+JOIN pg_language l ON l.oid = p.prolang
+WHERE p.prokind IN ('f', 'p')
+  -- Functions owned by an extension, such as pg_stat_statements, are not the database's own code.
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_depend d
+    WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
+  )
+ORDER BY s.total_time DESC
+LIMIT $1

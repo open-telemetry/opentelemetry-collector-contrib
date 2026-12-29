@@ -56,6 +56,18 @@ func TestCreateMetrics(t *testing.T) {
 	require.NotNil(t, metricsReceiver)
 }
 
+func TestCreateLogsWithTopProcedure(t *testing.T) {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
+	cfg.LogsBuilderConfig.Events.DbServerProcedureDefinition.Enabled = true
+	logsReceiver, err := factory.CreateLogs(t.Context(), receivertest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
+	require.NoError(t, err)
+	require.NotNil(t, logsReceiver)
+}
+
 func TestCreateMetricsResolvesDBAuthAtStart(t *testing.T) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*Config)
@@ -109,6 +121,13 @@ func TestCreateDefaultConfig(t *testing.T) {
 
 	assert.Equal(t, int64(1000), defaultCfg.QuerySampleCollection.MaxRowsPerQuery)
 
+	assert.Equal(t, TopProcedureCollection{
+		MaxProcedureSampleCount: 1000,
+		TopProcedureCount:       100,
+		CollectionInterval:      time.Minute,
+		DefinitionMaxLength:     1000,
+	}, defaultCfg.TopProcedureCollection)
+
 	assert.Equal(t, "postgres", defaultCfg.ConnectDatabase)
 }
 
@@ -144,6 +163,14 @@ func TestPlaceholderCacheHasNoCleanupGoroutine(t *testing.T) {
 	t.Run("query sample", func(t *testing.T) {
 		cfg := newConfig()
 		cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+		before := expirableCacheGoroutines(t)
+		createLogs(t, cfg)
+		assert.Equal(t, before, expirableCacheGoroutines(t))
+	})
+
+	t.Run("top procedure", func(t *testing.T) {
+		cfg := newConfig()
+		cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
 		before := expirableCacheGoroutines(t)
 		createLogs(t, cfg)
 		assert.Equal(t, before, expirableCacheGoroutines(t))

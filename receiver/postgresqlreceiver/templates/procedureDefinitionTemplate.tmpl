@@ -1,0 +1,12 @@
+/* otel-collector-ignore */ SELECT
+  p.oid::TEXT,
+{{- if .sqlStandardBodies }}
+  -- A SQL-standard body (RETURN or BEGIN ATOMIC) is kept apart from prosrc, which is then empty.
+  COALESCE(NULLIF(p.prosrc, ''), pg_get_function_sqlbody(p.oid), '')
+{{- else }}
+  COALESCE(p.prosrc, '')
+{{- end }}
+FROM pg_proc p
+JOIN pg_language l ON l.oid = p.prolang
+WHERE p.oid = ANY($1::OID[])
+  AND l.lanname NOT IN ('c', 'internal')

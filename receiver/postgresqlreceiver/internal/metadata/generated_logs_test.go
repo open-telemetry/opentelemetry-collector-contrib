@@ -138,10 +138,16 @@ func TestLogsBuilder(t *testing.T) {
 			allEventsCount := 0
 
 			allEventsCount++
+			lb.RecordDbServerProcedureDefinitionEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "db.namespace-val", "db.stored_procedure.name-val", "postgresql.procedure.id-val", AttributePostgresqlProcedureTypeFunction, "postgresql.procedure.definition-val")
+
+			allEventsCount++
 			lb.RecordDbServerQueryPlanEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "postgresql.queryid-val", "db.namespace-val", "postgresql.userid-val", "postgresql.rolname-val", "postgresql.query_plan-val")
 
 			allEventsCount++
 			lb.RecordDbServerQuerySampleEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "db.namespace-val", "db.query.text-val", "user.name-val", "postgresql.state-val", 14, "postgresql.backend.connection.start-val", "postgresql.application_name-val", "postgresql.backend.type-val", "network.peer.address-val", 17, "postgresql.client_hostname-val", "postgresql.query_start-val", "postgresql.wait_event-val", "postgresql.wait_event_type-val", "postgresql.query_id-val", 26.100000, "postgresql.blocking.pids-val", "postgresql.blocking.start_time-val", 33, "postgresql.blocking.lock.mode-val", "postgresql.blocking.lock.type-val", "postgresql.blocking.lock.relation-val", "postgresql.blocking.transaction.start_time-val")
+
+			allEventsCount++
+			lb.RecordDbServerTopProcedureEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "db.namespace-val", "db.stored_procedure.name-val", "postgresql.procedure.id-val", AttributePostgresqlProcedureTypeFunction, "postgresql.procedure.arguments-val", "postgresql.procedure.language-val", 36, 39.100000, 30.100000)
 
 			allEventsCount++
 			lb.RecordDbServerTopQueryEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "db.namespace-val", "db.query.text-val", 16, 15, 30, 26, 27, 30, 25, 28, "postgresql.queryid-val", "postgresql.userid-val", "postgresql.rolname-val", 26.100000, 26.100000, "postgresql.query_plan-val")
@@ -179,6 +185,31 @@ func TestLogsBuilder(t *testing.T) {
 			validatedEvents := make(map[string]bool)
 			for i := 0; i < lrs.Len(); i++ {
 				switch lrs.At(i).EventName() {
+				case "db.server.procedure_definition":
+					assert.False(t, validatedEvents["db.server.procedure_definition"], "Found a duplicate in the events slice: db.server.procedure_definition")
+					validatedEvents["db.server.procedure_definition"] = true
+					lr := lrs.At(i)
+					assert.Equal(t, timestamp, lr.Timestamp())
+					assert.Equal(t, pcommon.TraceID(traceID), lr.TraceID())
+					assert.Equal(t, pcommon.SpanID(spanID), lr.SpanID())
+					attrVal, ok := lr.Attributes().Get("db.system.name")
+					assert.True(t, ok)
+					assert.Equal(t, "postgresql", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("db.namespace")
+					assert.True(t, ok)
+					assert.Equal(t, "db.namespace-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("db.stored_procedure.name")
+					assert.True(t, ok)
+					assert.Equal(t, "db.stored_procedure.name-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.id")
+					assert.True(t, ok)
+					assert.Equal(t, "postgresql.procedure.id-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.type")
+					assert.True(t, ok)
+					assert.Equal(t, "function", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.definition")
+					assert.True(t, ok)
+					assert.Equal(t, "postgresql.procedure.definition-val", attrVal.Str())
 				case "db.server.query_plan":
 					assert.False(t, validatedEvents["db.server.query_plan"], "Found a duplicate in the events slice: db.server.query_plan")
 					validatedEvents["db.server.query_plan"] = true
@@ -283,6 +314,43 @@ func TestLogsBuilder(t *testing.T) {
 					attrVal, ok = lr.Attributes().Get("postgresql.blocking.transaction.start_time")
 					assert.True(t, ok)
 					assert.Equal(t, "postgresql.blocking.transaction.start_time-val", attrVal.Str())
+				case "db.server.top_procedure":
+					assert.False(t, validatedEvents["db.server.top_procedure"], "Found a duplicate in the events slice: db.server.top_procedure")
+					validatedEvents["db.server.top_procedure"] = true
+					lr := lrs.At(i)
+					assert.Equal(t, timestamp, lr.Timestamp())
+					assert.Equal(t, pcommon.TraceID(traceID), lr.TraceID())
+					assert.Equal(t, pcommon.SpanID(spanID), lr.SpanID())
+					attrVal, ok := lr.Attributes().Get("db.system.name")
+					assert.True(t, ok)
+					assert.Equal(t, "postgresql", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("db.namespace")
+					assert.True(t, ok)
+					assert.Equal(t, "db.namespace-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("db.stored_procedure.name")
+					assert.True(t, ok)
+					assert.Equal(t, "db.stored_procedure.name-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.id")
+					assert.True(t, ok)
+					assert.Equal(t, "postgresql.procedure.id-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.type")
+					assert.True(t, ok)
+					assert.Equal(t, "function", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.arguments")
+					assert.True(t, ok)
+					assert.Equal(t, "postgresql.procedure.arguments-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.language")
+					assert.True(t, ok)
+					assert.Equal(t, "postgresql.procedure.language-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.execution_count")
+					assert.True(t, ok)
+					assert.EqualValues(t, 36, attrVal.Int())
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.total_elapsed_time")
+					assert.True(t, ok)
+					assert.InDelta(t, 39.100000, attrVal.Double(), 0.001)
+					attrVal, ok = lr.Attributes().Get("postgresql.procedure.self_time")
+					assert.True(t, ok)
+					assert.InDelta(t, 30.100000, attrVal.Double(), 0.001)
 				case "db.server.top_query":
 					assert.False(t, validatedEvents["db.server.top_query"], "Found a duplicate in the events slice: db.server.top_query")
 					validatedEvents["db.server.top_query"] = true

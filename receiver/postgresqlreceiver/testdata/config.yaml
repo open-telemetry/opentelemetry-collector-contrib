@@ -37,3 +37,8 @@ postgresql/all:
     max_lifetime: 1m
     max_idle: 5
     max_open: 10
+  top_procedure_collection:
+    max_procedure_sample_count: 500
+    top_procedure_count: 50
+    collection_interval: 30s
+    definition_max_length: 2000

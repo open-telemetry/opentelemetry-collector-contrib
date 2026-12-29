@@ -168,6 +168,94 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestValidateTopProcedureCollection(t *testing.T) {
+	testCases := []struct {
+		desc      string
+		configure func(cfg *Config)
+		wantErr   string
+	}{
+		{
+			desc: "both events with the default settings",
+			configure: func(cfg *Config) {
+				cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
+				cfg.LogsBuilderConfig.Events.DbServerProcedureDefinition.Enabled = true
+			},
+		},
+		{
+			desc: "zero settings while the events are disabled",
+			configure: func(cfg *Config) {
+				cfg.TopProcedureCollection = TopProcedureCollection{}
+			},
+		},
+		{
+			desc: "procedure definition event without top procedure event",
+			configure: func(cfg *Config) {
+				cfg.LogsBuilderConfig.Events.DbServerProcedureDefinition.Enabled = true
+			},
+			wantErr: errProcedureDefinitionWithoutTopProcedure.Error(),
+		},
+		{
+			desc: "max_procedure_sample_count above the limit",
+			configure: func(cfg *Config) {
+				cfg.TopProcedureCollection.MaxProcedureSampleCount = maxProcedureSampleCount + 1
+			},
+			wantErr: "'top_procedure_collection.max_procedure_sample_count' must be between 1 and 10000",
+		},
+		{
+			desc: "top_procedure_count above max_procedure_sample_count",
+			configure: func(cfg *Config) {
+				cfg.TopProcedureCollection.TopProcedureCount = cfg.TopProcedureCollection.MaxProcedureSampleCount + 1
+			},
+			wantErr: "'top_procedure_collection.top_procedure_count' must be less than or equal to 'max_procedure_sample_count'",
+		},
+		{
+			desc: "zero top_procedure_count with the top procedure event",
+			configure: func(cfg *Config) {
+				cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
+				cfg.TopProcedureCollection.TopProcedureCount = 0
+			},
+			wantErr: "'top_procedure_collection' counts must be greater than 0 when 'db.server.top_procedure' is enabled",
+		},
+		{
+			desc: "negative collection_interval",
+			configure: func(cfg *Config) {
+				cfg.TopProcedureCollection.CollectionInterval = -time.Second
+			},
+			wantErr: "'top_procedure_collection.collection_interval' must not be negative",
+		},
+		{
+			desc: "definition_max_length above the limit",
+			configure: func(cfg *Config) {
+				cfg.TopProcedureCollection.DefinitionMaxLength = maxDefinitionLength + 1
+			},
+			wantErr: "'top_procedure_collection.definition_max_length' must be at most 100000",
+		},
+		{
+			desc: "zero definition_max_length with the procedure definition event",
+			configure: func(cfg *Config) {
+				cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
+				cfg.LogsBuilderConfig.Events.DbServerProcedureDefinition.Enabled = true
+				cfg.TopProcedureCollection.DefinitionMaxLength = 0
+			},
+			wantErr: "'top_procedure_collection.definition_max_length' must be greater than 0 when 'db.server.procedure_definition' is enabled",
+		},
+	}
+	for _, tC := range testCases {
+		t.Run(tC.desc, func(t *testing.T) {
+			cfg := NewFactory().CreateDefaultConfig().(*Config)
+			cfg.Username = "otel"
+			cfg.Password = "otel"
+			tC.configure(cfg)
+			err := confmap.Validate(cfg)
+			if tC.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tC.wantErr)
+		})
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	cm, confErr := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, confErr)
@@ -240,6 +328,12 @@ func TestLoadConfig(t *testing.T) {
 			MaxLifetime: ptr(time.Minute),
 			MaxIdle:     new(5),
 			MaxOpen:     new(10),
+		}
+		expected.TopProcedureCollection = TopProcedureCollection{
+			MaxProcedureSampleCount: 500,
+			TopProcedureCount:       50,
+			CollectionInterval:      30 * time.Second,
+			DefinitionMaxLength:     2000,
 		}
 
 		require.Equal(t, expected, cfg)

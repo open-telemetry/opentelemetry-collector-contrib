@@ -252,6 +252,32 @@ var MapAttributePostgresqlDistanceFunctionName = map[string]AttributePostgresqlD
 	"jaccard":       AttributePostgresqlDistanceFunctionNameJaccard,
 }
 
+// AttributePostgresqlProcedureType specifies the value postgresql.procedure.type attribute.
+type AttributePostgresqlProcedureType int
+
+const (
+	_ AttributePostgresqlProcedureType = iota
+	AttributePostgresqlProcedureTypeFunction
+	AttributePostgresqlProcedureTypeProcedure
+)
+
+// String returns the string representation of the AttributePostgresqlProcedureType.
+func (av AttributePostgresqlProcedureType) String() string {
+	switch av {
+	case AttributePostgresqlProcedureTypeFunction:
+		return "function"
+	case AttributePostgresqlProcedureTypeProcedure:
+		return "procedure"
+	}
+	return ""
+}
+
+// MapAttributePostgresqlProcedureType is a helper map of string to AttributePostgresqlProcedureType attribute value.
+var MapAttributePostgresqlProcedureType = map[string]AttributePostgresqlProcedureType{
+	"function":  AttributePostgresqlProcedureTypeFunction,
+	"procedure": AttributePostgresqlProcedureTypeProcedure,
+}
+
 // AttributeSource specifies the value source attribute.
 type AttributeSource int
 

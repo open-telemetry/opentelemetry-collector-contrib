@@ -2884,6 +2884,21 @@ func (*mockClient) getTopQuery(context.Context, int64, []string, []string, *zap.
 	panic("unimplemented")
 }
 
+// getProcedureStatsInfo implements client.
+func (*mockClient) getProcedureStatsInfo(context.Context) (procedureStatsInfo, error) {
+	panic("unimplemented")
+}
+
+// getTopProcedures implements client.
+func (*mockClient) getTopProcedures(context.Context, uint64, bool) ([]procedureStat, error) {
+	panic("unimplemented")
+}
+
+// getProcedureDefinitions implements client.
+func (*mockClient) getProcedureDefinitions(context.Context, []string, bool) (map[string]string, error) {
+	panic("unimplemented")
+}
+
 // close implements postgreSQLClientFactory.
 func (mockSimpleClientFactory) close() error {
 	return nil
