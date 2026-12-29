@@ -84,7 +84,7 @@ func (ms *CouchdbDatabaseOperationsMetricConfig) Validate() error {
 		switch val {
 		case CouchdbDatabaseOperationsMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric couchdb.database.operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "couchdb.database.operations", val, "operation")
 		}
 	}
 
@@ -172,7 +172,7 @@ func (ms *CouchdbHttpdRequestsMetricConfig) Validate() error {
 		switch val {
 		case CouchdbHttpdRequestsMetricAttributeKeyHTTPMethod:
 		default:
-			return fmt.Errorf("metric couchdb.httpd.requests doesn't have an attribute %v, valid attributes: [http.method]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "couchdb.httpd.requests", val, "http.method")
 		}
 	}
 
@@ -220,7 +220,7 @@ func (ms *CouchdbHttpdResponsesMetricConfig) Validate() error {
 		switch val {
 		case CouchdbHttpdResponsesMetricAttributeKeyHTTPStatusCode:
 		default:
-			return fmt.Errorf("metric couchdb.httpd.responses doesn't have an attribute %v, valid attributes: [http.status_code]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "couchdb.httpd.responses", val, "http.status_code")
 		}
 	}
 
@@ -268,7 +268,7 @@ func (ms *CouchdbHttpdViewsMetricConfig) Validate() error {
 		switch val {
 		case CouchdbHttpdViewsMetricAttributeKeyView:
 		default:
-			return fmt.Errorf("metric couchdb.httpd.views doesn't have an attribute %v, valid attributes: [view]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "couchdb.httpd.views", val, "view")
 		}
 	}
 

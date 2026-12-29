@@ -159,10 +159,13 @@ func (p *kubeConfigClientProvider) BuildClient() (Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	client.Transport = p.opts.instrument(client.Transport)
+	// rest.HTTPClientFor may return http.DefaultClient, so work on a copy.
+	httpClient := *client
+	httpClient.Transport = p.opts.instrument(httpClient.Transport)
+	httpClient.CheckRedirect = doNotFollowRedirects
 	return &clientImpl{
 		baseURL:    joinPath,
-		httpClient: *client,
+		httpClient: httpClient,
 		tok:        nil,
 		logger:     p.logger,
 	}, nil
@@ -182,7 +185,7 @@ func (p *readOnlyClientProvider) BuildClient() (Client, error) {
 	}
 	return &clientImpl{
 		baseURL:    endpoint,
-		httpClient: http.Client{Transport: p.opts.instrument(tr)},
+		httpClient: http.Client{Transport: p.opts.instrument(tr), CheckRedirect: doNotFollowRedirects},
 		tok:        nil,
 		logger:     p.logger,
 	}, nil
@@ -258,7 +261,8 @@ func (p *saClientProvider) BuildClient() (Client, error) {
 	return &clientImpl{
 		baseURL: endpoint,
 		httpClient: http.Client{
-			Transport: p.opts.instrument(rt),
+			Transport:     p.opts.instrument(rt),
+			CheckRedirect: doNotFollowRedirects,
 		},
 		tok:    nil,
 		logger: p.logger,
@@ -285,7 +289,7 @@ func defaultTLSClient(
 	}
 	return &clientImpl{
 		baseURL:    endpoint,
-		httpClient: http.Client{Transport: tr},
+		httpClient: http.Client{Transport: tr, CheckRedirect: doNotFollowRedirects},
 		tok:        tok,
 		logger:     logger,
 	}, nil
@@ -324,6 +328,13 @@ func buildEndpoint(endpoint string, useSecurePort bool, logger *zap.Logger) (str
 
 func defaultTransport() *http.Transport {
 	return http.DefaultTransport.(*http.Transport).Clone()
+}
+
+// doNotFollowRedirects is the redirect policy of every client built in this
+// package. The kubelet answers /pods and /stats/summary directly, so a redirect
+// is returned to the caller and reported as a failed request instead.
+func doNotFollowRedirects(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 // clientImpl
@@ -365,12 +376,21 @@ func (c *clientImpl) GetWithContext(ctx context.Context, path string) ([]byte, e
 		return nil, fmt.Errorf("failed to read Kubelet response body: %w", err)
 	}
 
+	if isRedirect(resp.StatusCode) {
+		return nil, fmt.Errorf("kubelet request GET %s failed - %q, redirects are not followed (Location: %q)",
+			sanitize.URL(req.URL), resp.Status, sanitize.String(resp.Header.Get("Location")))
+	}
+
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("kubelet request GET %s failed - %q, response: %q",
 			sanitize.URL(req.URL), resp.Status, string(body))
 	}
 
 	return body, nil
+}
+
+func isRedirect(statusCode int) bool {
+	return statusCode >= http.StatusMultipleChoices && statusCode < http.StatusBadRequest
 }
 
 func (c *clientImpl) buildReq(ctx context.Context, p string) (*http.Request, error) {

@@ -907,7 +907,7 @@ func (ms *K8sServiceEndpointCountMetricConfig) Validate() error {
 		switch val {
 		case K8sServiceEndpointCountMetricAttributeKeyK8sServiceEndpointAddressType, K8sServiceEndpointCountMetricAttributeKeyK8sServiceEndpointCondition, K8sServiceEndpointCountMetricAttributeKeyK8sServiceEndpointZone:
 		default:
-			return fmt.Errorf("metric k8s.service.endpoint.count doesn't have an attribute %v, valid attributes: [k8s.service.endpoint.address_type, k8s.service.endpoint.condition, k8s.service.endpoint.zone]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "k8s.service.endpoint.count", val, "k8s.service.endpoint.address_type, k8s.service.endpoint.condition, k8s.service.endpoint.zone")
 		}
 	}
 
@@ -1076,11 +1076,11 @@ func (ms *OpenshiftAppliedclusterquotaLimitMetricConfig) Validate() error {
 		switch val {
 		case OpenshiftAppliedclusterquotaLimitMetricAttributeKeyK8sNamespaceName, OpenshiftAppliedclusterquotaLimitMetricAttributeKeyResource:
 		default:
-			return fmt.Errorf("metric openshift.appliedclusterquota.limit doesn't have an attribute %v, valid attributes: [k8s.namespace.name, resource]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "openshift.appliedclusterquota.limit", val, "k8s.namespace.name, resource")
 		}
 	}
 	if !slices.Contains(ms.EnabledAttributes, OpenshiftAppliedclusterquotaLimitMetricAttributeKeyResource) {
-		return fmt.Errorf("resource is a required attribute for openshift.appliedclusterquota.limit metric and must be included")
+		return fmt.Errorf("%s is a required attribute for %s metric and must be included", "resource", "openshift.appliedclusterquota.limit")
 	}
 
 	switch ms.AggregationStrategy {
@@ -1128,11 +1128,11 @@ func (ms *OpenshiftAppliedclusterquotaUsedMetricConfig) Validate() error {
 		switch val {
 		case OpenshiftAppliedclusterquotaUsedMetricAttributeKeyK8sNamespaceName, OpenshiftAppliedclusterquotaUsedMetricAttributeKeyResource:
 		default:
-			return fmt.Errorf("metric openshift.appliedclusterquota.used doesn't have an attribute %v, valid attributes: [k8s.namespace.name, resource]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "openshift.appliedclusterquota.used", val, "k8s.namespace.name, resource")
 		}
 	}
 	if !slices.Contains(ms.EnabledAttributes, OpenshiftAppliedclusterquotaUsedMetricAttributeKeyResource) {
-		return fmt.Errorf("resource is a required attribute for openshift.appliedclusterquota.used metric and must be included")
+		return fmt.Errorf("%s is a required attribute for %s metric and must be included", "resource", "openshift.appliedclusterquota.used")
 	}
 
 	switch ms.AggregationStrategy {
@@ -1654,15 +1654,179 @@ func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 	}
 }
 
+// K8sNamespaceEntityConfig provides config for the k8s.namespace entity.
+type K8sNamespaceEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sNodeEntityConfig provides config for the k8s.node entity.
+type K8sNodeEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sDeploymentEntityConfig provides config for the k8s.deployment entity.
+type K8sDeploymentEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sReplicasetEntityConfig provides config for the k8s.replicaset entity.
+type K8sReplicasetEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sStatefulsetEntityConfig provides config for the k8s.statefulset entity.
+type K8sStatefulsetEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sDaemonsetEntityConfig provides config for the k8s.daemonset entity.
+type K8sDaemonsetEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sCronjobEntityConfig provides config for the k8s.cronjob entity.
+type K8sCronjobEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sJobEntityConfig provides config for the k8s.job entity.
+type K8sJobEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sPodEntityConfig provides config for the k8s.pod entity.
+type K8sPodEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sContainerEntityConfig provides config for the k8s.container entity.
+type K8sContainerEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sReplicationcontrollerEntityConfig provides config for the k8s.replicationcontroller entity.
+type K8sReplicationcontrollerEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sResourcequotaEntityConfig provides config for the k8s.resourcequota entity.
+type K8sResourcequotaEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sServiceEntityConfig provides config for the k8s.service entity.
+type K8sServiceEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sPersistentvolumeEntityConfig provides config for the k8s.persistentvolume entity.
+type K8sPersistentvolumeEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sPersistentvolumeclaimEntityConfig provides config for the k8s.persistentvolumeclaim entity.
+type K8sPersistentvolumeclaimEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// K8sHpaEntityConfig provides config for the k8s.hpa entity.
+type K8sHpaEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// OpenshiftClusterquotaEntityConfig provides config for the openshift.clusterquota entity.
+type OpenshiftClusterquotaEntityConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// EntitiesConfig provides config for entities associated with k8s_cluster resource.
+type EntitiesConfig struct {
+	K8sNamespace             K8sNamespaceEntityConfig             `mapstructure:"k8s.namespace"`
+	K8sNode                  K8sNodeEntityConfig                  `mapstructure:"k8s.node"`
+	K8sDeployment            K8sDeploymentEntityConfig            `mapstructure:"k8s.deployment"`
+	K8sReplicaset            K8sReplicasetEntityConfig            `mapstructure:"k8s.replicaset"`
+	K8sStatefulset           K8sStatefulsetEntityConfig           `mapstructure:"k8s.statefulset"`
+	K8sDaemonset             K8sDaemonsetEntityConfig             `mapstructure:"k8s.daemonset"`
+	K8sCronjob               K8sCronjobEntityConfig               `mapstructure:"k8s.cronjob"`
+	K8sJob                   K8sJobEntityConfig                   `mapstructure:"k8s.job"`
+	K8sPod                   K8sPodEntityConfig                   `mapstructure:"k8s.pod"`
+	K8sContainer             K8sContainerEntityConfig             `mapstructure:"k8s.container"`
+	K8sReplicationcontroller K8sReplicationcontrollerEntityConfig `mapstructure:"k8s.replicationcontroller"`
+	K8sResourcequota         K8sResourcequotaEntityConfig         `mapstructure:"k8s.resourcequota"`
+	K8sService               K8sServiceEntityConfig               `mapstructure:"k8s.service"`
+	K8sPersistentvolume      K8sPersistentvolumeEntityConfig      `mapstructure:"k8s.persistentvolume"`
+	K8sPersistentvolumeclaim K8sPersistentvolumeclaimEntityConfig `mapstructure:"k8s.persistentvolumeclaim"`
+	K8sHpa                   K8sHpaEntityConfig                   `mapstructure:"k8s.hpa"`
+	OpenshiftClusterquota    OpenshiftClusterquotaEntityConfig    `mapstructure:"openshift.clusterquota"`
+}
+
+func DefaultEntitiesConfig() EntitiesConfig {
+	return EntitiesConfig{
+		K8sNamespace: K8sNamespaceEntityConfig{
+			Enabled: true,
+		},
+		K8sNode: K8sNodeEntityConfig{
+			Enabled: true,
+		},
+		K8sDeployment: K8sDeploymentEntityConfig{
+			Enabled: true,
+		},
+		K8sReplicaset: K8sReplicasetEntityConfig{
+			Enabled: true,
+		},
+		K8sStatefulset: K8sStatefulsetEntityConfig{
+			Enabled: true,
+		},
+		K8sDaemonset: K8sDaemonsetEntityConfig{
+			Enabled: true,
+		},
+		K8sCronjob: K8sCronjobEntityConfig{
+			Enabled: true,
+		},
+		K8sJob: K8sJobEntityConfig{
+			Enabled: true,
+		},
+		K8sPod: K8sPodEntityConfig{
+			Enabled: true,
+		},
+		K8sContainer: K8sContainerEntityConfig{
+			Enabled: true,
+		},
+		K8sReplicationcontroller: K8sReplicationcontrollerEntityConfig{
+			Enabled: true,
+		},
+		K8sResourcequota: K8sResourcequotaEntityConfig{
+			Enabled: true,
+		},
+		K8sService: K8sServiceEntityConfig{
+			Enabled: true,
+		},
+		K8sPersistentvolume: K8sPersistentvolumeEntityConfig{
+			Enabled: true,
+		},
+		K8sPersistentvolumeclaim: K8sPersistentvolumeclaimEntityConfig{
+			Enabled: true,
+		},
+		K8sHpa: K8sHpaEntityConfig{
+			Enabled: true,
+		},
+		OpenshiftClusterquota: OpenshiftClusterquotaEntityConfig{
+			Enabled: true,
+		},
+	}
+}
+
 // MetricsBuilderConfig is a configuration for k8s_cluster metrics builder.
 type MetricsBuilderConfig struct {
 	Metrics            MetricsConfig            `mapstructure:"metrics"`
 	ResourceAttributes ResourceAttributesConfig `mapstructure:"resource_attributes"`
+	Entities           EntitiesConfig           `mapstructure:"entities"`
 }
 
 func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 	return MetricsBuilderConfig{
 		Metrics:            DefaultMetricsConfig(),
 		ResourceAttributes: DefaultResourceAttributesConfig(),
+		Entities:           DefaultEntitiesConfig(),
 	}
 }
