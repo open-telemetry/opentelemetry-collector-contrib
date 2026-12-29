@@ -91,9 +91,9 @@ func newClientAuthenticator(cfg *Config, logger *zap.Logger) (*clientAuthenticat
 	}, nil
 }
 
-// RoundTripper wraps the provided base http.RoundTripper with an oauth2.Transport
-// that injects OAuth2 tokens into outgoing HTTP requests. The returned RoundTripper
-// will refresh tokens as needed using the context of the outgoing HTTP request.
+// RoundTripper wraps the provided base http.RoundTripper to inject OAuth2 tokens
+// into outgoing HTTP requests. The returned RoundTripper will refresh tokens as
+// needed using the context of the outgoing HTTP request.
 func (o *clientAuthenticator) RoundTripper(base http.RoundTripper) (http.RoundTripper, error) {
 	return &roundTripper{o: o, base: base}, nil
 }
@@ -106,6 +106,9 @@ type roundTripper struct {
 func (rt *roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	token, err := rt.o.Token(r.Context())
 	if err != nil {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
 		return nil, err
 	}
 	r2 := r.Clone(r.Context())
