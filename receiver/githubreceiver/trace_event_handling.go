@@ -373,6 +373,11 @@ func (*githubTracesReceiver) createStepSpan(
 	step *github.TaskStep,
 	name string,
 ) error {
+	start, end := step.GetStartedAt().Time, step.GetCompletedAt().Time
+	if start.IsZero() || end.IsZero() {
+		return nil
+	}
+
 	scopeSpans := resourceSpans.ScopeSpans().AppendEmpty()
 	span := scopeSpans.Spans().AppendEmpty()
 	span.SetName(name)
@@ -413,7 +418,7 @@ func (*githubTracesReceiver) createStepSpan(
 	attrs := span.Attributes()
 	attrs.PutStr(string(conventions.CICDPipelineTaskNameKey), name)
 	attrs.PutStr(AttributeCICDPipelineTaskRunStatus, step.GetStatus())
-	startTime, endTime := correctActionTimestamps(step.GetStartedAt().Time, step.GetCompletedAt().Time)
+	startTime, endTime := correctActionTimestamps(start, end)
 	span.SetStartTimestamp(pcommon.NewTimestampFromTime(startTime))
 	span.SetEndTimestamp(pcommon.NewTimestampFromTime(endTime))
 

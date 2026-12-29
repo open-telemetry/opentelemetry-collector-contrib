@@ -344,6 +344,26 @@ func TestCreateStepSpans(t *testing.T) {
 			},
 		},
 		{
+			name: "skip steps with missing timestamps",
+			event: createTestWorkflowJobEvent([]*github.TaskStep{
+				{Name: new("Pending"), Status: new("pending")},
+				{Name: new("Build"), StartedAt: createTimestamp(0), CompletedAt: createTimestamp(2)},
+				{Name: new("Missing start"), CompletedAt: createTimestamp(3)},
+				{Name: new("Missing end"), StartedAt: createTimestamp(4)},
+				{Name: new("Instant"), StartedAt: createTimestamp(5), CompletedAt: createTimestamp(5)},
+			}),
+			validateFn: func(t *testing.T, spans ptrace.SpanSlice) {
+				require.Equal(t, 2, spans.Len())
+				require.Equal(t, "Build", spans.At(0).Name())
+				require.Equal(t, pcommon.NewTimestampFromTime(now), spans.At(0).StartTimestamp())
+				require.Equal(t, pcommon.NewTimestampFromTime(createTimestamp(2).Time), spans.At(0).EndTimestamp())
+				require.Equal(t, "Instant", spans.At(1).Name())
+				instant := pcommon.NewTimestampFromTime(createTimestamp(5).Time)
+				require.Equal(t, instant, spans.At(1).StartTimestamp())
+				require.Equal(t, instant, spans.At(1).EndTimestamp())
+			},
+		},
+		{
 			name: "multiple steps with different states",
 			event: createTestWorkflowJobEvent([]*github.TaskStep{
 				{
@@ -1057,6 +1077,7 @@ func TestCheckRunIDHashesAreDisjoint(t *testing.T) {
 // no WARN is emitted.
 func TestCreateStepSpans_DuplicateNameWarning(t *testing.T) {
 	makeEvent := func() *github.WorkflowJobEvent {
+		now := &github.Timestamp{Time: time.Now()}
 		return &github.WorkflowJobEvent{
 			WorkflowJob: &github.WorkflowJob{
 				ID:         new(int64(123)),
@@ -1064,8 +1085,8 @@ func TestCreateStepSpans_DuplicateNameWarning(t *testing.T) {
 				RunAttempt: new(int64(1)),
 				Name:       new("Test Job"),
 				Steps: []*github.TaskStep{
-					{Name: new("Build"), Number: new(int64(1))},
-					{Name: new("Build"), Number: new(int64(2))},
+					{Name: new("Build"), Number: new(int64(1)), StartedAt: now, CompletedAt: now},
+					{Name: new("Build"), Number: new(int64(2)), StartedAt: now, CompletedAt: now},
 				},
 			},
 		}
