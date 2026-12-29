@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"io"
 	"regexp"
+	"sort"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -23,6 +25,9 @@ type textLogCodec struct {
 	decoder               *txt.Decoder
 	marshalingSeparator   string
 	unmarshalingSeparator *regexp.Regexp
+	unmarshalingRegex     *regexp.Regexp
+	fieldSeparator        string
+	keyValueSeparator     string
 }
 
 func (r *textLogCodec) UnmarshalLogs(buf []byte) (plog.Logs, error) {
@@ -102,7 +107,7 @@ func (r *textLogCodec) NewLogsDecoder(reader io.Reader, options ...encoding.Deco
 			if err != nil {
 				return p, err
 			}
-			l.Body().SetStr(decoded)
+			r.populateLogBody(l.Body(), decoded)
 
 			batchHelper.IncrementItems(1)
 			batchHelper.IncrementBytes(int64(len(b)))
@@ -141,10 +146,140 @@ func (r *textLogCodec) MarshalLogs(ld plog.Logs) ([]byte, error) {
 				if appendedLogRecord {
 					b = append(b, []byte(r.marshalingSeparator)...)
 				}
-				b = append(b, []byte(lr.Body().AsString())...)
+				b = append(b, []byte(r.formatLogBody(lr.Body()))...)
 				appendedLogRecord = true
 			}
 		}
 	}
 	return b, nil
+}
+
+func (r *textLogCodec) populateLogBody(body pcommon.Value, decoded string) {
+	if r.unmarshalingRegex != nil {
+		if matches := r.unmarshalingRegex.FindStringSubmatch(decoded); matches != nil {
+			m := body.SetEmptyMap()
+			for i, name := range r.unmarshalingRegex.SubexpNames() {
+				if name != "" && i < len(matches) {
+					m.PutStr(name, matches[i])
+				}
+			}
+			return
+		}
+	} else if r.fieldSeparator != "" && r.keyValueSeparator != "" {
+		if fields := splitFieldsRespectingQuotes(decoded, r.fieldSeparator); len(fields) > 0 {
+			m := body.SetEmptyMap()
+			parsedAny := false
+			for _, field := range fields {
+				idx := indexOutsideQuotes(field, r.keyValueSeparator)
+				if idx < 0 {
+					continue
+				}
+				key := unquoteTrimmed(field[:idx])
+				val := unquoteTrimmed(field[idx+len(r.keyValueSeparator):])
+				if key != "" {
+					m.PutStr(key, val)
+					parsedAny = true
+				}
+			}
+			if parsedAny {
+				return
+			}
+		}
+	}
+	body.SetStr(decoded)
+}
+
+func (r *textLogCodec) formatLogBody(body pcommon.Value) string {
+	if body.Type() == pcommon.ValueTypeMap && r.fieldSeparator != "" && r.keyValueSeparator != "" {
+		m := body.Map()
+		keys := make([]string, 0, m.Len())
+		m.Range(func(k string, _ pcommon.Value) bool {
+			keys = append(keys, k)
+			return true
+		})
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			if v, ok := m.Get(k); ok {
+				parts = append(parts, k+r.keyValueSeparator+" "+v.AsString())
+			}
+		}
+		return strings.Join(parts, r.fieldSeparator+" ")
+	}
+	return body.AsString()
+}
+
+func splitFieldsRespectingQuotes(s, sep string) []string {
+	var fields []string
+	var quote byte
+	escaped := false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == '\\' && quote != 0 {
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote = c
+			continue
+		}
+		if strings.HasPrefix(s[i:], sep) {
+			fields = append(fields, s[start:i])
+			i += len(sep) - 1
+			start = i + 1
+		}
+	}
+	fields = append(fields, s[start:])
+	return fields
+}
+
+func indexOutsideQuotes(s, sep string) int {
+	var quote byte
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == '\\' && quote != 0 {
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote = c
+			continue
+		}
+		if strings.HasPrefix(s[i:], sep) {
+			return i
+		}
+	}
+	return -1
+}
+
+func unquoteTrimmed(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 {
+		if (s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'') {
+			return s[1 : len(s)-1]
+		}
+	}
+	return s
 }
