@@ -8,10 +8,10 @@ extension/internal/secretprovider
 extension/basicauthextension
 extension/bearertokenauthextension
 extension/oauth2clientauthextension
+internal/common
 cmd/opampsupervisor
 pkg/expohisto
 cmd/telemetrygen
-internal/common
 cmd/telemetrygen/internal/e2etest
 extension/dbauth
 config/configdbauth
