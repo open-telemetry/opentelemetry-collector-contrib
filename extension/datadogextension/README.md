@@ -110,3 +110,71 @@ extensions:
 ## Notes
 - The extension is in active development. Functionality and configuration options may change as Datadog OpenTelemetry monitoring features evolve.
 - Please see [official documentation on Datadog's website](https://docs.datadoghq.com/opentelemetry/integrations/datadog_extension/) for more details.
+
+## SDK Remote Configuration (experimental)
+
+`remote_config` is an experimental bridge. SDK Remote Configuration is expected to move to an OpAMP-based mechanism, so `remote_config` may be replaced or removed in future versions, along with its configuration and the on-disk format of `cache_directory`. The Collector logs a warning at startup when it is enabled.
+
+Enable the published Agent RC engine to serve existing Datadog SDK RC clients on a dedicated SDK listener. SDK instrumentation telemetry is forwarded automatically using the configured Datadog site and credentials. The Collector telemetry pipelines stay unchanged.
+
+```yaml
+extensions:
+  datadog:
+    api:
+      key: ${env:DD_API_KEY}
+      site: datadoghq.com
+    sdk_endpoint: 127.0.0.1:8234
+    remote_config:
+      enabled: true
+      cache_directory: /var/lib/otelcol/datadog-remote-config
+service:
+  extensions: [datadog]
+```
+
+`remote_config.enabled` defaults to `false`. When enabled, `cache_directory` must be absolute, writable and unique to the Collector instance. Credential changes require a restart.
+
+The cache keeps the signed RC metadata, the config files and the organization UUID across restarts. Connected SDK clients, their products and subscriptions are held in memory and rebuilt as SDKs poll again. The cache is cleared when the API key, the site or the Collector build changes.
+
+In containers, mount a writable volume at `cache_directory`: the official Collector images have no writable directories. Give each instance its own directory, for example one `emptyDir` per pod. A second instance that uses the same directory fails to start with an error naming `remote_config.cache_directory`.
+
+Configure the listener through `sdk_http`; `sdk_endpoint` overrides its address. The default is `127.0.0.1:8234` with a 1 MiB request limit. Use reachable networking and workload access controls when serving remote SDKs.
+
+`refresh_interval` defaults to `0`, allowing backend recommendations; explicit overrides must be at least `5s`. `request_timeout` defaults to `5s` and limits SDK-facing requests.
+
+Verified backend TLS is required, so the insecure proxy example above cannot be combined with RC. See the [adapter limitations](../../pkg/datadog/remoteconfig/README.md) for targeting and transport details.
+
+## SDK product forwarding (experimental)
+
+`products` is experimental and may be replaced or removed in future versions, along with its configuration. The Collector logs a warning at startup when any product is enabled.
+
+Datadog SDKs send some product payloads to the Agent URL rather than through OTLP. `products` forwards them from the same SDK listener to the Datadog intakes for `api.site`, authenticated with the extension's API key. Each enabled product adds its routes to `/info`, so SDKs discover them exactly as they would with an Agent. Instrumentation telemetry is not a product setting: the listener always forwards it.
+
+```yaml
+extensions:
+  datadog:
+    api:
+      key: ${env:DD_API_KEY}
+      site: datadoghq.com
+    sdk_endpoint: 0.0.0.0:8126
+    remote_config:
+      enabled: true
+      cache_directory: /var/lib/otelcol/datadog-remote-config
+    products:
+      default_env: production
+      tags: [team:apm]
+      continuous_profiling: {enabled: true}
+      live_debugging: {enabled: true}
+```
+
+| Product | SDK routes | Intake |
+| --- | --- | --- |
+| `continuous_profiling` | `/profiling/v1/input` | `intake.profile` |
+| `data_streams_monitoring` | `/v0.1/pipeline_stats` | `trace.agent` |
+| `data_jobs_monitoring` | `/openlineage/api/v1/lineage` | `data-obs-intake` |
+| `llm_observability` | `/evp_proxy/v2/`, `/evp_proxy/v4/` | `llmobs-intake`, `api` (evaluations) |
+| `ci_visibility` | `/evp_proxy/v2/`, `/evp_proxy/v4/` | `citestcycle-intake`, `citestcov-intake`, `ci-intake`, `api` |
+| `live_debugging` | `/debugger/v1/input`, `/debugger/v1/diagnostics`, `/debugger/v2/input`, `/symdb/v1/input` | `http-intake.logs`, `debugger-intake` |
+
+Every product defaults to disabled, and `products` can be used without `remote_config`. EVP requests are forwarded only to the listed subdomain and path pairs. SDK credentials, cookies and forwarding headers are dropped; the Collector adds its API key, hostname, `default_env` and `tags`. `application_key` is sent only to LLM Observability evaluation endpoints. With products enabled, the default listener body limit is 32 MiB unless `sdk_http` is configured. `request_timeout` (default `30s`) bounds each forwarded request.
+
+Traces, metrics and logs still use OTLP pipelines. Application Security and Database Monitoring also need pipeline configuration and are not forwarded here.
