@@ -17,6 +17,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
@@ -193,6 +194,88 @@ func TestExportData_MessageTooLarge(t *testing.T) {
 	// Verify sizes appear in the error string for pipeline-level visibility.
 	assert.Contains(t, err.Error(), "record size")
 	assert.Contains(t, err.Error(), "exceeds max")
+}
+
+// TestExportData_FailedTopicMetadataRegression tests that franz-go v1.22.5
+// correctly handles metadata retention for topics that fail to load.
+// The upstream fix is https://github.com/twmb/franz-go/commit/fcc195b951
+func TestExportData_FailedTopicMetadataRegression(t *testing.T) {
+	const validTopic = "valid-topic"
+	cluster, err := kfake.NewCluster(kfake.SeedTopics(1, validTopic))
+	require.NoError(t, err)
+	t.Cleanup(cluster.Close)
+
+	// Observe every Metadata request the client sends, recording the topic
+	// names it asks for. The control function observes only and lets the
+	// cluster handle the request normally.
+	var (
+		metaMu       sync.Mutex
+		metaRequests [][]string
+	)
+	cluster.ControlKey(int16(kmsg.Metadata), func(req kmsg.Request) (kmsg.Response, error, bool) {
+		cluster.KeepControl()
+		mreq, ok := req.(*kmsg.MetadataRequest)
+		if !ok {
+			return nil, nil, false
+		}
+		topics := make([]string, 0, len(mreq.Topics))
+		for _, topic := range mreq.Topics {
+			if topic.Topic != nil {
+				topics = append(topics, *topic.Topic)
+			}
+		}
+		metaMu.Lock()
+		metaRequests = append(metaRequests, topics)
+		metaMu.Unlock()
+		return nil, nil, false
+	})
+
+	kgoClient, err := kgo.NewClient(
+		kgo.SeedBrokers(cluster.ListenAddrs()...),
+		kgo.MetadataMinAge(10*time.Millisecond),
+		kgo.MetadataMaxAge(50*time.Millisecond),
+		kgo.UnknownTopicRetries(0),
+	)
+	require.NoError(t, err)
+	t.Cleanup(kgoClient.Close)
+
+	producer := NewFranzSyncProducer(kgoClient, nil, nil, 1024*1024, nil)
+
+	// Produce to topics that do not exist and cannot be auto-created; every
+	// record fails.
+	badTopics := []string{"bad-1", "bad-2", "bad-3", "bad-4", "bad-5", "bad-6", "bad-7", "bad-8"}
+	records := make([]*kgo.Record, 0, len(badTopics))
+	for _, topic := range badTopics {
+		records = append(records, &kgo.Record{Topic: topic, Value: []byte("test")})
+	}
+	err = producer.ExportData(t.Context(), records)
+	require.Error(t, err)
+
+	// A valid topic must keep working.
+	require.NoError(t, producer.ExportData(t.Context(), []*kgo.Record{
+		{Topic: validTopic, Value: []byte("test")},
+	}))
+
+	// Wait for at least one metadata refresh after the failures, then check
+	// the most recent request: failed topics must not be requested again.
+	// This validates that franz-go v1.22.5 correctly purges failed topics
+	// from metadata tracking (upstream fix fcc195b951).
+	metaMu.Lock()
+	requestsBefore := len(metaRequests)
+	metaMu.Unlock()
+	require.Eventually(t, func() bool {
+		metaMu.Lock()
+		defer metaMu.Unlock()
+		return len(metaRequests) > requestsBefore
+	}, 10*time.Second, time.Millisecond)
+
+	metaMu.Lock()
+	latest := metaRequests[len(metaRequests)-1]
+	metaMu.Unlock()
+	for _, topic := range badTopics {
+		assert.NotContains(t, latest, topic, "failed topic should not be in metadata requests after franz-go v1.22.5 fix")
+	}
+	assert.Contains(t, latest, validTopic, "valid topic should remain in metadata requests")
 }
 
 func TestPlannedPartitionContext(t *testing.T) {

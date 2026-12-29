@@ -95,11 +95,13 @@ func createMetricsReceiver(
 
 	clientFactory := newClientFactory(cfg)
 
+	// metrics collection does not need the caches, so they are size 1 placeholders. The
+	// zero TTL matters: any other value starts a goroutine that wakes up every TTL/100.
 	cache, err := newCache(1)
 	if err != nil {
 		return nil, err
 	}
-	ns, err := newPostgreSQLScraper(params, cfg, clientFactory, cache, newTTLCache[string](1, time.Second))
+	ns, err := newPostgreSQLScraper(params, cfg, clientFactory, cache, newTTLCache[string](1, 0))
 	if err != nil {
 		return nil, err
 	}
@@ -129,12 +131,13 @@ func createLogsReceiver(
 
 	if cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled {
 		// query sample collection does not need cache, but we do not want to make it
-		// nil, so create one size 1 cache as a placeholder.
+		// nil, so create one size 1 cache as a placeholder. The zero TTL matters: any
+		// other value starts a goroutine that wakes up every TTL/100.
 		cache, err := newCache(1)
 		if err != nil {
 			return nil, err
 		}
-		ns, err := newPostgreSQLScraper(params, cfg, clientFactory, cache, newTTLCache[string](1, time.Second))
+		ns, err := newPostgreSQLScraper(params, cfg, clientFactory, cache, newTTLCache[string](1, 0))
 		if err != nil {
 			return nil, err
 		}

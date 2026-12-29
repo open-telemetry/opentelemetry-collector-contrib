@@ -69,6 +69,7 @@ type client interface {
 	getTableCount(ctx context.Context) (int64, error)
 	getReplicationStats(ctx context.Context) ([]replicationStats, error)
 	getLatestWalAgeSeconds(ctx context.Context) (int64, error)
+	getArchiverStats(ctx context.Context) (*archiverStats, error)
 	getMaxConnections(ctx context.Context) (int64, error)
 	getIndexStats(ctx context.Context, database string) (map[indexIdentifer]indexStat, error)
 	getFunctionStats(ctx context.Context, database string) (map[functionIdentifer]functionStat, error)
@@ -358,7 +359,7 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID, exp
 	}
 
 	if explainFunction != "" {
-		return c.explainQueryViaFunction(ctx, query, queryID, explainFunction, logger)
+		return c.explainQueryViaFunction(ctx, query, explainFunction, logger)
 	}
 	return c.explainQueryInline(ctx, query, queryID, logger)
 }
@@ -379,8 +380,7 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 
 	conn, err := c.client.Conn(ctx)
 	if err != nil {
-		logger.Error("failed to obtain a dedicated connection for EXPLAIN", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("obtaining query plan connection: %w", err)
 	}
 	defer conn.Close()
 
@@ -409,12 +409,10 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 				return "", fmt.Errorf("check PostgreSQL version for EXPLAIN fallback: %w", versionErr)
 			}
 			if version >= 160000 {
-				return runInlineExplain(ctx, conn, "/* otel-collector-ignore */ EXPLAIN (FORMAT JSON, GENERIC_PLAN) "+query, queryID, logger)
+				return runInlineExplain(ctx, conn, "/* otel-collector-ignore */ EXPLAIN (FORMAT JSON, GENERIC_PLAN) "+query, logger)
 			}
 		}
-		// A syntax error's character position refers to the repaired text, not the caller's.
-		logger.Error("failed to prepare statement for EXPLAIN", zap.Error(err), zap.String("queryID", queryID), zap.String("preparedQuery", query))
-		return "", err
+		return "", fmt.Errorf("preparing query plan: %w", err)
 	}
 
 	paramCountSQL := fmt.Sprintf(
@@ -424,18 +422,15 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 	paramCountDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, paramCountSQL, logger, sqlquery.TelemetryConfig{})
 	paramCountResult, err := paramCountDb.QueryRows(ctx)
 	if err != nil {
-		logger.Error("failed to look up prepared statement parameter count", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("reading query parameter count: %w", err)
 	}
 	if len(paramCountResult) == 0 {
-		logger.Error("prepared statement not found in pg_prepared_statements after PREPARE succeeded", zap.String("queryID", queryID))
 		return "", fmt.Errorf("prepared statement otel_%s not found in pg_prepared_statements", normalizedQueryID)
 	}
 
 	paramCount, err := strconv.Atoi(paramCountResult[0]["param_count"])
 	if err != nil {
-		logger.Error("failed to parse prepared statement parameter count", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("parsing query parameter count: %w", err)
 	}
 
 	nullsString := ""
@@ -447,15 +442,14 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 		nullsString = "(" + strings.Join(nulls, ", ") + ")"
 	}
 	explainStatement := fmt.Sprintf("EXPLAIN(FORMAT JSON) EXECUTE otel_%s%s;", normalizedQueryID, nullsString)
-	return runInlineExplain(ctx, conn, explainStatement, queryID, logger)
+	return runInlineExplain(ctx, conn, explainStatement, logger)
 }
 
-func runInlineExplain(ctx context.Context, conn *sql.Conn, statement, queryID string, logger *zap.Logger) (string, error) {
+func runInlineExplain(ctx context.Context, conn *sql.Conn, statement string, logger *zap.Logger) (string, error) {
 	explainDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, statement, logger, sqlquery.TelemetryConfig{})
 	result, err := explainDb.QueryRows(ctx)
 	if err != nil {
-		logger.Error("failed to explain statement", zap.Error(err))
-		return "", err
+		return "", fmt.Errorf("executing query plan: %w", err)
 	}
 
 	if len(result) == 0 {
@@ -464,8 +458,7 @@ func runInlineExplain(ctx context.Context, conn *sql.Conn, statement, queryID st
 
 	plan, err := obfuscateSQLExecPlan(result[0]["QUERY PLAN"])
 	if err != nil {
-		logger.Error("failed to obfuscate explain plan", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("obfuscating query plan: %w", err)
 	}
 
 	return plan, nil
@@ -613,6 +606,7 @@ func (c *postgreSQLClient) getDatabaseStats(ctx context.Context, databases []str
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 
 	var errs error
 	dbStats := map[databaseName]databaseStats{}
@@ -642,7 +636,7 @@ func (c *postgreSQLClient) getDatabaseStats(ctx context.Context, databases []str
 			}
 		}
 	}
-	return dbStats, errs
+	return dbStats, multierr.Append(errs, rows.Err())
 }
 
 // getExecutionTimeStats returns, per database, the cumulative time (in seconds) spent executing
@@ -782,7 +776,7 @@ func (c *postgreSQLClient) queryDatabaseLocks(ctx context.Context, query string)
 			locks:    locks,
 		})
 	}
-	return dl, multierr.Combine(errs...)
+	return dl, multierr.Combine(append(errs, rows.Err())...)
 }
 
 // backendStateCount is the number of backends in one database that share the grouped column values.
@@ -853,7 +847,7 @@ func (c *postgreSQLClient) getBackends(ctx context.Context, databases []string, 
 			ars[db] = append(ars[db], bsc)
 		}
 	}
-	return ars, errors
+	return ars, multierr.Append(errors, rows.Err())
 }
 
 func (c *postgreSQLClient) getDatabaseSize(ctx context.Context, databases []string) (map[databaseName]int64, error) {
@@ -877,7 +871,7 @@ func (c *postgreSQLClient) getDatabaseSize(ctx context.Context, databases []stri
 			sizes[databaseName(datname)] = size
 		}
 	}
-	return sizes, errors
+	return sizes, multierr.Append(errors, rows.Err())
 }
 
 // tableStats contains a result for a row of the getDatabaseTableMetrics result
@@ -899,6 +893,8 @@ type tableStats struct {
 func (c *postgreSQLClient) getDatabaseTableMetrics(ctx context.Context, db string) (map[tableIdentifier]tableStats, error) {
 	// explicitly ignore the relations which have an active `AccessExclusiveLock`
 	// this is to prevent the current query's `AccessShareLock` from getting stalled
+	// pg_total_relation_size also takes an `AccessShareLock` on the table's indexes
+	// and its TOAST table's indexes, so a lock on any of them excludes the table
 	// table_size is -1 when the table is dropped after its stats row is read, as the
 	// size function then returns NULL; the scraper skips the size for that row only
 	query := `SELECT
@@ -915,11 +911,13 @@ func (c *postgreSQLClient) getDatabaseTableMetrics(ctx context.Context, db strin
     s.vacuum_count
 FROM pg_stat_user_tables s
 LEFT JOIN (
-    SELECT DISTINCT relation
-    FROM pg_locks
-    WHERE locktype = 'relation'
-      AND mode = 'AccessExclusiveLock'
-      AND granted = true
+    SELECT DISTINCT coalesce(t.oid, i.indrelid, l.relation) AS relation
+    FROM pg_locks l
+    LEFT JOIN pg_index i ON i.indexrelid = l.relation
+    LEFT JOIN pg_class t ON t.reltoastrelid = i.indrelid
+    WHERE l.locktype = 'relation'
+      AND l.mode = 'AccessExclusiveLock'
+      AND l.granted = true
 ) l ON s.relid = l.relation
 WHERE l.relation IS NULL;`
 
@@ -1160,7 +1158,7 @@ SELECT s.schemaname,
 			calls:    calls,
 		}
 	}
-	return stats, multierr.Combine(errs...)
+	return stats, multierr.Combine(append(errs, rows.Err())...)
 }
 
 // vectorSearchStat holds the aggregated pgvector search statistics for a single distance function.
@@ -1417,7 +1415,7 @@ func (c *postgreSQLClient) getDeprecatedReplicationStats(ctx context.Context) ([
 		})
 	}
 
-	return rs, errors
+	return rs, multierr.Append(errors, rows.Err())
 }
 
 func (c *postgreSQLClient) getReplicationStats(ctx context.Context) ([]replicationStats, error) {
@@ -1458,7 +1456,26 @@ func (c *postgreSQLClient) getReplicationStats(ctx context.Context) ([]replicati
 		})
 	}
 
-	return rs, errors
+	return rs, multierr.Append(errors, rows.Err())
+}
+
+// archiverStats holds the cumulative counters of pg_stat_archiver.
+type archiverStats struct {
+	archivedCount int64
+	failedCount   int64
+}
+
+func (c *postgreSQLClient) getArchiverStats(ctx context.Context) (*archiverStats, error) {
+	query := `SELECT
+	archived_count,
+	failed_count
+	FROM pg_stat_archiver;
+	`
+	var s archiverStats
+	if err := c.client.QueryRowContext(ctx, query).Scan(&s.archivedCount, &s.failedCount); err != nil {
+		return nil, fmt.Errorf("unable to query pg_stat_archiver: %w", err)
+	}
+	return &s, nil
 }
 
 func (c *postgreSQLClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) {
@@ -1500,7 +1517,7 @@ func (c *postgreSQLClient) listDatabases(ctx context.Context) ([]string, error) 
 
 		databases = append(databases, database)
 	}
-	return databases, nil
+	return databases, rows.Err()
 }
 
 func (c *postgreSQLClient) getVersion(ctx context.Context) (string, error) {
