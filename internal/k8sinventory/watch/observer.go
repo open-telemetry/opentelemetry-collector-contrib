@@ -219,7 +219,7 @@ func (o *Observer) startWatch(ctx context.Context, resource dynamic.ResourceInte
 	// writing to o.config, which every namespace goroutine reads.
 	configVersion := o.config.ResourceVersion
 	restartDelay := o.watchRestartBackoff.DelayWithReset(clock.RealClock{}, watchRestartResetInterval)
-	err := restartDelay.Until(cancelCtx, true, true, func(newCtx context.Context) (bool, error) {
+	_ = restartDelay.Until(cancelCtx, true, true, func(newCtx context.Context) (bool, error) { //nolint:errcheck // The callback returns no errors, so only context cancellation or expiration can stop the loop with an error.
 		var resourceVersion string
 		if initialListRV != "" {
 			// First iteration: reuse the list RV from sendInitialState directly,
@@ -258,12 +258,6 @@ func (o *Observer) startWatch(ctx context.Context, resource dynamic.ResourceInte
 		}
 		return false, nil
 	})
-	if err != nil && !errors.Is(err, cancelCtx.Err()) {
-		o.logger.Error("watch restart loop failed",
-			zap.String("resource", o.config.Gvr.String()),
-			zap.String("namespace", namespace),
-			zap.Error(err))
-	}
 }
 
 // getResourceVersionWithRetry retries getResourceVersion using an exponential
