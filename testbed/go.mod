@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/testbed
 go 1.26.9
 
 require (
-	github.com/elastic/go-docappender/v2 v2.16.0
+	github.com/elastic/go-docappender/v2 v2.17.0
 	github.com/fluent/fluent-logger-golang v1.10.2
 	github.com/golang/snappy v1.0.0
 	github.com/jaegertracing/jaeger-idl v0.14.0
