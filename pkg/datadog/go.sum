@@ -168,8 +168,8 @@ github.com/DataDog/datadog-agent/pkg/version v0.85.0 h1:U4h48fJHaZkuZiXk7/58NYsH
 github.com/DataDog/datadog-agent/pkg/version v0.85.0/go.mod h1:bdY1K5gZA0j5xIkSxdS2/led4O77BmlKXO/7hTa1pN0=
 github.com/DataDog/datadog-agent/pkg/zstd v0.0.0-20261030015547-4fcf7d423463 h1:Yq+WuhkvrpoijATA5ve7tahRE0gTF4aSYxM1pa8BK+I=
 github.com/DataDog/datadog-agent/pkg/zstd v0.0.0-20261030015547-4fcf7d423463/go.mod h1:igZU5/dp46WCQn7QcrwkZRHuxTbVhJ1i1ReVt0EJO4c=
-github.com/DataDog/datadog-api-client-go/v2 v2.68.0 h1:YehO/rP7SyrHn4SMKk3JbV9ao+EGH+VWdJzfnqgMiq0=
-github.com/DataDog/datadog-api-client-go/v2 v2.68.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
+github.com/DataDog/datadog-api-client-go/v2 v2.69.0 h1:SK3PzSae63Bc6npKGoB5mHmfwnwV1xZp8H8y8NJmwT0=
+github.com/DataDog/datadog-api-client-go/v2 v2.69.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
 github.com/DataDog/datadog-go/v5 v5.9.1 h1:jOxw/TaxGWok8RIxbpqn2p3RzSnQr/m3Q6TgaHqqOU0=
 github.com/DataDog/datadog-go/v5 v5.9.1/go.mod h1:2SBt8zJu6r7sRQHZFMQ8oCukWTKj0ymwulmNgQzJ1JM=
 github.com/DataDog/go-acl v1.0.1 h1:uRbp98YmlVZYqNNyTBFNI3Y6bnziBLyCIR4nRu0bIpU=
@@ -225,8 +225,8 @@ github.com/benbjohnson/clock v1.3.5 h1:VvXlSJBzZpA/zum6Sj74hxwYI2DIxRWuNIoXAzHZz
 github.com/benbjohnson/clock v1.3.5/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZxNJlLklBHA=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
-github.com/cenkalti/backoff/v7 v7.0.3 h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqMQVWA=
-github.com/cenkalti/backoff/v7 v7.0.3/go.mod h1:qcKBGwsu4hpxHtQ8tWYsQ+ifzx2+sS+Xx/3jfe30lI8=
+github.com/cenkalti/backoff/v7 v7.1.4 h1:hlCGWVHZ0UmpGeVIOTjni4N+0yWdHJ0pAZ6infjLz2U=
+github.com/cenkalti/backoff/v7 v7.1.4/go.mod h1:qcKBGwsu4hpxHtQ8tWYsQ+ifzx2+sS+Xx/3jfe30lI8=
 github.com/cespare/xxhash/v2 v2.1.1/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=

@@ -400,6 +400,8 @@ func (f *prometheusFormatter) metric2String(metric pmetric.Metric, attributes pc
 		lines = f.summary2Strings(metric, attributes)
 	case pmetric.MetricTypeHistogram:
 		lines = f.histogram2Strings(metric, attributes)
+	case pmetric.MetricTypeEmpty, pmetric.MetricTypeExponentialHistogram:
+		// These metric types have no text output in this formatter.
 	}
 	return strings.Join(lines, "\n")
 }

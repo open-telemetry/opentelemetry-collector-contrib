@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/expr-lang/expr v1.18.2
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0

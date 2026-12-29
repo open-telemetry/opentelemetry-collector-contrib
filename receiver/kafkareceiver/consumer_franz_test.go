@@ -26,6 +26,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configretry"
+	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/testdata"
@@ -2184,6 +2185,72 @@ func TestFranzConsumerBrokerCacheEvictOnDisconnect(t *testing.T) {
 	// Disconnect should evict both entries.
 	c.OnBrokerDisconnect(meta, nil)
 	require.Empty(t, c.brokerReadOpts)
+}
+
+func TestStartFailureShutdownDoesNotBlock(t *testing.T) {
+	// Reproduces issue #50631: Shutdown() must not block when Start() fails.
+	// Two failure modes are covered:
+	//   1. Client creation fails (bad TLS) — c.started is never closed; triggerShutdown returns early.
+	//   2. Client created but newConsumeFn fails — triggerShutdown closes the client on the not-started path.
+	const topic = "otlp_spans"
+
+	noopConsumeFn := func(_ component.Host, _ *receiverhelper.ObsReport, _ *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error { return nil }, nil
+	}
+
+	// Case 1: client creation fails (bad TLS config).
+	// The cluster is created but never contacted because TLS loading fails first.
+	_, cfg := mustNewFakeCluster(t, kfake.SeedTopics(1, topic))
+	cfg.ConsumerConfig.GroupID = t.Name()
+	cfg.ClientConfig.TLS = &configtls.ClientConfig{
+		Config: configtls.Config{
+			CAFile:   "/this/goes/nowhere.cert",
+			CertFile: "/this/goes/nowhere.cert",
+			KeyFile:  "bunk",
+		},
+	}
+
+	settings, _, _ := mustNewSettings(t)
+	consumer, err := newFranzKafkaConsumer(cfg, settings, []string{topic}, nil, noopConsumeFn)
+	require.NoError(t, err)
+
+	// Start should fail due to bad TLS config. Assert on the stable wrapper
+	// message produced by NewFranzConsumerGroup, not the OS-specific syscall text.
+	err = consumer.Start(t.Context(), componenttest.NewNopHost())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "failed to load TLS config")
+
+	// Shutdown should not block, even though Start failed.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	err = consumer.Shutdown(ctx)
+	require.NoError(t, err)
+	require.NoError(t, ctx.Err(), "Shutdown should not timeout")
+
+	// Case 2: client created successfully but newConsumeFn fails.
+	// triggerShutdown closes the leaked client on the not-started path.
+	t.Run("newConsumeFn failure closes client", func(t *testing.T) {
+		failConsumeFn := func(_ component.Host, _ *receiverhelper.ObsReport, _ *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
+			return nil, errors.New("newConsumeFn failed")
+		}
+		_, cfg2 := mustNewFakeCluster(t, kfake.SeedTopics(1, topic))
+		cfg2.ConsumerConfig.GroupID = t.Name()
+
+		settings2, _, _ := mustNewSettings(t)
+		consumer2, err2 := newFranzKafkaConsumer(cfg2, settings2, []string{topic}, nil, failConsumeFn)
+		require.NoError(t, err2)
+
+		err2 = consumer2.Start(t.Context(), componenttest.NewNopHost())
+		require.ErrorContains(t, err2, "newConsumeFn failed")
+
+		ctx2, cancel2 := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel2()
+		err2 = consumer2.Shutdown(ctx2)
+		require.NoError(t, err2)
+		require.NoError(t, ctx2.Err(), "Shutdown should not timeout")
+		// Verify triggerShutdown closed the client on the not-started path.
+		require.Error(t, consumer2.client.Ping(ctx2))
+	})
 }
 
 // TestFetchErrorDoesNotDropOtherPartitions verifies that a fetch error on one
