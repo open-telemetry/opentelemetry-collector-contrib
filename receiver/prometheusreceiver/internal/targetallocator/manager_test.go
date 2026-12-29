@@ -27,6 +27,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/sharedpromconfig"
 )
@@ -195,6 +196,23 @@ func TestGetScrapeConfigsResponse_InvalidYAML(t *testing.T) {
 
 	_, err := getScrapeConfigsResponse(httpClient, server.URL)
 	assert.Error(t, err)
+}
+
+func TestGetScrapeConfigsResponse_TooLarge(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		chunk := make([]byte, 64<<10)
+		for written := 0; written < maxScrapeConfigsResponseSize; written += len(chunk) {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+		_, _ = w.Write([]byte{0})
+	}))
+	defer server.Close()
+
+	config, err := getScrapeConfigsResponse(server.Client(), server.URL)
+	require.ErrorIs(t, err, boundedio.ErrTooLarge)
+	assert.Nil(t, config)
 }
 
 func TestSyncOpenMetrics2Warnings(t *testing.T) {

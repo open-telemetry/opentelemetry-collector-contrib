@@ -238,6 +238,7 @@ receivers:
 ```
 
 The `target_allocator` section embeds the full [confighttp client configuration][confighttp].
+The receiver rejects Target Allocator `/scrape_configs` responses larger than 32 MiB and keeps the current scrape configuration.
 
 [confighttp]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/confighttp/README.md#client-configuration
 [confighttp-server]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/confighttp/README.md#server-configuration
