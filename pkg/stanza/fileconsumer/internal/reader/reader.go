@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -27,9 +28,14 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/scanner"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/flush"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/tokenlen"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/trim"
 )
 
 const gzipExtension = ".gz"
+
+// utf8BOM is the UTF-8 encoding of U+FEFF. Text decoders emit it for a leading
+// byte order mark, so it is also the prefix to strip from decoded tokens.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 type Metadata struct {
 	Fingerprint      *fingerprint.Fingerprint
@@ -64,7 +70,8 @@ type Reader struct {
 	initialBufferSize      int
 	maxLogSize             int
 	headerSplitFunc        bufio.SplitFunc
-	contentSplitFunc       bufio.SplitFunc
+	splitFunc              bufio.SplitFunc
+	trimFunc               trim.Func
 	encoding               encoding.Encoding
 	decoder                *encoding.Decoder
 	headerReader           *header.Reader
@@ -93,6 +100,7 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 
 	// completed is false when reading was interrupted by a canceled context before the end of the file.
 	completed := true
+	decompressedBytesToSkip := r.decompressedBytesToSkip
 	if r.compression == "gzip" || (r.compression == "auto" && r.FileType == gzipExtension) {
 		// createGzipReader resets decompressedBytesToSkip, so capture the state before calling it.
 		startOffset, startRecordNum, startSkip := r.Offset, r.RecordNum, r.decompressedBytesToSkip
@@ -130,13 +138,13 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 	}()
 
 	if r.headerReader != nil {
-		if r.readHeader(ctx) {
+		if r.readHeader(ctx, decompressedBytesToSkip) {
 			completed = ctx.Err() == nil
 			return
 		}
 	}
 
-	completed = r.readContents(ctx)
+	completed = r.readContents(ctx, decompressedBytesToSkip)
 }
 
 // createGzipReader creates gzip reader and returns the file offset
@@ -181,7 +189,7 @@ func (r *Reader) createGzipReader() (int64, error) {
 	return currentEOF, nil
 }
 
-func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
+func (r *Reader) readHeader(ctx context.Context, decompressedBytesToSkip int64) (doneReadingFile bool) {
 	bufPtr := r.getBufPtrFromPool()
 	defer r.bufPool.Put(bufPtr)
 	s := scanner.New(r, r.maxLogSize, *bufPtr, r.Offset, r.headerSplitFunc, r.FileType == gzipExtension)
@@ -194,6 +202,7 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 		default:
 		}
 
+		tokenStart := s.Pos()
 		ok := s.Scan()
 		if !ok {
 			if err := s.Error(); err != nil {
@@ -213,6 +222,13 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 			r.set.Logger.Error("failed to decode header token", zap.Error(err))
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
 			continue
+		}
+
+		// A byte order mark is only meaningful at the start of the file;
+		// decoders surface it as a leading U+FEFF. Strip it so anchored
+		// header patterns match the first token.
+		if r.bomIsSignificant(tokenStart, decompressedBytesToSkip) {
+			token = strings.TrimPrefix(token, "\ufeff")
 		}
 
 		err = r.headerReader.Process(ctx, token, r.FileAttributes)
@@ -245,7 +261,7 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 
 // readContents reads and emits tokens until the end of the file. It returns false if reading was
 // interrupted because the context was canceled, either before the end of the file or during an emit.
-func (r *Reader) readContents(ctx context.Context) (completed bool) {
+func (r *Reader) readContents(ctx context.Context, decompressedBytesToSkip int64) (completed bool) {
 	var buf []byte
 	if r.TokenLenState.MinimumLength <= r.initialBufferSize {
 		bufPtr := r.getBufPtrFromPool()
@@ -257,13 +273,28 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 		// Usually, expect this to be a rare event so that we don't bother pooling this special buffer size.
 		buf = make([]byte, 0, r.TokenLenState.MinimumLength+1)
 	}
-	s := scanner.New(r, r.maxLogSize, buf, r.Offset, r.contentSplitFunc, r.FileType == gzipExtension)
-
-	tokenBodies := make([][]byte, r.maxBatchSize)
-	tokenOffsets := make([]int64, r.maxBatchSize+1)
 
 	isNopEncoding := r.encoding == encoding.Nop || r.encoding == textutils.UTF8Raw
 	isUTF8Encoding := r.encoding == unicode.UTF8 || r.encoding == nil
+
+	stripBOM := isUTF8Encoding && r.Offset == 0 && decompressedBytesToSkip == 0
+	splitFunc := r.splitFunc
+	scannerMaxLogSize := r.maxLogSize
+	if stripBOM {
+		// A BOM at the start of the file must be removed before whitespace
+		// trimming and pattern matching; its non-space bytes would otherwise
+		// prevent the split and trim funcs from seeing the content that follows.
+		splitFunc = stripLeadingBOM(splitFunc)
+		if scannerMaxLogSize > 0 {
+			// The BOM still consumes scanner buffer space, so allow the wrapped
+			// split func to see a full max_log_size of content after it.
+			scannerMaxLogSize += len(utf8BOM)
+		}
+	}
+	s := scanner.New(r, scannerMaxLogSize, buf, r.Offset, trim.WithFunc(splitFunc, r.trimFunc), r.FileType == gzipExtension)
+
+	tokenBodies := make([][]byte, r.maxBatchSize)
+	tokenOffsets := make([]int64, r.maxBatchSize+1)
 
 	numTokensBatched := 0
 	tokenOffsets[0] = r.Offset
@@ -314,6 +345,13 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
 			continue
 		}
+		// A byte order mark is only meaningful at the start of the file. Decoders
+		// surface it as a leading U+FEFF, which is stripped here so the first
+		// record matches the rest. UTF-8 is handled before splitting, and raw
+		// encodings keep the original bytes.
+		if !isUTF8Encoding && r.bomIsSignificant(tokenOffsets[numTokensBatched], decompressedBytesToSkip) {
+			tokenBodies[numTokensBatched] = bytes.TrimPrefix(tokenBodies[numTokensBatched], utf8BOM)
+		}
 		numTokensBatched++
 
 		if r.maxBatchSize > 0 && numTokensBatched >= r.maxBatchSize {
@@ -327,6 +365,48 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			r.Offset, tokenOffsets[0] = s.Pos(), s.Pos()
 		}
 	}
+}
+
+// stripLeadingBOM wraps a bufio.SplitFunc so a leading UTF-8 BOM is removed
+// from the data before the wrapped split func sees it. The BOM bytes are still
+// consumed through the returned advance value, so file offsets and checkpoint
+// positions are preserved. Only the first token is affected; a U+FEFF later in
+// the file is left untouched.
+func stripLeadingBOM(splitFunc bufio.SplitFunc) bufio.SplitFunc {
+	pending := true
+	return func(data []byte, atEOF bool) (advance int, token []byte, err error) {
+		if !pending {
+			return splitFunc(data, atEOF)
+		}
+
+		bomLen := 0
+		switch {
+		case bytes.HasPrefix(data, utf8BOM):
+			bomLen = len(utf8BOM)
+		case !atEOF && len(data) < len(utf8BOM) && bytes.HasPrefix(utf8BOM, data):
+			// The buffer may contain only part of the BOM; wait for more data
+			// before deciding whether it is a file-start marker.
+			return 0, nil, nil
+		}
+
+		advance, token, err = splitFunc(data[bomLen:], atEOF)
+		if advance == 0 && token == nil && err == nil {
+			return 0, nil, nil
+		}
+		pending = false
+		return advance + bomLen, token, err
+	}
+}
+
+// bomIsSignificant reports whether a decoded token read at the given offset
+// should have a leading U+FEFF stripped. A BOM is only meaningful at the start
+// of the file, and only for encodings whose decoders surface it as U+FEFF;
+// raw encodings (nop, utf-8-raw) pass bytes through unchanged. When a plaintext
+// file is converted to gzip, decompressedBytesToSkip is the number of bytes
+// already consumed before the gzip stream started, so a nonzero value means
+// the first emitted token is not at the start of the file.
+func (r *Reader) bomIsSignificant(offset, decompressedBytesToSkip int64) bool {
+	return offset == 0 && decompressedBytesToSkip == 0 && r.encoding != encoding.Nop && r.encoding != textutils.UTF8Raw
 }
 
 // emitBatch emits the batched tokens and reports whether the offset and record number may be
