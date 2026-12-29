@@ -224,9 +224,6 @@ linters:
         path: ^exporter/otelarrowexporter/
       - linters:
           - errcheck
-        path: ^exporter/prometheusexporter/
-      - linters:
-          - errcheck
         path: ^exporter/prometheusremotewriteexporter/
       - linters:
           - errcheck
@@ -330,9 +327,6 @@ linters:
       - linters:
           - errcheck
         path: ^receiver/googlecloudpubsubreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/hostmetricsreceiver/
       - linters:
           - errcheck
         path: ^receiver/jaegerreceiver/
@@ -442,10 +436,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/influxdbexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/prometheusremotewriteexporter/
         text: (ReadAll)
       - linters:
@@ -487,10 +477,6 @@ linters:
       - linters:
           - forbidigo
         path: ^extension/oauth2clientauthextension/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^extension/solarwindsapmsettingsextension/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -778,9 +764,6 @@ linters:
         path: ^exporter/azuremonitorexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/influxdbexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/logzioexporter/
       - linters:
           - forcetypeassert
@@ -791,9 +774,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/otelarrowexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/prometheusexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/prometheusremotewriteexporter/
