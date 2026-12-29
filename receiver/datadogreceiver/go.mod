@@ -4,8 +4,8 @@ go 1.26.9
 
 require (
 	github.com/DataDog/agent-payload/v5 v5.0.219
-	github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.3
-	github.com/DataDog/datadog-agent/pkg/proto v0.86.3
+	github.com/DataDog/datadog-agent/pkg/obfuscate v0.87.0
+	github.com/DataDog/datadog-agent/pkg/proto v0.87.0
 	github.com/DataDog/datadog-agent/pkg/trace v0.84.0-devel.0.20261030015547-4fcf7d423463
 	github.com/DataDog/datadog-agent/pkg/trace/stats v0.84.0-devel.0.20261030015547-4fcf7d423463
 	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.84.0-devel.0.20261030015547-4fcf7d423463
@@ -57,7 +57,7 @@ require (
 	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.85.0 // indirect
 	github.com/DataDog/datadog-agent/pkg/version v0.85.0 // indirect
 	github.com/DataDog/datadog-go/v5 v5.9.1 // indirect
-	github.com/DataDog/go-sqllexer v0.2.6 // indirect
+	github.com/DataDog/go-sqllexer v0.2.7 // indirect
 	github.com/DataDog/go-tuf v1.1.1-0.5.2 // indirect
 	github.com/DataDog/zstd v1.5.8-0.20260421145859-31a7e515a571 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
