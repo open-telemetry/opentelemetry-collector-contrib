@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
@@ -86,6 +88,41 @@ func TestTopicScraperFranz_EmptyClusterAlias(t *testing.T) {
 	}
 
 	require.NoError(t, s.Shutdown(t.Context()))
+}
+
+func TestTopicScraperFranz_ScrapeMissingConfig(t *testing.T) {
+	const topic = "topic-a"
+	cluster, clientCfg := kafkatest.NewCluster(t, kfake.SeedTopics(1, topic))
+	cluster.ControlKey(kmsg.NewPtrDescribeConfigsRequest().Key(), func(req kmsg.Request) (kmsg.Response, error, bool) {
+		return req.ResponseKind(), nil, true
+	})
+	cfg := Config{
+		ClientConfig:         clientCfg,
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+		TopicMatch:           "^" + topic + "$",
+	}
+	cfg.MetricsBuilderConfig.Metrics.KafkaTopicLogRetentionPeriod.Enabled = true
+
+	s, err := createTopicsScraperFranz(t.Context(), cfg, receivertest.NewNopSettings(metadata.Type), nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.Shutdown(t.Context())) })
+
+	md, err := s.ScrapeMetrics(t.Context())
+	var partial scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partial)
+	require.ErrorContains(t, err, "topic "+topic+": "+kerr.UnknownTopicOrPartition.Error())
+	require.Equal(t, 1, partial.Failed)
+
+	require.Equal(t, 1, md.ResourceMetrics().Len())
+	scopes := md.ResourceMetrics().At(0).ScopeMetrics()
+	require.Equal(t, 1, scopes.Len())
+	var names []string
+	for _, metric := range scopes.At(0).Metrics().All() {
+		names = append(names, metric.Name())
+	}
+	require.Subset(t, names, []string{"kafka.topic.partitions", "kafka.partition.current_offset", "kafka.partition.oldest_offset"})
+	require.NotContains(t, names, "kafka.topic.log_retention_period")
 }
 
 func TestTopicScraperFranz_ScrapeMetricValues(t *testing.T) {

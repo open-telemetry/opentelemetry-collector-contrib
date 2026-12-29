@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -119,9 +120,9 @@ func (s *topicScraperFranz) scrape(ctx context.Context) (pmetric.Metrics, error)
 			scrapeErrs.AddPartial(len(matched), fmt.Errorf("DescribeTopicConfigs: %w", derr))
 		} else {
 			for _, topic := range matched {
-				rc, _ := rcs.On(topic, nil)
-				if rc.Err != nil {
-					scrapeErrs.AddPartial(1, fmt.Errorf("topic %s: %w", topic, rc.Err))
+				rc, configErr := rcs.On(topic, func(config *kadm.ResourceConfig) error { return config.Err })
+				if configErr != nil {
+					scrapeErrs.AddPartial(1, fmt.Errorf("topic %s: %w", topic, configErr))
 					continue
 				}
 				for _, kv := range rc.Configs {

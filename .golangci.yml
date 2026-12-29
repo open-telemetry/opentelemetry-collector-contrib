@@ -344,9 +344,6 @@ linters:
         path: ^receiver/k8sobjectsreceiver/
       - linters:
           - errcheck
-        path: ^receiver/kafkametricsreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/libhoneyreceiver/
       - linters:
           - errcheck
