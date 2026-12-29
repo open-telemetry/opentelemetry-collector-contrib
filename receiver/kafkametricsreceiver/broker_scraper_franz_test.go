@@ -300,12 +300,10 @@ func TestBrokerScraperFranz_BrokerRemoved(t *testing.T) {
 
 	require.NoError(t, cluster.RemoveNode(2))
 
-	// franz-go may serve metadata from its cache for a few seconds, but the
-	// count must not wait for metadata.refresh_interval (10m by default).
-	require.Eventually(t, func() bool {
-		count, ok, err := scrapeBrokerCount(t.Context(), s)
-		return err == nil && ok && count == 2
-	}, 15*time.Second, 200*time.Millisecond, "kafka.brokers still counts the removed broker")
+	count, ok, err = scrapeBrokerCount(t.Context(), s)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, int64(2), count)
 }
 
 func TestBrokerScraperFranz_ShutdownWithoutStart_OK(t *testing.T) {
