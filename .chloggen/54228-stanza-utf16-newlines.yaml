@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: pkg/stanza
+note: Prevent UTF-16 log lines from splitting when bytes from adjacent characters form a newline sequence.
+issues: [54228]
+change_logs: [user]

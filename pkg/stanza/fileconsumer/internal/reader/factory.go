@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.uber.org/zap"
 	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/unicode"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/attrs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/emit"
@@ -22,6 +23,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/fingerprint"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/header"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/flush"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/internal/stanzatime"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/tokenlen"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/trim"
 )
@@ -154,14 +156,36 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 		r.Offset = info.Size()
 	}
 
-	tokenLenFunc := m.TokenLenState.Func(f.SplitFunc)
-	flushFunc := m.FlushState.Func(tokenLenFunc, f.FlushTimeout)
-	var lengthLimitedFunc bufio.SplitFunc
-	if f.TruncateOnMaxLogSize {
-		lengthLimitedFunc = trim.ToLengthWithTruncate(flushFunc, f.MaxLogSize, &m.TruncateSkipping)
-	} else {
-		lengthLimitedFunc = trim.ToLength(flushFunc, f.MaxLogSize)
+	// Keep the configured max_log_size threshold (raising 1 to 2 so a single
+	// UTF-16 code unit fits) so odd limits do not trigger early cuts, while
+	// wholeUTF16Units aligns all emitted and consumed counts to code units.
+	utf16 := f.Encoding == unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM) ||
+		f.Encoding == unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM)
+	if utf16 {
+		if r.maxLogSize == 1 {
+			r.maxLogSize = 2
+		}
+		// Start-at-end and old checkpoints may end partway through a unit.
+		// Compressed offsets address gzip bytes, not encoded text.
+		if r.FileType != gzipExtension {
+			r.Offset &^= 1
+		}
+		r.decompressedBytesToSkip &^= 1
 	}
+
+	tokenLenFunc := m.TokenLenState.Func(f.SplitFunc)
+	var lengthLimitedFunc bufio.SplitFunc
+	switch {
+	case utf16:
+		lengthLimitedFunc = wholeUTF16Units(tokenLenFunc, &m.FlushState, f.FlushTimeout, r.maxLogSize, f.TruncateOnMaxLogSize, &m.TruncateSkipping, &r.scannerBufCap)
+	case f.TruncateOnMaxLogSize:
+		flushFunc := m.FlushState.Func(tokenLenFunc, f.FlushTimeout)
+		lengthLimitedFunc = trim.ToLengthWithTruncate(flushFunc, r.maxLogSize, &m.TruncateSkipping)
+	default:
+		flushFunc := m.FlushState.Func(tokenLenFunc, f.FlushTimeout)
+		lengthLimitedFunc = trim.ToLength(flushFunc, r.maxLogSize)
+	}
+
 	r.contentSplitFunc = trim.WithFunc(lengthLimitedFunc, f.TrimFunc)
 
 	if f.HeaderConfig != nil && !m.HeaderFinalized {
@@ -184,4 +208,179 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 	r.FileAttributes = mergedAttributes
 
 	return r, nil
+}
+
+// Keep a trailing half unit for the next read, even on a flush timeout
+// or when the length limiter is skipping the rest of a truncated line.
+// Track raw byte length for flush timeouts so an odd-byte partial append
+// resets the timer instead of prematurely flushing an incomplete sequence.
+func wholeUTF16Units(tokenLenFunc bufio.SplitFunc, flushState *flush.State, flushPeriod time.Duration, limit int, truncate bool, skipping *bool, bufCap *int) bufio.SplitFunc {
+	flushEnabled := flushState != nil && flushPeriod > 0
+	resetFlush := func() {
+		if flushEnabled {
+			flushState.LastDataChange = stanzatime.Now()
+			flushState.LastDataLength = 0
+		}
+	}
+	flushTimeout := func(data []byte, atEOF, fullBuf bool, n int) (int, []byte, error) {
+		if !flushEnabled {
+			return 0, nil, nil
+		}
+		if atEOF && len(data) == 0 {
+			flushState.LastDataLength = 0
+			return 0, nil, nil
+		}
+		if len(data) > flushState.LastDataLength {
+			flushState.LastDataChange = stanzatime.Now()
+			flushState.LastDataLength = len(data)
+			return 0, nil, nil
+		}
+		// Let bufio.Scanner grow a full buffer before deciding data stalled.
+		if !atEOF && fullBuf && limit > 0 && len(data) < limit {
+			return 0, nil, nil
+		}
+		if n > 0 && stanzatime.Since(flushState.LastDataChange) > flushPeriod {
+			resetFlush()
+			return n, data[:n], nil
+		}
+		return 0, nil, nil
+	}
+	alignedLimit := limit &^ 1
+	if !truncate || limit <= 0 {
+		return func(data []byte, atEOF bool) (int, []byte, error) {
+			if cap(data) > *bufCap {
+				*bufCap = cap(data)
+			}
+			n := len(data) &^ 1
+			truncatedAtEOF := atEOF && n == len(data)
+			fullBuf := len(data) == cap(data) && cap(data) == *bufCap
+			var advance int
+			var token []byte
+			var err error
+			if n > 0 || len(data) == 0 {
+				advance, token, err = tokenLenFunc(data[:n], truncatedAtEOF)
+			}
+			if err != nil {
+				return advance, token, err
+			}
+			if advance == 0 && token == nil {
+				if limit > 0 && len(data) >= limit {
+					resetFlush()
+					return alignedLimit, data[:alignedLimit], nil
+				}
+				return flushTimeout(data, atEOF, fullBuf, n)
+			}
+			resetFlush()
+			if limit > 0 && len(token) > limit {
+				return utf16SplitAdvance(data[:n], advance, token, alignedLimit), token[:alignedLimit], nil
+			}
+			return advance, token, nil
+		}
+	}
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		if cap(data) > *bufCap {
+			*bufCap = cap(data)
+		}
+		// A delimiter can straddle the limit. Let the splitter see every
+		// complete unit before forcing a cut.
+		n := len(data) &^ 1
+		truncatedAtEOF := atEOF && n == len(data)
+		// Do not reuse trim.ToLengthWithTruncate's lastDataLen heuristic here:
+		// an odd-byte partial read trims back to the previous even length and
+		// would falsely look stalled. Also compare cap(data) to the scanner's
+		// full buffer capacity (*bufCap): bufio.Scanner passes s.buf[s.start:s.end],
+		// so len(data) == cap(data) holds when s.start > 0 and s.end == cap(s.buf)
+		// even though the scanner can still compact s.buf and read more.
+		fullBuf := len(data) == cap(data) && cap(data) == *bufCap
+		var advance int
+		var token []byte
+		var err error
+		if n > 0 || len(data) == 0 {
+			advance, token, err = tokenLenFunc(data[:n], truncatedAtEOF)
+		}
+		if err != nil {
+			if *skipping {
+				*skipping = false
+				return advance, nil, err
+			}
+			return advance, token, err
+		}
+		if *skipping {
+			if advance > 0 || token != nil {
+				*skipping = false
+				resetFlush()
+				return advance, nil, nil
+			}
+			if len(data) == limit || (len(data) >= limit && fullBuf) {
+				resetFlush()
+				return n, nil, nil
+			}
+			if truncatedAtEOF {
+				*skipping = false
+				resetFlush()
+				return n, nil, nil
+			}
+			adv, tok, _ := flushTimeout(data, atEOF, fullBuf, n)
+			if adv > 0 || tok != nil {
+				*skipping = false
+				return adv, nil, nil
+			}
+			return 0, nil, nil
+		}
+		if advance == 0 && token == nil {
+			if len(data) >= limit && (len(data) == limit || fullBuf || truncatedAtEOF) {
+				*skipping = true
+				resetFlush()
+				return alignedLimit, data[:alignedLimit], nil
+			}
+			adv, tok, _ := flushTimeout(data, atEOF, fullBuf, n)
+			if len(tok) > limit {
+				*skipping = true
+				return alignedLimit, tok[:alignedLimit], nil
+			}
+			return adv, tok, nil
+		}
+		resetFlush()
+		if len(token) > limit {
+			return advance, token[:alignedLimit], nil
+		}
+		return advance, token, nil
+	}
+}
+
+// utf16SplitAdvance advances past any omitted leading prefix when token aliases
+// data, preserving even UTF-16 alignment and any trailing delimiter.
+func utf16SplitAdvance(data []byte, advance int, token []byte, alignedLimit int) int {
+	if advance <= 0 {
+		return alignedLimit
+	}
+	prefixLen, ok := tokenOffsetInData(data, token)
+	if !ok || prefixLen == 0 {
+		return alignedLimit
+	}
+	step := (prefixLen + alignedLimit) &^ 1
+	if step > advance {
+		if capped := advance &^ 1; capped > 0 {
+			return capped
+		}
+		return alignedLimit
+	}
+	return step
+}
+
+func tokenOffsetInData(data, token []byte) (int, bool) {
+	if len(token) == 0 || len(token) > len(data) {
+		return 0, false
+	}
+	// Fast path for standard subslices sharing data's backing array end.
+	if off := cap(data) - cap(token); off >= 0 && off <= len(data)-len(token) && &data[off] == &token[0] {
+		return off, true
+	}
+	// Fallback for three-index subslices that trim capacity.
+	for i := range len(data) - len(token) + 1 {
+		if &data[i] == &token[0] {
+			return i, true
+		}
+	}
+	return 0, false
 }
