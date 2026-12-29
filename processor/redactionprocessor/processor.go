@@ -464,6 +464,7 @@ func (s *redaction) processResourceMetric(ctx context.Context, rm pmetric.Resour
 						continue
 					}
 					s.processAttrs(ctx, dps.At(i).Attributes())
+					s.processExemplarAttrs(ctx, dps.At(i).Exemplars())
 				}
 			case pmetric.MetricTypeSum:
 				dps := metric.Sum().DataPoints()
@@ -476,6 +477,7 @@ func (s *redaction) processResourceMetric(ctx context.Context, rm pmetric.Resour
 						continue
 					}
 					s.processAttrs(ctx, dps.At(i).Attributes())
+					s.processExemplarAttrs(ctx, dps.At(i).Exemplars())
 				}
 			case pmetric.MetricTypeHistogram:
 				dps := metric.Histogram().DataPoints()
@@ -488,6 +490,7 @@ func (s *redaction) processResourceMetric(ctx context.Context, rm pmetric.Resour
 						continue
 					}
 					s.processAttrs(ctx, dps.At(i).Attributes())
+					s.processExemplarAttrs(ctx, dps.At(i).Exemplars())
 				}
 			case pmetric.MetricTypeExponentialHistogram:
 				dps := metric.ExponentialHistogram().DataPoints()
@@ -500,6 +503,7 @@ func (s *redaction) processResourceMetric(ctx context.Context, rm pmetric.Resour
 						continue
 					}
 					s.processAttrs(ctx, dps.At(i).Attributes())
+					s.processExemplarAttrs(ctx, dps.At(i).Exemplars())
 				}
 			case pmetric.MetricTypeSummary:
 				dps := metric.Summary().DataPoints()
@@ -520,6 +524,17 @@ func (s *redaction) processResourceMetric(ctx context.Context, rm pmetric.Resour
 	}
 	s.processAttrs(ctx, rsAttrs)
 	return nil
+}
+
+// processExemplarAttrs applies the redaction rules to the filtered
+// attributes of every exemplar in the slice. An exemplar's filtered
+// attributes are the attributes aggregation dropped from the datapoint, so
+// they carry the same data the rules are configured to remove or mask on
+// the datapoint itself.
+func (s *redaction) processExemplarAttrs(ctx context.Context, exemplars pmetric.ExemplarSlice) {
+	for i := 0; i < exemplars.Len(); i++ {
+		s.processAttrs(ctx, exemplars.At(i).FilteredAttributes())
+	}
 }
 
 // processAttrs redacts the attributes of a resource span or a span

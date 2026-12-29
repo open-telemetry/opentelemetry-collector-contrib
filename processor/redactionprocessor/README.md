@@ -51,9 +51,9 @@ and backends.
 ## Guarantees
 
 The redaction processor applies the rules in your configuration to the
-attributes of spans, span events, log records and metric datapoints, to their
-resource and scope attributes, and to log bodies and span names where you
-enable it. Every rule type has unit tests. With `summary: debug`, the
+attributes of spans, span events, log records and metric datapoints, to the
+filtered attributes of metric exemplars, to their resource and scope
+attributes, and to log bodies and span names where you enable it. Every rule type has unit tests. With `summary: debug`, the
 [audit attributes](#audit-trail) list the keys the processor redacted or
 masked on each item, and the keys it kept because their value matched
 `allowed_values`. They don't name ignored keys, which only appear in
