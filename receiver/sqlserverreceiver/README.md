@@ -90,15 +90,15 @@ sql_server:
     max_query_sample_count: 1000               # maximum number query we store in cache for top queries.
     top_query_count: 250                       # The maximum number of active queries to report in a single run.
     collection_interval: 60s                   # collection interval for top query collection specifically
-    query_timeout: 1m                          # maximum duration of one top query run. 0s means no timeout.
+    query_timeout: 0s                          # maximum duration of one top query run. 0s means no timeout (default).
   query_sample_collection:                     # this collection exports the currently (relate to the query time) executing queries as logs
     max_rows_per_query: 100                    # the maximum number of samples to return for one single query.
-    query_timeout: 5s                          # maximum duration of one sample run. 0s means no timeout.
+    query_timeout: 0s                          # maximum duration of one sample run. 0s means no timeout (default).
   top_procedure_collection:                    # this collection exports aggregated stored procedure statistics as logs
     max_procedure_sample_count: 1000           # maximum number of procedures to consider as candidates in a single run.
     top_procedure_count: 250                   # The maximum number of procedures to report in a single run.
     collection_interval: 60s                   # collection interval for top procedure collection specifically
-    query_timeout: 1m                          # maximum duration of one top procedure run. 0s means no timeout.
+    query_timeout: 0s                          # maximum duration of one top procedure run. 0s means no timeout (default).
   query_timeout: 0s                            # maximum duration of one run of each metric query. 0s means no timeout (default).
 ```
 
@@ -130,7 +130,7 @@ The following settings are optional:
     same window (derived automatically from the time since the last successful scrape, with no
     separate setting to tune), so a procedure is only sampled if it executed recently, not merely
     because it has a large lifetime total.
-  - `query_timeout` (default = `1m`): The maximum duration of one top procedure run. `0s` means no limit. When the limit is reached, the run is cancelled on the server, its rows are dropped and the scrape fails, because the procedures are ranked after they are read and a partial set would report a wrong top N. The next run waits for `collection_interval` as usual.
+  - `query_timeout` (optional, default = `0s`): The maximum duration of one top procedure run. `0s` means no limit. When the limit is reached, the run is cancelled on the server, its rows are dropped and the scrape fails, because the procedures are ranked after they are read and a partial set would report a wrong top N. The next run waits for `collection_interval` as usual.
 
 Direct connection options (optional, but all must be specified to enable):
 - `username`: The username used to connect to the SQL Server instance.
@@ -203,7 +203,7 @@ Top-Query collection specific options (only useful when top-query collection are
       - However, the top queries collection will only run after 60 seconds have passed since the last collection.
     - For instance, you have global `collection_interval` as `10s` and `top_query_collection.collection_interval` as `5s`.
       - In this case, `top_query_collection.collection_internal` will make no effects to the collection
-- `query_timeout`: (optional, default = `1m`) The maximum duration of one top query run. `0s` means no limit. When the limit is reached, the run is cancelled on the server, its rows are dropped and the scrape fails, because the queries are ranked after they are read and a partial set would report a wrong top N. The next run waits for `collection_interval` as usual.
+- `query_timeout`: (optional, default = `0s`) The maximum duration of one top query run. `0s` means no limit. When the limit is reached, the run is cancelled on the server, its rows are dropped and the scrape fails, because the queries are ranked after they are read and a partial set would report a wrong top N. The next run waits for `collection_interval` as usual.
 
 By default, `db.server.top_query` carries the query's execution plan in its `sqlserver.query_plan`
 attribute. Execution plans can be large, so an oversized plan can push its record past a
@@ -226,7 +226,7 @@ dropping the row. This event collects nothing unless `db.server.top_procedure` i
 
 Query sample collection related options (only useful when query sample is enabled)
 - `max_rows_per_query`: (optional, default = `100`) use this to limit rows returned by the sampling query.
-- `query_timeout`: (optional, default = `5s`) The maximum duration of one query sample run, including the idle-blocker lookup. `0s` means no limit. When the limit is reached, the run is cancelled on the server and the rows read before then, including any idle blockers, are exported with a partial-scrape error. Query samples run once per `collection_interval`; the next run starts on the first collection tick at least a tenth of `collection_interval` after this one ends, so runs never overlap.
+- `query_timeout`: (optional, default = `0s`) The maximum duration of one query sample run, including the idle-blocker lookup. `0s` means no limit. When the limit is reached, the run is cancelled on the server and the rows read before then, including any idle blockers, are exported with a partial-scrape error. Query samples run once per `collection_interval`; the next run starts on the first collection tick at least a tenth of `collection_interval` after this one ends, so runs never overlap.
 Example:
 
 ```yaml

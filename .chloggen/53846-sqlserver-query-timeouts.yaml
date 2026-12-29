@@ -16,8 +16,7 @@ issues: [53846]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  Each per-query limit is set with `query_timeout`, under `query_sample_collection`, `top_query_collection` and `top_procedure_collection`. The top-level `query_timeout` limits each metric query.
-  New defaults: `5s` for query samples, `1m` for top queries and top procedures, `0s` (no limit) for metric queries. Set a `query_timeout` to `0s` to restore the previous behaviour.
+  Each per-query limit is set with `query_timeout`, under `query_sample_collection`, `top_query_collection` and `top_procedure_collection`. The top-level `query_timeout` limits each metric query. All default to 0s (no limit); set a value to turn a limit on.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
