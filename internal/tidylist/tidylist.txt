@@ -138,7 +138,6 @@ exporter/tinybirdexporter
 receiver/zipkinreceiver
 exporter/zipkinexporter
 extension/ackextension
-extension/asapauthextension
 internal/aws/proxy
 extension/awsproxy
 extension/azureauthextension

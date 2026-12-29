@@ -175,14 +175,6 @@ exclusions:
       enabled: false
     shutdown_test:
       enabled: false
-  - component: github.com/open-telemetry/opentelemetry-collector-contrib/extension/asapauthextension
-    # TODO: Update the extension to make the tests pass
-    lifecycle_test:
-      enabled: false
-    shutdown_test:
-      enabled: false
-    goleak:
-      enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/extension/awsproxy
     lifecycle_test:
       enabled: false

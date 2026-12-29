@@ -297,10 +297,6 @@ component_management:
     name: extension_ack
     paths:
     - extension/ackextension/**
-  - component_id: extension_asapauth
-    name: extension_asapauth
-    paths:
-    - extension/asapauthextension/**
   - component_id: extension_awsproxy
     name: extension_awsproxy
     paths:
