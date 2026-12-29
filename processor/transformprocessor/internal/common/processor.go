@@ -5,6 +5,7 @@ package common // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"context"
+	"maps"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -239,12 +240,12 @@ func withCommonContextParsers[R any](
 			return err
 		}
 
-		err = ottl.WithParserCollectionContext(ottlresource.ContextName, &rp, ottl.WithStatementConverter[*ottlresource.TransformContext, R](parseResourceContextStatements))(pc)
+		err = ottl.WithParserCollectionContext(ottlresource.ContextName, &rp, ottl.WithStatementConverter(withFunctions(parseResourceContextStatements[R], resourceFunctions)))(pc)
 		if err != nil {
 			return err
 		}
 
-		err = ottl.WithParserCollectionContext(ottlscope.ContextName, &sp, ottl.WithStatementConverter[*ottlscope.TransformContext, R](parseScopeContextStatements))(pc)
+		err = ottl.WithParserCollectionContext(ottlscope.ContextName, &sp, ottl.WithStatementConverter(withFunctions(parseScopeContextStatements[R], scopeFunctions)))(pc)
 		if err != nil {
 			return err
 		}
@@ -253,10 +254,22 @@ func withCommonContextParsers[R any](
 	}
 }
 
+// withFunctions adapts convert to an ottl.ParsedStatementsConverter, giving it access to the functions registered
+// for the context, so they can also be used in global conditions.
+func withFunctions[K, R any](
+	convert func(*ottl.ParserCollection[R], ottl.StatementsGetter, []*ottl.Statement[K], map[string]ottl.Factory[K]) (R, error),
+	functions map[string]ottl.Factory[K],
+) ottl.ParsedStatementsConverter[K, R] {
+	return func(pc *ottl.ParserCollection[R], statements ottl.StatementsGetter, parsedStatements []*ottl.Statement[K]) (R, error) {
+		return convert(pc, statements, parsedStatements, functions)
+	}
+}
+
 func parseResourceContextStatements[R any](
 	pc *ottl.ParserCollection[R],
 	statements ottl.StatementsGetter,
 	parsedStatements []*ottl.Statement[*ottlresource.TransformContext],
+	functions map[string]ottl.Factory[*ottlresource.TransformContext],
 ) (R, error) {
 	contextStatements, err := toContextStatements(statements)
 	if err != nil {
@@ -270,7 +283,7 @@ func parseResourceContextStatements[R any](
 	if contextStatements.Context == "" {
 		parserOptions = append(parserOptions, ottlresource.EnablePathContextNames())
 	}
-	globalExpr, errGlobalBoolExpr := parseGlobalExpr(filterottl.NewBoolExprForResourceWithOptions, contextStatements.Conditions, errorMode, pc.Settings(), filterottl.StandardResourceFuncs(), parserOptions)
+	globalExpr, errGlobalBoolExpr := parseGlobalExpr(filterottl.NewBoolExprForResourceWithOptions, contextStatements.Conditions, errorMode, pc.Settings(), filterottl.StandardResourceFuncs(), functions, parserOptions)
 	if errGlobalBoolExpr != nil {
 		return *new(R), errGlobalBoolExpr
 	}
@@ -283,6 +296,7 @@ func parseScopeContextStatements[R any](
 	pc *ottl.ParserCollection[R],
 	statements ottl.StatementsGetter,
 	parsedStatements []*ottl.Statement[*ottlscope.TransformContext],
+	functions map[string]ottl.Factory[*ottlscope.TransformContext],
 ) (R, error) {
 	contextStatements, err := toContextStatements(statements)
 	if err != nil {
@@ -296,7 +310,7 @@ func parseScopeContextStatements[R any](
 	if contextStatements.Context == "" {
 		parserOptions = append(parserOptions, ottlscope.EnablePathContextNames())
 	}
-	globalExpr, errGlobalBoolExpr := parseGlobalExpr(filterottl.NewBoolExprForScopeWithOptions, contextStatements.Conditions, errorMode, pc.Settings(), filterottl.StandardScopeFuncs(), parserOptions)
+	globalExpr, errGlobalBoolExpr := parseGlobalExpr(filterottl.NewBoolExprForScopeWithOptions, contextStatements.Conditions, errorMode, pc.Settings(), filterottl.StandardScopeFuncs(), functions, parserOptions)
 	if errGlobalBoolExpr != nil {
 		return *new(R), errGlobalBoolExpr
 	}
@@ -311,10 +325,15 @@ func parseGlobalExpr[K, O any](
 	errorMode ottl.ErrorMode,
 	settings component.TelemetrySettings,
 	standardFuncs map[string]ottl.Factory[K],
+	contextFuncs map[string]ottl.Factory[K],
 	parserOptions []O,
 ) (expr.BoolExpr[K], error) {
 	if len(conditions) > 0 {
-		return boolExprFunc(conditions, standardFuncs, errorMode, settings, parserOptions)
+		// Keep the standard functions available even if the context functions were overridden without them.
+		// On name conflicts, the context functions take precedence, as they are the ones used by the statements.
+		functions := maps.Clone(standardFuncs)
+		maps.Copy(functions, contextFuncs)
+		return boolExprFunc(conditions, functions, errorMode, settings, parserOptions)
 	}
 	// By default, set the global expression to always true unless conditions are specified.
 	return expr.AlwaysTrue[K](), nil

@@ -132,6 +132,34 @@ func Test_FactoryWithFunctions_CreateProfiles(t *testing.T) {
 				WithProfileFunctions([]ottl.Factory[*ottlprofile.TransformContext]{createTestFuncFactory[*ottlprofile.TransformContext]("TestProfileFunc")}),
 			},
 		},
+		{
+			name: "with profile functions : global condition with added profile func",
+			statements: []transformprocessor.ContextStatements{
+				{
+					Context:    transformprocessor.ContextIDProfile,
+					Conditions: []string{`TestProfileFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithProfileFunctions(DefaultProfileFunctions()),
+				WithProfileFunctions([]ottl.Factory[*ottlprofile.TransformContext]{createTestFuncFactory[*ottlprofile.TransformContext]("TestProfileFunc")}),
+			},
+		},
+		{
+			name: "with profile functions : global condition with missing profile func",
+			statements: []transformprocessor.ContextStatements{
+				{
+					Context:    transformprocessor.ContextIDProfile,
+					Conditions: []string{`TestProfileFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestProfileFunc"`,
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithProfileFunctions(DefaultProfileFunctions()),
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -384,6 +412,62 @@ func Test_FactoryWithFunctions_ResourceAndScope(t *testing.T) {
 				},
 			},
 			wantErrorWith: `undefined function "TestResourceFunc"`,
+		},
+		{
+			name: "with resource functions : global condition with added resource func",
+			statements: []transformprocessor.ContextStatements{
+				{
+					Context:    transformprocessor.ContextID("resource"),
+					Conditions: []string{`TestResourceFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithResourceFunctions(DefaultResourceFunctions()),
+				WithResourceFunctions([]ottl.Factory[*ottlresource.TransformContext]{createTestFuncFactory[*ottlresource.TransformContext]("TestResourceFunc")}),
+			},
+		},
+		{
+			name: "with resource functions : global condition with missing resource func",
+			statements: []transformprocessor.ContextStatements{
+				{
+					Context:    transformprocessor.ContextID("resource"),
+					Conditions: []string{`TestResourceFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestResourceFunc"`,
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithResourceFunctions(DefaultResourceFunctions()),
+			},
+		},
+		{
+			name: "with scope functions : global condition with added scope func",
+			statements: []transformprocessor.ContextStatements{
+				{
+					Context:    transformprocessor.ContextID("scope"),
+					Conditions: []string{`TestScopeFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithScopeFunctions(DefaultScopeFunctions()),
+				WithScopeFunctions([]ottl.Factory[*ottlscope.TransformContext]{createTestFuncFactory[*ottlscope.TransformContext]("TestScopeFunc")}),
+			},
+		},
+		{
+			name: "with scope functions : global condition with missing scope func",
+			statements: []transformprocessor.ContextStatements{
+				{
+					Context:    transformprocessor.ContextID("scope"),
+					Conditions: []string{`TestScopeFunc() == nil`},
+					Statements: []string{`set(cache["attr"], "pass")`},
+				},
+			},
+			wantErrorWith: `undefined function "TestScopeFunc"`,
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithScopeFunctions(DefaultScopeFunctions()),
+			},
 		},
 	}
 
