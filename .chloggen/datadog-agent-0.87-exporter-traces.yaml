@@ -16,9 +16,7 @@ issues: [55086]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  From updated github.com/DataDog/datadog-agent modules:
-  - Span events and span links are sent in their native fields instead of the JSON-encoded `events` and `_dd.span_links` tags, which could be truncated or invalid (DataDog/datadog-agent#59621, DataDog/datadog-agent#58234).
-  - MessagePack-encoded App and API Protection and IAST reports are kept as structured data instead of base64 tags (DataDog/datadog-agent#60077).
+  Span events and span links are no longer set as the `events` and `_dd.span_links` span tags.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
