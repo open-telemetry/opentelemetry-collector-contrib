@@ -53,7 +53,10 @@ func newKeyMaterialProvider(ctx context.Context, cfg *Config, logger *zap.Logger
 			zap.String("name", cfg.KeySource.K8sSecret.Name),
 			zap.String("namespace", cfg.KeySource.K8sSecret.Namespace),
 		)
-		return newK8sKeyMaterialProvider(ctx, cfg.KeySource.K8sSecret, logger)
+		return loadWithRetry(ctx, cfg.KeySource.RetryOnFailure, logger, keySourceK8sSecret,
+			func(ctx context.Context) (KeyMaterialProvider, error) {
+				return newK8sKeyMaterialProvider(ctx, cfg.KeySource.K8sSecret, logger)
+			})
 	case keySourceEnv:
 		logger.Info("Initializing key material provider from inline env config (use ${env:VAR} in YAML)")
 		return newInlineKeyMaterialProvider(cfg.KeySource.Env)
@@ -72,7 +75,10 @@ func newKeyMaterialProvider(ctx context.Context, cfg *Config, logger *zap.Logger
 		logger.Info("Initializing key material provider from OpenBao",
 			zap.String("secret_path", cfg.KeySource.Bao.SecretPath),
 		)
-		return newBaoKeyMaterialProvider(ctx, cfg.KeySource.Bao)
+		return loadWithRetry(ctx, cfg.KeySource.RetryOnFailure, logger, keySourceBao,
+			func(ctx context.Context) (KeyMaterialProvider, error) {
+				return newBaoKeyMaterialProvider(ctx, cfg.KeySource.Bao)
+			})
 	default:
 		return nil, fmt.Errorf("unknown key_source.type: %q", cfg.KeySource.Type)
 	}

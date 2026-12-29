@@ -6,12 +6,21 @@ package spanpruningprocessor
 import (
 	"encoding/base64"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 )
+
+func TestGetBuilderWithUnexpectedPoolEntry(t *testing.T) {
+	pool := &sync.Pool{New: func() any { return "unexpected entry" }}
+	builder := getBuilder(pool)
+	_, err := builder.WriteString("key")
+	require.NoError(t, err)
+	require.Equal(t, "key", builder.String())
+}
 
 func TestWriteAttributeValueKey_Double(t *testing.T) {
 	builder := &strings.Builder{}
