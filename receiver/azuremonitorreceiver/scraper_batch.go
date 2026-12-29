@@ -460,7 +460,7 @@ func (s *azureBatchScraper) loadResourceMetricsDefinitionsByType(ctx context.Con
 		s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, resourceIDs[0], clientMetricsDefinitions, opts, nil)
 	}
 
-	keepLastEmittedTimestamps(previousMetrics, s.resourceTypes[subscriptionID][resourceType].metricsByCompositeKey)
+	keepLastEmittedTimestamps(previousMetrics, s.resourceTypes[subscriptionID][resourceType].metricsByCompositeKey, s.time.Now().UTC(), s.cfg.MinLookbackRange)
 	s.resourceTypes[subscriptionID][resourceType].metricsDefinitionsUpdated = time.Now()
 	s.settings.Logger.Info("Loaded the list of Azure Metrics Definitions",
 		zap.Int("metrics_definitions_count", len(s.resourceTypes[subscriptionID][resourceType].metricsByCompositeKey)),

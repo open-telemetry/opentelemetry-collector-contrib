@@ -530,7 +530,7 @@ func (s *azureScraper) loadMetricsDefinitions(ctx context.Context, subscriptionI
 		s.collectMetricDefinitions(ctx, subscriptionID, resourceID, clientMetricsDefinitions, opts, nil)
 	}
 
-	keepLastEmittedTimestamps(previousMetrics, s.resources[subscriptionID][resourceID].metricsByCompositeKey)
+	keepLastEmittedTimestamps(previousMetrics, s.resources[subscriptionID][resourceID].metricsByCompositeKey, s.time.Now().UTC(), s.cfg.MinLookbackRange)
 	s.resources[subscriptionID][resourceID].metricsDefinitionsUpdated = time.Now()
 	s.settings.Logger.Info("Loaded the list of Azure Metrics Definitions",
 		zap.Int("metrics_definitions_count", len(s.resources[subscriptionID][resourceID].metricsByCompositeKey)),
@@ -758,11 +758,21 @@ func newResourceMetricsValuesRequestOptions(
 
 // keepLastEmittedTimestamps copies the emitted timestamps of the metrics definitions loaded
 // before a refresh to the refreshed ones, so values that were already emitted are not emitted again.
-func keepLastEmittedTimestamps(previous, refreshed map[metricsCompositeKey]*azureResourceMetrics) {
+// Timestamps older than the queried range, plus one time grain of margin for bucket alignment, are
+// dropped: Azure can't return them anymore, and keeping them would make the map grow forever
+// with series that no longer exist.
+func keepLastEmittedTimestamps(previous, refreshed map[metricsCompositeKey]*azureResourceMetrics, now time.Time, minLookbackRange time.Duration) {
 	for compositeKey, metrics := range refreshed {
-		if previousMetrics, ok := previous[compositeKey]; ok {
-			metrics.lastEmittedTimestamps = previousMetrics.lastEmittedTimestamps
+		previousMetrics, ok := previous[compositeKey]
+		if !ok {
+			continue
 		}
+		timeGrain := time.Duration(timeGrains[compositeKey.timeGrain]) * time.Second
+		oldestQueried := now.Add(-queryLookback(compositeKey.timeGrain, minLookbackRange) - timeGrain)
+		maps.DeleteFunc(previousMetrics.lastEmittedTimestamps, func(_ string, t time.Time) bool {
+			return t.Before(oldestQueried)
+		})
+		metrics.lastEmittedTimestamps = previousMetrics.lastEmittedTimestamps
 	}
 }
 

@@ -1649,6 +1649,43 @@ func TestQueryLookback(t *testing.T) {
 	}
 }
 
+func TestKeepLastEmittedTimestamps(t *testing.T) {
+	now := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
+	minuteKey := metricsCompositeKey{namespace: "namespace1", aggregations: "Average", timeGrain: "PT1M"}
+	hourKey := metricsCompositeKey{namespace: "namespace1", aggregations: "Average", timeGrain: "PT1H"}
+	newKey := metricsCompositeKey{namespace: "namespace2", aggregations: "Average", timeGrain: "PT1M"}
+
+	previous := map[metricsCompositeKey]*azureResourceMetrics{
+		// PT1M: 15m queried range plus 1m of margin.
+		minuteKey: {lastEmittedTimestamps: map[string]time.Time{
+			"recent":   now.Add(-5 * time.Minute),
+			"boundary": now.Add(-16 * time.Minute),
+			"stale":    now.Add(-17 * time.Minute),
+		}},
+		// PT1H: 4h queried range plus 1h of margin.
+		hourKey: {lastEmittedTimestamps: map[string]time.Time{
+			"recent": now.Add(-3 * time.Hour),
+			"stale":  now.Add(-6 * time.Hour),
+		}},
+	}
+	refreshed := map[metricsCompositeKey]*azureResourceMetrics{
+		minuteKey: {lastEmittedTimestamps: map[string]time.Time{}},
+		hourKey:   {lastEmittedTimestamps: map[string]time.Time{}},
+		newKey:    {lastEmittedTimestamps: map[string]time.Time{}},
+	}
+
+	keepLastEmittedTimestamps(previous, refreshed, now, defaultMinLookbackRange)
+
+	assert.Equal(t, map[string]time.Time{
+		"recent":   now.Add(-5 * time.Minute),
+		"boundary": now.Add(-16 * time.Minute),
+	}, refreshed[minuteKey].lastEmittedTimestamps)
+	assert.Equal(t, map[string]time.Time{
+		"recent": now.Add(-3 * time.Hour),
+	}, refreshed[hourKey].lastEmittedTimestamps)
+	assert.Empty(t, refreshed[newKey].lastEmittedTimestamps)
+}
+
 func TestNewResourceMetricsValuesRequestOptionsTimespan(t *testing.T) {
 	endTime := time.Date(2026, 2, 11, 9, 45, 1, 0, time.UTC)
 	startTime := endTime.Add(-queryLookback("PT1M", defaultMinLookbackRange))
