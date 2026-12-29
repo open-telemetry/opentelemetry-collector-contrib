@@ -144,7 +144,7 @@ func (ms *ZookeeperFollowerCountMetricConfig) Validate() error {
 		switch val {
 		case ZookeeperFollowerCountMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric zookeeper.follower.count doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "zookeeper.follower.count", val, "state")
 		}
 	}
 
@@ -272,7 +272,7 @@ func (ms *ZookeeperPacketCountMetricConfig) Validate() error {
 		switch val {
 		case ZookeeperPacketCountMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric zookeeper.packet.count doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "zookeeper.packet.count", val, "direction")
 		}
 	}
 

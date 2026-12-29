@@ -5,6 +5,7 @@ package logs
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
 	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
 
@@ -69,6 +71,11 @@ func run(c *Config, expF exporterFunc, logger *zap.Logger) error {
 		return err
 	}
 
+	traceID, spanID, err := parseIDs(c)
+	if err != nil {
+		return err
+	}
+
 	for i := 0; i < c.WorkerCount; i++ {
 		wg.Add(1)
 		w := worker{
@@ -82,8 +89,8 @@ func run(c *Config, expF exporterFunc, logger *zap.Logger) error {
 			wg:             &wg,
 			logger:         logger.With(zap.Int("worker", i)),
 			index:          i,
-			traceID:        c.TraceID,
-			spanID:         c.SpanID,
+			traceID:        traceID,
+			spanID:         spanID,
 			batch:          c.Batch,
 			batchBuffer:    make([]sdklog.Record, 0),
 			bufferMutex:    sync.Mutex{},
@@ -189,4 +196,25 @@ func parseSeverity(severityText string, severityNumber int32) (string, apilog.Se
 	}
 
 	return severityText, sn, nil
+}
+
+// parseIDs decodes the trace and span IDs once, so workers don't decode them for every log.
+func parseIDs(c *Config) (trace.TraceID, trace.SpanID, error) {
+	var traceID trace.TraceID
+	var spanID trace.SpanID
+	if c.TraceID != "" {
+		b, err := hex.DecodeString(c.TraceID)
+		if err != nil {
+			return traceID, spanID, fmt.Errorf("invalid trace ID: %w", err)
+		}
+		traceID = trace.TraceID(b)
+	}
+	if c.SpanID != "" {
+		b, err := hex.DecodeString(c.SpanID)
+		if err != nil {
+			return traceID, spanID, fmt.Errorf("invalid span ID: %w", err)
+		}
+		spanID = trace.SpanID(b)
+	}
+	return traceID, spanID, nil
 }

@@ -6,14 +6,19 @@ package coralogixexporter // import "github.com/open-telemetry/opentelemetry-col
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
+
+// maxResponseBodySize matches the limit the core OTLP/HTTP exporter reads from a reply.
+const maxResponseBodySize = 64 << 10
 
 type httpExporter struct {
 	Client   *http.Client
@@ -92,11 +97,12 @@ func (c *httpExporter) doRequest(ctx context.Context, body []byte, path string) 
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
+	respBody, err := boundedio.ReadAll(resp.Body, maxResponseBodySize)
+	if err != nil && (resp.StatusCode == http.StatusOK || !errors.Is(err, boundedio.ErrTooLarge)) {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
 
+	// An oversized error reply is cut, so the status code still drives retries.
 	if resp.StatusCode != http.StatusOK {
 		return nil, &httpError{
 			StatusCode: resp.StatusCode,

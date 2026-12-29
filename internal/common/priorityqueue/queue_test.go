@@ -6,6 +6,8 @@ package priorityqueue
 import (
 	"container/heap"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // Helper function to update an item's priority and re-fix the heap.
@@ -169,4 +171,12 @@ func TestPriorityQueue_Operations(t *testing.T) {
 			t.Errorf("item2.Index expected 0, got %d", item2.Index)
 		}
 	})
+}
+
+func TestPriorityQueue_PushWrongType(t *testing.T) {
+	pq := PriorityQueue[string, int]{}
+	assert.PanicsWithValue(t, "priorityqueue: expected *priorityqueue.QueueItem[string,int], got string", func() {
+		heap.Push(&pq, "not an item")
+	})
+	assert.Empty(t, pq)
 }

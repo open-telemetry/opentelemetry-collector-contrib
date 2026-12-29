@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +19,8 @@ import (
 	"github.com/moby/moby/api/types/events"
 	"github.com/moby/moby/client"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const (
@@ -230,16 +231,16 @@ func ecsMetadataEndpointsFromTask(ctx context.Context, logger *zap.Logger) (map[
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxMetadataErrorBodyBytes))
+		body, _ := boundedio.ReadAll(resp.Body, maxMetadataErrorBodyBytes) //nolint:errcheck // the body only adds detail to the error
 		return nil, nil, fmt.Errorf("ecs task metadata: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTaskMetadataResponseBytes+1))
+	body, err := boundedio.ReadAll(resp.Body, maxTaskMetadataResponseBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		return nil, nil, errors.New("ecs task metadata response exceeds maximum allowed size")
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("ecs task metadata read: %w", err)
-	}
-	if len(body) > maxTaskMetadataResponseBytes {
-		return nil, nil, errors.New("ecs task metadata response exceeds maximum allowed size")
 	}
 
 	var task ecsTaskMetadataV4Response
