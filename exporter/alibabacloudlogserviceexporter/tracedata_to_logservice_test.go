@@ -6,6 +6,7 @@ package alibabacloudlogserviceexporter
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"sort"
@@ -13,8 +14,11 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 type logKeyValuePair struct {
@@ -29,7 +33,7 @@ func (kv logKeyValuePairs) Swap(i, j int)      { kv[i], kv[j] = kv[j], kv[i] }
 func (kv logKeyValuePairs) Less(i, j int) bool { return kv[i].Key < kv[j].Key }
 
 func TestTraceDataToLogService(t *testing.T) {
-	gotLogs := traceDataToLogServiceData(constructSpanData())
+	gotLogs := traceDataToLogServiceData(constructSpanData(), zap.NewNop())
 	assert.Len(t, gotLogs, 2)
 
 	gotLogPairs := make([][]logKeyValuePair, 0, len(gotLogs))
@@ -188,4 +192,38 @@ func TestStatusCodeToShortString(t *testing.T) {
 	assert.Equal(t, "OK", statusCodeToShortString(ptrace.StatusCodeOk))
 	assert.Equal(t, "ERROR", statusCodeToShortString(ptrace.StatusCodeError))
 	assert.Equal(t, "UNSET", statusCodeToShortString(ptrace.StatusCodeUnset))
+}
+
+func TestTraceDataToLogServiceWarnsOnMarshalErrors(t *testing.T) {
+	core, warnings := observer.New(zap.WarnLevel)
+	traces := ptrace.NewTraces()
+	span := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.SetTraceID(pcommon.TraceID{1})
+	span.SetSpanID(pcommon.SpanID{2})
+	span.Attributes().PutDouble("bad", math.NaN())
+	span.Events().AppendEmpty().Attributes().PutDouble("bad", math.NaN())
+	span.Links().AppendEmpty().Attributes().PutDouble("bad", math.NaN())
+
+	logs := traceDataToLogServiceData(traces, zap.New(core))
+	require.Len(t, logs, 1)
+	contents := make(map[string]string)
+	for _, content := range logs[0].Contents {
+		contents[content.GetKey()] = content.GetValue()
+	}
+	require.Contains(t, contents, attributeField)
+	assert.Empty(t, contents[attributeField])
+	assert.Equal(t, "[]", contents[logsField])
+	assert.Equal(t, "[]", contents[linksField])
+
+	entries := warnings.FilterMessage("Failed to marshal span field").All()
+	require.Len(t, entries, 3)
+	var fields []any
+	for _, warning := range entries {
+		context := warning.ContextMap()
+		fields = append(fields, context["field"])
+		assert.Equal(t, contents[traceIDField], context["trace_id"])
+		assert.Equal(t, contents[spanIDField], context["span_id"])
+		assert.Contains(t, context["error"], "unsupported value: NaN")
+	}
+	assert.ElementsMatch(t, []any{attributeField, logsField, linksField}, fields)
 }

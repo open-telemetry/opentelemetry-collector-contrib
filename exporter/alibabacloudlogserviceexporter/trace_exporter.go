@@ -42,7 +42,7 @@ func (s *logServiceTraceSender) pushTraceData(
 	td ptrace.Traces,
 ) error {
 	var err error
-	slsLogs := traceDataToLogServiceData(td)
+	slsLogs := traceDataToLogServiceData(td, s.logger)
 	if len(slsLogs) > 0 {
 		err = s.client.sendLogs(slsLogs)
 	}
