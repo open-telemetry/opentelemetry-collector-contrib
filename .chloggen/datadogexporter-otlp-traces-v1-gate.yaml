@@ -1,0 +1,13 @@
+change_type: enhancement
+
+component: exporter/datadog
+
+note: Add the `datadog.EnableOTLPTracesV1` feature gate to control whether traces are sent in the string-indexed v1.0 Datadog trace format.
+
+# TODO: set to the contrib issue or PR number
+issues: []
+
+subtext: |
+  Enabled by default, but has no effect until the exporter's Datadog Agent dependencies support the v1.0 format for OTLP traces.
+
+change_logs: [user]

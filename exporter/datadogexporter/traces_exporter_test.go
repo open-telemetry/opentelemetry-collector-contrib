@@ -21,6 +21,7 @@ import (
 
 	"github.com/DataDog/datadog-agent/comp/otelcol/otlp/testutil"
 	"github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes"
+	"github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes/source"
 	pb "github.com/DataDog/datadog-agent/pkg/proto/pbgo/trace"
 	tracelog "github.com/DataDog/datadog-agent/pkg/trace/log"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
@@ -385,6 +386,36 @@ func TestNewTracesExporter(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, exp)
 	assert.NoError(t, exp.Shutdown(t.Context()))
+}
+
+type staticSourceProvider struct{}
+
+func (staticSourceProvider) Source(context.Context) (source.Source, error) {
+	return source.Source{Kind: source.HostnameKind, SourceIdentifier: source.SourceIdentifier{Primary: "test-host"}}, nil
+}
+
+func TestTraceAgentConfigOTLPTracesV1(t *testing.T) {
+	gate := featuregates.OTLPTracesV1FeatureGate
+	require.True(t, gate.IsEnabled(), "gate should be enabled by default")
+
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			prevVal := gate.IsEnabled()
+			require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), enabled))
+			defer func() {
+				require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), prevVal))
+			}()
+
+			params := exportertest.NewNopSettings(metadata.Type)
+			attrsTranslator, err := attributes.NewTranslator(params.TelemetrySettings)
+			require.NoError(t, err)
+			cfg := NewFactory().CreateDefaultConfig().(*datadogconfig.Config)
+
+			acfg, err := newTraceAgentConfig(t.Context(), params, cfg, staticSourceProvider{}, attrsTranslator)
+			require.NoError(t, err)
+			assert.Equal(t, !enabled, acfg.HasFeature("disable-convert-traces"))
+		})
+	}
 }
 
 func TestPushTraceData(t *testing.T) {

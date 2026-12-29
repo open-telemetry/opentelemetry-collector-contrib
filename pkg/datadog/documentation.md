@@ -8,6 +8,7 @@ This component has the following feature gates:
 
 | Feature Gate | Stage | Description | From Version | To Version | Reference |
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
+| `datadog.EnableOTLPTracesV1` | beta | When enabled, datadogexporter sends traces in the string-indexed v1.0 Datadog trace format. Disable to send them in the legacy format. Has no effect with Datadog Agent dependencies that only support the legacy format for OTLP traces. | v0.168.0 | N/A | [Link](https://github.com/DataDog/datadog-agent/pull/60346) |
 | `datadog.EnableOperationAndResourceNameV2` | beta | When enabled, datadogexporter and datadogconnector use improved logic to compute operation name and resource name. | v0.118.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/36419) |
 | `datadog.EnableReceiveResourceSpansV2` | beta | When enabled, use a refactored implementation of the span receiver which improves performance by 10% and deprecates some not-to-spec functionality. | v0.118.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/37171) |
 | `datadog.EnableScopeConvention` | beta | When enabled, use otel.scope.name and otel.scope.version convention to set scope name and version instead of the deprecated otel.library.name and otel.library.version. | v0.159.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/49001) |

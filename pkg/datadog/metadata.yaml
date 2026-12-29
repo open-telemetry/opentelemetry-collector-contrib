@@ -10,6 +10,13 @@ status:
     emeritus: [jackgopack4, ankitpatel96]
 
 feature_gates:
+  - id: datadog.EnableOTLPTracesV1
+    stage: beta
+    description: >-
+      When enabled, datadogexporter sends traces in the string-indexed v1.0 Datadog trace format. Disable to send them in the legacy format. Has no effect with Datadog Agent dependencies that only support the legacy format for OTLP traces.
+    from_version: v0.168.0
+    reference_url: https://github.com/DataDog/datadog-agent/pull/60346
+
   - id: datadog.EnableOperationAndResourceNameV2
     stage: beta
     description: >-
