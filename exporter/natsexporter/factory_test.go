@@ -8,8 +8,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/exporter/exportertest"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent"
 )
 
 func TestCreateDefaultConfig(t *testing.T) {
@@ -42,13 +45,30 @@ func TestCreateExportersShareInstance(t *testing.T) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig()
 	set := exportertest.NewNopSettings(factory.Type())
+	mustGet := func(cfg component.Config) *sharedcomponent.SharedComponent {
+		t.Helper()
+		sc, _, err := getOrCreateExporter(set, cfg)
+		require.NoError(t, err)
+		return sc
+	}
 
-	first := getOrCreateExporter(set, cfg).Unwrap()
+	first := mustGet(cfg).Unwrap()
 	for range 2 {
-		assert.Same(t, first, getOrCreateExporter(set, cfg).Unwrap())
+		assert.Same(t, first, mustGet(cfg).Unwrap())
 	}
 
 	// A different config gets its own instance.
-	other := getOrCreateExporter(set, factory.CreateDefaultConfig()).Unwrap()
+	other := mustGet(factory.CreateDefaultConfig()).Unwrap()
 	assert.NotSame(t, first, other)
+}
+
+func TestUnexpectedSharedExporter(t *testing.T) {
+	original := exporters
+	exporters = sharedcomponent.NewSharedComponents()
+	t.Cleanup(func() { exporters = original })
+	cfg := NewFactory().CreateDefaultConfig()
+	exporters.GetOrAdd(cfg, func() component.Component { return nil })
+
+	_, _, err := getOrCreateExporter(exportertest.NewNopSettings(NewFactory().Type()), cfg)
+	assert.ErrorContains(t, err, "unexpected shared")
 }

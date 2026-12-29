@@ -5,6 +5,7 @@ package natsexporter // import "github.com/open-telemetry/opentelemetry-collecto
 
 import (
 	"context"
+	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/exporter"
@@ -46,10 +47,15 @@ func createDefaultConfig() component.Config {
 // instead of creating one per signal.
 var exporters = sharedcomponent.NewSharedComponents()
 
-func getOrCreateExporter(set exporter.Settings, cfg component.Config) *sharedcomponent.SharedComponent {
-	return exporters.GetOrAdd(cfg, func() component.Component {
+func getOrCreateExporter(set exporter.Settings, cfg component.Config) (*sharedcomponent.SharedComponent, *natsExporter, error) {
+	sc := exporters.GetOrAdd(cfg, func() component.Component {
 		return newExporter(set, cfg.(*Config))
 	})
+	instance, ok := sc.Unwrap().(*natsExporter)
+	if !ok {
+		return nil, nil, fmt.Errorf("unexpected shared NATS exporter type %T", sc.Unwrap())
+	}
+	return sc, instance, nil
 }
 
 func createLogsExporter(
@@ -57,13 +63,16 @@ func createLogsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Logs, error) {
-	sc := getOrCreateExporter(set, cfg)
-	exp := sc.Unwrap().(*natsExporter)
+	sc, instance, err := getOrCreateExporter(set, cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	return exporterhelper.NewLogs(
 		ctx,
 		set,
 		cfg,
-		exp.pushLogs,
+		instance.pushLogs,
 		exporterhelper.WithStart(sc.Start),
 		exporterhelper.WithShutdown(sc.Shutdown),
 	)
@@ -74,13 +83,16 @@ func createMetricsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Metrics, error) {
-	sc := getOrCreateExporter(set, cfg)
-	exp := sc.Unwrap().(*natsExporter)
+	sc, instance, err := getOrCreateExporter(set, cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	return exporterhelper.NewMetrics(
 		ctx,
 		set,
 		cfg,
-		exp.pushMetrics,
+		instance.pushMetrics,
 		exporterhelper.WithStart(sc.Start),
 		exporterhelper.WithShutdown(sc.Shutdown),
 	)
@@ -91,13 +103,16 @@ func createTracesExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Traces, error) {
-	sc := getOrCreateExporter(set, cfg)
-	exp := sc.Unwrap().(*natsExporter)
+	sc, instance, err := getOrCreateExporter(set, cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	return exporterhelper.NewTraces(
 		ctx,
 		set,
 		cfg,
-		exp.pushTraces,
+		instance.pushTraces,
 		exporterhelper.WithStart(sc.Start),
 		exporterhelper.WithShutdown(sc.Shutdown),
 	)

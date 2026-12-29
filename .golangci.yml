@@ -774,9 +774,6 @@ linters:
         path: ^exporter/logzioexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/natsexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/opensearchexporter/
       - linters:
           - forcetypeassert
