@@ -102,6 +102,12 @@ type lastValueAccumulator struct {
 	metricExpiration time.Duration
 }
 
+func (a *lastValueAccumulator) loadSeries(key string) *accumulatedValue {
+	value, _ := a.registeredMetrics.Load(key)
+	series, _ := value.(*accumulatedValue)
+	return series
+}
+
 func (a *lastValueAccumulator) storeSeries(key string, val *accumulatedValue) {
 	if _, loaded := a.registeredMetrics.Swap(key, val); !loaded {
 		a.seriesCount.Add(1)
@@ -192,9 +198,9 @@ func (a *lastValueAccumulator) accumulateSummary(metric pmetric.Metric, scopeNam
 			continue
 		}
 
-		v, ok := a.registeredMetrics.Load(signature)
-		stalePoint := ok &&
-			ip.Timestamp().AsTime().Before(v.(*accumulatedValue).value.Summary().DataPoints().At(0).Timestamp().AsTime())
+		mv := a.loadSeries(signature)
+		stalePoint := mv != nil &&
+			ip.Timestamp().AsTime().Before(mv.value.Summary().DataPoints().At(0).Timestamp().AsTime())
 
 		if stalePoint {
 			// Only keep this datapoint if it has a later timestamp.
@@ -221,15 +227,14 @@ func (a *lastValueAccumulator) accumulateGauge(metric pmetric.Metric, scopeName,
 			continue
 		}
 
-		v, ok := a.registeredMetrics.Load(signature)
-		if !ok {
+		mv := a.loadSeries(signature)
+		if mv == nil {
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyGauge().DataPoints().AppendEmpty())
 			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: seq})
 			n++
 			continue
 		}
-		mv := v.(*accumulatedValue)
 
 		if ip.Timestamp().AsTime().Before(mv.value.Gauge().DataPoints().At(0).Timestamp().AsTime()) {
 			// only keep datapoint with latest timestamp
@@ -277,8 +282,8 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 			continue
 		}
 
-		v, ok := a.registeredMetrics.Load(signature)
-		if !ok {
+		mv := a.loadSeries(signature)
+		if mv == nil {
 			m := copyMetricMetadata(metric)
 			m.SetEmptySum().SetIsMonotonic(metric.Sum().IsMonotonic())
 			m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -287,7 +292,6 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 			n++
 			continue
 		}
-		mv := v.(*accumulatedValue)
 
 		if ip.Timestamp().AsTime().Before(mv.value.Sum().DataPoints().At(0).Timestamp().AsTime()) {
 			// only keep datapoint with latest timestamp
@@ -329,8 +333,8 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			continue
 		}
 
-		v, ok := a.registeredMetrics.Load(signature) // a accumulates metric values for all times series. Get value for particular time series
-		if !ok {
+		mv := a.loadSeries(signature)
+		if mv == nil {
 			// first data point
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyHistogram().DataPoints().AppendEmpty())
@@ -339,7 +343,6 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			n++
 			continue
 		}
-		mv := v.(*accumulatedValue)
 
 		m := copyMetricMetadata(metric)
 		m.SetEmptyHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -411,8 +414,8 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			continue
 		}
 
-		v, ok := a.registeredMetrics.Load(signature) // a accumulates metric values for all times series. Get value for particular time series
-		if !ok {
+		mv := a.loadSeries(signature)
+		if mv == nil {
 			// first data point
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyExponentialHistogram().DataPoints().AppendEmpty())
@@ -421,7 +424,6 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			n++
 			continue
 		}
-		mv := v.(*accumulatedValue)
 
 		m := copyMetricMetadata(metric)
 		m.SetEmptyExponentialHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -524,7 +526,10 @@ func (a *lastValueAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []str
 	expirationTime := time.Now().Add(-a.metricExpiration)
 
 	a.registeredMetrics.Range(func(key, value any) bool {
-		v := value.(*accumulatedValue)
+		v, ok := value.(*accumulatedValue)
+		if !ok || v == nil {
+			return true
+		}
 		if expirationTime.After(v.updated) {
 			if a.deleteExpiredSeries(key, value) {
 				if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
@@ -575,7 +580,10 @@ func (a *lastValueAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []str
 func (a *lastValueAccumulator) cleanupExpired() {
 	expirationTime := time.Now().Add(-a.metricExpiration)
 	a.registeredMetrics.Range(func(key, value any) bool {
-		v := value.(*accumulatedValue)
+		v, ok := value.(*accumulatedValue)
+		if !ok || v == nil {
+			return true
+		}
 		if expirationTime.After(v.updated) {
 			if a.deleteExpiredSeries(key, value) {
 				if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
@@ -589,14 +597,20 @@ func (a *lastValueAccumulator) cleanupExpired() {
 
 func timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes pcommon.Map, metric pmetric.Metric, attributes, resourceAttrs pcommon.Map) string {
 	// Get a string builder from the pool
-	sb := stringBuilderPool.Get().(*strings.Builder)
+	sb, _ := stringBuilderPool.Get().(*strings.Builder)
+	if sb == nil {
+		sb = new(strings.Builder)
+	}
 	defer func() {
 		sb.Reset()
 		stringBuilderPool.Put(sb)
 	}()
 
 	// Get an attribute buffer from the pool for sorting
-	attrBuf := attributeBufferPool.Get().(*attributeBuffer)
+	attrBuf, _ := attributeBufferPool.Get().(*attributeBuffer)
+	if attrBuf == nil {
+		attrBuf = &attributeBuffer{}
+	}
 	defer func() {
 		attrBuf.attrs = attrBuf.attrs[:0]
 		attributeBufferPool.Put(attrBuf)
