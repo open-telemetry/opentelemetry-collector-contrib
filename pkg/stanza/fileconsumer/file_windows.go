@@ -6,11 +6,14 @@
 package fileconsumer // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer"
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
 // normalizePath ensures Windows UNC paths are properly formatted for os.Open().
@@ -68,4 +71,11 @@ func openFile(path string) (*os.File, error) {
 	}
 
 	return os.NewFile(uintptr(handle), path), nil
+}
+
+// isSymlinkLoopError reports whether err is a symlink loop failure. Windows
+// reports ERROR_CANT_RESOLVE_FILENAME (Win32 error 1921) when opening a
+// path whose symlinks cannot be resolved; ELOOP is kept for completeness.
+func isSymlinkLoopError(err error) bool {
+	return errors.Is(err, syscall.ELOOP) || errors.Is(err, windows.ERROR_CANT_RESOLVE_FILENAME)
 }
