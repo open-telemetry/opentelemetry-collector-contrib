@@ -61,3 +61,13 @@ func (*mockDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, err
 func getMockDiscoveryClient() (discovery.ServerResourcesInterface, error) {
 	return &mockDiscovery{}, nil
 }
+
+type failingDiscovery struct {
+	fakeDiscovery.FakeDiscovery
+	resources []*metav1.APIResourceList
+	err       error
+}
+
+func (d *failingDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
+	return d.resources, d.err
+}
