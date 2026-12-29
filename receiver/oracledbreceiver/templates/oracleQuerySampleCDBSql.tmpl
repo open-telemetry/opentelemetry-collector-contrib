@@ -77,14 +77,6 @@ FROM V$SESSION S
     ON LK.SID = S.SID
     WHERE S.TYPE = 'USER'
       AND S.SID != SYS_CONTEXT('USERENV', 'SID')
-      AND ((S.STATUS = 'ACTIVE'{pdb_filter})
-       OR S.SID IN (SELECT B.BLOCKING_SESSION
-                    FROM V$SESSION B
-                    WHERE B.BLOCKING_SESSION IS NOT NULL
-                    START WITH B.SID IN (SELECT W.SID
-                                         FROM V$SESSION W
-                                           LEFT JOIN V$CONTAINERS C
-                                             ON C.CON_ID = W.CON_ID
-                                         WHERE W.BLOCKING_SESSION IS NOT NULL{pdb_filter})
-                    CONNECT BY NOCYCLE B.SID = PRIOR B.BLOCKING_SESSION AND LEVEL <= 10))
+      AND (S.STATUS = 'ACTIVE'{pdb_filter}
+       OR S.SID IN (SELECT DISTINCT BLOCKING_SESSION FROM V$SESSION WHERE BLOCKING_SESSION IS NOT NULL{pdb_filter_blockers}))
 FETCH FIRST :1 ROWS ONLY

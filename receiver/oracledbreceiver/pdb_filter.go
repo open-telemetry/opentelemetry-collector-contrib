@@ -10,10 +10,24 @@ import (
 )
 
 // pdbFilterPlaceholder marks where an event query template filters rows by
-// their container name, in C.NAME. The query sample templates filter only their
-// active sessions and the blocked sessions whose chain of blockers they report,
-// so blockers are reported whatever their own container.
+// their container name, in C.NAME.
 const pdbFilterPlaceholder = "{pdb_filter}"
+
+// pdbBlockersPlaceholder ends the query sample subquery that selects blocking
+// sessions. With a filter it limits the subquery to the chains of blockers of
+// sessions in allowed containers, so blockers are reported whatever their own
+// container. Without a filter it is removed and every blocker is selected.
+const pdbBlockersPlaceholder = "{pdb_filter_blockers}"
+
+// pdbBlockersClause follows the chain of blockers from each blocked session in
+// an allowed container, up to 10 blockers deep.
+const pdbBlockersClause = `
+                    START WITH SID IN (SELECT W.SID
+                                       FROM V$SESSION W
+                                         LEFT JOIN V$CONTAINERS C
+                                           ON C.CON_ID = W.CON_ID
+                                       WHERE W.BLOCKING_SESSION IS NOT NULL` + pdbFilterPlaceholder + `)
+                    CONNECT BY NOCYCLE SID = PRIOR BLOCKING_SESSION AND LEVEL <= 10`
 
 // maxInListSize is the most expressions Oracle accepts in one IN list; a longer
 // list fails with ORA-01795, so longer lists are split.
@@ -122,11 +136,17 @@ func (f pdbFilter) allows(container string) bool {
 	return f.include.empty() || f.include.matches(container)
 }
 
-// apply resolves the placeholder of query into a condition that keeps only the
+// apply resolves the placeholders of query into conditions that keep only the
 // rows of allowed containers, so that the filter applies before FETCH FIRST
-// limits the rows. When every container is allowed the placeholder is removed.
+// limits the rows. When every container is allowed the placeholders are removed.
 func (f pdbFilter) apply(query string) string {
-	return strings.ReplaceAll(query, pdbFilterPlaceholder, f.condition())
+	condition := f.condition()
+	blockers := ""
+	if condition != "" {
+		blockers = pdbBlockersClause
+	}
+	query = strings.ReplaceAll(query, pdbBlockersPlaceholder, blockers)
+	return strings.ReplaceAll(query, pdbFilterPlaceholder, condition)
 }
 
 // The names are Oracle string literals rather than bind parameters because

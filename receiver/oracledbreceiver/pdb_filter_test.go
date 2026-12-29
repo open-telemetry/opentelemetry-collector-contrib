@@ -412,14 +412,16 @@ func TestPDBFilteredEventQueries(t *testing.T) {
 	for filterName, f := range filters {
 		for name, query := range queries {
 			t.Run(filterName+"/"+name, func(t *testing.T) {
+				require.Equal(t, 1, strings.Count(query, pdbFilterPlaceholder))
 				want := 1
 				if query == samplesQuery || query == samplesCDBQuery {
+					// The blocked sessions of the blockers subquery are filtered too.
 					want = 2
 				}
-				require.Equal(t, want, strings.Count(query, pdbFilterPlaceholder))
 				rendered := f.filter.apply(query)
 				require.Equal(t, want, strings.Count(rendered, f.condition))
 				assert.NotContains(t, rendered, pdbFilterPlaceholder)
+				assert.NotContains(t, rendered, pdbBlockersPlaceholder)
 				conditionAt := strings.Index(rendered, f.condition)
 				require.Positive(t, conditionAt)
 				assert.Less(t, conditionAt, strings.Index(rendered, "FETCH FIRST"))
@@ -442,9 +444,45 @@ func TestPDBFilterKeepsBlockersOfAllowedSessions(t *testing.T) {
 	for name, query := range map[string]string{"query sample": samplesQuery, "query sample (CDB)": samplesCDBQuery} {
 		t.Run(name, func(t *testing.T) {
 			rendered := collapse(f.apply(query))
-			assert.Contains(t, rendered, `AND ((S.STATUS = 'ACTIVE'`+condition+`) OR S.SID IN (SELECT B.BLOCKING_SESSION`)
-			assert.Contains(t, rendered, `WHERE W.BLOCKING_SESSION IS NOT NULL`+condition+`) CONNECT BY NOCYCLE B.SID = PRIOR B.BLOCKING_SESSION AND LEVEL <= 10)) FETCH FIRST`)
+			assert.Contains(t, rendered, `AND (S.STATUS = 'ACTIVE'`+condition+` OR S.SID IN (SELECT DISTINCT BLOCKING_SESSION FROM V$SESSION WHERE BLOCKING_SESSION IS NOT NULL START WITH SID IN (SELECT W.SID`)
+			assert.Contains(t, rendered, `WHERE W.BLOCKING_SESSION IS NOT NULL`+condition+`) CONNECT BY NOCYCLE SID = PRIOR BLOCKING_SESSION AND LEVEL <= 10)) FETCH FIRST`)
 		})
+	}
+}
+
+// TestPDBFilterUnfilteredEventQueries checks that without a filter the event
+// queries are those of a receiver without the pdbs and exclude_pdbs settings:
+// the placeholders are removed and the rest of each template is kept as it is.
+func TestPDBFilterUnfilteredEventQueries(t *testing.T) {
+	placeholders := regexp.MustCompile(`\{pdb_filter(_blockers)?\}`)
+	// The end of the query sample queries before the settings were added.
+	const samplesEnd = `
+      AND (S.STATUS = 'ACTIVE'
+       OR S.SID IN (SELECT DISTINCT BLOCKING_SESSION FROM V$SESSION WHERE BLOCKING_SESSION IS NOT NULL))
+FETCH FIRST :1 ROWS ONLY
+`
+	queries := map[string]string{
+		"top query":           oracleQueryMetricsSQL,
+		"top query (CDB)":     oracleQueryMetricsCDBSQL,
+		"top procedure":       oracleProcedureMetricsSQL,
+		"top procedure (CDB)": oracleProcedureMetricsCDBSQL,
+		"query sample":        samplesQuery,
+		"query sample (CDB)":  samplesCDBQuery,
+		"session wait event":  sessionEventQuery,
+	}
+	for name, query := range queries {
+		t.Run(name, func(t *testing.T) {
+			rendered := pdbFilter{}.apply(query)
+			assert.Equal(t, placeholders.ReplaceAllString(query, ""), rendered)
+			assert.NotContains(t, rendered, "{pdb_")
+			if query == samplesQuery || query == samplesCDBQuery {
+				assert.True(t, strings.HasSuffix(rendered, samplesEnd), "query sample SQL ends with:\n%s", rendered[len(rendered)-len(samplesEnd):])
+			}
+		})
+	}
+	for _, useCDB := range []bool{false, true} {
+		s := &oracleScraper{useCDBDictionaryViews: useCDB}
+		assert.NotContains(t, s.buildQuerySampleSQL(), "START WITH")
 	}
 }
 
