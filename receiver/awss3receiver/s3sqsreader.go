@@ -245,6 +245,11 @@ func s3EventFromEventBridge(raw []byte) (s3EventNotification, bool) {
 		eventName = "ObjectCreated:" + reason
 	}
 
+	// EventBridge keys are not URL-encoded. Encode the key to match the
+	// S3 notification format, which processMessage decodes with url.QueryUnescape.
+	object := event.Detail.Object
+	object.Key = url.QueryEscape(object.Key)
+
 	return s3EventNotification{
 		Records: []s3EventRecord{
 			{
@@ -252,7 +257,7 @@ func s3EventFromEventBridge(raw []byte) (s3EventNotification, bool) {
 				EventName:   eventName,
 				S3: s3Data{
 					Bucket: event.Detail.Bucket,
-					Object: event.Detail.Object,
+					Object: object,
 				},
 			},
 		},
