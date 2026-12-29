@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: receiver/nats
+note: Report the NATS server's rejection reason when an invalid subscription closes the connection during startup.
+issues: [54100]
