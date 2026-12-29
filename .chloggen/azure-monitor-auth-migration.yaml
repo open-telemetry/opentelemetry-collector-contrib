@@ -16,7 +16,7 @@ issues: [51749, 39048]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  Remove `credentials`, `client_id`, `client_secret`, and `federated_token_file` from the receiver.
+  The receiver's `credentials`, `client_id`, `client_secret`, and `federated_token_file` settings are removed. The Collector fails to start if any of them is still set, even when `auth.authenticator` is already configured.
   Configure `azure_auth` in `service.extensions` and keep the receiver's `tenant_id` for metric attributes.
 
 # If your change doesn't affect end users or the exported elements of any package,
