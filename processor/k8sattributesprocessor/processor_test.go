@@ -153,53 +153,32 @@ func newMultiTest(
 		nextProfiles: new(consumertest.ProfilesSink),
 	}
 
+	checkStart := func(p component.Component) {
+		t.Helper()
+		require.NotNil(t, p)
+		err := p.Start(t.Context(), componenttest.NewNopHost())
+		if errFunc != nil {
+			errFunc(err)
+		} else {
+			require.NoError(t, err)
+		}
+	}
+
 	tp, err := newTracesProcessor(cfg, m.nextTrace, append(options, withExtractKubernetesProcessorInto(&m.kpTrace))...)
 	require.NoError(t, err)
-	err = tp.Start(t.Context(), &nopHost{
-		reportFunc: func(event *componentstatus.Event) {
-			errFunc(event.Err())
-		},
-	})
-	if errFunc == nil {
-		assert.NotNil(t, tp)
-		require.NoError(t, err)
-	}
+	checkStart(tp)
 
 	mp, err := newMetricsProcessor(cfg, m.nextMetrics, append(options, withExtractKubernetesProcessorInto(&m.kpMetrics))...)
 	require.NoError(t, err)
-	err = mp.Start(t.Context(), &nopHost{
-		reportFunc: func(event *componentstatus.Event) {
-			errFunc(event.Err())
-		},
-	})
-	if errFunc == nil {
-		assert.NotNil(t, mp)
-		require.NoError(t, err)
-	}
+	checkStart(mp)
 
 	lp, err := newLogsProcessor(cfg, m.nextLogs, append(options, withExtractKubernetesProcessorInto(&m.kpLogs))...)
 	require.NoError(t, err)
-	err = lp.Start(t.Context(), &nopHost{
-		reportFunc: func(event *componentstatus.Event) {
-			errFunc(event.Err())
-		},
-	})
-	if errFunc == nil {
-		assert.NotNil(t, lp)
-		require.NoError(t, err)
-	}
+	checkStart(lp)
 
 	pp, err := newProfilesProcessor(cfg, m.nextProfiles, append(options, withExtractKubernetesProcessorInto(&m.kpProfiles))...)
 	require.NoError(t, err)
-	err = pp.Start(t.Context(), &nopHost{
-		reportFunc: func(event *componentstatus.Event) {
-			errFunc(event.Err())
-		},
-	})
-	if errFunc == nil {
-		assert.NotNil(t, pp)
-		require.NoError(t, err)
-	}
+	checkStart(pp)
 
 	m.tp = tp
 	m.mp = mp
@@ -2838,4 +2817,25 @@ func TestStartLogsSemconvDeprecationWarnings(t *testing.T) {
 			assert.NoError(t, p.Shutdown(t.Context()))
 		})
 	}
+}
+
+type failingStartClient struct {
+	kube.Client
+}
+
+func (*failingStartClient) Start() error {
+	return context.DeadlineExceeded
+}
+
+func TestStartReturnsCacheSyncErrorWithoutReporting(t *testing.T) {
+	kp := &kubernetesprocessor{
+		cfg:    NewFactory().CreateDefaultConfig(),
+		logger: zap.NewNop(),
+		kc:     &failingStartClient{},
+	}
+	host := &nopHost{reportFunc: func(event *componentstatus.Event) {
+		// The host may not be reading the asynchronous error channel until startup completes.
+		t.Errorf("unexpected status report during Start: %v", event.Err())
+	}}
+	require.ErrorIs(t, kp.Start(t.Context(), host), context.DeadlineExceeded)
 }

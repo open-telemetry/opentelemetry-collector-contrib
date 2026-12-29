@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: processor/k8s_attributes
+note: Prevent startup hangs when the Kubernetes attributes processor fails to initialize or times out waiting for metadata.
+issues: [52777]
