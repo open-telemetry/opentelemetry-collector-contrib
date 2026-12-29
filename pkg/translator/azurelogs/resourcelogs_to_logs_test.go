@@ -17,11 +17,9 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.uber.org/zap"
-	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/plogtest"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs/internal/metadata"
 )
 
 var testBuildInfo = component.BuildInfo{
@@ -883,111 +881,13 @@ func TestUnmarshalLogs_ResourceHealth(t *testing.T) {
 	}
 }
 
-// setFeatureGatesForTest sets the semconv migration feature gates and restores
-// their previous values when the test finishes.
-func setFeatureGatesForTest(t *testing.T, emitV1, dontEmitV0 bool) {
-	t.Helper()
-	for _, g := range []struct {
-		gate    *featuregate.Gate
-		enabled bool
-	}{
-		{metadata.PkgTranslatorAzurelogsEmitV1LogConventionsFeatureGate, emitV1},
-		{metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate, dontEmitV0},
+func TestStableFeatureGatesStayRegistered(t *testing.T) {
+	for _, id := range []string{
+		"pkg.translator.azurelogs.EmitV1LogConventions",
+		"pkg.translator.azurelogs.DontEmitV0LogConventions",
 	} {
-		previous := g.gate.IsEnabled()
-		require.NoError(t, featuregate.GlobalRegistry().Set(g.gate.ID(), g.enabled))
-		t.Cleanup(func() {
-			require.NoError(t, featuregate.GlobalRegistry().Set(g.gate.ID(), previous))
-		})
-	}
-}
-
-func TestUnmarshalLogs_FeatureGates(t *testing.T) {
-	tests := map[string]struct {
-		emitV1           bool
-		dontEmitV0       bool
-		expectedFilename string
-	}{
-		"v0 only": {
-			emitV1:           false,
-			dontEmitV0:       false,
-			expectedFilename: "testdata/appservicelog/appservice_applogs_v0_expected.yaml",
-		},
-		"v0 and v1": {
-			emitV1:           true,
-			dontEmitV0:       false,
-			expectedFilename: "testdata/appservicelog/appservice_applogs_dup_expected.yaml",
-		},
-		"v1 only (default)": {
-			emitV1:           true,
-			dontEmitV0:       true,
-			expectedFilename: "testdata/appservicelog/appservice_applogs_expected.yaml",
-		},
-	}
-
-	u := &ResourceLogsUnmarshaler{
-		Version: testBuildInfo.Version,
-		Logger:  zap.NewNop(),
-	}
-
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			setFeatureGatesForTest(t, test.emitV1, test.dontEmitV0)
-
-			data, err := os.ReadFile("testdata/appservicelog/appservice_applogs.json")
-			require.NoError(t, err)
-
-			logs, err := u.UnmarshalLogs(data)
-			require.NoError(t, err)
-
-			expectedLogs, err := golden.ReadLogs(test.expectedFilename)
-			require.NoError(t, err)
-			require.NoError(t, plogtest.CompareLogs(expectedLogs, logs, plogtest.IgnoreResourceLogsOrder(), plogtest.IgnoreObservedTimestamp()))
-		})
-	}
-}
-
-func TestCheckFeatureGates(t *testing.T) {
-	tests := map[string]struct {
-		emitV1      bool
-		dontEmitV0  bool
-		expectedErr error
-		expectWarn  bool
-	}{
-		"v0 only": {
-			emitV1:     false,
-			dontEmitV0: false,
-			expectWarn: true,
-		},
-		"v0 and v1": {
-			emitV1:     true,
-			dontEmitV0: false,
-			expectWarn: true,
-		},
-		"v1 only (default)": {
-			emitV1:     true,
-			dontEmitV0: true,
-		},
-		"invalid": {
-			emitV1:      false,
-			dontEmitV0:  true,
-			expectedErr: errInvalidFeatureGates,
-		},
-	}
-
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			setFeatureGatesForTest(t, test.emitV1, test.dontEmitV0)
-
-			core, observed := observer.New(zap.WarnLevel)
-			err := CheckFeatureGates(zap.New(core))
-			require.ErrorIs(t, err, test.expectedErr)
-			if test.expectWarn {
-				require.Equal(t, 1, observed.Len())
-			} else {
-				require.Zero(t, observed.Len())
-			}
-		})
+		require.NoError(t, featuregate.GlobalRegistry().Set(id, true))
+		require.ErrorContains(t, featuregate.GlobalRegistry().Set(id, false), "is stable, can not be disabled")
 	}
 }
 
