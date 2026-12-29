@@ -8,14 +8,14 @@ require (
 	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/inframetadata v0.83.0-devel.0.20260714134811-fee4bbf7ff73
 	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.84.0-devel.0.20260930220258-a8c2777f7050
 	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.82.0
-	github.com/DataDog/datadog-api-client-go/v2 v2.68.0
+	github.com/DataDog/datadog-api-client-go/v2 v2.69.0
 	github.com/DataDog/gohai v0.0.0-20230524154621-4316413895ee
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.39.0
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.30
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.13
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.354.0
-	github.com/cenkalti/backoff/v7 v7.0.3
+	github.com/cenkalti/backoff/v7 v7.1.4
 	github.com/google/go-cmp v0.7.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/ecsutil v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0

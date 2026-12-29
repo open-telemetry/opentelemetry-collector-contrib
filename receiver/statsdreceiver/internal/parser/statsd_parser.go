@@ -604,6 +604,10 @@ func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) 
 			}
 
 			result.timestamp = timestampSeconds * 1e9 // Convert seconds to nanoseconds
+		case strings.HasPrefix(part, "e:"), strings.HasPrefix(part, "card:"):
+			// As per DogStatsD protocol v1.5 (external data) and v1.6 (cardinality):
+			// https://docs.datadoghq.com/developers/dogstatsd/datagram_shell/?tab=metrics#dogstatsd-protocol-v15
+			// https://docs.datadoghq.com/developers/dogstatsd/datagram_shell/?tab=metrics#dogstatsd-protocol-v16
 		default:
 			return result, fmt.Errorf("unrecognized message part: %s", part)
 		}

@@ -367,8 +367,9 @@ func spanKindToECSStr(sk ptrace.SpanKind) string {
 		return "PRODUCER"
 	case ptrace.SpanKindConsumer:
 		return "CONSUMER"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (e otelModeEncoder) encodeLog(

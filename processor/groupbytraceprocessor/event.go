@@ -47,13 +47,16 @@ var (
 	seed = maphash.MakeSeed()
 
 	hashPool = sync.Pool{
-		New: func() any {
-			var hash maphash.Hash
-			hash.SetSeed(seed)
-			return &hash
-		},
+		New: func() any { return newSeededHash() },
 	}
 )
+
+// newSeededHash returns a hash with the shared seed, so a trace always maps to the same worker.
+func newSeededHash() *maphash.Hash {
+	var hash maphash.Hash
+	hash.SetSeed(seed)
+	return &hash
+}
 
 type (
 	eventType int
@@ -288,7 +291,10 @@ func (em *eventMachine) consume(td ptrace.Traces) error {
 }
 
 func workerIndexForTraceID(traceID pcommon.TraceID, numWorkers int) uint64 {
-	hash := hashPool.Get().(*maphash.Hash)
+	hash, ok := hashPool.Get().(*maphash.Hash)
+	if !ok {
+		hash = newSeededHash()
+	}
 	defer func() {
 		hash.Reset()
 		hashPool.Put(hash)
