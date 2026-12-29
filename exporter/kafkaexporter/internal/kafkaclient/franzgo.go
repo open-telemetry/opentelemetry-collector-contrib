@@ -81,6 +81,19 @@ func (e *MessageTooLargeError) Error() string {
 }
 func (e *MessageTooLargeError) Unwrap() error { return e.Err }
 
+// FailedRecordsError is returned by ExportData when at least one record failed.
+type FailedRecordsError struct {
+	// Records with retriable errors.
+	Records []*kgo.Record
+	// Number of records that failed permanently.
+	Dropped int
+	// Error returned by ExportData.
+	Err error
+}
+
+func (e *FailedRecordsError) Error() string { return e.Err.Error() }
+func (e *FailedRecordsError) Unwrap() error { return e.Err }
+
 // recordUserSize returns the user-visible size of a kgo.Record, matching
 // franz-go's internal userSize calculation.
 func recordUserSize(r *kgo.Record) int {
@@ -169,6 +182,9 @@ func NewFranzSyncProducer(client *kgo.Client,
 // record headers, per-call metadata-derived headers, and trace context headers
 // to each record before producing. When injecting trace context, it replaces
 // configured and metadata-derived headers for all propagator fields.
+//
+// If any record failed, the returned error wraps a *FailedRecordsError.
+// When `exporter.kafka.useRequestType` feature gate is enabled, only records with recoverable errors are retried.
 func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Record) error {
 	metadataHeaders := metadataToHeaders(ctx, p.metadataKeys)
 	var traceHeaders kafka.HeaderCarrier
@@ -191,10 +207,14 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 			// onto the current export context so hooks observe this attempt's
 			// context rather than the converter's potentially expired context.
 			r.Context = WithPlannedPartition(ctx, partition)
+		} else {
+			r.Context = ctx
 		}
 	}
 	result := p.client.ProduceSync(ctx, records...)
 	var errs []error
+	var retriable map[*kgo.Record]struct{}
+	var dropped int
 	for _, r := range result {
 		if r.Err == nil {
 			continue
@@ -206,14 +226,34 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 		} else {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic, r.Err)
 		}
+		errs = append(errs, err)
 		// check if its defined as a non-retriable error by franzgo
 		kgoErr := &kerr.Error{}
 		if errors.As(r.Err, &kgoErr) && !kgoErr.Retriable {
-			err = consumererror.NewPermanent(err)
+			dropped++
+			continue
 		}
-		errs = append(errs, err)
+		if retriable == nil {
+			retriable = make(map[*kgo.Record]struct{})
+		}
+		retriable[r.Record] = struct{}{}
 	}
-	return errors.Join(errs...)
+	if len(errs) == 0 {
+		return nil
+	}
+	err := errors.Join(errs...)
+	if len(retriable) == 0 {
+		return consumererror.NewPermanent(&FailedRecordsError{Dropped: dropped, Err: err})
+	}
+	// ProduceSync returns results in completion order, so collect the failed
+	// records in input order to keep per-partition ordering on retry.
+	failed := make([]*kgo.Record, 0, len(retriable))
+	for _, r := range records {
+		if _, ok := retriable[r]; ok {
+			failed = append(failed, r)
+		}
+	}
+	return &FailedRecordsError{Records: failed, Dropped: dropped, Err: err}
 }
 
 // Close shuts down the producer, unblocking any in-flight ExportData call.

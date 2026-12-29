@@ -6,6 +6,7 @@ package kafkaexporter
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -658,6 +659,48 @@ func TestLogsDataPusher_ctx_Kgo(t *testing.T) {
 		require.ErrorAs(t, err, &kerr.UnknownTopicOrPartition, "expected UnknownTopicOrPartition error")
 		assert.False(t, consumererror.IsPermanent(err), "expected retriable error")
 	})
+
+	// On this path a retry resends the whole batch, so a mix of permanent and
+	// retriable failures is treated as permanent and not retried.
+	t.Run("WithMixedRetriableAndNonRetriableErrors", func(t *testing.T) {
+		exp, fakeCluster := newMixedFailureLogsExporter(t)
+		defer fakeCluster.Close()
+
+		err := exp.exportData(t.Context(), mixedFailureLogs())
+		require.ErrorIs(t, err, kerr.MessageTooLarge)
+		require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+		assert.True(t, consumererror.IsPermanent(err), "expected permanent error")
+	})
+}
+
+const mixedFailureExistingTopic = "existing_topic"
+
+// newMixedFailureLogsExporter returns a logs exporter that routes each
+// resource to the topic in its "kafka_topic" attribute and rejects records
+// larger than 512 bytes. Only mixedFailureExistingTopic exists.
+func newMixedFailureLogsExporter(t *testing.T) (*kafkaExporter[plog.Logs], *kfake.Cluster) {
+	config := createDefaultConfig().(*Config)
+	config.Producer.MaxMessageBytes = 512
+	config.TopicFromAttribute = "kafka_topic"
+	return newKgoMockLogsExporter(t, *config, componenttest.NewNopHost(), mixedFailureExistingTopic)
+}
+
+// mixedFailureLogs returns logs that produce, in order, a record that is too
+// large (permanent), a record for a missing topic (retriable), a record that
+// is produced, and a second record for the missing topic.
+func mixedFailureLogs() plog.Logs {
+	logs := plog.NewLogs()
+	for _, r := range []struct{ topic, body string }{
+		{mixedFailureExistingTopic, strings.Repeat("x", 1024)},
+		{"non_existing_topic", "missing-1"},
+		{mixedFailureExistingTopic, "ok"},
+		{"non_existing_topic", "missing-2"},
+	} {
+		rl := logs.ResourceLogs().AppendEmpty()
+		rl.Resource().Attributes().PutStr("kafka_topic", r.topic)
+		rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr(r.body)
+	}
+	return logs
 }
 
 func TestLogsPusher_conf_err(t *testing.T) {

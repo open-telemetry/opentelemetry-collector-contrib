@@ -36,6 +36,9 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/topic"
 )
 
+// franz-go fails a record once it has been retried this many times. This is done so we can delegate retry logic to the exporterhelper.
+const recordRetries = 2
+
 type messenger[T any] interface {
 	// partitionData returns an iterator that yields key-value pairs
 	// where the key is the partition key, and the value is the pdata
@@ -132,6 +135,11 @@ func (e *kafkaExporter[T]) Start(ctx context.Context, host component.Host) (err 
 	}
 
 	clientCtx, clientCancel := context.WithCancel(context.Background())
+	opts := append([]kgo.Opt{
+		kgo.WithContext(clientCtx),
+		kgo.WithHooks(kafkaclient.NewFranzProducerMetrics(tb), kafkaclient.NewStatusReporter(host)),
+		kgo.RecordPartitioner(partitioner),
+	}, recordRetriesOpts()...)
 	producer, err := kafka.NewFranzSyncProducer(
 		ctx,
 		host,
@@ -139,9 +147,7 @@ func (e *kafkaExporter[T]) Start(ctx context.Context, host component.Host) (err 
 		e.cfg.Producer,
 		e.cfg.TimeoutSettings.Timeout,
 		e.logger,
-		kgo.WithContext(clientCtx),
-		kgo.WithHooks(kafkaclient.NewFranzProducerMetrics(tb), kafkaclient.NewStatusReporter(host)),
-		kgo.RecordPartitioner(partitioner),
+		opts...,
 	)
 	if err != nil {
 		clientCancel()
@@ -194,16 +200,23 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 	}
 	err := e.producer.ExportData(ctx, buf.pointers)
 	if err != nil {
+		// This path retries the whole batch. If a record can never be be produced, the whole batch is marked permanent.
+		if failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err); ok && failed.Dropped > 0 {
+			err = consumererror.NewPermanent(err)
+		}
 		e.logger.Error("kafka records export failed",
-			zap.Int("records", len(buf.pointers)),
-			zap.Error(err),
-		)
+			append(exportFailureCounts(len(buf.pointers), err), zap.Error(err))...)
 		if msgTooLarge, ok := errors.AsType[*kafkaclient.MessageTooLargeError](err); ok {
 			e.logger.Error("kafka record exceeds max message size",
 				zap.Int("actual_message_bytes", msgTooLarge.RecordBytes),
 				zap.Int("max_message_bytes", msgTooLarge.MaxMessageBytes),
 			)
 		}
+		if failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err); ok {
+			// Records point into buf, which is reused once this returns.
+			failed.Records = nil
+		}
+
 		return err
 	}
 	// TODO move this logging to a kgo hook, so we capture topic and partition details.
@@ -213,6 +226,26 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 		)
 	}
 	return nil
+}
+
+func recordRetriesOpts() []kgo.Opt {
+	if !metadata.ExporterKafkaUseRequestTypeFeatureGate.IsEnabled() {
+		return nil
+	}
+	return []kgo.Opt{kgo.RecordRetries(recordRetries)}
+}
+
+// exportFailureCounts returns the number of records in an export attempt and,
+// if err reports them, how many failed with retriable and permanent errors.
+func exportFailureCounts(records int, err error) []zap.Field {
+	fields := []zap.Field{zap.Int("records", records)}
+	if failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err); ok {
+		fields = append(fields,
+			zap.Int("retriable_failed_records", len(failed.Records)),
+			zap.Int("permanent_failed_records", failed.Dropped),
+		)
+	}
+	return fields
 }
 
 func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(kgo.Record)) error {
