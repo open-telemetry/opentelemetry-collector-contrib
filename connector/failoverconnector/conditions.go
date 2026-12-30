@@ -20,7 +20,14 @@ var (
 	errEmptyErrorMatcher               = errors.New("'error' must define at least one of 'contains' or 'class'")
 	errInvalidErrorClass               = errors.New("'class' must be one of 'permanent' or 'retryable'")
 	_                        Condition = (*conditionFilter)(nil)
+	_                        matcher   = (*ConditionMatcher)(nil)
+	_                        matcher   = (*ErrorMatcher)(nil)
 )
+
+// matcher reports whether a single, non-joined error matches a condition.
+type matcher interface {
+	matches(err error) bool
+}
 
 // ErrorClass classifies downstream errors by whether retrying them can succeed.
 type ErrorClass string
@@ -63,6 +70,7 @@ func (c *ConditionsConfig) Validate() error {
 
 // ConditionMatcher plugs in all the available condition types. A failure
 // matches when it matches any of the configured condition types.
+// Implements the matcher interface.
 type ConditionMatcher struct {
 	// Error matches downstream errors.
 	Error *ErrorMatcher `mapstructure:"error"`
@@ -85,6 +93,7 @@ func (m *ConditionMatcher) matches(err error) bool {
 
 // ErrorMatcher matches downstream errors. An error matches when it matches
 // all of the configured fields.
+// Implements the matcher interface.
 type ErrorMatcher struct {
 	// Contains lists case-insensitive substrings matched against the error message.
 	// The message must contain at least one of them.
@@ -147,15 +156,14 @@ func (c *ErrorCondition) Validate() error {
 	return nil
 }
 
-// All conditions must implement this interface
 type Condition interface {
 	// ShouldFailover determines if the connector should failover based on current consumer error
 	ShouldFailover(err error) bool
 }
 
 type conditionFilter struct {
-	include *ConditionMatcher
-	exclude *ConditionMatcher
+	include matcher
+	exclude matcher
 }
 
 // ShouldFailover reports whether err should trigger failover.
@@ -179,9 +187,17 @@ func buildCondition(c *ConditionsConfig) Condition {
 	if c == nil {
 		return nil
 	}
-	include := c.Include
-	if c.ErrorCond != nil {
-		include = &ConditionMatcher{Error: &ErrorMatcher{Contains: c.ErrorCond.Contains}}
+	// Only non-nil matchers are assigned: a nil pointer stored in an
+	// interface is not equal to nil.
+	f := &conditionFilter{}
+	switch {
+	case c.Include != nil:
+		f.include = c.Include
+	case c.ErrorCond != nil:
+		f.include = &ErrorMatcher{Contains: c.ErrorCond.Contains}
 	}
-	return &conditionFilter{include: include, exclude: c.Exclude}
+	if c.Exclude != nil {
+		f.exclude = c.Exclude
+	}
+	return f
 }

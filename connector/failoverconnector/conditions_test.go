@@ -41,6 +41,10 @@ func TestShouldFailover(t *testing.T) {
 		Exclude: onError(&ErrorMatcher{Class: ErrorClassPermanent}),
 	}
 	deprecatedError := &ConditionsConfig{ErrorCond: &ErrorCondition{Contains: []string{"network failure"}}}
+	includeAndDeprecatedError := &ConditionsConfig{
+		Include:   onError(&ErrorMatcher{Contains: []string{"sending_queue"}}),
+		ErrorCond: &ErrorCondition{Contains: []string{"network failure"}},
+	}
 
 	tests := []struct {
 		name string
@@ -73,6 +77,8 @@ func TestShouldFailover(t *testing.T) {
 
 		{name: "deprecated error: substring matches", cond: deprecatedError, err: networkErr, want: true},
 		{name: "deprecated error: substring does not match", cond: deprecatedError, err: queueErr, want: false},
+		{name: "include takes precedence over deprecated error: include matches", cond: includeAndDeprecatedError, err: queueErr, want: true},
+		{name: "include takes precedence over deprecated error: only deprecated error matches", cond: includeAndDeprecatedError, err: networkErr, want: false},
 
 		{name: "multiple pipelines: one pipeline included", cond: includeContains, err: multierr.Combine(queueErr, networkErr), want: true},
 		{name: "multiple pipelines: no pipeline included", cond: includeContains, err: multierr.Combine(queueErr, permanentErr), want: false},
