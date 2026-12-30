@@ -107,3 +107,88 @@ func newTraceBoolAttrs(nodeAttrs map[string]any, spanAttrKey string, spanAttrVal
 		ReceivedBatches: traces,
 	}
 }
+
+func TestBooleanTagFilterAttributeTypes(t *testing.T) {
+	tests := []struct {
+		name        string
+		value       bool
+		invertMatch bool
+		resource    map[string]any
+		span        map[string]any
+		want        samplingpolicy.Decision
+	}{
+		{
+			name:  "bool span attribute matches",
+			value: false,
+			span:  map[string]any{"example": false},
+			want:  samplingpolicy.Sampled,
+		},
+		{
+			name:     "bool resource attribute matches",
+			value:    true,
+			resource: map[string]any{"example": true},
+			want:     samplingpolicy.Sampled,
+		},
+		{
+			name:  "string span attribute does not match false",
+			value: false,
+			span:  map[string]any{"example": "true"},
+			want:  samplingpolicy.NotSampled,
+		},
+		{
+			name:     "string resource attribute does not match false",
+			value:    false,
+			resource: map[string]any{"example": "true"},
+			want:     samplingpolicy.NotSampled,
+		},
+		{
+			name:  "int span attribute does not match false",
+			value: false,
+			span:  map[string]any{"example": 1},
+			want:  samplingpolicy.NotSampled,
+		},
+		{
+			name:  "double span attribute does not match false",
+			value: false,
+			span:  map[string]any{"example": 1.5},
+			want:  samplingpolicy.NotSampled,
+		},
+		{
+			name:  "string span attribute does not match true",
+			value: true,
+			span:  map[string]any{"example": "true"},
+			want:  samplingpolicy.NotSampled,
+		},
+		{
+			name:        "inverted match - string span attribute is treated as absent",
+			value:       false,
+			invertMatch: true,
+			span:        map[string]any{"example": "true"},
+			want:        samplingpolicy.Sampled,
+		},
+		{
+			name:        "inverted match - bool span attribute equal to value",
+			value:       false,
+			invertMatch: true,
+			span:        map[string]any{"example": false},
+			want:        samplingpolicy.NotSampled,
+		},
+		{
+			name:        "inverted match - bool span attribute different from value",
+			value:       false,
+			invertMatch: true,
+			span:        map[string]any{"example": true},
+			want:        samplingpolicy.Sampled,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filter := NewBooleanAttributeFilter(componenttest.NewNopTelemetrySettings(), "example", tt.value, tt.invertMatch)
+
+			decision, err := filter.Evaluate(t.Context(), pcommon.TraceID{}, newTraceWithAttrs(tt.resource, tt.span))
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, decision)
+		})
+	}
+}

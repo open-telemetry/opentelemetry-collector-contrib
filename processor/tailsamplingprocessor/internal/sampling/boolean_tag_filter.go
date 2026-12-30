@@ -38,40 +38,29 @@ func NewBooleanAttributeFilter(settings component.TelemetrySettings, key string,
 func (baf *booleanAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID, trace *samplingpolicy.TraceData) (samplingpolicy.Decision, error) {
 	batches := trace.ReceivedBatches
 
+	matches := func(attrs pcommon.Map) bool {
+		v, ok := attrs.Get(baf.key)
+		return ok && v.Type() == pcommon.ValueTypeBool && v.Bool() == baf.value
+	}
+
 	if baf.invertMatch {
 		return invertHasResourceOrSpanWithCondition(
 			batches,
 			func(resource pcommon.Resource) bool {
-				if v, ok := resource.Attributes().Get(baf.key); ok {
-					value := v.Bool()
-					return value != baf.value
-				}
-				return true
+				return !matches(resource.Attributes())
 			},
 			func(span ptrace.Span) bool {
-				if v, ok := span.Attributes().Get(baf.key); ok {
-					value := v.Bool()
-					return value != baf.value
-				}
-				return true
+				return !matches(span.Attributes())
 			},
 		), nil
 	}
 	return hasResourceOrSpanWithCondition(
 		batches,
 		func(resource pcommon.Resource) bool {
-			if v, ok := resource.Attributes().Get(baf.key); ok {
-				value := v.Bool()
-				return value == baf.value
-			}
-			return false
+			return matches(resource.Attributes())
 		},
 		func(span ptrace.Span) bool {
-			if v, ok := span.Attributes().Get(baf.key); ok {
-				value := v.Bool()
-				return value == baf.value
-			}
-			return false
+			return matches(span.Attributes())
 		},
 	), nil
 }
