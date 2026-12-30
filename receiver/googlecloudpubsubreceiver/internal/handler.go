@@ -101,7 +101,7 @@ func (handler *StreamHandler) initStream(ctx context.Context) error {
 		AckIds:                   handler.acks,
 	}
 	if err := handler.stream.Send(&request); err != nil {
-		_ = handler.stream.CloseSend()
+		handler.closeSend()
 		return err
 	}
 	handler.acks = nil
@@ -215,8 +215,14 @@ func (handler *StreamHandler) requestStream(ctx context.Context, cancel context.
 	timer.Stop()
 	cancel()
 	handler.settings.Logger.Debug("Request Stream loop ended.")
-	_ = handler.stream.CloseSend()
+	handler.closeSend()
 	handler.streamWaitGroup.Done()
+}
+
+func (handler *StreamHandler) closeSend() {
+	if err := handler.stream.CloseSend(); err != nil {
+		handler.settings.Logger.Debug("Failed to close the streaming pull send side", zap.Error(err))
+	}
 }
 
 func (handler *StreamHandler) responseStream(ctx context.Context, cancel context.CancelFunc) {

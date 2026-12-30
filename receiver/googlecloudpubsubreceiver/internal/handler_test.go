@@ -112,3 +112,20 @@ func TestExponentialBackoff(t *testing.T) {
 		})
 	}
 }
+
+type failingCloseStream struct {
+	pubsubpb.Subscriber_StreamingPullClient
+	closed bool
+}
+
+func (s *failingCloseStream) CloseSend() error {
+	s.closed = true
+	return context.Canceled
+}
+
+func TestCloseSendAfterCancellation(t *testing.T) {
+	stream := &failingCloseStream{}
+	handler := &StreamHandler{stream: stream, settings: receivertest.NewNopSettings(metadata.Type)}
+	handler.closeSend()
+	assert.True(t, stream.closed)
+}

@@ -326,9 +326,6 @@ linters:
         path: ^receiver/githubreceiver/
       - linters:
           - errcheck
-        path: ^receiver/googlecloudpubsubreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/jaegerreceiver/
       - linters:
           - errcheck
