@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/exporter/splunk
 go 1.26.0
 
 require (
-	github.com/cenkalti/backoff/v7 v7.0.3
+	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/goccy/go-json v0.12.0
 	github.com/google/pprof v0.0.0-20260604005048-7023385849c0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk v0.167.0
@@ -105,7 +105,7 @@ require (
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
-	github.com/zeebo/xxh3 v1.2.0 // indirect
+	github.com/zeebo/xxh3 v1.2.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/collector/client v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261218190251-85ffb9cdea48 // indirect

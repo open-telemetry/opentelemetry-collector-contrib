@@ -21,7 +21,6 @@ require (
 	go.opentelemetry.io/collector/consumer v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261218190251-85ffb9cdea48
-	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/pipeline v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/receiver v1.73.1-0.20261218190251-85ffb9cdea48
@@ -74,6 +73,7 @@ require (
 	go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/extension v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/extension/extensionauth v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/pipeline/xpipeline v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
@@ -86,7 +86,7 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/exp v0.0.0-20260813180055-c1d0aacb2297 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	gonum.org/v1/gonum v0.17.0 // indirect
+	gonum.org/v1/gonum v0.18.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459 // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect

@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"go.uber.org/multierr"
+	"gonum.org/v1/gonum/graph"
 	"gonum.org/v1/gonum/graph/encoding/dot"
 	"gonum.org/v1/gonum/graph/simple"
 	"gonum.org/v1/gonum/graph/topo"
@@ -54,7 +56,11 @@ func (p *DirectedPipeline) Stop() error {
 func (p *DirectedPipeline) start(persister operator.Persister) error {
 	sortedNodes, _ := topo.Sort(p.Graph)
 	for _, node := range slices.Backward(sortedNodes) {
-		op := node.(OperatorNode).Operator()
+		operatorNode, ok := node.(OperatorNode)
+		if !ok {
+			return fmt.Errorf("start pipeline: expected OperatorNode, got %T", node)
+		}
+		op := operatorNode.Operator()
 
 		scopedPersister := operator.NewScopedPersister(op.ID(), persister)
 		op.Logger().Debug("Starting operator")
@@ -71,7 +77,12 @@ func (p *DirectedPipeline) stop() error {
 	var err error
 	sortedNodes, _ := topo.Sort(p.Graph)
 	for _, node := range sortedNodes {
-		operator := node.(OperatorNode).Operator()
+		operatorNode, ok := node.(OperatorNode)
+		if !ok {
+			err = multierr.Append(err, fmt.Errorf("stop pipeline: expected OperatorNode, got %T", node))
+			continue
+		}
+		operator := operatorNode.Operator()
 		operator.Logger().Debug("Stopping operator")
 		if opErr := operator.Stop(); opErr != nil {
 			err = multierr.Append(err, opErr)
@@ -91,7 +102,9 @@ func (p *DirectedPipeline) Operators() []operator.Operator {
 	var operators []operator.Operator
 	if nodes, err := topo.Sort(p.Graph); err == nil {
 		for _, node := range nodes {
-			operators = append(operators, node.(OperatorNode).Operator())
+			if operatorNode, ok := node.(OperatorNode); ok {
+				operators = append(operators, operatorNode.Operator())
+			}
 		}
 		return operators
 	}
@@ -100,7 +113,9 @@ func (p *DirectedPipeline) Operators() []operator.Operator {
 	// when using topo.Sort, return the list without ordering
 	nodes := p.Graph.Nodes()
 	for nodes.Next() {
-		operators = append(operators, nodes.Node().(OperatorNode).Operator())
+		if node, ok := nodes.Node().(OperatorNode); ok {
+			operators = append(operators, node.Operator())
+		}
 	}
 	return operators
 }
@@ -125,7 +140,11 @@ func addNodes(graph *simple.DirectedGraph, operators []operator.Operator) error 
 func connectNodes(graph *simple.DirectedGraph) error {
 	nodes := graph.Nodes()
 	for nodes.Next() {
-		node := nodes.Node().(OperatorNode)
+		graphNode := nodes.Node()
+		node, ok := graphNode.(OperatorNode)
+		if !ok {
+			return fmt.Errorf("connect pipeline: expected OperatorNode, got %T", graphNode)
+		}
 		if err := connectNode(graph, node); err != nil {
 			return err
 		}
@@ -156,7 +175,11 @@ func connectNode(graph *simple.DirectedGraph, inputNode OperatorNode) error {
 			)
 		}
 
-		outputNode := graph.Node(outputNodeID).(OperatorNode)
+		graphNode := graph.Node(outputNodeID)
+		outputNode, ok := graphNode.(OperatorNode)
+		if !ok {
+			return fmt.Errorf("connect pipeline output: expected OperatorNode, got %T", graphNode)
+		}
 		if !outputNode.Operator().CanProcess() {
 			return stanzaerrors.NewError(
 				"operators cannot be connected, because the output operator can not process logs",
@@ -215,6 +238,13 @@ func NewDirectedPipeline(operators []operator.Operator) (*DirectedPipeline, erro
 }
 
 func unorderableToCycles(err topo.Unorderable) string {
+	nodeName := func(node graph.Node) string {
+		if operatorNode, ok := node.(OperatorNode); ok {
+			return operatorNode.operator.ID()
+		}
+		return strconv.FormatInt(node.ID(), 10)
+	}
+
 	var cycles strings.Builder
 	for i, cycle := range err {
 		if i != 0 {
@@ -222,10 +252,10 @@ func unorderableToCycles(err topo.Unorderable) string {
 		}
 		cycles.WriteByte('(')
 		for _, node := range cycle {
-			cycles.WriteString(node.(OperatorNode).operator.ID())
-			cycles.Write([]byte(` -> `))
+			cycles.WriteString(nodeName(node))
+			cycles.WriteString(" -> ")
 		}
-		cycles.WriteString(cycle[0].(OperatorNode).operator.ID())
+		cycles.WriteString(nodeName(cycle[0]))
 		cycles.WriteByte(')')
 	}
 	return cycles.String()

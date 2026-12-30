@@ -4,6 +4,9 @@
 package postgresqlreceiver
 
 import (
+	"bytes"
+	"runtime/pprof"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,4 +110,51 @@ func TestCreateDefaultConfig(t *testing.T) {
 	assert.Equal(t, int64(1000), defaultCfg.QuerySampleCollection.MaxRowsPerQuery)
 
 	assert.Equal(t, "postgres", defaultCfg.ConnectDatabase)
+}
+
+// expirableCacheGoroutines counts the cleanup goroutines started by expirable.NewLRU.
+func expirableCacheGoroutines(t *testing.T) int {
+	t.Helper()
+	var stacks bytes.Buffer
+	require.NoError(t, pprof.Lookup("goroutine").WriteTo(&stacks, 2))
+	return strings.Count(stacks.String(), "created by github.com/hashicorp/golang-lru/v2/expirable.NewLRU")
+}
+
+func TestPlaceholderCacheHasNoCleanupGoroutine(t *testing.T) {
+	newConfig := func() *Config {
+		cfg := NewFactory().CreateDefaultConfig().(*Config)
+		cfg.Username = "otel"
+		cfg.Password = "otel"
+		cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = false
+		cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = false
+		return cfg
+	}
+	createLogs := func(t *testing.T, cfg *Config) {
+		_, err := NewFactory().CreateLogs(t.Context(), receivertest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
+		require.NoError(t, err)
+	}
+
+	t.Run("metrics", func(t *testing.T) {
+		before := expirableCacheGoroutines(t)
+		_, err := NewFactory().CreateMetrics(t.Context(), receivertest.NewNopSettings(metadata.Type), newConfig(), consumertest.NewNop())
+		require.NoError(t, err)
+		assert.Equal(t, before, expirableCacheGoroutines(t))
+	})
+
+	t.Run("query sample", func(t *testing.T) {
+		cfg := newConfig()
+		cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+		before := expirableCacheGoroutines(t)
+		createLogs(t, cfg)
+		assert.Equal(t, before, expirableCacheGoroutines(t))
+	})
+
+	// The top query scraper uses the cache, so it still expires its entries.
+	t.Run("top query", func(t *testing.T) {
+		cfg := newConfig()
+		cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+		before := expirableCacheGoroutines(t)
+		createLogs(t, cfg)
+		assert.Equal(t, before+1, expirableCacheGoroutines(t))
+	})
 }
