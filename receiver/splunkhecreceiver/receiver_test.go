@@ -1523,6 +1523,22 @@ func Test_splunkhecReceiver_handleRawReq(t *testing.T) {
 				assert.Equal(t, map[string]any{"code": float64(6), "text": "Invalid data format"}, body)
 			},
 		},
+		{
+			name: "oversized_line",
+			req:  httptest.NewRequest(http.MethodPost, "http://localhost/foo", strings.NewReader("before\n"+strings.Repeat("x", maxRawLineSize+1)+"\nafter\n")),
+			assertResponse: func(t *testing.T, resp *http.Response, body any) {
+				assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
+				assert.Equal(t, map[string]any{"text": "Raw line is too large", "code": float64(6)}, body)
+			},
+		},
+		{
+			name: "body_read_error",
+			req:  httptest.NewRequest(http.MethodPost, "http://localhost/foo", &failingReader{data: []byte("first\n"), err: errors.New("boom")}),
+			assertResponse: func(t *testing.T, resp *http.Response, body any) {
+				assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+				assert.Equal(t, map[string]any{"text": "Internal server error", "code": float64(8)}, body)
+			},
+		},
 	}
 
 	for _, tt := range tests {
