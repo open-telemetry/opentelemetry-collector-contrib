@@ -157,12 +157,12 @@ type (
 
 // Init initializes a new histogram.
 func (h *Histogram[N]) Init(cfg Config) {
+	//nolint:errcheck // Validate returns the corrected configuration even when the input is invalid.
 	cfg, _ = cfg.Validate()
 
 	h.maxSize = cfg.maxSize
 
-	m, _ := newMapping(logarithm.MaxScale)
-	h.mapping = m
+	h.resetMapping()
 }
 
 // Sum implements aggregation.Histogram.
@@ -250,6 +250,11 @@ func (h *Histogram[N]) Clear() {
 	h.zeroCount = 0
 	h.min = 0
 	h.max = 0
+	h.resetMapping()
+}
+
+func (h *Histogram[N]) resetMapping() {
+	//nolint:errcheck // MaxScale is within the supported logarithmic mapping range.
 	h.mapping, _ = newMapping(logarithm.MaxScale)
 }
 
