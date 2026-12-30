@@ -1197,6 +1197,7 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 
 	m.lastExecutionTimestamp = now.AsTime()
 
+	var explainSuspended bool
 	for i, q := range queries {
 		// skip the rest queries due to desc order
 		if sumTimerWaitNsDiff[i] == 0 {
@@ -1231,7 +1232,7 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 		// querySampleText is "" when the fallback template was used (MySQL <8 / MariaDB).
 		// Skip EXPLAIN in that case — there is no sample statement to explain.
 		if q.digest != "" && q.querySampleText != "" {
-			queryPlan = m.retrieveQueryPlan(q.digestText, q.querySampleText, q.schemaName, q.digest, queryPlanCacheID)
+			queryPlan = m.retrieveQueryPlan(q.digestText, q.querySampleText, q.schemaName, q.digest, queryPlanCacheID, &explainSuspended)
 		}
 
 		queryPlanHash := ""
@@ -1303,6 +1304,7 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 		recordedPlans = make(map[string]struct{})
 	}
 
+	var explainSuspended bool
 	for i := range samples {
 		sample := &samples[i]
 		// An idle blocker is kept even with no statement text. Its last command
@@ -1356,7 +1358,7 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 		queryPlanCacheID := m.getQueryPlanCacheID(sample.digest, sample.digestText)
 
 		if sample.digest != "" {
-			queryPlan = m.retrieveQueryPlan(sample.digestText, sample.sqlText, sample.processlistDB, sample.digest, queryPlanCacheID)
+			queryPlan = m.retrieveQueryPlan(sample.digestText, sample.sqlText, sample.processlistDB, sample.digest, queryPlanCacheID, &explainSuspended)
 		}
 
 		queryPlanHash := ""
@@ -1437,13 +1439,23 @@ func (m *mySQLScraper) getQueryPlanCacheID(digest, digestText string) string {
 	return digest
 }
 
-func (m *mySQLScraper) retrieveQueryPlan(queryDigestText, querySampleText, schemaOrDbName, digest, digestTextHash string) string {
+// retrieveQueryPlan returns the cached plan or explains the statement. explainSuspended is per
+// scrape: after one EXPLAIN times out on a lock, the rest of the scrape skips EXPLAIN, uncached.
+func (m *mySQLScraper) retrieveQueryPlan(queryDigestText, querySampleText, schemaOrDbName, digest, digestTextHash string, explainSuspended *bool) string {
 	var queryPlan string
 	var ok bool
 	cacheKey := createCacheKey(schemaOrDbName, digestTextHash)
 	if queryPlan, ok = m.queryPlanCache.Get(cacheKey); !ok {
-		// attempt to explain the query
-		queryPlan = m.sqlclient.explainQuery(queryDigestText, querySampleText, schemaOrDbName, digest, m.logger)
+		if *explainSuspended {
+			return ""
+		}
+		var lockWaitTimedOut bool
+		queryPlan, lockWaitTimedOut = m.sqlclient.explainQuery(queryDigestText, querySampleText, schemaOrDbName, digest, m.logger)
+		if lockWaitTimedOut {
+			// Not cached, so a later scrape retries once the lock is gone.
+			*explainSuspended = true
+			return ""
+		}
 		if queryPlan == "" {
 			m.logger.Debug("query plan not available", zap.String("digest", digest), zap.String("digest_text", queryDigestText))
 		} else {

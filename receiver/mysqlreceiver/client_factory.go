@@ -103,6 +103,10 @@ func registerMySQLTLSConfig(name string, tlsCfg *tls.Config) error {
 	return mysql.RegisterTLSConfig(name, tlsCfg)
 }
 
+// sessionLockWaitTimeoutSeconds caps lock waits on every receiver connection (server default: one year).
+// EXPLAIN takes metadata locks on the tables it reads, so without it the scrape can hang behind DDL.
+const sessionLockWaitTimeoutSeconds = "5"
+
 type mySQLConfig struct {
 	username             string
 	password             string
@@ -141,6 +145,8 @@ func (c mySQLConfig) driverConfig(ctx context.Context) (*mysql.Config, error) {
 		AllowNativePasswords:    c.allowNativePasswords,
 		AllowCleartextPasswords: c.credentialProvider != nil,
 		TLSConfig:               c.tlsConfigName,
+		// Unknown params are sent as SET <name>=<value> on each new connection.
+		Params: map[string]string{"lock_wait_timeout": sessionLockWaitTimeoutSeconds},
 	}, nil
 }
 

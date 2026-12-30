@@ -1369,6 +1369,37 @@ func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
 		}
 	})
 
+	// query_samples_metadata_lock_wait.txt: an ALTER waiting on a metadata lock (issue #54889).
+	t.Run("a metadata-lock waiter reports waiting, the lock, its object and its blocker", func(t *testing.T) {
+		scraper := newScraper(t, &mockClient{querySamplesFile: "query_samples_metadata_lock_wait", serverBootTime: bootTime})
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.LogRecordCount())
+		attrs := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+
+		for key, want := range map[string]string{
+			"mysql.session.status":           "waiting",
+			"mysql.wait_type":                "wait/lock/metadata/sql/mdl",
+			"mysql.wait_event.type":          "lock",
+			"mysql.wait_event.name":          "metadata/sql/mdl",
+			"mysql.blocking.lock.mode":       "EXCLUSIVE",
+			"mysql.blocking.lock.type":       "METADATA",
+			"mysql.blocking.object.schema":   "testdb",
+			"mysql.blocking.object.name":     "tracedb_mysql_metadata",
+			"mysql.blocking.blocker.details": `[{"thread_id":10031627,"session_id":5204291}]`,
+			"mysql.blocking.start_time":      "2026-01-02T01:01:01Z",
+		} {
+			val, ok := attrs.Get(key)
+			require.True(t, ok, "%s must be present", key)
+			assert.Equal(t, want, val.Str(), key)
+		}
+
+		count, ok := attrs.Get("mysql.blocking.blocker.count")
+		require.True(t, ok, "mysql.blocking.blocker.count must be present")
+		assert.Equal(t, int64(1), count.Int())
+	})
+
 	t.Run("start time is the statement timer resolved against the server boot time", func(t *testing.T) {
 		mc := &mockClient{querySamplesFile: "query_samples_lock_wait", serverBootTime: bootTime}
 		scraper := newScraper(t, mc)
@@ -1712,6 +1743,8 @@ type queryPlanSpyClient struct {
 	topQueries   []topQuery
 	explainCalls int
 	explainPlan  string
+	// explainLockTimeouts makes the next N explainQuery calls report a lock-wait timeout.
+	explainLockTimeouts int
 }
 
 func (c *queryPlanSpyClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) {
@@ -1722,9 +1755,13 @@ func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, in
 	return c.topQueries, 0, nil
 }
 
-func (c *queryPlanSpyClient) explainQuery(_, _, _, _ string, _ *zap.Logger) string {
+func (c *queryPlanSpyClient) explainQuery(_, _, _, _ string, _ *zap.Logger) (string, bool) {
 	c.explainCalls++
-	return c.explainPlan
+	if c.explainLockTimeouts > 0 {
+		c.explainLockTimeouts--
+		return "", true
+	}
+	return c.explainPlan, false
 }
 
 func readFile(fname string) (map[string]string, error) {
@@ -2171,7 +2208,7 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error
 	return queries, c.topQueriesSkipped, c.topQueriesErr
 }
 
-func (c *mockClient) explainQuery(digestText, sampleStatement, _, _ string, _ *zap.Logger) string {
+func (c *mockClient) explainQuery(digestText, sampleStatement, _, _ string, _ *zap.Logger) (string, bool) {
 	c.explainQueryCallCount++
 	c.explainQueryCalls = append(c.explainQueryCalls, explainQueryCall{
 		digestText:      digestText,
@@ -2179,7 +2216,7 @@ func (c *mockClient) explainQuery(digestText, sampleStatement, _, _ string, _ *z
 	})
 	file, _ := os.ReadFile(filepath.Join("testdata", "obfuscate", "inputQueryPlan.json"))
 
-	return string(file)
+	return string(file), false
 }
 
 func (*mockClient) Close() error {
@@ -2250,6 +2287,44 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 		require.NoError(t, err)
 
 		require.Equal(t, 1, spy.explainCalls, "query plan should be fetched only once across both flows")
+	})
+
+	t.Run("a lock-wait timeout is not cached and skips EXPLAIN for the rest of the scrape", func(t *testing.T) {
+		cfg := *baseCfg
+		sample := func(digest, text string) querySample {
+			return querySample{
+				processlistDB: "adventureworks", processlistHost: "192.168.1.80:1234", processlistUser: "myuser",
+				processlistCommand: "Query", processlistState: "executing",
+				digestText: text, sqlText: text, digest: digest, sessionStatus: "waiting",
+			}
+		}
+		spy := &queryPlanSpyClient{
+			querySamples:        []querySample{sample("digest-1", "SELECT * FROM t1"), sample("digest-2", "SELECT * FROM t2")},
+			explainPlan:         `{"query_block":{"select_id":1}}`,
+			explainLockTimeouts: 1,
+		}
+		scraper := makeScraper(t, &cfg, spy)
+		plans := func(logs plog.Logs) []string {
+			var out []string
+			records := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+			for i := range records.Len() {
+				plan, _ := records.At(i).Attributes().Get("mysql.query_plan")
+				out = append(out, plan.Str())
+			}
+			return out
+		}
+
+		first, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 1, spy.explainCalls, "after a lock-wait timeout the rest of the scrape must skip EXPLAIN")
+		assert.Equal(t, []string{"", ""}, plans(first))
+
+		second, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 3, spy.explainCalls, "the timed-out digest must be explained again, not served from cache")
+		for _, plan := range plans(second) {
+			assert.NotEmpty(t, plan, "the next scrape must report the plan")
+		}
 	})
 
 	t.Run("query plan hash should be empty if plan is empty", func(t *testing.T) {
