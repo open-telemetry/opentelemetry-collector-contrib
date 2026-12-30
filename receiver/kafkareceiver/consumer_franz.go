@@ -131,9 +131,11 @@ func newFranzKafkaConsumer(
 		telemetryBuilder.Shutdown()
 		return nil, err
 	}
-	if err := telemetryBuilder.RegisterKafkaReceiverMarkedOffsetCallback(consumer.observeMarkedOffset); err != nil {
-		telemetryBuilder.Shutdown()
-		return nil, err
+	if config.PartitionProcessing.Independent {
+		if err := telemetryBuilder.RegisterKafkaReceiverMarkedOffsetCallback(consumer.observeMarkedOffset); err != nil {
+			telemetryBuilder.Shutdown()
+			return nil, err
+		}
 	}
 	if err := telemetryBuilder.RegisterKafkaReceiverPartitionPausedCallback(consumer.observePartitionPaused); err != nil {
 		telemetryBuilder.Shutdown()
@@ -200,7 +202,7 @@ func (c *franzConsumer) observeMarkedOffset(_ context.Context, observer metric.I
 		return nil
 	}
 	for _, pc := range *assignmentsSnapshot {
-		// Avoid reporting when the assignment has not yet marked a record
+		// Avoid reporting when the assignment has not yet started a batch
 		// or if a partition has been terminally paused.
 		if pc.markedOffsetReportable.Load() {
 			observer.Observe(pc.markedOffset.Load(), metric.WithAttributeSet(pc.attrs))

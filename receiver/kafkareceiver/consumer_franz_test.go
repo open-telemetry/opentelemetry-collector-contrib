@@ -1702,10 +1702,14 @@ func TestOffsetLagMetricSuppressedDuringPartitionInactivity(t *testing.T) {
 					gaugeSample{Partition: int64(reassignedPartition), Value: 1},
 					stableOffset,
 				)
-				requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "before terminal pause",
-					gaugeSample{Partition: int64(reassignedPartition), Value: 1},
-					stableOffset,
-				)
+				if tc.independent {
+					requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "before terminal pause",
+						gaugeSample{Partition: int64(reassignedPartition), Value: 1},
+						stableOffset,
+					)
+				} else {
+					requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "before terminal pause (non-independent)")
+				}
 
 				// Process the record at offset 2 to trigger the permanent-error pause.
 				result := process(pausedPC, reassignedPartition, 9, 2)
@@ -1714,7 +1718,11 @@ func TestOffsetLagMetricSuppressedDuringPartitionInactivity(t *testing.T) {
 				// only the stable partition should be reported
 				requireGaugeSamples(t, tel, "otelcol_kafka_receiver_offset_lag", "after terminal pause", stableLag)
 				requireGaugeSamples(t, tel, "otelcol_kafka_receiver_current_offset", "after terminal pause", stableOffset)
-				requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "after terminal pause", stableOffset)
+				if tc.independent {
+					requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "after terminal pause", stableOffset)
+				} else {
+					requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "after terminal pause (non-independent)")
+				}
 				return
 			}
 
@@ -1743,12 +1751,18 @@ func TestOffsetLagMetricSuppressedDuringPartitionInactivity(t *testing.T) {
 					gaugeSample{Partition: int64(reassignedPartition), Value: 1},
 					stableOffset,
 				)
-				requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset",
-					"before partition loss/revoke",
-					// validate reassigned + stable partition
-					gaugeSample{Partition: int64(reassignedPartition), Value: 1},
-					stableOffset,
-				)
+				if tc.independent {
+					requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset",
+						"before partition loss/revoke",
+						// validate reassigned + stable partition
+						gaugeSample{Partition: int64(reassignedPartition), Value: 1},
+						stableOffset,
+					)
+				} else {
+					requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset",
+						"before partition loss/revoke (non-independent)",
+					)
+				}
 
 				// Hold worker shutdown so lag can be checked during loss or revocation.
 				current.wg.Add(1)
@@ -1773,7 +1787,11 @@ func TestOffsetLagMetricSuppressedDuringPartitionInactivity(t *testing.T) {
 				// Revocation must hide partition 0 gauges before its worker finishes.
 				requireGaugeSamples(t, tel, "otelcol_kafka_receiver_offset_lag", "during partition loss/revoke", stableLag)
 				requireGaugeSamples(t, tel, "otelcol_kafka_receiver_current_offset", "during partition loss/revoke", stableOffset)
-				requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "during partition loss/revoke", stableOffset)
+				if tc.independent {
+					requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "during partition loss/revoke", stableOffset)
+				} else {
+					requireGaugeSamples(t, tel, "otelcol_kafka_receiver_marked_offset", "during partition loss/revoke (non-independent)")
+				}
 				releaseWorker()
 				waitSignal(t, lostDone, "partition revocation did not finish")
 				previous = current

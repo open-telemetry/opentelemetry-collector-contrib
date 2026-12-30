@@ -1166,6 +1166,8 @@ func TestMarkedOffsetGauge(t *testing.T) {
 		entered, releases, _ := blockingConsume(consumer, 6)
 
 		// First record (0) stalls while records 1 and 2 are dispatched and complete out of order.
+		// Before any record is marked, marked_offset reports firstRecord.Offset - 1 (-1 at offset 0)
+		// so current_offset - marked_offset still detects the stall.
 		consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(0, 2))
 		consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(2, 1))
 		waitEntered(t, entered, 3)
@@ -1174,8 +1176,7 @@ func TestMarkedOffsetGauge(t *testing.T) {
 		releases[2] <- nil
 		waitWindowInFlight(t, partitionConsumer, 1)
 		metadatatest.AssertEqualKafkaReceiverCurrentOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 2}}, metricdatatest.IgnoreTimestamp())
-		_, err := telemetry.GetMetric("otelcol_kafka_receiver_marked_offset")
-		require.Error(t, err, "marked offset must remain unreported while the first record is stalled")
+		metadatatest.AssertEqualKafkaReceiverMarkedOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: -1}}, metricdatatest.IgnoreTimestamp())
 		require.Empty(t, kafkaClient.MarkedOffsets()["test"])
 
 		// Completing record 0 marks the entire contiguous prefix 0..2 at once.
@@ -1327,6 +1328,74 @@ func TestMarkedOffsetGauge(t *testing.T) {
 		require.False(t, partitionConsumer.markedOffsetReportable.Load())
 		_, err := telemetry.GetMetric("otelcol_kafka_receiver_marked_offset")
 		require.Error(t, err, "marked offset must stay suppressed after terminal pause in partial batch")
+	})
+
+	t.Run("first record stall after restart seeds marked_offset across multiple cross_fetch batches", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newCrossFetchConsumer(t, 6)
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		entered, releases, _ := blockingConsume(consumer, 9)
+
+		// Assignment resumes at offset 5; record 5 stalls while records 6..8 span two fetches.
+		consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(5, 2))
+		consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(7, 2))
+		waitEntered(t, entered, 4)
+
+		releases[6] <- nil
+		releases[7] <- nil
+		releases[8] <- nil
+		waitWindowInFlight(t, partitionConsumer, 1)
+
+		// marked_offset stays at 4 (firstRecord.Offset - 1) and is not overwritten by batch 2.
+		metadatatest.AssertEqualKafkaReceiverCurrentOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 8}}, metricdatatest.IgnoreTimestamp())
+		metadatatest.AssertEqualKafkaReceiverMarkedOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 4}}, metricdatatest.IgnoreTimestamp())
+		require.Empty(t, kafkaClient.MarkedOffsets()["test"])
+
+		// Completing record 5 jumps marked_offset to 8.
+		releases[5] <- nil
+		waitWindowInFlight(t, partitionConsumer, 0)
+		partitionConsumer.window.wg.Wait()
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 8)
+	})
+
+	t.Run("first record transient rewind reports seeded marked_offset then advances on replay", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newMaxInFlightConsumer(t, 1)
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		consumer.config.MessageMarking.OnError = false
+
+		failFirst := true
+		consumer.consumeMessage = func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
+			if failFirst {
+				failFirst = false
+				return errors.New("transient failure")
+			}
+			return nil
+		}
+
+		res := consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(5, 2))
+		require.NotNil(t, res.rewindRecord)
+		require.Equal(t, int64(5), res.rewindRecord.Offset)
+		metadatatest.AssertEqualKafkaReceiverCurrentOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 5}}, metricdatatest.IgnoreTimestamp())
+		metadatatest.AssertEqualKafkaReceiverMarkedOffset(t, telemetry, []metricdata.DataPoint[int64]{{Value: 4}}, metricdatatest.IgnoreTimestamp())
+		require.Empty(t, kafkaClient.MarkedOffsets()["test"])
+
+		res = consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(5, 2))
+		require.Nil(t, res.rewindRecord)
+		requireSingleMarkedOffset(t, telemetry, kafkaClient, 6)
+	})
+
+	t.Run("first record terminal pause stays suppressed despite seeding", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newMaxInFlightConsumer(t, 1)
+		t.Cleanup(consumer.telemetryBuilder.Shutdown)
+		consumer.consumeMessage = func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
+			return consumererror.NewPermanent(errors.New("permanent failure"))
+		}
+
+		result := consumer.processPartitionBatch(partitionConsumer, offsetBatchFrom(5, 2))
+		require.True(t, result.terminal)
+		require.Empty(t, kafkaClient.MarkedOffsets()["test"])
+		require.False(t, partitionConsumer.markedOffsetReportable.Load())
+		_, err := telemetry.GetMetric("otelcol_kafka_receiver_marked_offset")
+		require.Error(t, err, "marked offset must stay suppressed on terminal pause of first record")
 	})
 }
 

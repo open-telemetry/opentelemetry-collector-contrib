@@ -64,8 +64,12 @@ type pc struct {
 	// currentOffsetReportable flag to track when an active partition has a reportable current offset
 	currentOffsetReportable atomic.Bool
 
-	// markedOffset holds the highest contiguous record offset marked ready to commit
+	// markedOffset holds the highest contiguous record offset marked ready to commit,
+	// seeded to one less than the first fetched record's offset before the first mark.
 	markedOffset atomic.Int64
+	// markedOffsetSeeded ensures markedOffset is seeded at most once per assignment
+	// before concurrent processing can call markCommitRecords.
+	markedOffsetSeeded atomic.Bool
 	// markedOffsetReportable flag to track when an active partition has a reportable marked offset
 	markedOffsetReportable atomic.Bool
 
@@ -232,6 +236,12 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 	var fatalRecord *kgo.Record
 	fatalIsPermanent := false
 	var lastProcessed *kgo.Record
+	if len(p.Records) > 0 && pc.ctx.Err() == nil && pc.markedOffsetSeeded.CompareAndSwap(false, true) {
+		// Seed before concurrent calls start so a fast markCommitRecords cannot
+		// be overwritten backwards. The gauge stays unreported until marking or
+		// batch dispatch below.
+		pc.markedOffset.Store(p.Records[0].Offset - 1)
+	}
 	concurrent := c.maxInFlight() > 1
 	if concurrent {
 		fatalRecord, fatalIsPermanent = c.processRecordsConcurrent(pc, p)
@@ -352,6 +362,9 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 		// Every loop iteration stores the record offset before any break, so
 		// currentOffset is set before the flag becomes observable.
 		pc.currentOffsetReportable.Store(true)
+		if pc.markedOffsetSeeded.Load() {
+			pc.markedOffsetReportable.Store(true)
+		}
 	}
 
 	if lastProcessed == nil {
@@ -373,9 +386,6 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 // checks assignment ownership so a timed-out worker cannot mark after a
 // replacement starts. Marks are keyed by topic-partition.
 func (c *franzConsumer) markCommitRecords(pc *pc, topic string, partition int32, record *kgo.Record) {
-	if record == nil {
-		return
-	}
 	if c.config.PartitionProcessing.Independent {
 		c.mu.RLock()
 		defer c.mu.RUnlock()
