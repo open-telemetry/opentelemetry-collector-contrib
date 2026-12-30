@@ -1574,3 +1574,52 @@ func TestGetTopQueriesSkipsBadRows(t *testing.T) {
 	assert.Equal(t, "db1", queries[0].schemaName)
 	assert.Equal(t, "db3", queries[1].schemaName)
 }
+
+func TestStatementsStartWithIgnoreMarker(t *testing.T) {
+	var sent []string
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(func(_, actual string) error {
+		sent = append(sent, actual)
+		return errors.New("stop")
+	})))
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectQuery("")
+
+	c := newMySQLClientFromDB(db, StatementEventsConfig{})
+	calls := []struct {
+		name string
+		call func()
+	}{
+		{"checkDBAvailability", func() { _ = c.checkDBAvailability() }},
+		{"fetchDBVersion", func() { _, _ = c.fetchDBVersion() }},
+		{"getGlobalStats", func() { _, _ = c.getGlobalStats() }},
+		{"getInnodbStats", func() { _, _ = c.getInnodbStats() }},
+		{"getInnodbTransactionStats", func() { _, _ = c.getInnodbTransactionStats() }},
+		{"getQueryExecutionTime", func() { _, _ = c.getQueryExecutionTime() }},
+		{"getActiveSessionCount", func() { _, _ = c.getActiveSessionCount() }},
+		{"getInnodbRedoLogStatsFromLogStatus", func() { _, _ = c.getInnodbRedoLogStatsFromLogStatus() }},
+		{"getTableStats", func() { _, _ = c.getTableStats() }},
+		{"getAutoIncrementStats", func() { _, _ = c.getAutoIncrementStats() }},
+		{"getTableIoWaitsStats", func() { _, _ = c.getTableIoWaitsStats() }},
+		{"getIndexIoWaitsStats", func() { _, _ = c.getIndexIoWaitsStats() }},
+		{"getStatementEventsStats", func() { _, _ = c.getStatementEventsStats() }},
+		{"getTableLockWaitEventStats", func() { _, _ = c.getTableLockWaitEventStats() }},
+		{"getReplicaStatusStats/replica", func() { _, _ = c.getReplicaStatusStats(true) }},
+		{"getReplicaStatusStats/slave", func() { _, _ = c.getReplicaStatusStats(false) }},
+		{"getTopQueries/sample text", func() { _, _, _ = c.getTopQueries(10, 60, true) }},
+		{"getTopQueries/no sample text", func() { _, _, _ = c.getTopQueries(10, 60, false) }},
+		{"getQuerySamples/8.0.22+", func() { _, _ = c.getQuerySamples(10, true, true) }},
+		{"getQuerySamples/older", func() { _, _ = c.getQuerySamples(10, false, false) }},
+		{"getServerBootTime", func() { _, _ = c.getServerBootTime() }},
+	}
+	for _, tc := range calls {
+		sent = nil
+		tc.call()
+		require.NotEmpty(t, sent, "%s sent no statement", tc.name)
+		for _, q := range sent {
+			assert.True(t, strings.HasPrefix(q, ignoreMarker), "%s: statement does not start with the ignore marker: %.60q", tc.name, q)
+		}
+	}
+
+	assert.Contains(t, topQueryTemplate, "AND COALESCE(`query_sample_text`, '') NOT LIKE '/* otel-collector-ignore */%'")
+}
