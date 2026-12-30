@@ -1,5 +1,5 @@
 change_type: enhancement
-component: extension/azureauth
+component: extension/azure_auth
 note: Add gRPC client authentication support
 issues: [54842]
 change_logs: [user]
