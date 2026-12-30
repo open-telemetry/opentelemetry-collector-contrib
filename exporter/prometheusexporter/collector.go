@@ -922,7 +922,10 @@ func (c *collector) validateMetrics(name, description string, metricType *dto.Me
 		})
 		return description, nil
 	}
-	emf := v.(metricFamily)
+	emf, ok := v.(metricFamily)
+	if !ok || emf.mf == nil {
+		return "", fmt.Errorf("invalid stored metric family for instrument %q", name)
+	}
 	if emf.mf.GetType() != *metricType {
 		return "", fmt.Errorf("instrument type conflict, using existing type definition. instrument: %s, existing: %s, dropped: %s", name, emf.mf.GetType(), *metricType)
 	}
@@ -943,9 +946,12 @@ func (c *collector) cleanupMetricFamilies() {
 	expirationTime := time.Now().Add(-c.metricExpiration)
 
 	c.metricFamilies.Range(func(key, value any) bool {
-		v := value.(metricFamily)
+		v, ok := value.(metricFamily)
+		if !ok {
+			return true
+		}
 		if expirationTime.After(v.lastSeen) {
-			c.logger.Debug("metric expired", zap.String("instrument", key.(string)))
+			c.logger.Debug("metric expired", zap.Any("instrument", key))
 			c.metricFamilies.Delete(key)
 			return true
 		}
