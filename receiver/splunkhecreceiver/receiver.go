@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver"
@@ -53,6 +54,9 @@ const (
 	responseErrHandlingIndexedFields  = `{"text":"Error in handling indexed fields","code":15,"invalid-event-number":%d}`
 	responseErrDataChannelMissing     = `{"text": "Data channel is missing","code":10}`
 	responseErrInvalidDataChannel     = `{"text": "Invalid data channel", "code": 11}`
+	responseErrMissingAuth            = `{"text":"Token is required","code":2}`
+	responseErrInvalidAuth            = `{"text":"Invalid authorization","code":3}`
+	responseErrRejectedAuth           = `{"text":"Invalid token","code":4}`
 	responseNoData                    = `{"text":"No data","code":5}`
 	// Centralizing some HTTP and related string constants.
 	gzipEncoding              = "gzip"
@@ -80,6 +84,9 @@ var (
 	errInternalServerError        = []byte(responseErrInternalServerError)
 	errUnsupportedMetricEvent     = []byte(responseErrUnsupportedMetricEvent)
 	errUnsupportedLogEvent        = []byte(responseErrUnsupportedLogEvent)
+	errMissingAuthRespBody        = []byte(responseErrMissingAuth)
+	errInvalidAuthRespBody        = []byte(responseErrInvalidAuth)
+	errRejectedAuthRespBody       = []byte(responseErrRejectedAuth)
 	noDataRespBody                = []byte(responseNoData)
 )
 
@@ -162,7 +169,13 @@ func (r *splunkReceiver) Start(ctx context.Context, host component.Host) error {
 		return fmt.Errorf("failed to bind to address %s: %w", r.config.ServerConfig.NetAddr.Endpoint, err)
 	}
 
-	r.server, err = r.config.ServerConfig.ToServer(ctx, host.GetExtensions(), r.settings.TelemetrySettings, mx)
+	r.server, err = r.config.ServerConfig.ToServer(
+		ctx,
+		host.GetExtensions(),
+		r.settings.TelemetrySettings,
+		mx,
+		confighttp.WithErrorHandler(r.handleServerError),
+	)
 	if err != nil {
 		return err
 	}
@@ -602,6 +615,28 @@ func (r *splunkReceiver) createResourceCustomizer(req *http.Request) func(resour
 		}
 	}
 	return nil
+}
+
+// handleServerError answers requests that confighttp rejects before they reach a handler.
+// A failed authentication gets the response Splunk gives for the same Authorization header.
+func (r *splunkReceiver) handleServerError(resp http.ResponseWriter, req *http.Request, errorMsg string, statusCode int) {
+	if statusCode != http.StatusUnauthorized {
+		// Decompression errors come here too. Keep confighttp's default response for them.
+		http.Error(resp, errorMsg, statusCode)
+		return
+	}
+
+	err := errors.New(errorMsg)
+	authorization := req.Header.Get("Authorization")
+	token, isSplunkScheme := strings.CutPrefix(authorization, splunk.HECTokenHeader+" ")
+	switch {
+	case authorization == "":
+		r.failRequest(resp, http.StatusUnauthorized, errMissingAuthRespBody, err)
+	case !isSplunkScheme || strings.TrimSpace(token) == "":
+		r.failRequest(resp, http.StatusUnauthorized, errInvalidAuthRespBody, err)
+	default:
+		r.failRequest(resp, http.StatusForbidden, errRejectedAuthRespBody, err)
+	}
 }
 
 func (r *splunkReceiver) failRequest(

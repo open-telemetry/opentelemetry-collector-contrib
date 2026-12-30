@@ -91,6 +91,9 @@ where `code` is a Splunk HEC status code. It uses these codes:
 | 400  | 10 / 11       | Data channel missing / invalid data channel |
 | 400  | 12 / 13       | Event field is required / cannot be blank |
 | 400  | 15            | Error in handling indexed fields |
+| 401  | 2             | Token is required (`auth` is set and the request has no `Authorization` header) |
+| 401  | 3             | Invalid authorization (`auth` rejected a request whose `Authorization` header is not `Splunk <token>`) |
+| 403  | 4             | Invalid token (`auth` rejected the `Splunk <token>` header) |
 | 413  | 6             | A line sent to the raw endpoint is over 10 MiB (with `splitting: line`) |
 | 500  | 8             | Internal server error |
 
