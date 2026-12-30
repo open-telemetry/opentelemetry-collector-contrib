@@ -7,6 +7,7 @@ import (
 	"container/list"
 	"errors"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -100,6 +101,43 @@ func (s *Store) Len() int {
 	return s.l.Len()
 }
 
+// edge returns the stored edge or discards an invalid entry so it cannot
+// block eviction. The caller must hold s.mtx.
+func (s *Store) edge(elem *list.Element) *Edge {
+	if elem == nil {
+		return nil
+	}
+	if e, ok := elem.Value.(*Edge); ok && e != nil {
+		return e
+	}
+
+	s.discardInvalid(elem)
+	return nil
+}
+
+// Without the edge we must recover its key from the index.
+func (s *Store) discardInvalid(elem *list.Element) {
+	s.l.Remove(elem)
+	for key, indexed := range s.m {
+		if indexed == elem {
+			delete(s.m, key)
+			for producer := range s.pending {
+				s.removePending(producer, key)
+			}
+			return
+		}
+	}
+}
+
+func (s *Store) removePending(producer, consumer Key) {
+	keys := slices.DeleteFunc(s.pending[producer], func(k Key) bool { return k == consumer })
+	if len(keys) == 0 {
+		delete(s.pending, producer)
+	} else {
+		s.pending[producer] = keys
+	}
+}
+
 // UpsertEdge fetches an Edge from the store and updates it using the given callback. If the Edge
 // doesn't exist yet, it creates a new one with the default TTL.
 // If the Edge is complete after applying the callback, it's completed and removed.
@@ -109,14 +147,16 @@ func (s *Store) UpsertEdge(key Key, update Callback) (isNew bool, err error) {
 
 	// Helper to reconcile pending consumers for a producer key. Assumes lock held.
 	reconcile := func(producerKey Key, prodEdge *Edge) {
+		// Detach the slice before discarding invalid entries can modify it.
 		consumers := s.pending[producerKey]
+		delete(s.pending, producerKey)
 		for _, cKey := range consumers {
-			cElem, ok := s.m[cKey]
-			if !ok {
+			cElem := s.m[cKey]
+			cEdge := s.edge(cElem)
+			if cEdge == nil {
 				continue
 			}
 
-			cEdge := cElem.Value.(*Edge)
 			// copy client/producer info into consumer edge
 			cEdge.ClientService = prodEdge.ClientService
 			cEdge.ClientLatencySec = prodEdge.ClientLatencySec
@@ -133,12 +173,10 @@ func (s *Store) UpsertEdge(key Key, update Callback) (isNew bool, err error) {
 				s.l.Remove(cElem)
 			}
 		}
-		// After reconciling pending consumers, clear the pending index for this producer.
-		delete(s.pending, producerKey)
 	}
 
-	if storedEdge, ok := s.m[key]; ok {
-		edge := storedEdge.Value.(*Edge)
+	storedEdge := s.m[key]
+	if edge := s.edge(storedEdge); edge != nil {
 		update(edge)
 
 		// If this updated edge is a producer and there are pending consumers,
@@ -171,9 +209,8 @@ func (s *Store) UpsertEdge(key Key, update Callback) (isNew bool, err error) {
 	var isPendingConsumer bool
 	if !edge.ProducerKey.SpanIDIsEmpty() {
 		producerKey := edge.ProducerKey
-		if prodElem, ok := s.m[producerKey]; ok {
+		if prodEdge := s.edge(s.m[producerKey]); prodEdge != nil {
 			// Producer already present: copy client info and complete if possible.
-			prodEdge := prodElem.Value.(*Edge)
 			edge.ClientService = prodEdge.ClientService
 			edge.ClientLatencySec = prodEdge.ClientLatencySec
 			edge.ConnectionType = prodEdge.ConnectionType
@@ -237,28 +274,17 @@ func (s *Store) tryEvictHead() bool {
 		return false // list is empty
 	}
 
-	headEdge := head.Value.(*Edge)
+	headEdge := s.edge(head)
+	if headEdge == nil {
+		return true // invalid head was removed
+	}
 	if !headEdge.isExpired() {
 		return false
 	}
 
 	// If this edge is a pending consumer, remove it from the pending map.
 	if !headEdge.ProducerKey.SpanIDIsEmpty() {
-		pKey := headEdge.ProducerKey
-		// remove headEdge.Key from s.pending[pKey]
-		if listKeys, ok := s.pending[pKey]; ok {
-			newList := listKeys[:0]
-			for _, k := range listKeys {
-				if k != headEdge.Key {
-					newList = append(newList, k)
-				}
-			}
-			if len(newList) == 0 {
-				delete(s.pending, pKey)
-			} else {
-				s.pending[pKey] = newList
-			}
-		}
+		s.removePending(headEdge.ProducerKey, headEdge.Key)
 	}
 
 	s.onExpire(headEdge)

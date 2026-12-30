@@ -720,9 +720,6 @@ linters:
         path: ^connector/roundrobinconnector/
       - linters:
           - forcetypeassert
-        path: ^connector/servicegraphconnector/
-      - linters:
-          - forcetypeassert
         path: ^connector/signaltometricsconnector/
       - linters:
           - forcetypeassert
