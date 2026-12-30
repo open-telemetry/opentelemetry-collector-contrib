@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -715,4 +716,25 @@ func TestInvalidVersionLeavesMetadataAvailable(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "invalid", metadata.Version.Number)
 	require.Nil(t, client.version)
+}
+
+func TestVersionDiscoveryRetriesAfterStartupFailure(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"version":{"number":"7.13.0"}}`))
+	}))
+	defer srv.Close()
+	cfg := confighttp.NewDefaultClientConfig()
+	cfg.Endpoint = srv.URL
+	client, err := newElasticsearchClient(t.Context(), componenttest.NewNopTelemetrySettings(), Config{ClientConfig: cfg}, componenttest.NewNopHost())
+	require.NoError(t, err)
+	require.Nil(t, client.version)
+	_, err = client.ClusterMetadata(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, client.version)
+	require.Equal(t, "7.13.0", client.version.String())
 }
