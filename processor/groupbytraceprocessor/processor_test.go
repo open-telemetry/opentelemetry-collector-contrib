@@ -1523,10 +1523,71 @@ func (*mockProcessor) Start(context.Context, component.Host) error {
 	return nil
 }
 
+func startProcessor(t *testing.T, wait time.Duration, next consumer.Traces) *groupByTraceProcessor {
+	config := Config{WaitDuration: wait, NumTraces: 100, NumWorkers: 4}
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	require.NoError(t, err)
+	p.st = newMemoryStorage(p.telemetryBuilder)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	return p
+}
+
+func TestShutdownFlushesBufferedTraces(t *testing.T) {
+	sink := new(consumertest.TracesSink)
+	p := startProcessor(t, time.Hour, sink)
+	for i := range 10 {
+		require.NoError(t, p.ConsumeTraces(t.Context(), simpleTracesWithID(pcommon.TraceID{byte(i + 1)})))
+	}
+
+	require.NoError(t, p.Shutdown(t.Context()))
+
+	assert.Equal(t, 10, sink.SpanCount())
+}
+
+func TestShutdownWaitsForReleasedTraces(t *testing.T) {
+	started := make(chan struct{})
+	var delivered atomic.Bool
+	p := startProcessor(t, time.Nanosecond, &mockProcessor{
+		onTraces: func(context.Context, ptrace.Traces) error {
+			close(started)
+			time.Sleep(100 * time.Millisecond)
+			delivered.Store(true)
+			return nil
+		},
+	})
+	require.NoError(t, p.ConsumeTraces(t.Context(), simpleTraces()))
+	<-started
+
+	require.NoError(t, p.Shutdown(t.Context()))
+
+	assert.True(t, delivered.Load())
+}
+
+func TestShutdownStopsWaitingWhenContextIsDone(t *testing.T) {
+	started := make(chan struct{})
+	blockCh := make(chan struct{})
+	defer close(blockCh)
+	p := startProcessor(t, time.Nanosecond, &mockProcessor{
+		onTraces: func(context.Context, ptrace.Traces) error {
+			close(started)
+			<-blockCh
+			return nil
+		},
+	})
+	require.NoError(t, p.ConsumeTraces(t.Context(), simpleTraces()))
+	<-started
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	assert.ErrorIs(t, p.Shutdown(ctx), context.DeadlineExceeded)
+}
+
 type mockStorage struct {
 	onCreateOrAppend func(pcommon.TraceID, ptrace.Traces) error
 	onGet            func(pcommon.TraceID) ([]ptrace.ResourceSpans, error)
 	onDelete         func(pcommon.TraceID) ([]ptrace.ResourceSpans, error)
+	onTraceIDs       func() []pcommon.TraceID
 	onStart          func() error
 	onShutdown       func() error
 }
@@ -1552,6 +1613,13 @@ func (st *mockStorage) delete(traceID pcommon.TraceID) ([]ptrace.ResourceSpans, 
 		return st.onDelete(traceID)
 	}
 	return nil, nil
+}
+
+func (st *mockStorage) traceIDs() []pcommon.TraceID {
+	if st.onTraceIDs != nil {
+		return st.onTraceIDs()
+	}
+	return nil
 }
 
 func (st *mockStorage) start() error {

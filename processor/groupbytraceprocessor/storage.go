@@ -24,6 +24,9 @@ type traceStorage interface {
 	// or nil in case a trace cannot be found
 	delete(pcommon.TraceID) ([]ptrace.ResourceSpans, error)
 
+	// traceIDs returns the IDs of all the traces currently in the storage
+	traceIDs() []pcommon.TraceID
+
 	// start gives the storage the opportunity to initialize any resources or procedures
 	start() error
 
