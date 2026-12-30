@@ -67,7 +67,7 @@ func evalBackticksInConfigValue(configValue string, env observer.EndpointEnv) (a
 					return nil, err
 				}
 				expansions = append(expansions, res)
-				_, _ = fmt.Fprintf(output, "%v", res)
+				_, _ = fmt.Fprintf(output, "%v", res) //nolint:errcheck // strings.Builder.Write always returns a nil error.
 
 				// Reset start index since this expression just closed.
 				exprStartIndex = -1

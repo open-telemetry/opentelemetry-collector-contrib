@@ -292,15 +292,14 @@ func validateEndpoint(endpoint, defaultEndpoint string) error {
 	// replace temporarily the dynamic reference to ease the url parsing
 	endpoint = strings.ReplaceAll(endpoint, "`endpoint`", defaultEndpoint)
 
-	uri, _ := url.Parse(endpoint)
+	uri, err := url.Parse(endpoint)
 	// target endpoint can come in form ip:port. In that case we fix the uri
 	// temporarily with adding http scheme
-	if uri == nil {
-		u, err := url.Parse("http://" + endpoint)
+	if err != nil {
+		uri, err = url.Parse("http://" + endpoint)
 		if err != nil {
 			return errors.New("could not parse endpoint")
 		}
-		uri = u
 	}
 
 	// configured endpoint should include the target Pod's endpoint

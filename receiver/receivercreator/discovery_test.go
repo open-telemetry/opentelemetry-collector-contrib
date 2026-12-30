@@ -866,6 +866,11 @@ func TestValidateEndpoint(t *testing.T) {
 			defaultEndpoint: "1.2.3.4:8080",
 			expectError:     true,
 		},
+		"invalid_escape": {
+			endpoint:        "1.2.3.4:8080/%zz",
+			defaultEndpoint: "1.2.3.4:8080",
+			expectError:     true,
+		},
 		"test_valid_no_scheme": {
 			endpoint:        "1.2.3.4:8080/stats",
 			defaultEndpoint: "1.2.3.4:8080",

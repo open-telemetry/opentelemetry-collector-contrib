@@ -374,9 +374,6 @@ linters:
         path: ^receiver/pulsarreceiver/
       - linters:
           - errcheck
-        path: ^receiver/receivercreator/
-      - linters:
-          - errcheck
         path: ^receiver/skywalkingreceiver/
       - linters:
           - errcheck
