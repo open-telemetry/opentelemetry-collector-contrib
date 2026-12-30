@@ -45,8 +45,8 @@ func TestRedisRunnable(t *testing.T) {
 }
 
 // TestRedisRunnable_ClusterMetrics verifies that, once enabled, the redis.cluster.* metrics
-// are actually populated from the CLUSTER INFO command's output (testdata/cluster_info.txt),
-// using the real Redis CLUSTER INFO field names.
+// are actually populated from a cluster node's INFO and CLUSTER INFO output
+// (testdata/info_cluster.txt and testdata/cluster_info.txt), using the real Redis field names.
 func TestRedisRunnable_ClusterMetrics(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/38955")
@@ -71,7 +71,7 @@ func TestRedisRunnable_ClusterMetrics(t *testing.T) {
 	m.RedisClusterStatsMessagesSent.Enabled = true
 	m.RedisClusterUptime.Enabled = true
 
-	runner, err := newRedisScraperWithClient(newFakeClient(), settings, cfg)
+	runner, err := newRedisScraperWithClient(clusterClient{}, settings, cfg)
 	require.NoError(t, err)
 	md, err := runner.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
@@ -113,6 +113,65 @@ func TestRedisRunnable_ClusterMetrics(t *testing.T) {
 	clusterState, ok := dp.Attributes().Get("cluster_state")
 	require.True(t, ok)
 	require.Equal(t, "ok", clusterState.Str())
+}
+
+func TestClusterMetricsEnabled(t *testing.T) {
+	tests := []struct {
+		name   string
+		enable func(*metadata.MetricsConfig)
+		want   bool
+	}{
+		{"defaults", func(*metadata.MetricsConfig) {}, false},
+		// cluster_enabled comes from INFO, so it alone must not trigger CLUSTER INFO.
+		{"cluster_enabled only", func(m *metadata.MetricsConfig) { m.RedisClusterClusterEnabled.Enabled = true }, false},
+		{"known_nodes", func(m *metadata.MetricsConfig) { m.RedisClusterKnownNodes.Enabled = true }, true},
+		{"links_buffer_limit_exceeded.count", func(m *metadata.MetricsConfig) { m.RedisClusterLinksBufferLimitExceededCount.Enabled = true }, true},
+		{"node.count", func(m *metadata.MetricsConfig) { m.RedisClusterNodeCount.Enabled = true }, true},
+		{"node.uptime", func(m *metadata.MetricsConfig) { m.RedisClusterNodeUptime.Enabled = true }, true},
+		{"slots_assigned", func(m *metadata.MetricsConfig) { m.RedisClusterSlotsAssigned.Enabled = true }, true},
+		{"slots_fail", func(m *metadata.MetricsConfig) { m.RedisClusterSlotsFail.Enabled = true }, true},
+		{"slots_ok", func(m *metadata.MetricsConfig) { m.RedisClusterSlotsOk.Enabled = true }, true},
+		{"slots_pfail", func(m *metadata.MetricsConfig) { m.RedisClusterSlotsPfail.Enabled = true }, true},
+		{"state", func(m *metadata.MetricsConfig) { m.RedisClusterState.Enabled = true }, true},
+		{"stats_messages_received", func(m *metadata.MetricsConfig) { m.RedisClusterStatsMessagesReceived.Enabled = true }, true},
+		{"stats_messages_sent", func(m *metadata.MetricsConfig) { m.RedisClusterStatsMessagesSent.Enabled = true }, true},
+		{"uptime", func(m *metadata.MetricsConfig) { m.RedisClusterUptime.Enabled = true }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := metadata.DefaultMetricsConfig()
+			tt.enable(&m)
+			assert.Equal(t, tt.want, clusterMetricsEnabled(m))
+		})
+	}
+}
+
+// TestRedisRunnable_ClusterEnabledOnlySkipsClusterInfo verifies that enabling only
+// redis.cluster.cluster_enabled (sourced from INFO) still emits it, without sending CLUSTER INFO.
+func TestRedisRunnable_ClusterEnabledOnlySkipsClusterInfo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/38955")
+	}
+	cfg := createDefaultConfig().(*Config)
+	cfg.AddrConfig.Endpoint = "localhost:6379"
+	cfg.MetricsBuilderConfig.Metrics.RedisClusterClusterEnabled.Enabled = true
+
+	client := &trackingClient{}
+	runner, err := newRedisScraperWithClient(client, receivertest.NewNopSettings(metadata.Type), cfg)
+	require.NoError(t, err)
+	md, err := runner.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+
+	require.False(t, client.clusterInfoCalled, "CLUSTER INFO should not be sent when only redis.cluster.cluster_enabled is enabled")
+	ms := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	var found bool
+	for i := range ms.Len() {
+		if ms.At(i).Name() == "redis.cluster.cluster_enabled" {
+			found = true
+			require.Equal(t, int64(1), ms.At(i).Gauge().DataPoints().At(0).IntValue())
+		}
+	}
+	require.True(t, found, "missing metric redis.cluster.cluster_enabled")
 }
 
 func TestNewReceiver_invalid_endpoint(t *testing.T) {

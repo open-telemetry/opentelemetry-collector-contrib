@@ -4,6 +4,7 @@
 package redisreceiver
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -58,17 +59,37 @@ func (c *standaloneClient) retrieveClusterInfo() (string, error) {
 	return readFile("cluster_info")
 }
 
-// trackingClient wraps fakeClient (a cluster-enabled server) but tracks whether
-// retrieveClusterInfo was called, to test that CLUSTER INFO is skipped when no
-// redis.cluster.* metric is enabled, even though the server is a cluster node.
-type trackingClient struct {
+// clusterClient wraps fakeClient but serves INFO as a cluster node reports it
+// (testdata/info_cluster.txt), leaving fakeClient's standalone fixture untouched.
+type clusterClient struct {
 	fakeClient
+}
+
+func (clusterClient) retrieveInfo() (string, error) {
+	return readFile("info_cluster")
+}
+
+// trackingClient wraps clusterClient but tracks whether retrieveClusterInfo was called,
+// to test that CLUSTER INFO is skipped when no metric sourced from it is enabled,
+// even though the server is a cluster node.
+type trackingClient struct {
+	clusterClient
 	clusterInfoCalled bool
 }
 
 func (c *trackingClient) retrieveClusterInfo() (string, error) {
 	c.clusterInfoCalled = true
-	return c.fakeClient.retrieveClusterInfo()
+	return c.clusterClient.retrieveClusterInfo()
+}
+
+// failingClusterInfoClient wraps clusterClient but fails CLUSTER INFO, as happens when
+// an ACL or a managed service blocks the command.
+type failingClusterInfoClient struct {
+	clusterClient
+}
+
+func (failingClusterInfoClient) retrieveClusterInfo() (string, error) {
+	return "", errors.New("NOPERM this user has no permissions to run the 'cluster|info' command")
 }
 
 func readFile(fname string) (string, error) {

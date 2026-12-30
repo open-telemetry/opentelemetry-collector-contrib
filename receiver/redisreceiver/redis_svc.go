@@ -4,6 +4,7 @@
 package redisreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/redisreceiver"
 
 import (
+	"maps"
 	"strings"
 
 	"go.uber.org/zap"
@@ -21,7 +22,7 @@ type redisSvc struct {
 }
 
 // Creates a new redisSvc. Pass in a client implementation. clusterMetricsEnabled indicates
-// whether at least one redis.cluster.* metric is enabled in the receiver config; when false,
+// whether at least one metric sourced from CLUSTER INFO is enabled in the receiver config; when false,
 // CLUSTER INFO is never attempted since nothing would consume its output.
 func newRedisSvc(client client, logger *zap.Logger, clusterMetricsEnabled bool) *redisSvc {
 	return &redisSvc{
@@ -34,7 +35,7 @@ func newRedisSvc(client client, logger *zap.Logger, clusterMetricsEnabled bool) 
 
 // Calls the Redis INFO command, and, if cluster metrics are enabled and the server has cluster
 // mode enabled, also CLUSTER INFO, returning a merged `info` map. CLUSTER INFO is skipped
-// entirely when no redis.cluster.* metric is enabled, and also errors on a standalone
+// entirely when no metric sourced from it is enabled, and also errors on a standalone
 // (non-cluster) server, so it's only attempted when INFO's own cluster_enabled field says the
 // server is actually a cluster node. Even then, it's fetched best-effort: if it fails, the
 // metrics derived from INFO are still returned rather than failing the whole scrape.
@@ -50,9 +51,7 @@ func (p *redisSvc) info() (info, error) {
 	}
 
 	if clusterStr, clusterErr := p.client.retrieveClusterInfo(); clusterErr == nil {
-		for k, v := range p.parseAttrs(clusterStr) {
-			attrs[k] = v
-		}
+		maps.Copy(attrs, p.parseAttrs(clusterStr))
 	} else {
 		p.logger.Warn("failed to retrieve CLUSTER INFO; redis.cluster.* metrics will be unavailable for this scrape",
 			zap.Error(clusterErr))

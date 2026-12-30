@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/redis
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Fix `redis.cluster.*` metrics never being populated. The receiver never actually issued the `CLUSTER INFO` command, so all `redis.cluster.*` metrics stayed empty even when enabled. Also corrected several `CLUSTER INFO` field names that didn't match real Redis output (`node_count`, `cluster_uptime`, `node_uptime`, `links_buffer_limit_exceeded.count`), and fixed `redis.cluster.state` always failing to parse because `cluster_state` is a string (`ok`/`fail`), not a number.
+note: Fix `redis.cluster.*` metrics never being populated. The receiver never actually issued the `CLUSTER INFO` command, so every `redis.cluster.*` metric except `redis.cluster.cluster_enabled` stayed empty even when enabled. Also corrected several `CLUSTER INFO` field names that didn't match real Redis output (`node_count`, `cluster_uptime`, `node_uptime`, `links_buffer_limit_exceeded.count`), and fixed `redis.cluster.state` always failing to parse because `cluster_state` is a string (`ok`/`fail`), not a number.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [51425, 38117]

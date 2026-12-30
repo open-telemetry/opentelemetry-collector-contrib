@@ -60,7 +60,7 @@ func newRedisScraperWithClient(client client, settings receiver.Settings, cfg *C
 	}
 	rs := &redisScraper{
 		client:     client,
-		redisSvc:   newRedisSvc(client, settings.TelemetrySettings.Logger, clusterMetricsEnabled(cfg.MetricsBuilderConfig.Metrics)),
+		redisSvc:   newRedisSvc(client, settings.Logger, clusterMetricsEnabled(cfg.MetricsBuilderConfig.Metrics)),
 		settings:   settings.TelemetrySettings,
 		mb:         metadata.NewMetricsBuilder(cfg.MetricsBuilderConfig, settings),
 		configInfo: configInfo,
@@ -71,11 +71,11 @@ func newRedisScraperWithClient(client client, settings receiver.Settings, cfg *C
 	)
 }
 
-// clusterMetricsEnabled reports whether at least one redis.cluster.* metric is enabled,
-// so the scraper knows whether CLUSTER INFO's output is needed at all.
+// clusterMetricsEnabled reports whether at least one metric sourced from CLUSTER INFO is
+// enabled, so the scraper knows whether CLUSTER INFO's output is needed at all.
+// redis.cluster.cluster_enabled is not included because it comes from INFO.
 func clusterMetricsEnabled(m metadata.MetricsConfig) bool {
-	return m.RedisClusterClusterEnabled.Enabled ||
-		m.RedisClusterKnownNodes.Enabled ||
+	return m.RedisClusterKnownNodes.Enabled ||
 		m.RedisClusterLinksBufferLimitExceededCount.Enabled ||
 		m.RedisClusterNodeCount.Enabled ||
 		m.RedisClusterNodeUptime.Enabled ||
