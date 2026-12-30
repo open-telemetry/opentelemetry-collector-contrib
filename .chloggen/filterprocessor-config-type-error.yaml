@@ -4,7 +4,7 @@ component: processor/filter
 
 note: Fix the error message returned when a `*_conditions` option is not a list, so that it shows the received type.
 
-issues: []
+issues: [55144]
 
 subtext:
 
