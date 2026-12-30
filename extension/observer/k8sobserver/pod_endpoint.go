@@ -18,6 +18,7 @@ import (
 const (
 	containerKindApp       = "app"
 	containerKindEphemeral = "ephemeral"
+	containerKindSidecar   = "sidecar"
 )
 
 // podEndpointOptions selects the containers of a pod that get endpoints, next to its app
@@ -80,13 +81,12 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 		})
 	}
 
-	for i := range pod.Spec.Containers {
-		container := &pod.Spec.Containers[i]
+	appendContainerAndPorts := func(container *v1.Container, kind string) {
 		rc, ok := runningContainers[container.Name]
 		if !ok {
-			continue
+			return
 		}
-		appendContainer(container.Name, container.Image, containerKindApp, rc)
+		appendContainer(container.Name, container.Image, kind, rc)
 
 		// Create endpoint for each named container port.
 		for _, port := range container.Ports {
@@ -109,6 +109,17 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 				},
 			})
 		}
+	}
+
+	// Native sidecars are init containers with restartPolicy Always; they run for the pod's lifetime.
+	for i := range pod.Spec.InitContainers {
+		container := &pod.Spec.InitContainers[i]
+		if container.RestartPolicy != nil && *container.RestartPolicy == v1.ContainerRestartPolicyAlways {
+			appendContainerAndPorts(container, containerKindSidecar)
+		}
+	}
+	for i := range pod.Spec.Containers {
+		appendContainerAndPorts(&pod.Spec.Containers[i], containerKindApp)
 	}
 
 	// Ephemeral containers cannot have ports, so they get no port endpoints.

@@ -31,6 +31,7 @@ func TestPodObjectToPortEndpoint(t *testing.T) {
 				Name:        "init-container-3",
 				Image:       "init-container-image-3",
 				ContainerID: "a808232bb4a57d421bb16f20dc9ab2a441343cb0aae8c369dc375838c7a49fd7",
+				Kind:        "sidecar",
 				Pod: observer.Pod{
 					Name:      "pod-2",
 					Namespace: "default",
@@ -96,7 +97,7 @@ func TestPodObjectToPortEndpoint(t *testing.T) {
 
 	pod := podWithNamedPorts.DeepCopy()
 	pod.Status.Phase = v1.PodSucceeded
-	require.Empty(t, convertPodToEndpoints("namespace", pod))
+	require.Empty(t, convertPodToEndpoints("namespace", pod, podEndpointOptions{}))
 }
 
 func TestPodObjectToPortEndpointIPv6(t *testing.T) {
@@ -129,12 +130,12 @@ func TestPodEndpointsEphemeralContainers(t *testing.T) {
 	}
 
 	// Without the option the ephemeral containers get no endpoint.
-	require.Len(t, convertPodToEndpoints("namespace", pod, podEndpointOptions{}), 3)
+	require.Len(t, convertPodToEndpoints("namespace", pod, podEndpointOptions{}), 5)
 
 	// With it the one that runs gets a container endpoint, and no port endpoint as ephemeral
 	// containers cannot have ports.
 	endpoints := convertPodToEndpoints("namespace", pod, podEndpointOptions{ephemeralContainers: true})
-	require.Len(t, endpoints, 4)
+	require.Len(t, endpoints, 6)
 	require.Equal(t, observer.Endpoint{
 		ID:     "namespace/pod-2-UID/debugger",
 		Target: "1.2.3.4",
@@ -150,10 +151,11 @@ func TestPodEndpointsEphemeralContainers(t *testing.T) {
 				Labels:    map[string]string{"env": "prod"},
 			},
 		},
-	}, endpoints[3])
-	require.Equal(t, "app", endpoints[1].Details.(*observer.PodContainer).Kind)
+	}, endpoints[5])
+	require.Equal(t, "sidecar", endpoints[1].Details.(*observer.PodContainer).Kind)
+	require.Equal(t, "app", endpoints[3].Details.(*observer.PodContainer).Kind)
 
-	env, err := endpoints[3].Env()
+	env, err := endpoints[5].Env()
 	require.NoError(t, err)
 	require.Equal(t, "ephemeral", env["container_kind"])
 
