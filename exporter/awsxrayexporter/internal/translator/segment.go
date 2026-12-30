@@ -457,7 +457,7 @@ func MakeSegment(span ptrace.Span, resource pcommon.Resource, indexedAttrs []str
 					// Trim JDBC connection string if starts with "jdbc:", otherwise no change
 					// jdbc:mysql://db.dev.example.com:3306
 					dbURLStr := strings.TrimPrefix(dbURL.Str(), "jdbc:")
-					if parsed, _ := url.Parse(dbURLStr); parsed != nil {
+					if parsed, err := url.Parse(dbURLStr); err == nil {
 						if parsed.Hostname() != "" {
 							name += "@" + parsed.Hostname()
 						}

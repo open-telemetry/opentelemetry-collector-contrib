@@ -158,7 +158,7 @@ func databaseHost(attributes pcommon.Map) string {
 	}
 	if !metadata.ExporterAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() {
 		if connection, ok := attributes.Get("db.connection_string"); ok {
-			if parsed, _ := url.Parse(strings.TrimPrefix(connection.Str(), "jdbc:")); parsed != nil && parsed.Hostname() != "" {
+			if parsed, err := url.Parse(strings.TrimPrefix(connection.Str(), "jdbc:")); err == nil && parsed.Hostname() != "" {
 				return parsed.Hostname()
 			}
 		}

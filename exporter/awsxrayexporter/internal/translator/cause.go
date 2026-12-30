@@ -262,7 +262,7 @@ func fillJavaStacktrace(stacktrace string, exceptions []awsxray.Exception) []aws
 				if colonIdx >= 0 {
 					lineStr := path[colonIdx+1:]
 					path = path[0:colonIdx]
-					line, _ = strconv.Atoi(lineStr)
+					line = parseStackLineNumber(lineStr)
 				}
 
 				stack := awsxray.StackFrame{
@@ -351,7 +351,7 @@ func fillPythonStacktrace(stacktrace string, exceptions []awsxray.Exception) []a
 				file := filePart[8 : len(filePart)-1]
 				lineNumber := 0
 				if strings.HasPrefix(parts[1], " line ") {
-					lineNumber, _ = strconv.Atoi(parts[1][6:])
+					lineNumber = parseStackLineNumber(parts[1][6:])
 				}
 
 				label := ""
@@ -461,7 +461,7 @@ func fillJavaScriptStacktrace(stacktrace string, exceptions []awsxray.Exception)
 			if colonFirstIdx >= 0 && colonSecondIdx >= 0 && colonFirstIdx != colonSecondIdx {
 				lineStr := path[colonFirstIdx+1 : colonSecondIdx]
 				path = path[0:colonFirstIdx]
-				lineIdx, _ = strconv.Atoi(lineStr)
+				lineIdx = parseStackLineNumber(lineStr)
 			} else if colonFirstIdx < 0 && strings.Contains(path, "native") {
 				path = "native"
 			}
@@ -519,7 +519,7 @@ func fillDotnetStacktrace(stacktrace string, exceptions []awsxray.Exception) []a
 						lineStr = lineStr[5:]
 					}
 					path = path[0:colonIdx]
-					lineNumber, _ = strconv.Atoi(lineStr)
+					lineNumber = parseStackLineNumber(lineStr)
 				}
 
 				stack := awsxray.StackFrame{
@@ -581,16 +581,22 @@ func fillGoStacktrace(stacktrace string, exceptions []awsxray.Exception) []awsxr
 	for {
 		match := re.MatchString(line)
 		if match {
-			line, _ = r.ReadLine()
+			line, err = r.ReadLine()
+			if err != nil {
+				break
+			}
 		}
 
 		label = line
-		line, _ = r.ReadLine()
+		line, err = r.ReadLine()
+		if err != nil {
+			break
+		}
 
 		matches := plnre.FindStringSubmatch(line)
 		if len(matches) == 3 {
 			path = matches[1]
-			lineNumber, _ = strconv.Atoi(matches[2])
+			lineNumber = parseStackLineNumber(matches[2])
 		}
 
 		stack := awsxray.StackFrame{
@@ -620,4 +626,13 @@ func indexOf(str string, c byte, pos int) int {
 		return index + pos + 1
 	}
 	return -1
+}
+
+// An invalid or overflowing line number is treated as unknown.
+func parseStackLineNumber(raw string) int {
+	line, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0
+	}
+	return line
 }
