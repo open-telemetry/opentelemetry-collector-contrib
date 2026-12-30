@@ -322,6 +322,24 @@ func TestReceiver_StartErrors(t *testing.T) {
 	}
 }
 
+func TestReceiver_SubscribeAfterServerClose(t *testing.T) {
+	t.Parallel()
+
+	url := runServer(t)
+	nc := connect(t, url)
+	// Wait for the server to reject the first subject and close the connection
+	// before the receiver tries to subscribe to the next subject.
+	_, err := nc.Subscribe("otel.>.logs", func(*nats.Msg) {})
+	require.NoError(t, err)
+	require.Eventually(t, nc.IsClosed, 5*time.Second, 10*time.Millisecond)
+
+	r := newTestReceiver(newTestConfig(url))
+	r.conn = nc
+	err = r.subscribe(t.Context(), []subscription{{&r.config.Metrics, func(*nats.Msg) {}}})
+	require.ErrorContains(t, err, "Invalid Subject")
+	assert.NotContains(t, err.Error(), r.config.Metrics.Subject)
+}
+
 // TestReceiver_Reconnects verifies that the receiver resumes receiving once a
 // NATS server that went away comes back on the same address.
 func TestReceiver_Reconnects(t *testing.T) {

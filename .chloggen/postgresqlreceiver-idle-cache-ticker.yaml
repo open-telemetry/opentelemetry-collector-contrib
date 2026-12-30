@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: receiver/postgresql
+note: Stop waking up every 10ms for a placeholder cache that the metrics and query sample scrapers do not use.
+issues: [54528]
+subtext:
+change_logs: [user]

@@ -61,9 +61,9 @@ func getPageFileStats() ([]*pageFileStats, error) {
 	// the following system call invokes the supplied callback function once for each page file before returning
 	// see https://docs.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-enumpagefilesw
 	var pageFiles []*pageFileStats
-	result, _, _ := procEnumPageFilesW.Call(windows.NewCallback(pEnumPageFileCallbackW), uintptr(unsafe.Pointer(&pageFiles)))
+	result, _, callErr := procEnumPageFilesW.Call(windows.NewCallback(pEnumPageFileCallbackW), uintptr(unsafe.Pointer(&pageFiles)))
 	if result == 0 {
-		return nil, windows.GetLastError()
+		return nil, callErr
 	}
 
 	return pageFiles, nil
