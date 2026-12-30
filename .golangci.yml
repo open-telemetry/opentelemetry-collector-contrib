@@ -224,9 +224,6 @@ linters:
         path: ^exporter/otelarrowexporter/
       - linters:
           - errcheck
-        path: ^exporter/prometheusexporter/
-      - linters:
-          - errcheck
         path: ^exporter/prometheusremotewriteexporter/
       - linters:
           - errcheck
@@ -264,9 +261,6 @@ linters:
       - linters:
           - errcheck
         path: ^internal/coreinternal/
-      - linters:
-          - errcheck
-        path: ^internal/k8sinventory/
       - linters:
           - errcheck
         path: ^pkg/expohisto/
@@ -332,9 +326,6 @@ linters:
         path: ^receiver/googlecloudpubsubreceiver/
       - linters:
           - errcheck
-        path: ^receiver/hostmetricsreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/jaegerreceiver/
       - linters:
           - errcheck
@@ -381,9 +372,6 @@ linters:
       - linters:
           - errcheck
         path: ^receiver/receivercreator/
-      - linters:
-          - errcheck
-        path: ^receiver/skywalkingreceiver/
       - linters:
           - errcheck
         path: ^receiver/snmpreceiver/
@@ -442,10 +430,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/influxdbexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/prometheusremotewriteexporter/
         text: (ReadAll)
       - linters:
@@ -490,10 +474,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^extension/solarwindsapmsettingsextension/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^extension/sumologicextension/
         text: (ReadAll)
       - linters:
@@ -535,10 +515,6 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/apachereceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^receiver/apachesparkreceiver/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -658,10 +634,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/skywalkingreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/snmpreceiver/
         text: (BulkWalkAll|WalkAll)
       - linters:
@@ -778,9 +750,6 @@ linters:
         path: ^exporter/azuremonitorexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/influxdbexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/logzioexporter/
       - linters:
           - forcetypeassert
@@ -791,9 +760,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/otelarrowexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/prometheusexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/prometheusremotewriteexporter/
@@ -947,9 +913,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/receivercreator/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/skywalkingreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/snmpreceiver/

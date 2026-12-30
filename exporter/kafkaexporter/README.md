@@ -52,7 +52,7 @@ The following settings can be optionally configured:
   - `message_key_from_metadata_key` (default = ""): The name of the metadata key whose value should be used as the Kafka record key for trace messages. If the metadata key is absent or empty, the record key is left nil. Mutually exclusive with `partition_traces_by_id`. See [Message Key](#message-key) for details.
 - `topic_from_attribute` (default = ""): Specify the resource attribute whose value should be used as the message's topic. See [Destination Topic](#destination-topic) below for more details.
 - `include_metadata_keys` (default = []): Specifies a list of metadata keys to propagate as Kafka message headers. If one or more keys aren't found in the metadata, they are ignored. When `sending_queue::batch` is enabled, `sending_queue::batch::partition::metadata_keys` must be configured and include all values configured in `include_metadata_keys`.
-- `record_headers` (default = {}): Specifies a map of key/value pairs to set as static headers on every outgoing Kafka record.
+- `record_headers` (default = []): Specifies a list of static headers, each with a `name` and `value`, to set on every outgoing Kafka record. The same `name` can be used more than once.
 - `signal_header` (default = false): Adds an `otelcol.signal` header (`logs`, `metrics`, `traces`, or `profiles`) to every record. See [Shared signal topic](#shared-signal-topic).
 - `partition_traces_by_id` (default = false): configures the exporter to include the trace ID as the message key in trace messages sent to kafka. *Please note:* this setting does not have any effect on Jaeger encoding exporters since Jaeger exporters include trace ID as the message key by default.
 - `partition_metrics_by_resource_attributes` (default = false)  configures the exporter to include the hash of sorted resource attributes as the message partitioning key in metric messages sent to kafka.
@@ -209,8 +209,10 @@ exporters:
     brokers:
       - localhost:9092
     record_headers:
-      my-custom-header: "my-custom-value"
-      another-header: "another-value"
+      - name: my-custom-header
+        value: "my-custom-value"
+      - name: another-header
+        value: "another-value"
 ```
 
 ### SASL/OAUTHBEARER (OAuth2 token source)
