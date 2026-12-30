@@ -5,7 +5,6 @@ package e2etest
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,7 +13,6 @@ import (
 	"go.opentelemetry.io/collector/receiver/otlpreceiver"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
-	types "github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/pkg"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/pkg/metrics"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 )
@@ -35,18 +33,14 @@ func TestGenerateMetrics(t *testing.T) {
 	cfg := metrics.NewConfig()
 	cfg.WorkerCount = 10
 	cfg.Rate = 10
-	cfg.TotalDuration = types.DurationWithInf(10 * time.Second)
 	cfg.ReportingInterval = 10
 	cfg.CustomEndpoint = endpoint
 	cfg.Insecure = true
 	cfg.SkipSettingGRPCLogger = true
-	cfg.NumMetrics = 6000
+	cfg.NumMetrics = 2
 	cfg.Batch = false
-	go func() {
-		err = metrics.Start(cfg)
-		assert.NoError(t, err)
-	}()
-	require.Eventually(t, func() bool {
-		return len(sink.AllMetrics()) > 0
-	}, 10*time.Second, 100*time.Millisecond)
+
+	// Start returns once every worker is done, so none can outlive the receiver and send to another test's.
+	require.NoError(t, metrics.Start(cfg))
+	assert.Equal(t, cfg.WorkerCount*cfg.NumMetrics, sink.DataPointCount())
 }

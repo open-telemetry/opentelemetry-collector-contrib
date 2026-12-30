@@ -5,7 +5,6 @@ package e2etest
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,7 +13,6 @@ import (
 	"go.opentelemetry.io/collector/receiver/otlpreceiver"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
-	types "github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/pkg"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/pkg/traces"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 )
@@ -35,17 +33,14 @@ func TestGenerateTraces(t *testing.T) {
 	cfg := traces.NewConfig()
 	cfg.WorkerCount = 10
 	cfg.Rate = 10
-	cfg.TotalDuration = types.DurationWithInf(10 * time.Second)
 	cfg.ReportingInterval = 10
 	cfg.CustomEndpoint = endpoint
 	cfg.Insecure = true
 	cfg.SkipSettingGRPCLogger = true
-	cfg.NumTraces = 6000
-	go func() {
-		err = traces.Start(cfg)
-		assert.NoError(t, err)
-	}()
-	require.Eventually(t, func() bool {
-		return len(sink.AllTraces()) > 0
-	}, 10*time.Second, 100*time.Millisecond)
+	cfg.NumTraces = 2
+
+	// Start returns once every worker is done, so none can outlive the receiver and send to another test's.
+	require.NoError(t, traces.Start(cfg))
+	// each trace has 1 + NumChildSpans spans
+	assert.Equal(t, cfg.WorkerCount*cfg.NumTraces*(1+cfg.NumChildSpans), sink.SpanCount())
 }
