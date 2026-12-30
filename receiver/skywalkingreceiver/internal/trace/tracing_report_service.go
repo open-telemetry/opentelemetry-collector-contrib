@@ -103,7 +103,7 @@ func consumeTraces(ctx context.Context, segment *agent.SegmentObject, consumer c
 
 func (r *Receiver) HTTPHandler(rsp http.ResponseWriter, req *http.Request) {
 	rsp.Header().Set("Content-Type", "application/json")
-	b, err := io.ReadAll(req.Body)
+	b, err := io.ReadAll(req.Body) //nolint:forbidigo // bounded by confighttp max_request_body_size
 	if err != nil {
 		response := &Response{Status: failing, Msg: err.Error()}
 		ResponseWithJSON(rsp, response, http.StatusBadRequest)
@@ -129,5 +129,5 @@ type Response struct {
 
 func ResponseWithJSON(rsp http.ResponseWriter, response *Response, code int) {
 	rsp.WriteHeader(code)
-	_ = json.NewEncoder(rsp).Encode(response)
+	_ = json.NewEncoder(rsp).Encode(response) //nolint:errcheck // nothing to do if the client is gone
 }

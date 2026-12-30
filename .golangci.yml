@@ -263,9 +263,6 @@ linters:
         path: ^internal/coreinternal/
       - linters:
           - errcheck
-        path: ^internal/k8sinventory/
-      - linters:
-          - errcheck
         path: ^pkg/expohisto/
       - linters:
           - errcheck
@@ -375,9 +372,6 @@ linters:
       - linters:
           - errcheck
         path: ^receiver/receivercreator/
-      - linters:
-          - errcheck
-        path: ^receiver/skywalkingreceiver/
       - linters:
           - errcheck
         path: ^receiver/snmpreceiver/
@@ -641,10 +635,6 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/rabbitmqreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^receiver/skywalkingreceiver/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -927,9 +917,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/receivercreator/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/skywalkingreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/snmpreceiver/
