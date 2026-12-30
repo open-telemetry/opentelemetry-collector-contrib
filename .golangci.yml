@@ -263,9 +263,6 @@ linters:
         path: ^internal/coreinternal/
       - linters:
           - errcheck
-        path: ^internal/k8sinventory/
-      - linters:
-          - errcheck
         path: ^pkg/expohisto/
       - linters:
           - errcheck
@@ -374,9 +371,6 @@ linters:
         path: ^receiver/pulsarreceiver/
       - linters:
           - errcheck
-        path: ^receiver/skywalkingreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/snmpreceiver/
       - linters:
           - errcheck
@@ -430,10 +424,6 @@ linters:
       - linters:
           - forbidigo
         path: ^exporter/honeycombmarkerexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^exporter/influxdbexporter/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -645,10 +635,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/skywalkingreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/snmpreceiver/
         text: (BulkWalkAll|WalkAll)
       - linters:
@@ -763,9 +749,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/azuremonitorexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/influxdbexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/logzioexporter/
@@ -931,9 +914,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/receivercreator/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/skywalkingreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/snmpreceiver/
