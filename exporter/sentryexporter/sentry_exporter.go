@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +28,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	internalrl "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/sentryexporter/internal/ratelimit"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
@@ -567,7 +567,7 @@ func (s *endpointState) routeByProject(ctx context.Context, logger *zap.Logger, 
 
 		if err := send(ctx, logger, data, endpoint); err != nil {
 			if httpErr, ok := errors.AsType[*sentryHTTPError](err); ok {
-				if httpErr.statusCode == http.StatusForbidden && strings.Contains(httpErr.body, "event submission rejected with_reason: ProjectId") {
+				if httpErr.projectIDRejected {
 					logger.Warn("Project may have been deleted, removing from cache and retrying",
 						zap.String("project", key.slug),
 						zap.Int("status_code", httpErr.statusCode))
@@ -654,9 +654,10 @@ func (s *endpointState) sendLogsToEndpoint(ctx context.Context, logger *zap.Logg
 
 // sentryHTTPError represents an HTTP error from Sentry
 type sentryHTTPError struct {
-	statusCode int
-	body       string
-	headers    http.Header
+	statusCode        int
+	body              string
+	headers           http.Header
+	projectIDRejected bool
 }
 
 func (e *sentryHTTPError) Error() string {
@@ -694,15 +695,26 @@ func (s *endpointState) sendOTLPData(ctx context.Context, logger *zap.Logger, ds
 	}
 	defer resp.Body.Close()
 
-	body := readResponsePreview(resp.Body)
+	var body string
+	var projectIDRejected bool
+	if resp.StatusCode == http.StatusForbidden {
+		// Inspect more of the response for project recovery while keeping reads bounded.
+		const projectIDInspectionLimit = 64 << 10
+		response, _ := boundedio.ReadAll(resp.Body, projectIDInspectionLimit)
+		projectIDRejected = bytes.Contains(response, []byte("event submission rejected with_reason: ProjectId"))
+		body = string(response[:min(len(response), responsePreviewSize)])
+	} else {
+		body = readResponsePreview(resp.Body)
+	}
 	now := time.Now()
 	s.rateLimiter.updateFromResponse(dsn, resp, now)
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return &sentryHTTPError{
-			statusCode: resp.StatusCode,
-			body:       body,
-			headers:    resp.Header,
+			statusCode:        resp.StatusCode,
+			body:              body,
+			headers:           resp.Header,
+			projectIDRejected: projectIDRejected,
 		}
 	}
 

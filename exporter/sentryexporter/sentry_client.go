@@ -364,11 +364,13 @@ func (c *sentryClient) GetOTLPEndpoints(ctx context.Context, orgSlug, projectSlu
 	return endpoints, nil
 }
 
+const responsePreviewSize = 4 << 10
+
 // readResponsePreview reads up to 4 KiB for diagnostics. The HTTP status
 // determines the outcome even if the preview is truncated or unreadable.
 // Closing a truncated body may prevent HTTP connection reuse. Draining the
 // remaining data would exceed the preview read budget.
 func readResponsePreview(body io.Reader) string {
-	preview, _ := boundedio.ReadAll(body, 4<<10)
+	preview, _ := boundedio.ReadAll(body, responsePreviewSize)
 	return string(preview)
 }
