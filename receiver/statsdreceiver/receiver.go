@@ -37,6 +37,7 @@ type statsdReceiver struct {
 	obsrecv      *receiverhelper.ObsReport
 	parser       parser.Parser
 	nextConsumer consumer.Metrics
+	limiter      *clientLimiter
 	cancel       context.CancelFunc
 }
 
@@ -77,6 +78,7 @@ func newReceiver(
 		nextConsumer: nextConsumer,
 		obsrecv:      obsrecv,
 		reporter:     rep,
+		limiter:      newClientLimiter(config.RateLimit),
 		parser: &parser.StatsDParser{
 			BuildInfo: set.BuildInfo,
 		},
@@ -152,7 +154,13 @@ func (r *statsdReceiver) Start(ctx context.Context, host component.Host) error {
 					r.reporter.RecordParseSuccess(successCnt)
 					successCnt = 0
 				}
+				if r.limiter != nil {
+					r.reporter.ReportRateLimited(r.limiter.enforce, r.limiter.flush(r.limiter.now()))
+				}
 			case metric := <-transferChan:
+				if r.limiter != nil && !r.limiter.allow(r.limiter.now(), metric.Raw, metric.Addr) {
+					continue
+				}
 				err := r.parser.Aggregate(metric.Raw, metric.Addr)
 				if err != nil {
 					failCnt++
@@ -171,6 +179,9 @@ func (r *statsdReceiver) Start(ctx context.Context, host component.Host) error {
 				}
 			case <-ctx.Done():
 				ticker.Stop()
+				if r.limiter != nil {
+					r.reporter.ReportRateLimited(r.limiter.enforce, r.limiter.flush(r.limiter.now()))
+				}
 				return
 			}
 		}
