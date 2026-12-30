@@ -383,24 +383,29 @@ func (l *LibhoneyEvent) ParentSpanID(fieldName string) (trc.SpanID, bool) {
 	return SpanIDFromString(pidStr), true
 }
 
-// decodeSpanID decodes a hex span ID, ignoring dashes. It returns false if the value is not at least 8 bytes of hex.
-// Of a longer value, such as a UUID, the last 8 bytes are used if it has 16 bytes or more, else the first 8 bytes.
+// decodeSpanID decodes a hex span ID, ignoring dashes. Only 8 bytes of hex, used as is, and 16 bytes of hex, such as a
+// UUID, of which the last 8 bytes are used, are decoded. Other values return false, so that they are hashed in full
+// instead of being cut to 8 bytes, which would give different IDs the same span ID.
 func decodeSpanID(s string) (trc.SpanID, bool) {
 	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
-	if err != nil || len(b) < 8 {
+	if err != nil {
 		return trc.SpanID{}, false
 	}
 	var sid trc.SpanID
-	if len(b) >= 16 {
-		copy(sid[:], b[len(b)-8:])
-	} else {
-		copy(sid[:], b[:8])
+	switch len(b) {
+	case 8:
+		copy(sid[:], b)
+	case 16:
+		copy(sid[:], b[8:])
+	default:
+		return trc.SpanID{}, false
 	}
 	return sid, true
 }
 
 // SpanIDFromString converts the value of a span ID or parent ID field to a span ID. A value that decodeSpanID cannot
-// decode is hashed. Span IDs and the parent IDs that refer to them must both be converted with it, so they match.
+// decode is hashed after removing dashes. Span IDs and the parent IDs that refer to them must both be converted with
+// it, so they match.
 func SpanIDFromString(s string) trc.SpanID {
 	if sid, ok := decodeSpanID(s); ok {
 		return sid

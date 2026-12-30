@@ -179,6 +179,7 @@ func TestToPdataParentIDMatchesSpanID(t *testing.T) {
 		"8 bytes of hex":          "b8d1d0affba3d6c2",
 		"UUID":                    "5e1c4a1f-3d2b-4c8a-9e7f-0a1b2c3d4e5f",
 		"12 bytes of hex":         "0123456789abcdef01234567",
+		"20 bytes of hex":         "0123456789abcdef0123456789abcdef01234567",
 		"not hex, with a dash":    "parent-span",
 		"not hex, without a dash": "parentspan",
 	} {
