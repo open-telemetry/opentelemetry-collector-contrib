@@ -6,6 +6,7 @@ package prometheusexporter // import "github.com/open-telemetry/opentelemetry-co
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter/internal/metadata"
 )
@@ -102,7 +104,10 @@ func newPrometheusExporter(config *Config, set exporter.Settings) (*prometheusEx
 	}
 
 	registry := prometheus.NewRegistry()
-	_ = registry.Register(collector)
+	if err := registry.Register(collector); err != nil {
+		telemetryBuilder.Shutdown()
+		return nil, fmt.Errorf("register Prometheus collector: %w", err)
+	}
 	return &prometheusExporter{
 		config:       *config,
 		name:         set.ID.String(),
@@ -141,7 +146,9 @@ func (pe *prometheusExporter) Start(ctx context.Context, host component.Host) er
 		return srv.Shutdown(ctx)
 	}
 	go func() {
-		_ = srv.Serve(ln)
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			pe.settings.Logger.Error("Prometheus HTTP server failed", zap.Error(err))
+		}
 	}()
 
 	// Start a background goroutine that periodically evicts expired metric families.

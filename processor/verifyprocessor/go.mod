@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/processor/verif
 go 1.26.0
 
 require (
-	github.com/cenkalti/backoff/v7 v7.0.3
+	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/canonicaljson v0.167.0

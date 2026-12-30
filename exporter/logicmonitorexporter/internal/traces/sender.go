@@ -5,7 +5,10 @@ package traces // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -60,6 +63,9 @@ func (s *Sender) SendTraces(ctx context.Context, td ptrace.Traces) error {
 			}
 			return ingestResponse.Error
 		}
+		if isTransportFailure(err) {
+			return err
+		}
 		return consumererror.NewPermanent(err)
 	}
 	return nil
@@ -77,4 +83,11 @@ func isPermanentClientFailure(code int) bool {
 	default:
 		return true
 	}
+}
+
+// isTransportFailure reports whether the request failed on the connection itself, for example
+// when a reused keep-alive connection was closed or reset by the server.
+func isTransportFailure(err error) bool {
+	var opErr *net.OpError
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &opErr)
 }

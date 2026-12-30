@@ -14,11 +14,24 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 )
 
+// The kinds of a container, by where the pod spec declares it.
+const (
+	containerKindApp       = "app"
+	containerKindEphemeral = "ephemeral"
+)
+
+// podEndpointOptions selects the containers of a pod that get endpoints, next to its app
+// containers.
+type podEndpointOptions struct {
+	// ephemeralContainers also reports the ephemeral containers of a pod.
+	ephemeralContainers bool
+}
+
 // convertPodToEndpoints converts a pod instance into a slice of endpoints. The endpoints
 // include the pod itself as well as an endpoint for each container port that is mapped
 // to a container that is in a running state. Native sidecars (init containers with
 // restartPolicy Always) are treated like regular containers.
-func convertPodToEndpoints(idNamespace string, pod *v1.Pod) []observer.Endpoint {
+func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOptions) []observer.Endpoint {
 	podID := observer.EndpointID(fmt.Sprintf("%s/%s", idNamespace, pod.UID))
 	podIP := pod.Status.PodIP
 
@@ -53,45 +66,31 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod) []observer.Endpoint 
 		}
 	}
 
-	// Native sidecars are init containers with restartPolicy Always; they run for the pod's lifetime.
-	containers := make([]*v1.Container, 0, len(pod.Spec.InitContainers)+len(pod.Spec.Containers))
-	for i := range pod.Spec.InitContainers {
-		c := &pod.Spec.InitContainers[i]
-		if c.RestartPolicy != nil && *c.RestartPolicy == v1.ContainerRestartPolicyAlways {
-			containers = append(containers, c)
-		}
-	}
-	for i := range pod.Spec.Containers {
-		containers = append(containers, &pod.Spec.Containers[i])
-	}
-
-	// Create endpoint for each named container port.
-	for _, container := range containers {
-		var rc runningContainer
-		var ok bool
-		if rc, ok = runningContainers[container.Name]; !ok {
-			continue
-		}
-
-		endpointID := observer.EndpointID(
-			fmt.Sprintf(
-				"%s/%s", podID, container.Name,
-			),
-		)
+	appendContainer := func(name, image, kind string, rc runningContainer) {
 		endpoints = append(endpoints, observer.Endpoint{
-			ID:     endpointID,
+			ID:     observer.EndpointID(fmt.Sprintf("%s/%s", podID, name)),
 			Target: podIP,
 			Details: &observer.PodContainer{
-				Name:        container.Name,
+				Name:        name,
 				ContainerID: rc.ID,
-				Image:       container.Image,
+				Image:       image,
+				Kind:        kind,
 				Pod:         podDetails,
 			},
 		})
+	}
+
+	for i := range pod.Spec.Containers {
+		container := &pod.Spec.Containers[i]
+		rc, ok := runningContainers[container.Name]
+		if !ok {
+			continue
+		}
+		appendContainer(container.Name, container.Image, containerKindApp, rc)
 
 		// Create endpoint for each named container port.
 		for _, port := range container.Ports {
-			endpointID = observer.EndpointID(
+			endpointID := observer.EndpointID(
 				fmt.Sprintf(
 					"%s/%s(%d)", podID, port.Name, port.ContainerPort,
 				),
@@ -109,6 +108,20 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod) []observer.Endpoint 
 					ContainerImage: container.Image,
 				},
 			})
+		}
+	}
+
+	// Ephemeral containers cannot have ports, so they get no port endpoints.
+	if opts.ephemeralContainers {
+		for i := range pod.Spec.EphemeralContainers {
+			container := &pod.Spec.EphemeralContainers[i].EphemeralContainerCommon
+			for j := range pod.Status.EphemeralContainerStatuses {
+				status := &pod.Status.EphemeralContainerStatuses[j]
+				if status.Name == container.Name && status.State.Running != nil {
+					appendContainer(container.Name, container.Image, containerKindEphemeral, containerIDWithRuntime(status))
+					break
+				}
+			}
 		}
 	}
 
