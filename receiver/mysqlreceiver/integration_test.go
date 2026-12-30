@@ -765,7 +765,7 @@ func TestVersionCompatibility(t *testing.T) {
 			// Result may be empty if no active sessions. This also proves
 			// supportsDataLockWaits selected a query that doesn't reference
 			// performance_schema.data_lock_waits on versions that lack it.
-			samples, err := c.getQuerySamples(10, dv.supportsProcesslist(), dv.supportsDataLockWaits())
+			samples, _, err := c.getQuerySamples(10, dv.supportsProcesslist(), dv.supportsDataLockWaits())
 			require.NoError(t, err, "getQuerySamples should not fail (wrong template would cause 'unknown table' error)")
 
 			// On MySQL <8.0.14 and MariaDB, blockerDetails must always be the
