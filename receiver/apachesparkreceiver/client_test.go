@@ -22,10 +22,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/apachesparkreceiver/internal/models"
 )
 
-const (
-	testURL = "http://sparkmock.com"
-)
-
 func TestNewApacheSparkClient(t *testing.T) {
 	clientConfig := confighttp.NewDefaultClientConfig()
 	clientConfig.Endpoint = defaultEndpoint
@@ -87,7 +83,7 @@ func TestClusterStats(t *testing.T) {
 				}))
 				defer ts.Close()
 
-				tc := createTestClient(t, testURL)
+				tc := createTestClient(t, ts.URL)
 
 				clusterStats, err := tc.ClusterStats()
 				require.Error(t, err)
@@ -170,7 +166,7 @@ func TestApplications(t *testing.T) {
 				}))
 				defer ts.Close()
 
-				tc := createTestClient(t, testURL)
+				tc := createTestClient(t, ts.URL)
 
 				apps, err := tc.Applications()
 				require.Error(t, err)
@@ -253,7 +249,7 @@ func TestStageStats(t *testing.T) {
 				}))
 				defer ts.Close()
 
-				tc := createTestClient(t, testURL)
+				tc := createTestClient(t, ts.URL)
 
 				stageStats, err := tc.StageStats("some_app_id")
 				require.Error(t, err)
@@ -336,7 +332,7 @@ func TestExecutorStats(t *testing.T) {
 				}))
 				defer ts.Close()
 
-				tc := createTestClient(t, testURL)
+				tc := createTestClient(t, ts.URL)
 
 				executorStats, err := tc.ExecutorStats("some_app_id")
 				require.Error(t, err)
@@ -419,7 +415,7 @@ func TestJobStats(t *testing.T) {
 				}))
 				defer ts.Close()
 
-				tc := createTestClient(t, testURL)
+				tc := createTestClient(t, ts.URL)
 
 				jobStats, err := tc.JobStats("some_app_id")
 				require.Error(t, err)
