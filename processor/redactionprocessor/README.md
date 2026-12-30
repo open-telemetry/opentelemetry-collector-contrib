@@ -81,6 +81,18 @@ through the [security policy](https://github.com/open-telemetry/opentelemetry-co
 
 Please refer to [config.go](./config.go) for the config spec.
 
+When `redact_all_types: true`, byte values in attributes and log bodies (including
+nested log body maps and slices) containing valid UTF-8 are checked as decoded text
+rather than Base64. If no value rule changes the text, the original byte value and
+type are preserved. When a value rule changes the text, the result is a string, as
+with other non-string values. Non-UTF-8 bytes are not checked by value rules in this
+mode; key-based rules still apply. Existing value patterns that match the Base64
+representation of bytes need to target the decoded text instead when this option
+is enabled.
+
+When `redact_all_types: false`, attribute processing is unchanged, and log body
+byte values continue to be checked using their Base64 representation.
+
 Examples:
 
 ```yaml
@@ -108,7 +120,8 @@ processors:
     ignored_key_patterns:
       - "^safe_.*"
       - ".*_trusted$"
-    # redact_all_types will check incoming fields for sensitive data based on their AsString() representation. This allows the processor to redact sensitive data from ints. This is useful for redacting credit card numbers
+    # redact_all_types checks non-string attributes using their string representation.
+    # With it enabled, valid UTF-8 bytes in attributes and log bodies are checked as decoded text.
     redact_all_types: true
     # blocked_key_patterns is a list of blocked span attribute key patterns. Span attributes
     # matching the regexes on the list are masked.

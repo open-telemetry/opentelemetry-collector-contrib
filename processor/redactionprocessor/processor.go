@@ -325,7 +325,10 @@ func (s *redaction) processLogBody(ctx context.Context, body pcommon.Value, attr
 			s.redactLogBodyRecursive(ctx, fmt.Sprintf("[%d]", i), body.Slice().At(i), &redactedKeys, &maskedKeys, &allowedKeys, &ignoredKeys)
 		}
 	default:
-		strVal := body.AsString()
+		strVal, valid := s.valueForRedaction(body)
+		if !valid {
+			break
+		}
 		if s.shouldAllowValue(strVal) {
 			allowedKeys = append(allowedKeys, "body")
 		} else {
@@ -377,7 +380,10 @@ func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, valu
 			s.redactLogBodyRecursive(ctx, keyWithPath, value.Slice().At(i), redactedKeys, maskedKeys, allowedKeys, ignoredKeys)
 		}
 	default:
-		strVal := value.AsString()
+		strVal, valid := s.valueForRedaction(value)
+		if !valid {
+			return
+		}
 		if s.shouldAllowValue(strVal) {
 			*allowedKeys = append(*allowedKeys, key)
 			return
@@ -562,18 +568,26 @@ func (s *redaction) processAttrs(_ context.Context, attributes pcommon.Map) {
 			continue
 		}
 		strVal := value.Str()
+		valid := true
 		if s.config.RedactAllTypes {
-			strVal = value.AsString()
+			strVal, valid = s.valueForRedaction(value)
 		}
 
-		if s.shouldAllowValue(strVal) {
+		if valid && s.shouldAllowValue(strVal) {
 			allowedKeys = append(allowedKeys, k)
 			continue
 		}
 		if s.shouldMaskKey(k) {
 			maskedKeys = append(maskedKeys, k)
+			// Whole-key masking retains the existing representation for hashing bytes.
+			if s.config.RedactAllTypes && value.Type() == pcommon.ValueTypeBytes {
+				strVal = value.AsString()
+			}
 			maskedValue := s.maskValue(strVal, maskAllValuesRegex)
 			value.SetStr(maskedValue)
+			continue
+		}
+		if !valid {
 			continue
 		}
 		processedString := s.processStringValueForAttribute(strVal, k, dbSystem)
@@ -592,6 +606,18 @@ func (s *redaction) processAttrs(_ context.Context, attributes pcommon.Map) {
 	s.addMetaAttrs(maskedKeys, attributes, redactionMaskedKeys, redactionMaskedCount, true)
 	s.addMetaAttrs(allowedKeys, attributes, redactionAllowedKeys, redactionAllowedCount, false)
 	s.addMetaAttrs(ignoredKeys, attributes, "", redactionIgnoredCount, false)
+}
+
+// valueForRedaction returns text for value-based redaction, optionally treating bytes as UTF-8.
+func (s *redaction) valueForRedaction(value pcommon.Value) (string, bool) {
+	if !s.config.RedactAllTypes || value.Type() != pcommon.ValueTypeBytes {
+		return value.AsString(), true
+	}
+	b := value.Bytes().AsRaw()
+	if !utf8.Valid(b) {
+		return "", false
+	}
+	return string(b), true
 }
 
 //nolint:gosec
