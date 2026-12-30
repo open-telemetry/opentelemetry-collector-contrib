@@ -95,7 +95,7 @@ type serviceGraphConnector struct {
 
 	shutdownCh  chan any
 	cancelFlush context.CancelFunc
-	flushWG     sync.WaitGroup
+	loopsWG     sync.WaitGroup
 }
 
 func newConnector(set component.TelemetrySettings, config component.Config, next consumer.Metrics) (*serviceGraphConnector, error) {
@@ -164,11 +164,11 @@ func (p *serviceGraphConnector) Start(context.Context, component.Host) error {
 
 	flushCtx, cancel := context.WithCancel(context.Background())
 	p.cancelFlush = cancel
-	p.flushWG.Go(func() { p.metricFlushLoop(flushCtx, *p.config.MetricsFlushInterval) })
+	p.loopsWG.Go(func() { p.metricFlushLoop(flushCtx, *p.config.MetricsFlushInterval) })
 
-	go p.cacheLoop(p.config.CacheLoop)
+	p.loopsWG.Go(func() { p.cacheLoop(p.config.CacheLoop) })
 
-	go p.storeExpirationLoop(p.config.StoreExpirationLoop)
+	p.loopsWG.Go(func() { p.storeExpirationLoop(p.config.StoreExpirationLoop) })
 
 	p.logger.Info("Started servicegraphconnector")
 	return nil
@@ -214,11 +214,11 @@ func (p *serviceGraphConnector) Shutdown(ctx context.Context) error {
 	close(p.shutdownCh)
 	if p.cancelFlush != nil {
 		p.cancelFlush()
-		p.flushWG.Wait()
+		p.loopsWG.Wait()
 
 		// Export what was aggregated since the last flush.
 		if err := p.flushMetrics(ctx); err != nil {
-			p.logger.Error("failed to flush metrics", zap.Error(err))
+			return fmt.Errorf("failed to flush metrics on shutdown: %w", err)
 		}
 	}
 	return nil
