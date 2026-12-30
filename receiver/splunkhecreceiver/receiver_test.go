@@ -24,6 +24,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configauth"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configoptional"
@@ -2578,4 +2579,123 @@ func (*nopHost) GetExtensions() map[component.ID]component.Component {
 
 func (nh *nopHost) Report(event *componentstatus.Event) {
 	nh.reportFunc(event)
+}
+
+// tokenAuthExtension accepts a single Authorization header value, like the bearertokenauth extension.
+type tokenAuthExtension struct {
+	component.StartFunc
+	component.ShutdownFunc
+	authorization string
+}
+
+func (e *tokenAuthExtension) Authenticate(ctx context.Context, sources map[string][]string) (context.Context, error) {
+	if values := sources["Authorization"]; len(values) == 0 || values[0] != e.authorization {
+		return ctx, errors.New("not authorized")
+	}
+	return ctx, nil
+}
+
+func Test_splunkhecReceiver_authFailureResponse(t *testing.T) {
+	const validAuthorization = "Splunk 5f1a3c52-7a0e-4b43-9d0c-2f4f3f5b8a11"
+
+	tests := []struct {
+		name            string
+		authorization   string
+		contentEncoding string
+		wantStatus      int
+		wantContentType string
+		wantBody        string
+	}{
+		{
+			name:            "no_authorization_header",
+			wantStatus:      http.StatusUnauthorized,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Token is required","code":2}`,
+		},
+		{
+			name:            "splunk_scheme_without_token",
+			authorization:   "Splunk",
+			wantStatus:      http.StatusUnauthorized,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Invalid authorization","code":3}`,
+		},
+		{
+			name:            "splunk_scheme_with_blank_token",
+			authorization:   "Splunk  ",
+			wantStatus:      http.StatusUnauthorized,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Invalid authorization","code":3}`,
+		},
+		{
+			name:            "other_scheme",
+			authorization:   "Bearer 5f1a3c52-7a0e-4b43-9d0c-2f4f3f5b8a11",
+			wantStatus:      http.StatusUnauthorized,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Invalid authorization","code":3}`,
+		},
+		{
+			name:            "wrong_token",
+			authorization:   "Splunk 00000000-0000-0000-0000-000000000000",
+			wantStatus:      http.StatusForbidden,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Invalid token","code":4}`,
+		},
+		{
+			name:            "valid_token",
+			authorization:   validAuthorization,
+			wantStatus:      http.StatusOK,
+			wantContentType: "application/json",
+			wantBody:        responseOK,
+		},
+		{
+			// confighttp reports decompression errors through the same error handler.
+			name:            "valid_token_unsupported_encoding",
+			authorization:   validAuthorization,
+			contentEncoding: "unknown",
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "text/plain; charset=utf-8",
+			wantBody:        "unsupported Content-Encoding: unknown\n",
+		},
+	}
+
+	authID := component.MustNewID("tokenauth")
+	config := createDefaultConfig().(*Config)
+	config.ServerConfig.NetAddr.Endpoint = "localhost:0"
+	config.ServerConfig.Auth = configoptional.Some(confighttp.AuthConfig{
+		Config: configauth.Config{AuthenticatorID: authID},
+	})
+	rcv, err := newReceiver(receivertest.NewNopSettings(metadata.Type), *config)
+	require.NoError(t, err)
+	rcv.logsConsumer = new(consumertest.LogsSink)
+	host := mockHost{extensions: map[component.ID]component.Component{
+		authID: &tokenAuthExtension{authorization: validAuthorization},
+	}}
+	require.NoError(t, rcv.Start(t.Context(), host))
+	defer func() {
+		assert.NoError(t, rcv.Shutdown(t.Context()))
+	}()
+
+	for _, path := range []string{"/services/collector/event", config.RawPath} {
+		for _, tt := range tests {
+			t.Run(path+"/"+tt.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, "http://localhost"+path, strings.NewReader(`{"event":"hello"}`))
+				if tt.authorization != "" {
+					req.Header.Set("Authorization", tt.authorization)
+				}
+				if tt.contentEncoding != "" {
+					req.Header.Set(httpContentEncodingHeader, tt.contentEncoding)
+				}
+				w := httptest.NewRecorder()
+				rcv.server.Handler.ServeHTTP(w, req)
+
+				assert.Equal(t, tt.wantStatus, w.Code)
+				assert.Equal(t, tt.wantContentType, w.Header().Get(httpContentTypeHeader))
+				if tt.wantContentType == "application/json" {
+					assert.JSONEq(t, tt.wantBody, w.Body.String())
+				} else {
+					assert.Equal(t, tt.wantBody, w.Body.String())
+				}
+			})
+		}
+	}
 }
