@@ -922,9 +922,6 @@ linters:
         path: ^receiver/receivercreator/
       - linters:
           - forcetypeassert
-        path: ^receiver/skywalkingreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/snmpreceiver/
       - linters:
           - forcetypeassert
