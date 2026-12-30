@@ -924,9 +924,6 @@ linters:
         path: ^receiver/mongodbatlasreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/natsreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/otelarrowreceiver/
       - linters:
           - forcetypeassert

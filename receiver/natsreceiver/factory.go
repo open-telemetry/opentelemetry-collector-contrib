@@ -5,6 +5,7 @@ package natsreceiver // import "github.com/open-telemetry/opentelemetry-collecto
 
 import (
 	"context"
+	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
@@ -47,10 +48,15 @@ func createDefaultConfig() component.Config {
 // instead of creating one per signal.
 var receivers = sharedcomponent.NewSharedComponents()
 
-func getOrCreateReceiver(set receiver.Settings, cfg component.Config) *sharedcomponent.SharedComponent {
-	return receivers.GetOrAdd(cfg, func() component.Component {
+func getOrCreateReceiver(set receiver.Settings, cfg component.Config) (*sharedcomponent.SharedComponent, *natsReceiver, error) {
+	sc := receivers.GetOrAdd(cfg, func() component.Component {
 		return newReceiver(set, cfg.(*Config))
 	})
+	instance, ok := sc.Unwrap().(*natsReceiver)
+	if !ok || instance == nil {
+		return nil, nil, fmt.Errorf("unexpected shared NATS receiver type %T", sc.Unwrap())
+	}
+	return sc, instance, nil
 }
 
 func createLogsReceiver(
@@ -59,8 +65,11 @@ func createLogsReceiver(
 	cfg component.Config,
 	next consumer.Logs,
 ) (receiver.Logs, error) {
-	sc := getOrCreateReceiver(set, cfg)
-	sc.Unwrap().(*natsReceiver).nextLogs = next
+	sc, instance, err := getOrCreateReceiver(set, cfg)
+	if err != nil {
+		return nil, err
+	}
+	instance.nextLogs = next
 	return sc, nil
 }
 
@@ -70,8 +79,11 @@ func createMetricsReceiver(
 	cfg component.Config,
 	next consumer.Metrics,
 ) (receiver.Metrics, error) {
-	sc := getOrCreateReceiver(set, cfg)
-	sc.Unwrap().(*natsReceiver).nextMetrics = next
+	sc, instance, err := getOrCreateReceiver(set, cfg)
+	if err != nil {
+		return nil, err
+	}
+	instance.nextMetrics = next
 	return sc, nil
 }
 
@@ -81,7 +93,10 @@ func createTracesReceiver(
 	cfg component.Config,
 	next consumer.Traces,
 ) (receiver.Traces, error) {
-	sc := getOrCreateReceiver(set, cfg)
-	sc.Unwrap().(*natsReceiver).nextTraces = next
+	sc, instance, err := getOrCreateReceiver(set, cfg)
+	if err != nil {
+		return nil, err
+	}
+	instance.nextTraces = next
 	return sc, nil
 }
