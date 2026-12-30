@@ -5,6 +5,7 @@ package remotetapprocessor // import "github.com/open-telemetry/opentelemetry-co
 
 import (
 	"context"
+	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
@@ -27,12 +28,21 @@ func NewFactory() processor.Factory {
 	)
 }
 
+func getOrCreateProcessor(set processor.Settings, cfg component.Config) (*sharedcomponent.SharedComponent, *wsprocessor, error) {
+	sc := processors.GetOrAdd(cfg, func() component.Component { return newProcessor(set, cfg.(*Config)) })
+	proc, ok := sc.Unwrap().(*wsprocessor)
+	if !ok || proc == nil {
+		return nil, nil, fmt.Errorf("unexpected shared remote tap processor type %T", sc.Unwrap())
+	}
+	return sc, proc, nil
+}
+
 func createMetricsProcessor(ctx context.Context, params processor.Settings, cfg component.Config, c consumer.Metrics) (processor.Metrics, error) {
-	rCfg := cfg.(*Config)
-	p := processors.GetOrAdd(cfg, func() component.Component {
-		return newProcessor(params, rCfg)
-	})
-	fn := p.Unwrap().(*wsprocessor).ConsumeMetrics
+	p, proc, err := getOrCreateProcessor(params, cfg)
+	if err != nil {
+		return nil, err
+	}
+	fn := proc.ConsumeMetrics
 	return processorhelper.NewMetrics(ctx, params, cfg, c,
 		fn,
 		processorhelper.WithCapabilities(consumer.Capabilities{
@@ -43,11 +53,11 @@ func createMetricsProcessor(ctx context.Context, params processor.Settings, cfg 
 }
 
 func createLogsProcessor(ctx context.Context, params processor.Settings, cfg component.Config, c consumer.Logs) (processor.Logs, error) {
-	rCfg := cfg.(*Config)
-	p := processors.GetOrAdd(cfg, func() component.Component {
-		return newProcessor(params, rCfg)
-	})
-	fn := p.Unwrap().(*wsprocessor).ConsumeLogs
+	p, proc, err := getOrCreateProcessor(params, cfg)
+	if err != nil {
+		return nil, err
+	}
+	fn := proc.ConsumeLogs
 	return processorhelper.NewLogs(ctx, params, cfg, c,
 		fn,
 		processorhelper.WithCapabilities(consumer.Capabilities{
@@ -58,11 +68,11 @@ func createLogsProcessor(ctx context.Context, params processor.Settings, cfg com
 }
 
 func createTraceProcessor(ctx context.Context, params processor.Settings, cfg component.Config, c consumer.Traces) (processor.Traces, error) {
-	rCfg := cfg.(*Config)
-	p := processors.GetOrAdd(cfg, func() component.Component {
-		return newProcessor(params, rCfg)
-	})
-	fn := p.Unwrap().(*wsprocessor).ConsumeTraces
+	p, proc, err := getOrCreateProcessor(params, cfg)
+	if err != nil {
+		return nil, err
+	}
+	fn := proc.ConsumeTraces
 	return processorhelper.NewTraces(ctx, params, cfg, c,
 		fn,
 		processorhelper.WithCapabilities(consumer.Capabilities{

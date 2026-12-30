@@ -867,9 +867,6 @@ linters:
         path: ^processor/k8sattributesprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/remotetapprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/schemaprocessor/
       - linters:
           - forcetypeassert
