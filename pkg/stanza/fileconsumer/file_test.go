@@ -18,12 +18,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/featuregate"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/attrs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/emit"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/emittest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/metadatatest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/reader"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/matcher"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/internal/filetest"
@@ -1985,4 +1989,47 @@ func TestSkipUnmodifiedFiles(t *testing.T) {
 	require.NotNil(t, postReuseMd, "metadata should still be tracked after the skip poll")
 	assert.Equal(t, firstMtime, postReuseMd.LastObservedMtime, "mtime should be unchanged since the file was not modified")
 	assert.Equal(t, firstOffset, postReuseMd.Offset, "offset should be unchanged since no read happened")
+}
+
+// TestSkipUnmodifiedFilesOpenFilesMetric verifies that skipping an unmodified file, which
+// closes the handle kept from the previous poll, is reflected in the open files metric.
+func TestSkipUnmodifiedFilesOpenFilesMetric(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "a.log")
+	cfg := NewConfig()
+	cfg.Include = []string{path}
+	cfg.StartAt = "beginning"
+	cfg.SkipUnmodifiedFiles = true
+
+	op, sink := testManagerKeepFilesOpen(t, cfg)
+	tel := componenttest.NewTelemetry()
+	defer func() { require.NoError(t, tel.Shutdown(t.Context())) }()
+	var err error
+	op.telemetryBuilder, err = metadata.NewTelemetryBuilder(tel.NewTelemetrySettings())
+	require.NoError(t, err)
+
+	pollAndCheck := func(openFiles int64) {
+		op.poll(t.Context())
+		assert.Len(t, op.tracker.PreviousPollFiles(), int(openFiles))
+		metadatatest.AssertEqualFileconsumerOpenFiles(t, tel,
+			[]metricdata.DataPoint[int64]{{Value: openFiles}}, metricdatatest.IgnoreTimestamp())
+	}
+
+	mtime := time.Now().Add(-time.Hour)
+	content := ""
+	for i := range 3 {
+		line := fmt.Sprintf("line%d", i)
+		content += line + "\n"
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		// Set the mtime explicitly so that every write is seen as a modification.
+		mtime = mtime.Add(time.Minute)
+		require.NoError(t, os.Chtimes(path, mtime, mtime))
+
+		pollAndCheck(1)
+		sink.ExpectToken(t, []byte(line))
+
+		pollAndCheck(0)
+		sink.ExpectNoCalls(t)
+	}
 }
