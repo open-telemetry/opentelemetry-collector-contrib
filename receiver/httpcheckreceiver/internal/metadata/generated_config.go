@@ -44,7 +44,7 @@ func (ms *HttpcheckClientConnectionDurationMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckClientConnectionDurationMetricAttributeKeyHTTPURL, HttpcheckClientConnectionDurationMetricAttributeKeyNetworkTransport:
 		default:
-			return fmt.Errorf("metric httpcheck.client.connection.duration doesn't have an attribute %v, valid attributes: [http.url, network.transport]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.client.connection.duration", val, "http.url, network.transport")
 		}
 	}
 
@@ -92,7 +92,7 @@ func (ms *HttpcheckClientRequestDurationMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckClientRequestDurationMetricAttributeKeyHTTPURL:
 		default:
-			return fmt.Errorf("metric httpcheck.client.request.duration doesn't have an attribute %v, valid attributes: [http.url]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.client.request.duration", val, "http.url")
 		}
 	}
 
@@ -140,7 +140,7 @@ func (ms *HttpcheckDNSLookupDurationMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckDNSLookupDurationMetricAttributeKeyHTTPURL:
 		default:
-			return fmt.Errorf("metric httpcheck.dns.lookup.duration doesn't have an attribute %v, valid attributes: [http.url]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.dns.lookup.duration", val, "http.url")
 		}
 	}
 
@@ -188,7 +188,7 @@ func (ms *HttpcheckDurationMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckDurationMetricAttributeKeyHTTPURL:
 		default:
-			return fmt.Errorf("metric httpcheck.duration doesn't have an attribute %v, valid attributes: [http.url]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.duration", val, "http.url")
 		}
 	}
 
@@ -237,7 +237,7 @@ func (ms *HttpcheckErrorMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckErrorMetricAttributeKeyHTTPURL, HttpcheckErrorMetricAttributeKeyErrorMessage:
 		default:
-			return fmt.Errorf("metric httpcheck.error doesn't have an attribute %v, valid attributes: [http.url, error.message]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.error", val, "http.url, error.message")
 		}
 	}
 
@@ -285,7 +285,7 @@ func (ms *HttpcheckResponseDurationMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckResponseDurationMetricAttributeKeyHTTPURL:
 		default:
-			return fmt.Errorf("metric httpcheck.response.duration doesn't have an attribute %v, valid attributes: [http.url]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.response.duration", val, "http.url")
 		}
 	}
 
@@ -333,7 +333,7 @@ func (ms *HttpcheckResponseSizeMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckResponseSizeMetricAttributeKeyHTTPURL:
 		default:
-			return fmt.Errorf("metric httpcheck.response.size doesn't have an attribute %v, valid attributes: [http.url]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.response.size", val, "http.url")
 		}
 	}
 
@@ -384,7 +384,7 @@ func (ms *HttpcheckStatusMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckStatusMetricAttributeKeyHTTPURL, HttpcheckStatusMetricAttributeKeyHTTPStatusCode, HttpcheckStatusMetricAttributeKeyHTTPMethod, HttpcheckStatusMetricAttributeKeyHTTPStatusClass:
 		default:
-			return fmt.Errorf("metric httpcheck.status doesn't have an attribute %v, valid attributes: [http.url, http.status_code, http.method, http.status_class]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.status", val, "http.url, http.status_code, http.method, http.status_class")
 		}
 	}
 
@@ -435,7 +435,7 @@ func (ms *HttpcheckTLSCertRemainingMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckTLSCertRemainingMetricAttributeKeyHTTPURL, HttpcheckTLSCertRemainingMetricAttributeKeyHTTPTLSIssuer, HttpcheckTLSCertRemainingMetricAttributeKeyHTTPTLSCn, HttpcheckTLSCertRemainingMetricAttributeKeyHTTPTLSSan:
 		default:
-			return fmt.Errorf("metric httpcheck.tls.cert_remaining doesn't have an attribute %v, valid attributes: [http.url, http.tls.issuer, http.tls.cn, http.tls.san]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.tls.cert_remaining", val, "http.url, http.tls.issuer, http.tls.cn, http.tls.san")
 		}
 	}
 
@@ -483,7 +483,7 @@ func (ms *HttpcheckTLSHandshakeDurationMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckTLSHandshakeDurationMetricAttributeKeyHTTPURL:
 		default:
-			return fmt.Errorf("metric httpcheck.tls.handshake.duration doesn't have an attribute %v, valid attributes: [http.url]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.tls.handshake.duration", val, "http.url")
 		}
 	}
 
@@ -532,7 +532,7 @@ func (ms *HttpcheckValidationFailedMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckValidationFailedMetricAttributeKeyHTTPURL, HttpcheckValidationFailedMetricAttributeKeyValidationType:
 		default:
-			return fmt.Errorf("metric httpcheck.validation.failed doesn't have an attribute %v, valid attributes: [http.url, validation.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.validation.failed", val, "http.url, validation.type")
 		}
 	}
 
@@ -581,7 +581,7 @@ func (ms *HttpcheckValidationPassedMetricConfig) Validate() error {
 		switch val {
 		case HttpcheckValidationPassedMetricAttributeKeyHTTPURL, HttpcheckValidationPassedMetricAttributeKeyValidationType:
 		default:
-			return fmt.Errorf("metric httpcheck.validation.passed doesn't have an attribute %v, valid attributes: [http.url, validation.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "httpcheck.validation.passed", val, "http.url, validation.type")
 		}
 	}
 

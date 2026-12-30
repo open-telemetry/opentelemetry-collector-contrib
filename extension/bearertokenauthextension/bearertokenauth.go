@@ -17,6 +17,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/extension/extensionauth"
 	"go.uber.org/zap"
@@ -82,35 +83,40 @@ func newBearerTokenAuth(cfg *Config, logger *zap.Logger) *bearerTokenAuth {
 		waitForTokenFile: cfg.WaitForTokenFile,
 	}
 
-	var inlineToken string
+	var inlineTokens []configopaque.String
 	switch {
-	case len(cfg.Tokens) > 0:
-		tokens := make([]string, len(cfg.Tokens))
-		for i, token := range cfg.Tokens {
-			tokens[i] = string(token)
+	// currently we allow a user to set token or tokens together with filename, and document that the filename takes precedence
+	case len(cfg.Tokens) > 0 && cfg.Filename == "":
+		inlineTokens = cfg.Tokens
+	case cfg.BearerToken != "" && cfg.Filename == "":
+		inlineTokens = []configopaque.String{cfg.BearerToken}
+	}
+	if inlineTokens != nil {
+		tokens := make([]string, 0, len(inlineTokens))
+		for _, token := range inlineTokens {
+			if trimmed := strings.TrimSpace(string(token)); trimmed != "" {
+				tokens = append(tokens, trimmed)
+			}
 		}
 		a.setAuthorizationValues(tokens)
 		return a
-	case cfg.BearerToken != "":
-		inlineToken = string(cfg.BearerToken)
 	}
 
 	if cfg.Filename != "" && (cfg.BearerToken != "" || len(cfg.Tokens) > 0) {
 		logger.Warn("a filename is specified. Configured token(s) is ignored!")
 	}
 
-	// Create token resolver for single token (inline or file)
-	if cfg.Filename != "" || inlineToken != "" {
+	// Create token resolver for the token file
+	if cfg.Filename != "" {
 		resolver, err := credentialsfile.NewValueResolver(
-			inlineToken,
+			"",
 			cfg.Filename,
 			logger,
 			credentialsfile.WithOnChange(func(_ string) {
-				if cfg.Filename != "" {
-					logger.Info("refresh token", zap.String("filename", cfg.Filename))
-				}
+				logger.Info("refresh token", zap.String("filename", cfg.Filename))
 				a.updateAuthorizationValues()
 			}),
+			credentialsfile.WithClearOnEmpty(),
 			credentialsfile.WithRetry(cfg.RetryOnFailure),
 		)
 		if err != nil {
@@ -157,6 +163,8 @@ func (b *bearerTokenAuth) Start(ctx context.Context, host component.Host) error 
 	return startErr
 }
 
+// updateAuthorizationValues parses the content of the token file, as described
+// under "Token File Format" in the README, and stores the tokens it contains.
 func (b *bearerTokenAuth) updateAuthorizationValues() {
 	if b.tokenResolver == nil {
 		return

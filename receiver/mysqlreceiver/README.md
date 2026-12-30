@@ -89,6 +89,7 @@ service:
 
 - `allow_native_passwords`: (default = `true`)
 - `database`: The database name. If not specified, metrics will be collected for all databases.
+- `explain_procedure`: Optional name of a [stored procedure for collecting query plans](#collecting-query-plans-with-a-stored-procedure). Defaults to empty.
 
 - `collection_interval` (default = `10s`): This receiver collects metrics on an interval. This value must be a string readable by Golang's [time.ParseDuration](https://pkg.go.dev/time#ParseDuration). Valid time units are `ns`, `us` (or `µs`), `ms`, `s`, `m`, `h`.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
@@ -101,7 +102,7 @@ service:
 - `query_sample_collection`: Additional configuration for query sample collection(`db.server.query_sample` event):
   - `max_rows_per_query` - maximum number of rows to collect per scrape (default=`100`)
 - `top_query_collection`: Additional configuration for top queries collection (`db.server.top_query` event):
-  - `lookback_time` (optional, example = `60`, default = `2 * collection_interval`): The time window (in seconds) in which to query for top queries.
+  - `lookback_time` (optional, example = `60`, default = `2 * max(collection_interval, top_query_collection.collection_interval)`): The time window (in seconds) in which to query for top queries.
     - Queries that finished execution outside the lookback window are not included in the collection. Increasing the lookback window will be useful for capturing long-running queries.
   - `max_query_sample_count` (optional, example = `5000`, default = `1000`): The maximum number of records to fetch in a single run.
   - `top_query_count`: (optional, example = `100`, default = `200`): The maximum number of active queries to report (to the next consumer) in a single run.
@@ -195,6 +196,46 @@ If a statement is truncated (the stored text ends with `...`), the receiver skip
 that statement on all versions. Truncation is controlled by
 [`performance_schema_max_sql_text_length`](https://dev.mysql.com/doc/refman/8.0/en/performance-schema-system-variables.html#sysvar_performance_schema_max_sql_text_length)
 (default 1024). Setting it to `4096` is recommended — see the requirements table below.
+
+### Collecting query plans with a stored procedure
+
+Set `explain_procedure: explain_plan` to collect plans for top queries and query samples
+through a custom procedure. For example, a procedure using `SQL SECURITY DEFINER` can be
+used to allow a read-only Collector account to collect plans for statements such as 
+`UPDATE` and `DELETE`.
+
+Use an unqualified procedure name. Install the procedure in each database you want to
+monitor. The receiver uses the sampled statement's database, then the receiver's
+`database` setting if needed. If both are empty, it uses direct `EXPLAIN`.
+
+The procedure takes the sampled SQL as one input and returns one row with a single
+`EXPLAIN FORMAT=JSON` column. If it returns no rows, the query has no plan. A failed
+call also leaves the query without a plan. The procedure runs with the `sql_mode` it was
+created with, not the `sql_mode` of the Collector's session.
+Use a dedicated definer with only the required privileges. This example allows one
+approved statement on `app.orders`.
+
+```sql
+CREATE USER 'plan_definer'@'localhost' ACCOUNT LOCK;
+GRANT SELECT, UPDATE ON app.orders TO 'plan_definer'@'localhost';
+
+DELIMITER //
+CREATE DEFINER = 'plan_definer'@'localhost' PROCEDURE app.explain_plan(IN statement_text LONGTEXT)
+SQL SECURITY DEFINER
+BEGIN
+  IF CAST(statement_text AS BINARY) = 'UPDATE orders SET status = ''shipped'' WHERE id = 42' THEN
+    EXPLAIN FORMAT=JSON UPDATE orders SET status = 'shipped' WHERE id = 42;
+  END IF;
+END//
+DELIMITER ;
+
+GRANT EXECUTE ON PROCEDURE app.explain_plan TO 'plan_definer'@'localhost';
+GRANT EXECUTE ON PROCEDURE app.explain_plan TO 'monitor'@'localhost';
+```
+
+Keep the procedure restricted to approved statements. MySQL can
+[invoke stored functions during `EXPLAIN`](https://dev.mysql.com/doc/refman/8.4/en/derived-tables.html)
+and those functions can change data.
 
 ### Splitting the execution plan onto its own event
 

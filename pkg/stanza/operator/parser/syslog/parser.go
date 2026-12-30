@@ -372,8 +372,8 @@ func (*Parser) toSafeMap(message map[string]any) (map[string]any, error) {
 func convertMap(data map[string]map[string]string) map[string]any {
 	ret := map[string]any{}
 	for key, value := range data {
-		ret[key] = map[string]any{}
-		r := ret[key].(map[string]any)
+		r := make(map[string]any, len(value))
+		ret[key] = r
 
 		for k, v := range value {
 			r[k] = v

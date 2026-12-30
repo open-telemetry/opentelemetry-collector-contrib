@@ -39,12 +39,12 @@ func TestScrape_UseMemAvailable(t *testing.T) {
 	memUsedMd := scraper.mb.Emit()
 
 	// disable feature gate
-	_ = featuregate.GlobalRegistry().Set(
-		"receiver.hostmetricsreceiver.UseLinuxMemAvailable", false,
-	)
 	t.Cleanup(func() {
-		_ = featuregate.GlobalRegistry().Set("receiver.hostmetricsreceiver.UseLinuxMemAvailable", true)
+		assert.NoError(t, featuregate.GlobalRegistry().Set("receiver.hostmetricsreceiver.UseLinuxMemAvailable", true))
 	})
+	require.NoError(t, featuregate.GlobalRegistry().Set(
+		"receiver.hostmetricsreceiver.UseLinuxMemAvailable", false,
+	))
 	scraper.recordMemoryUsageMetric(pcommon.NewTimestampFromTime(time.Now()), memInfo)
 	scraper.recordMemoryUtilizationMetric(pcommon.NewTimestampFromTime(time.Now()), memInfo)
 	legacyMd := scraper.mb.Emit()

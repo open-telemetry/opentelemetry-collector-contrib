@@ -243,3 +243,19 @@ func TestContainerLabels(t *testing.T) {
 
 	require.Equal(t, expected, obs.containerLabels(info, app))
 }
+
+func TestShutdownIdempotent(t *testing.T) {
+	ext, err := newObserver(createDefaultConfig().(*Config), zap.NewNop())
+	require.NoError(t, err)
+	obs := ext.(*cfGardenObserver)
+
+	require.NoError(t, ext.Shutdown(t.Context()))
+	select {
+	case <-obs.doneChan:
+	default:
+		t.Fatal("expected done channel to be closed after Shutdown")
+	}
+	require.NotPanics(t, func() {
+		require.NoError(t, ext.Shutdown(t.Context()))
+	})
+}

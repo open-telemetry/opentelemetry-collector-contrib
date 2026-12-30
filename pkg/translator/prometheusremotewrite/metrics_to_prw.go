@@ -22,7 +22,6 @@ type Settings struct {
 	ExternalLabels      map[string]string
 	DisableTargetInfo   bool
 	DisableScopeInfo    bool
-	AddMetricSuffixes   bool
 	TranslationStrategy string
 	SendMetadata        bool
 	// ConvertExplicitHistogramsToNHCB converts explicit-bucket histograms to NHCB (schema -53) instead of classic series.
@@ -55,16 +54,7 @@ type prometheusConverter struct {
 }
 
 func getTranslationConfiguration(settings Settings) (withSuffixes, utf8Allowed bool) {
-	withSuffixes = settings.AddMetricSuffixes
-	utf8Allowed = false
-
-	if settings.TranslationStrategy == "" {
-		return withSuffixes, utf8Allowed
-	}
-
 	switch settings.TranslationStrategy {
-	case "UnderscoreEscapingWithSuffixes":
-		return true, false
 	case "UnderscoreEscapingWithoutSuffixes":
 		return false, false
 	case "NoUTF8EscapingWithSuffixes":
@@ -72,7 +62,8 @@ func getTranslationConfiguration(settings Settings) (withSuffixes, utf8Allowed b
 	case "NoTranslation":
 		return false, true
 	default:
-		return withSuffixes, utf8Allowed
+		// Default to UnderscoreEscapingWithSuffixes.
+		return true, false
 	}
 }
 

@@ -78,7 +78,7 @@ func TestLoadConfig(t *testing.T) {
 					RandomizationFactor: backoff.DefaultRandomizationFactor,
 					Multiplier:          backoff.DefaultMultiplier,
 				},
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 				AccessTokenPassthroughConfig: splunk.AccessTokenPassthroughConfig{
 					AccessTokenPassthrough: true,
 				},
@@ -117,7 +117,8 @@ func TestLoadConfig(t *testing.T) {
 					Multiplier:          backoff.DefaultMultiplier,
 				},
 				QueueSettings: configoptional.Some(func() exporterhelper.QueueBatchConfig {
-					queue := exporterhelper.NewDefaultQueueConfig()
+					defaultQueue := metadata.NewDefaultSendingQueueConfig()
+					queue := *defaultQueue.Get()
 					queue.NumConsumers = 2
 					queue.QueueSize = 10
 					return queue

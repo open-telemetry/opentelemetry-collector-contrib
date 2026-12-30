@@ -142,7 +142,8 @@ func attributeValueMatch(vi *valueIdentifier, val pcommon.Value) bool {
 		return vi.value.Double() == val.Double()
 	case pcommon.ValueTypeInt:
 		return vi.value.Int() == val.Int()
+	default:
+		// Use the hash for non-scalar values.
+		return vi.valueHash == xhash.ValueHash(val)
 	}
-	// Use hash for other complex data types.
-	return vi.valueHash == xhash.ValueHash(val)
 }

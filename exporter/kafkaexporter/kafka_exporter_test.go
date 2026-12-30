@@ -43,6 +43,19 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/ptracetest"
 )
 
+func TestExportDataWithUnexpectedPoolEntry(t *testing.T) {
+	config := createDefaultConfig().(*Config)
+	exp, fakeCluster := newKgoMockTracesExporter(t, *config, componenttest.NewNopHost(), config.Traces.Topic)
+	exp.recordsPool.New = func() any { return "not a records buffer" }
+
+	require.NoError(t, exp.exportData(t.Context(), testdata.GenerateTraces(1)))
+
+	records := fetchKgoRecords(t, fakeCluster.ListenAddrs(), config.Traces.Topic, 1)
+	fakeCluster.Close()
+	require.Len(t, records, 1)
+	assert.NotEmpty(t, records[0].Value)
+}
+
 func TestTracesPusher_attr_Kgo(t *testing.T) {
 	config := createDefaultConfig().(*Config)
 	attributeKey := "my_custom_topic_key_traces"

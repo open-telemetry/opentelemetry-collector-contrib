@@ -25,6 +25,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/lookupsource"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/csv"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/dns"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/json"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/noop"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/yaml"
 )
@@ -89,6 +90,7 @@ func defaultSources() map[string]lookupsource.SourceFactory {
 	return map[string]lookupsource.SourceFactory{
 		"noop": noop.NewFactory(),
 		"yaml": yaml.NewFactory(),
+		"json": json.NewFactory(),
 		"csv":  csv.NewFactory(),
 		"dns":  dns.NewFactory(),
 	}

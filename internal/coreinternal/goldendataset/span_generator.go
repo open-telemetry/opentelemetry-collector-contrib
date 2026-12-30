@@ -19,7 +19,8 @@ import (
 	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
 	conventionsv126 "go.opentelemetry.io/otel/semconv/v1.26.0"
 	conventionsv128 "go.opentelemetry.io/otel/semconv/v1.28.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/internal/metadata"
 )
@@ -284,7 +285,7 @@ func appendFaaSHTTPAttributes(includeStatus bool, attrMap pcommon.Map) {
 
 func appendFaaSPubSubAttributes(attrMap pcommon.Map) {
 	attrMap.PutStr(string(conventions.FaaSTriggerKey), conventions.FaaSTriggerPubSub.Value.AsString())
-	attrMap.PutStr(string(conventions.MessagingSystemKey), "sqs")
+	attrMap.PutStr(string(conventionsv144.MessagingSystemKey), "sqs")
 	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0MessagingConventionsFeatureGate.IsEnabled() {
 		attrMap.PutStr(string(conventionsv116.MessagingDestinationKey), "video-views-au")
 	}
@@ -303,7 +304,7 @@ func appendFaaSTimerAttributes(attrMap pcommon.Map) {
 	if metadata.InternalCoreinternalGoldendatasetEmitV1FaaSConventionsFeatureGate.IsEnabled() {
 		attrMap.PutStr(string(conventions.FaaSInvocationIDKey), "73103A4C-E22F-4493-BDE8-EAE5CAB37B50")
 	}
-	attrMap.PutStr(string(conventions.FaaSTimeKey), "2020-05-09T20:00:08Z")
+	attrMap.PutStr(string(conventionsv144.FaaSTimeKey), "2020-05-09T20:00:08Z")
 	attrMap.PutStr(string(conventions.FaaSCronKey), "0/15 * * * *")
 	attrMap.PutStr(string(conventionsv126.EnduserIDKey), "unittest")
 }
@@ -371,7 +372,7 @@ func appendHTTPServerAttributes(includeStatus bool, attrMap pcommon.Map) {
 }
 
 func appendMessagingProducerAttributes(attrMap pcommon.Map) {
-	attrMap.PutStr(string(conventions.MessagingSystemKey), "nats")
+	attrMap.PutStr(string(conventionsv144.MessagingSystemKey), "nats")
 	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0MessagingConventionsFeatureGate.IsEnabled() {
 		attrMap.PutStr(string(conventionsv116.MessagingDestinationKey), "time.us.east.atlanta")
 		attrMap.PutStr(string(conventionsv119.MessagingDestinationKindKey), "topic")
@@ -386,7 +387,7 @@ func appendMessagingProducerAttributes(attrMap pcommon.Map) {
 }
 
 func appendMessagingConsumerAttributes(attrMap pcommon.Map) {
-	attrMap.PutStr(string(conventions.MessagingSystemKey), "kafka")
+	attrMap.PutStr(string(conventionsv144.MessagingSystemKey), "kafka")
 	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0MessagingConventionsFeatureGate.IsEnabled() {
 		attrMap.PutStr(string(conventionsv116.MessagingDestinationKey), "infrastructure-events-zone1")
 	}
@@ -455,7 +456,7 @@ func appendMaxCountAttributes(includeStatus bool, attrMap pcommon.Map) {
 	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
 		attrMap.PutStr(string(conventions.ClientAddressKey), "2600:1700:1f00:11c0:1ced:afa5:fd77:9d01")
 	}
-	attrMap.PutStr(string(conventions.ServicePeerNameKey), "IdentifyImageService")
+	attrMap.PutStr(string(conventionsv144.ServicePeerNameKey), "IdentifyImageService")
 	attrMap.PutStr(string(conventions.NetworkPeerAddressKey), "2600:1700:1f00:11c0:1ced:afa5:fd77:9ddc")
 	attrMap.PutInt(string(conventions.ClientPortKey), 39111)
 	attrMap.PutDouble("ai-sampler.weight", 0.07)

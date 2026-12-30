@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 
@@ -20,9 +19,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog/hostmetadata/provider"
 	ec2provider "github.com/open-telemetry/opentelemetry-collector-contrib/internal/metadataproviders/aws/ec2"
 )
+
+// maxHostnameSize is well above the 253 characters DNS allows.
+const maxHostnameSize = 1024
 
 var defaultPrefixes = [3]string{"ip-", "domu", "ec2amaz-"}
 
@@ -76,7 +79,7 @@ func GetHostInfo(ctx context.Context, logger *zap.Logger) (hostInfo *HostInfo) {
 		logger.Warn("Failed to retrieve EC2 hostname", zap.Error(err))
 	} else {
 		defer metadataOutput.Content.Close()
-		hostnameBytes, readErr := io.ReadAll(metadataOutput.Content)
+		hostnameBytes, readErr := boundedio.ReadAll(metadataOutput.Content, maxHostnameSize)
 		if readErr != nil {
 			logger.Warn("Failed to read EC2 hostname content", zap.Error(readErr))
 		} else {
