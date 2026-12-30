@@ -243,3 +243,9 @@ func joinMetricsFromFile(t *testing.T, dir string, files []string) []byte {
 	}
 	return buffer.Bytes()
 }
+
+func TestCloudWatchPercentileBounds(t *testing.T) {
+	var value cloudwatchMetricValue
+	require.NoError(t, json.Unmarshal([]byte(`{"p0":1,"p99.9":2,"p100":3,"pNaN":4,"p-1":5,"p101":6,"pbad":7,"p99.90":8}`), &value))
+	require.ElementsMatch(t, []percentileValue{{0, 1}, {99.9, 2}, {100, 3}, {99.9, 8}}, value.Percentiles)
+}
