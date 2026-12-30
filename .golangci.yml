@@ -242,9 +242,6 @@ linters:
         path: ^extension/encoding/awscloudwatchmetricstreamsencodingextension/
       - linters:
           - errcheck
-        path: ^extension/encoding/awslogsencodingextension/
-      - linters:
-          - errcheck
         path: ^extension/encoding/azureencodingextension/
       - linters:
           - errcheck

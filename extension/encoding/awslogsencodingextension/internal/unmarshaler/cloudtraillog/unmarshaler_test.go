@@ -489,7 +489,7 @@ func TestRPCAttributeFeatureGates(t *testing.T) {
 
 			u := NewCloudTrailLogUnmarshaler(component.BuildInfo{Version: "test"}, false)
 			attrs := pcommon.NewMap()
-			u.setLogAttributes(attrs, record)
+			require.NoError(t, u.setLogAttributes(attrs, record))
 
 			_, hasSystem := attrs.Get("rpc.system")
 			_, hasService := attrs.Get("rpc.service")
@@ -544,4 +544,14 @@ func TestFullyQualifiedRPCMethod(t *testing.T) {
 			require.Equal(t, tt.want, fullyQualifiedRPCMethod(tt.eventSource, tt.eventName))
 		})
 	}
+}
+
+func TestSetLogRecordInvalidAttribute(t *testing.T) {
+	record := &CloudTrailRecord{
+		EventTime:         "2026-01-01T00:00:00Z",
+		RequestParameters: map[string]any{"unsupported": struct{}{}},
+	}
+	u := new(CloudTrailLogUnmarshaler)
+	err := u.setLogRecord(plog.NewLogRecord(), record)
+	require.ErrorContains(t, err, "aws.request.parameters")
 }

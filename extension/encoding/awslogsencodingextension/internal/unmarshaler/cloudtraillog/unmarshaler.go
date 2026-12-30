@@ -496,11 +496,10 @@ func (u *CloudTrailLogUnmarshaler) setLogRecord(logRecord plog.LogRecord, record
 		return fmt.Errorf("failed to parse timestamp of log: %w", err)
 	}
 	logRecord.SetTimestamp(pcommon.NewTimestampFromTime(t))
-	u.setLogAttributes(logRecord.Attributes(), record)
-	return nil
+	return u.setLogAttributes(logRecord.Attributes(), record)
 }
 
-func (u *CloudTrailLogUnmarshaler) setLogAttributes(attrs pcommon.Map, record *CloudTrailRecord) {
+func (u *CloudTrailLogUnmarshaler) setLogAttributes(attrs pcommon.Map, record *CloudTrailRecord) error {
 	attrs.PutStr("aws.cloudtrail.event_version", record.EventVersion)
 	attrs.PutStr("aws.cloudtrail.event_id", record.EventID)
 
@@ -606,24 +605,21 @@ func (u *CloudTrailLogUnmarshaler) setLogAttributes(attrs pcommon.Map, record *C
 		attrs.PutStr("aws.shared_event_id", record.SharedEventID)
 	}
 
-	if record.InsightDetails != nil {
-		insightDetailsMap := attrs.PutEmptyMap("aws.insight_details")
-		_ = insightDetailsMap.FromRaw(record.InsightDetails)
-	}
-
-	if record.RequestParameters != nil {
-		requestParamsMap := attrs.PutEmptyMap("aws.request.parameters")
-		_ = requestParamsMap.FromRaw(record.RequestParameters)
-	}
-
-	if record.ResponseElements != nil {
-		responseElementsMap := attrs.PutEmptyMap("aws.response.elements")
-		_ = responseElementsMap.FromRaw(record.ResponseElements)
-	}
-
-	if record.AdditionalEventData != nil {
-		additionalDataMap := attrs.PutEmptyMap("aws.cloudtrail.additional_event_data")
-		_ = additionalDataMap.FromRaw(record.AdditionalEventData)
+	for _, attr := range []struct {
+		key   string
+		value map[string]any
+	}{
+		{"aws.insight_details", record.InsightDetails},
+		{"aws.request.parameters", record.RequestParameters},
+		{"aws.response.elements", record.ResponseElements},
+		{"aws.cloudtrail.additional_event_data", record.AdditionalEventData},
+	} {
+		if attr.value == nil {
+			continue
+		}
+		if err := attrs.PutEmptyMap(attr.key).FromRaw(attr.value); err != nil {
+			return fmt.Errorf("failed to convert %s: %w", attr.key, err)
+		}
 	}
 
 	if len(record.Resources) > 0 {
@@ -644,6 +640,7 @@ func (u *CloudTrailLogUnmarshaler) setLogAttributes(attrs pcommon.Map, record *C
 			}
 		}
 	}
+	return nil
 }
 
 // enrichWithSessionContext is a helper to add SessionContext details to log attributes.
