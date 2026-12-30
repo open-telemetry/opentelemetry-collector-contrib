@@ -5,6 +5,8 @@ package prometheusexporter // import "github.com/open-telemetry/opentelemetry-co
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -48,7 +50,10 @@ func createMetricsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Metrics, error) {
-	pcfg := cfg.(*Config)
+	pcfg, ok := cfg.(*Config)
+	if !ok || pcfg == nil {
+		return nil, fmt.Errorf("expected a non-nil *Config, got %T", cfg)
+	}
 
 	prometheus, err := newPrometheusExporter(pcfg, set)
 	if err != nil {
@@ -75,7 +80,9 @@ func createMetricsExporter(
 		opts...,
 	)
 	if err != nil {
-		_ = prometheus.Shutdown(ctx)
+		if shutdownErr := prometheus.Shutdown(ctx); shutdownErr != nil {
+			err = errors.Join(err, fmt.Errorf("shut down Prometheus exporter after creation failed: %w", shutdownErr))
+		}
 		return nil, err
 	}
 
