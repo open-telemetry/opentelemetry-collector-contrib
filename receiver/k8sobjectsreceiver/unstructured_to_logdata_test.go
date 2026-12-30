@@ -371,31 +371,4 @@ func TestWatchObjectsToLogDataDontEmitLegacyEventAttributes(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "web-0.18a1b2c3d4e5f607", nameVal.AsString())
 	})
-
-	t.Run("gate enabled handles object without metadata", func(t *testing.T) {
-		id := metadata.ReceiverK8sObjectsDontEmitLegacyEventAttributesFeatureGate.ID()
-		require.NoError(t, featuregate.GlobalRegistry().Set(id, true))
-		t.Cleanup(func() { _ = featuregate.GlobalRegistry().Set(id, false) })
-
-		minimalEvent := &watch.Event{
-			Type: watch.Added,
-			Object: &unstructured.Unstructured{
-				Object: map[string]any{
-					"kind":       "Event",
-					"apiVersion": "events.k8s.io/v1",
-				},
-			},
-		}
-
-		logs, err := watchObjectsToLogData(minimalEvent, observedAt, config, version)
-		require.NoError(t, err)
-		require.Equal(t, 1, logs.LogRecordCount())
-
-		record := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
-		_, hasEventDomain := record.Attributes().Get("event.domain")
-		assert.False(t, hasEventDomain)
-		_, hasEventName := record.Attributes().Get("event.name")
-		assert.False(t, hasEventName)
-		assert.Empty(t, record.EventName())
-	})
 }

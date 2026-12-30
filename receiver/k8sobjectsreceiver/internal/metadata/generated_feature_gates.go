@@ -7,11 +7,11 @@ import (
 )
 
 var ReceiverK8sObjectsDontEmitLegacyEventAttributesFeatureGate = featuregate.GlobalRegistry().MustRegister(
-	"receiver.k8s_objects.dontEmitLegacyEventAttributes",
+	"receiver.k8s_objects.DontEmitLegacyEventAttributes",
 	featuregate.StageAlpha,
 	featuregate.WithRegisterDescription("When enabled, watch mode stops emitting the legacy `event.domain` and `event.name` (object `metadata.name`) log record attributes."),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53963"),
-	featuregate.WithRegisterFromVersion("v0.167.0"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
 )
 
 var ReceiverK8sobjectsUseInformerObserverFeatureGate = featuregate.GlobalRegistry().MustRegister(

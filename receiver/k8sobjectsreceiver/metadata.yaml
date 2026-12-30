@@ -15,9 +15,9 @@ status:
     emeritus: [hvaghani221, dmitryax]
 
 feature_gates:
-  - id: receiver.k8s_objects.dontEmitLegacyEventAttributes
+  - id: receiver.k8s_objects.DontEmitLegacyEventAttributes
     stage: alpha
-    from_version: v0.167.0
+    from_version: v0.168.0
     description: >-
       When enabled, watch mode stops emitting the legacy `event.domain` and
       `event.name` (object `metadata.name`) log record attributes.
