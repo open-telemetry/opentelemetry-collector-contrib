@@ -138,7 +138,10 @@ func NewMongoDBAtlasClient(
 	log *zap.Logger,
 	buildInfo component.BuildInfo,
 ) (*MongoDBAtlasClient, error) {
-	defaultTransporter := http.DefaultTransport.(*http.Transport)
+	defaultTransporter, ok := http.DefaultTransport.(*http.Transport)
+	if !ok || defaultTransporter == nil {
+		return nil, fmt.Errorf("MongoDB Atlas digest authentication requires a non-nil *http.Transport, got %T", http.DefaultTransport)
+	}
 	t := digest.NewTransportWithHTTPTransport(publicKey, privateKey, defaultTransporter)
 	roundTripper := newClientRoundTripper(t, log, backoffConfig)
 	tc := &http.Client{Transport: roundTripper}

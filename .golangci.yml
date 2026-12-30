@@ -921,9 +921,6 @@ linters:
         path: ^receiver/libhoneyreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/mongodbatlasreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/natsreceiver/
       - linters:
           - forcetypeassert

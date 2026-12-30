@@ -40,3 +40,13 @@ func TestNewMongoDBAtlasClientUserAgent(t *testing.T) {
 
 	assert.Regexp(t, `^otelcol-contrib/1\.2\.3 go-mongodbatlas/\S+ \(\w+;\w+\)$`, gotUserAgent)
 }
+
+func TestNewMongoDBAtlasClientCustomTransport(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = struct{ http.RoundTripper }{original}
+
+	client, err := NewMongoDBAtlasClient("", "public", "private", configretry.NewDefaultBackOffConfig(), zap.NewNop(), component.BuildInfo{})
+	require.ErrorContains(t, err, "*http.Transport")
+	assert.Nil(t, client)
+}
