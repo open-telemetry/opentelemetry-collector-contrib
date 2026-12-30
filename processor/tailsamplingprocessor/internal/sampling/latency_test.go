@@ -72,6 +72,133 @@ func TestEvaluate_Latency(t *testing.T) {
 	}
 }
 
+func TestEvaluate_Latency_ZeroStartTimestamp(t *testing.T) {
+	filter := NewLatency(componenttest.NewNopTelemetrySettings(), 5000, 0)
+
+	traceID := pcommon.TraceID([16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+	now := time.Now()
+
+	cases := []struct {
+		name  string
+		spans []struct {
+			start pcommon.Timestamp
+			end   pcommon.Timestamp
+		}
+	}{
+		{
+			name: "zero start span arrives first",
+			spans: []struct {
+				start pcommon.Timestamp
+				end   pcommon.Timestamp
+			}{
+				{0, pcommon.Timestamp(5 * time.Millisecond)},
+				{
+					pcommon.NewTimestampFromTime(now),
+					pcommon.NewTimestampFromTime(now.Add(10 * time.Millisecond)),
+				},
+			},
+		},
+		{
+			name: "zero start span arrives last",
+			spans: []struct {
+				start pcommon.Timestamp
+				end   pcommon.Timestamp
+			}{
+				{
+					pcommon.NewTimestampFromTime(now),
+					pcommon.NewTimestampFromTime(now.Add(10 * time.Millisecond)),
+				},
+				{0, pcommon.Timestamp(5 * time.Millisecond)},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			traces := ptrace.NewTraces()
+			ils := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty()
+
+			for i, s := range c.spans {
+				span := ils.Spans().AppendEmpty()
+				span.SetTraceID(traceID)
+				span.SetSpanID([8]byte{byte(i + 1)})
+				span.SetStartTimestamp(s.start)
+				span.SetEndTimestamp(s.end)
+			}
+
+			traceData := &samplingpolicy.TraceData{
+				ReceivedBatches: traces,
+			}
+
+			decision, err := filter.Evaluate(t.Context(), traceID, traceData)
+
+			assert.NoError(t, err)
+			assert.Equal(t, samplingpolicy.NotSampled, decision)
+		})
+	}
+}
+
+func TestEvaluate_Latency_ZeroStartTimestamp_OrderIndependent(t *testing.T) {
+	now := time.Now()
+
+	type testSpan struct {
+		start pcommon.Timestamp
+		end   pcommon.Timestamp
+	}
+
+	s1 := testSpan{
+		start: pcommon.NewTimestampFromTime(now),
+		end:   pcommon.NewTimestampFromTime(now.Add(time.Second)),
+	}
+	s2 := testSpan{
+		start: 0,
+		end:   0,
+	}
+	s3 := testSpan{
+		start: pcommon.NewTimestampFromTime(now.Add(4 * time.Second)),
+		end:   pcommon.NewTimestampFromTime(now.Add(6 * time.Second)),
+	}
+
+	cases := []struct {
+		name  string
+		spans []testSpan
+	}{
+		{"S1, S2, S3", []testSpan{s1, s2, s3}},
+		{"S1, S3, S2", []testSpan{s1, s3, s2}},
+		{"S2, S1, S3", []testSpan{s2, s1, s3}},
+		{"S2, S3, S1", []testSpan{s2, s3, s1}},
+		{"S3, S1, S2", []testSpan{s3, s1, s2}},
+		{"S3, S2, S1", []testSpan{s3, s2, s1}},
+	}
+
+	filter := NewLatency(componenttest.NewNopTelemetrySettings(), 5000, 10000)
+	traceID := pcommon.TraceID([16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			traces := ptrace.NewTraces()
+			ils := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty()
+
+			for i, s := range c.spans {
+				span := ils.Spans().AppendEmpty()
+				span.SetTraceID(traceID)
+				span.SetSpanID([8]byte{byte(i + 1)})
+				span.SetStartTimestamp(s.start)
+				span.SetEndTimestamp(s.end)
+			}
+
+			traceData := &samplingpolicy.TraceData{
+				ReceivedBatches: traces,
+			}
+
+			decision, err := filter.Evaluate(t.Context(), traceID, traceData)
+
+			assert.NoError(t, err)
+			assert.Equal(t, samplingpolicy.Sampled, decision)
+		})
+	}
+}
+
 func TestEvaluate_Bounded_Latency(t *testing.T) {
 	filter := NewLatency(componenttest.NewNopTelemetrySettings(), 5000, 10000)
 

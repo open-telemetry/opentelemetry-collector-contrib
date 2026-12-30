@@ -42,8 +42,9 @@ func (l *latency) Evaluate(_ context.Context, _ pcommon.TraceID, traceData *samp
 	var maxTime pcommon.Timestamp
 
 	return hasSpanWithCondition(batches, func(span ptrace.Span) bool {
-		if minTime == 0 || span.StartTimestamp() < minTime {
-			minTime = span.StartTimestamp()
+		startTime := span.StartTimestamp()
+		if startTime != 0 && (minTime == 0 || startTime < minTime) {
+			minTime = startTime
 		}
 		if maxTime == 0 || span.EndTimestamp() > maxTime {
 			maxTime = span.EndTimestamp()
