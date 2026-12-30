@@ -375,6 +375,13 @@ func Test_EmptyFlatStyle(t *testing.T) {
 	assert.ErrorContains(t, sub.Unmarshal(cfg), "condition cannot be empty")
 }
 
+func Test_InvalidConditionsType(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	conf := confmap.NewFromStringMap(map[string]any{"log_conditions": `log.body == "test"`})
+
+	assert.EqualError(t, cfg.Unmarshal(conf), "invalid log_conditions type, expected: array, got: string")
+}
+
 func Test_MixedConfigurationStyles(t *testing.T) {
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_ottl.yaml"))
 	require.NoError(t, err)
