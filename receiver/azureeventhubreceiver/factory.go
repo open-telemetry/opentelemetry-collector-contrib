@@ -54,7 +54,7 @@ func (f *eventhubReceiverFactory) createLogsReceiver(
 		return nil, err
 	}
 
-	receiver.(dataConsumer).setNextLogsConsumer(nextConsumer)
+	receiver.setNextLogsConsumer(nextConsumer)
 
 	return receiver, nil
 }
@@ -70,7 +70,7 @@ func (f *eventhubReceiverFactory) createMetricsReceiver(
 		return nil, err
 	}
 
-	receiver.(dataConsumer).setNextMetricsConsumer(nextConsumer)
+	receiver.setNextMetricsConsumer(nextConsumer)
 
 	return receiver, nil
 }
@@ -86,7 +86,7 @@ func (f *eventhubReceiverFactory) createTracesReceiver(
 		return nil, err
 	}
 
-	receiver.(dataConsumer).setNextTracesConsumer(nextConsumer)
+	receiver.setNextTracesConsumer(nextConsumer)
 
 	return receiver, nil
 }
@@ -95,7 +95,7 @@ func (f *eventhubReceiverFactory) getReceiver(
 	signal pipeline.Signal,
 	cfg component.Config,
 	settings receiver.Settings,
-) (component.Component, error) {
+) (*eventhubReceiver, error) {
 	var err error
 	r := f.receivers.GetOrAdd(cfg, func() component.Component {
 		receiverConfig, ok := cfg.(*Config)
@@ -148,5 +148,9 @@ func (f *eventhubReceiverFactory) getReceiver(
 		return nil, err
 	}
 
-	return r.Unwrap(), err
+	rcvr, ok := r.Unwrap().(*eventhubReceiver)
+	if !ok || rcvr == nil {
+		return nil, errors.New("unexpected shared Azure Event Hub receiver type")
+	}
+	return rcvr, nil
 }

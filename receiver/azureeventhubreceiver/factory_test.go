@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureeventhubreceiver/internal/metadata"
 )
 
@@ -55,4 +56,15 @@ func TestFactoryWithEncodingSkipsFormatUnmarshaler(t *testing.T) {
 	traces, err := f.CreateTraces(t.Context(), settings, config, consumertest.NewNop())
 	require.NoError(t, err)
 	assert.Nil(t, traces.(*eventhubReceiver).tracesUnmarshaler)
+}
+
+func TestFailedReceiverCreationDoesNotPanicOnReuse(t *testing.T) {
+	f := &eventhubReceiverFactory{receivers: sharedcomponent.NewSharedComponents()}
+	cfg := createDefaultConfig().(*Config)
+	cfg.Format = "raw"
+	settings := receivertest.NewNopSettings(metadata.Type)
+	_, err := f.createMetricsReceiver(t.Context(), settings, cfg, consumertest.NewNop())
+	require.ErrorContains(t, err, "raw format")
+	_, err = f.createMetricsReceiver(t.Context(), settings, cfg, consumertest.NewNop())
+	require.ErrorContains(t, err, "unexpected shared")
 }

@@ -882,9 +882,6 @@ linters:
         path: ^receiver/awscontainerinsightreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/azureeventhubreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/azurefunctionsreceiver/
       - linters:
           - forcetypeassert
