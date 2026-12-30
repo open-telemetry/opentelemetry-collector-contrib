@@ -2054,7 +2054,10 @@ func (c *WatchClient) forgetPod(pod *api_v1.Pod) {
 
 	for i := range identifiers {
 		id := identifiers[i]
-		p, ok := c.GetPod(id)
+		// Unlike GetPod, cache eviction must include ignored pods.
+		c.m.RLock()
+		p, ok := c.Pods[id]
+		c.m.RUnlock()
 
 		if ok && p.PodUID == string(pod.UID) {
 			c.appendDeleteQueue(id, p)

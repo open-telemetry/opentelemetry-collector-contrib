@@ -6567,6 +6567,73 @@ func TestPodDeleteIPMissingFromDeleteEvent(t *testing.T) {
 	assert.Empty(t, c.Pods)
 }
 
+func TestIgnoredPodDeletionEvictsCachedIdentifiers(t *testing.T) {
+	tests := []struct {
+		name        string
+		podName     string
+		annotations map[string]string
+	}{
+		{name: "excluded by name", podName: "jaeger-agent-test"},
+		{name: "ignored by annotation", podName: "annotated-pod", annotations: map[string]string{ignoreAnnotation: "true"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := newTestClient(t)
+			pod := &api_v1.Pod{}
+			pod.Name = tt.podName
+			pod.UID = "ignored-uid"
+			pod.Annotations = tt.annotations
+			pod.Status.PodIP = "4.4.4.4"
+			c.handlePodAdd(pod)
+
+			// Ignored pods stay in the internal cache but are not eligible for enrichment.
+			require.Len(t, c.Pods, 3)
+			for id, cached := range c.Pods {
+				assert.True(t, cached.Ignore)
+				got, ok := c.GetPod(id)
+				assert.False(t, ok)
+				assert.Nil(t, got)
+			}
+
+			// Final delete events may omit the IP. The immutable UID must still
+			// allow every cached identifier to be removed after the grace period.
+			deleted := pod.DeepCopy()
+			deleted.Status.PodIP = ""
+			c.handlePodDelete(cache.DeletedFinalStateUnknown{Obj: deleted})
+			c.deleteLoopProcessing(time.Hour)
+			assert.Len(t, c.Pods, 3)
+			c.deleteLoopProcessing(0)
+			assert.Empty(t, c.Pods)
+		})
+	}
+}
+
+func TestIgnoredPodDeletionPreservesReusedIP(t *testing.T) {
+	c, _ := newTestClient(t)
+	old := &api_v1.Pod{}
+	old.Name = "jaeger-agent-test"
+	old.UID = "ignored-uid"
+	old.Status.PodIP = "4.4.4.4"
+	c.handlePodAdd(old)
+	require.Len(t, c.Pods, 3)
+	c.handlePodDelete(old)
+
+	replacement := &api_v1.Pod{}
+	replacement.Name = "new-pod"
+	replacement.UID = "replacement-uid"
+	replacement.Status.PodIP = old.Status.PodIP
+	c.handlePodAdd(replacement)
+	c.deleteLoopProcessing(0)
+
+	assert.Len(t, c.Pods, 3)
+	assert.NotContains(t, c.Pods, podUIDIdentifier(string(old.UID)))
+	for id := range c.Pods {
+		got, ok := c.GetPod(id)
+		require.True(t, ok)
+		assert.Equal(t, string(replacement.UID), got.PodUID)
+	}
+}
+
 func TestHandleUpdateEvictsReplacedUID(t *testing.T) {
 	newObj := func(uid string) *meta_v1.PartialObjectMetadata {
 		return &meta_v1.PartialObjectMetadata{

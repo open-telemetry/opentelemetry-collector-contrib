@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: processor/k8sattributes
+note: Evict ignored and excluded pods from the metadata cache after deletion.
+issues: [54157]
+change_logs: [user]
