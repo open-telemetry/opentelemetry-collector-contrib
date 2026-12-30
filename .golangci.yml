@@ -383,9 +383,6 @@ linters:
         path: ^receiver/snmpreceiver/
       - linters:
           - errcheck
-        path: ^receiver/splunkenterprisereceiver/
-      - linters:
-          - errcheck
         path: ^receiver/splunkhecreceiver/
       - linters:
           - errcheck

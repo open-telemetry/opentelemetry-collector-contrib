@@ -61,9 +61,11 @@ func newSplunkEntClient(ctx context.Context, cfg *Config, h component.Host, s co
 	clientMap := make(splunkClientMap)
 
 	// if the endpoint is defined, put it in the endpoints map for later use
-	// we already checked that url.Parse does not fail in cfg.Validate()
 	if cfg.IdxEndpoint.Endpoint != "" {
-		e, _ = url.Parse(cfg.IdxEndpoint.Endpoint)
+		e, err = url.Parse(cfg.IdxEndpoint.Endpoint)
+		if err != nil {
+			return nil, err
+		}
 		c, err = cfg.IdxEndpoint.ToClient(ctx, h.GetExtensions(), s)
 		if err != nil {
 			return nil, err
@@ -74,7 +76,10 @@ func newSplunkEntClient(ctx context.Context, cfg *Config, h component.Host, s co
 		}
 	}
 	if cfg.SHEndpoint.Endpoint != "" {
-		e, _ = url.Parse(cfg.SHEndpoint.Endpoint)
+		e, err = url.Parse(cfg.SHEndpoint.Endpoint)
+		if err != nil {
+			return nil, err
+		}
 		c, err = cfg.SHEndpoint.ToClient(ctx, h.GetExtensions(), s)
 		if err != nil {
 			return nil, err
@@ -85,7 +90,10 @@ func newSplunkEntClient(ctx context.Context, cfg *Config, h component.Host, s co
 		}
 	}
 	if cfg.CMEndpoint.Endpoint != "" {
-		e, _ = url.Parse(cfg.CMEndpoint.Endpoint)
+		e, err = url.Parse(cfg.CMEndpoint.Endpoint)
+		if err != nil {
+			return nil, err
+		}
 		c, err = cfg.CMEndpoint.ToClient(ctx, h.GetExtensions(), s)
 		if err != nil {
 			return nil, err
@@ -135,7 +143,7 @@ func (c *splunkEntClient) createRequest(eptType string, sr *searchResponse) (req
 	data.Add("offset", fmt.Sprintf("%v", sr.offset))
 
 	path := fmt.Sprintf("/services/search/v2/jobs/%s/results", *sr.Jobid)
-	url, _ := url.JoinPath(c.clients[eptType].endpoint.String(), path) // #nosec G125
+	url := c.clients[eptType].endpoint.JoinPath(path).String() // #nosec G125
 
 	req, err = http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(data.Encode()))
 	if err != nil {

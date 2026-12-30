@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/splunkenterprisereceiver/internal/metadata"
 )
@@ -2231,7 +2232,9 @@ func (s *splunkScraper) setSearchJobTTLByID(sid string) error {
 	}
 
 	// Drain the body so the underlying connection can be reused.
-	_, _ = io.Copy(io.Discard, res.Body)
+	if _, err := io.Copy(io.Discard, res.Body); err != nil {
+		s.settings.Logger.Debug("Failed to drain search TTL response", zap.Error(err))
+	}
 
 	return nil
 }

@@ -184,3 +184,13 @@ func TestAPIRequestCreate(t *testing.T) {
 	require.Equal(t, expected.Header, req.Header)
 	require.Equal(t, expected.Body, req.Body)
 }
+
+func TestInvalidClientEndpoints(t *testing.T) {
+	invalid := confighttp.NewDefaultClientConfig()
+	invalid.Endpoint = "https://localhost/%zz"
+	for _, cfg := range []*Config{{IdxEndpoint: invalid}, {SHEndpoint: invalid}, {CMEndpoint: invalid}} {
+		client, err := newSplunkEntClient(t.Context(), cfg, componenttest.NewNopHost(), componenttest.NewNopTelemetrySettings())
+		require.ErrorContains(t, err, "invalid URL escape")
+		require.Nil(t, client)
+	}
+}
