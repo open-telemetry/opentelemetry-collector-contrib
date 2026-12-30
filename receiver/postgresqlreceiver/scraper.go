@@ -29,7 +29,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/priorityqueue"
@@ -69,19 +69,24 @@ type postgreSQLScraper struct {
 	lb            *metadata.LogsBuilder
 	// excludedDatabases and excludes are the canonical exclusion config, built
 	// together at construction: the slice feeds the collection-query templates,
-	// the map answers membership checks. Read these, not config.ExcludeDatabases.
+	// the filter answers membership checks. Read these, not config.ExcludeDatabases.
 	excludedDatabases []string
-	excludes          map[string]struct{}
-	cache             *lru.Cache[string, float64]
+	excludes          databaseFilter
+	cache             *lru.Cache[string, statementSnapshot]
+	// includes matches config.Databases entries; see metricDatabases and isIncluded.
+	includes databaseFilter
 	// if enabled, uses a separated attribute for the schema
 	separateSchemaAttr     bool
 	useOTelSemconv         bool
 	queryPlanCache         *expirable.LRU[string, string]
+	explainFunctionCache   *lru.Cache[string, explainSetupState]
 	newestQueryTimestamp   float64
 	serviceInstanceID      string
 	serverEndpoint         serverEndpoint
 	lastExecutionTimestamp time.Time
 	dbVersion              string
+	// backendGrouping follows the attributes enabled on postgresql.backends.
+	backendGrouping backendGrouping
 }
 
 type errsMux struct {
@@ -111,14 +116,10 @@ func newPostgreSQLScraper(
 	settings receiver.Settings,
 	config *Config,
 	clientFactory postgreSQLClientFactory,
-	cache *lru.Cache[string, float64],
+	cache *lru.Cache[string, statementSnapshot],
 	queryPlanCache *expirable.LRU[string, string],
 ) (*postgreSQLScraper, error) {
 	excludedDatabases := config.ExcludeDatabases
-	excludes := make(map[string]struct{}, len(excludedDatabases))
-	for _, db := range excludedDatabases {
-		excludes[db] = struct{}{}
-	}
 	separateSchemaAttr := metadata.ReceiverPostgresqlSeparateSchemaAttrFeatureGate.IsEnabled()
 	useOTelSemconv := metadata.ReceiverPostgresqlUseOTelSemconvFeatureGate.IsEnabled()
 
@@ -141,20 +142,24 @@ func newPostgreSQLScraper(
 	}
 	endpoint := newServerEndpoint(config, settings.Logger)
 	mbConfig := metricsBuilderConfigForFeatureGate(config.MetricsBuilderConfig, useOTelSemconv)
+	explainFunctionCache, _ := lru.New[string, explainSetupState](max(1, config.TopQueryCollection.QueryPlanCacheSize))
 	return &postgreSQLScraper{
-		logger:             settings.Logger,
-		config:             config,
-		clientFactory:      clientFactory,
-		mb:                 metadata.NewMetricsBuilder(mbConfig, settings),
-		lb:                 metadata.NewLogsBuilder(config.LogsBuilderConfig, settings),
-		excludedDatabases:  excludedDatabases,
-		excludes:           excludes,
-		cache:              cache,
-		queryPlanCache:     queryPlanCache,
-		separateSchemaAttr: separateSchemaAttr,
-		serviceInstanceID:  serviceInstanceID,
-		serverEndpoint:     endpoint,
-		useOTelSemconv:     useOTelSemconv,
+		logger:               settings.Logger,
+		config:               config,
+		clientFactory:        clientFactory,
+		mb:                   metadata.NewMetricsBuilder(mbConfig, settings),
+		lb:                   metadata.NewLogsBuilder(config.LogsBuilderConfig, settings),
+		excludedDatabases:    excludedDatabases,
+		excludes:             newDatabaseFilter(excludedDatabases),
+		includes:             newDatabaseFilter(config.Databases),
+		cache:                cache,
+		queryPlanCache:       queryPlanCache,
+		explainFunctionCache: explainFunctionCache,
+		separateSchemaAttr:   separateSchemaAttr,
+		serviceInstanceID:    serviceInstanceID,
+		serverEndpoint:       endpoint,
+		useOTelSemconv:       useOTelSemconv,
+		backendGrouping:      backendGroupingFor(mbConfig.Metrics.PostgresqlBackends.EnabledAttributes),
 	}, nil
 }
 
@@ -164,10 +169,47 @@ var semconvModeMetricAttributeNames = [...]string{
 	string(metadata.PostgresqlIndexScansMetricAttributeKeyPostgresqlIndexName),
 }
 
-// isExcluded reports whether the database is listed in exclude_databases.
+// isExcluded reports whether the database matches an exclude_databases entry.
 func (p *postgreSQLScraper) isExcluded(database string) bool {
-	_, excluded := p.excludes[database]
-	return excluded
+	return p.excludes.matches(database)
+}
+
+// isIncluded reports whether the database matches a databases entry, or
+// databases is empty.
+func (p *postgreSQLScraper) isIncluded(database string) bool {
+	return len(p.config.Databases) == 0 || p.includes.matches(database)
+}
+
+// metricDatabases resolves the databases to collect metrics for. Without
+// wildcards in databases the configured names are used as given; patterns are
+// matched against the listed databases, and literal names are kept as given
+// alongside them.
+func (p *postgreSQLScraper) metricDatabases(ctx context.Context, listClient client) ([]string, error) {
+	databases := p.config.Databases
+	if len(databases) == 0 || p.includes.hasPatterns() {
+		dbList, err := listClient.listDatabases(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(databases) == 0 {
+			databases = dbList
+		} else {
+			literals, _ := splitDatabasePatterns(databases)
+			databases = literals
+			for _, db := range dbList {
+				if p.includes.matchesPattern(db) && !slices.Contains(literals, db) {
+					databases = append(databases, db)
+				}
+			}
+		}
+	}
+	var filteredDatabases []string
+	for _, db := range databases {
+		if !p.isExcluded(db) {
+			filteredDatabases = append(filteredDatabases, db)
+		}
+	}
+	return filteredDatabases, nil
 }
 
 func metricsBuilderConfigForFeatureGate(config metadata.MetricsBuilderConfig, useOTelSemconv bool) metadata.MetricsBuilderConfig {
@@ -206,6 +248,16 @@ func metricsBuilderConfigForFeatureGate(config metadata.MetricsBuilderConfig, us
 	return config
 }
 
+// backendGroupingFor returns the grouping that gives one row per postgresql.backends data point,
+// so aggregation_strategy never merges rows.
+func backendGroupingFor(attributes []metadata.PostgresqlBackendsMetricAttributeKey) backendGrouping {
+	return backendGrouping{
+		backendType:   slices.Contains(attributes, metadata.PostgresqlBackendsMetricAttributeKeyPostgresqlBackendType),
+		state:         slices.Contains(attributes, metadata.PostgresqlBackendsMetricAttributeKeyPostgresqlBackendState),
+		waitEventType: slices.Contains(attributes, metadata.PostgresqlBackendsMetricAttributeKeyPostgresqlBackendWaitEventType),
+	}
+}
+
 func legacyMetricAttributes[T ~string](attributes []T) []T {
 	filtered := slices.DeleteFunc(slices.Clone(attributes), func(attr T) bool {
 		return slices.Contains(semconvModeMetricAttributeNames[:], string(attr))
@@ -218,16 +270,16 @@ func legacyMetricAttributes[T ~string](attributes []T) []T {
 
 type dbRetrieval struct {
 	sync.RWMutex
-	backendCountByDB map[databaseName]int64
+	backendStateMap  map[databaseName][]backendStateCount
 	dbSizeMap        map[databaseName]int64
 	dbStats          map[databaseName]databaseStats
 	dbConflictStats  map[databaseName]databaseConflictStats
+	sessionStats     map[databaseName]databaseSessionStats
 	executionTimeMap map[databaseName]float64
 }
 
 // scrape scrapes the metric stats, transforms them and attributes them into a metric slices.
 func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
-	databases := p.config.Databases
 	listClient, err := p.clientFactory.getClient(ctx, p.config.ConnectDatabase)
 	if err != nil {
 		p.logger.Error("Failed to initialize connection to configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(err))
@@ -237,33 +289,27 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 
 	p.ensureDBVersion(ctx, listClient)
 
-	if len(databases) == 0 {
-		dbList, dbErr := listClient.listDatabases(ctx)
-		if dbErr != nil {
-			p.logger.Error("Failed to request list of databases from configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(dbErr))
-			return pmetric.NewMetrics(), dbErr
-		}
-		databases = dbList
+	databases, dbErr := p.metricDatabases(ctx, listClient)
+	if dbErr != nil {
+		p.logger.Error("Failed to request list of databases from configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(dbErr))
+		return pmetric.NewMetrics(), dbErr
 	}
-	var filteredDatabases []string
-	for _, db := range databases {
-		if !p.isExcluded(db) {
-			filteredDatabases = append(filteredDatabases, db)
-		}
-	}
-	databases = filteredDatabases
 
 	now := pcommon.NewTimestampFromTime(time.Now())
 
 	var errs errsMux
 	r := &dbRetrieval{
-		backendCountByDB: make(map[databaseName]int64),
+		backendStateMap:  make(map[databaseName][]backendStateCount),
 		dbSizeMap:        make(map[databaseName]int64),
 		dbStats:          make(map[databaseName]databaseStats),
 		dbConflictStats:  make(map[databaseName]databaseConflictStats),
 		executionTimeMap: make(map[databaseName]float64),
 	}
-	p.retrieveDBMetrics(ctx, listClient, databases, r, &errs)
+	// Without database names the queries would read every database, so a
+	// pattern that matches none, or excludes that leave none, runs no query.
+	if len(databases) > 0 {
+		p.retrieveDBMetrics(ctx, listClient, databases, r, &errs)
+	}
 
 	for _, database := range databases {
 		dbClient, dbErr := p.clientFactory.getClient(ctx, database)
@@ -287,6 +333,7 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 	p.mb.RecordPostgresqlDatabaseCountDataPoint(now, int64(len(databases)))
 	p.collectBGWriterStats(ctx, now, listClient, &errs)
 	p.collectWalAge(ctx, now, listClient, &errs)
+	p.collectArchiverStats(ctx, now, listClient, &errs)
 	p.collectReplicationStats(ctx, now, listClient, &errs)
 	p.collectMaxConnections(ctx, now, listClient, &errs)
 	p.collectServerScopedLocks(ctx, now, listClient, &errs)
@@ -402,7 +449,7 @@ func attrFloat64(atts map[string]any, key string) float64 {
 func (p *postgreSQLScraper) collectQuerySamples(ctx context.Context, dbClient client, limit int64, mux *errsMux, logger *zap.Logger) {
 	timestamp := pcommon.NewTimestampFromTime(time.Now())
 
-	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.excludedDatabases, logger)
+	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.config.Databases, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	p.newestQueryTimestamp = newestQueryTimestamp
 	if err != nil {
 		mux.addPartial(err)
@@ -461,40 +508,35 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 
 	p.ensureDBVersion(ctx, defaultDbClient)
 
-	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.excludedDatabases, logger)
+	rows, statsReset, err := defaultDbClient.getTopQuery(ctx, limit, p.config.Databases, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	if err != nil {
 		logger.Error("failed to get top query", zap.Error(err))
 		mux.addPartial(err)
 		return
 	}
 
-	type updatedOnlyInfo struct {
-		finalConverter func(float64) any
-	}
-
 	convertToInt := func(f float64) any {
 		return int64(f)
 	}
 
-	updatedOnly := map[string]updatedOnlyInfo{
-		totalExecTimeColumnName:     {},
-		totalPlanTimeColumnName:     {},
-		rowsColumnName:              {finalConverter: convertToInt},
-		callsColumnName:             {finalConverter: convertToInt},
-		sharedBlksDirtiedColumnName: {finalConverter: convertToInt},
-		sharedBlksHitColumnName:     {finalConverter: convertToInt},
-		sharedBlksReadColumnName:    {finalConverter: convertToInt},
-		sharedBlksWrittenColumnName: {finalConverter: convertToInt},
-		tempBlksReadColumnName:      {finalConverter: convertToInt},
-		tempBlksWrittenColumnName:   {finalConverter: convertToInt},
+	updatedOnly := map[string]func(float64) any{
+		totalExecTimeColumnName:     nil,
+		totalPlanTimeColumnName:     nil,
+		rowsColumnName:              convertToInt,
+		callsColumnName:             convertToInt,
+		sharedBlksDirtiedColumnName: convertToInt,
+		sharedBlksHitColumnName:     convertToInt,
+		sharedBlksReadColumnName:    convertToInt,
+		sharedBlksWrittenColumnName: convertToInt,
+		tempBlksReadColumnName:      convertToInt,
+		tempBlksWrittenColumnName:   convertToInt,
 	}
 
-	pq := make(priorityqueue.PriorityQueue[map[string]any, float64], 0)
-
-	for i, row := range rows {
-		// The template filters excluded databases server side; this guards the EXPLAIN
+	queries := make(map[string]map[string]any, len(rows))
+	for _, row := range rows {
+		// The template filters the databases server side; this guards the EXPLAIN
 		// connection below in case a row slips through, before the row touches the cache.
-		if database, _ := row[string(conventions.DBNamespaceKey)].(string); p.isExcluded(database) {
+		if database, _ := row[string(conventions.DBNamespaceKey)].(string); !p.isIncluded(database) || p.isExcluded(database) {
 			continue
 		}
 
@@ -528,10 +570,14 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 		// pg_stat_statements is keyed on (userid, dbid, queryid, toplevel). userid is
 		// used here instead of rolname because rolname is empty once the role is
 		// dropped, which would collide two different dropped roles onto one key.
-		// toplevel is not selected, so this key still doesn't distinguish it.
-		cacheKeyPrefix := database + "\x00" + userid + "\x00" + queryID.(string) + "\x00"
+		statementKey := database + "\x00" + userid + "\x00" + queryID.(string)
+		cacheKey := statementKey
+		if toplevel, ok := row[dbAttributePrefix+"toplevel"]; ok {
+			cacheKey += "\x00" + toplevel.(string)
+		}
 
-		for columnName, info := range updatedOnly {
+		current := make(statementCounters, len(updatedOnly))
+		for columnName := range updatedOnly {
 			var valInAtts float64
 			_val := row[dbAttributePrefix+columnName]
 			if i, ok := _val.(int64); ok {
@@ -539,21 +585,31 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 			} else {
 				valInAtts = _val.(float64)
 			}
-			cacheKey := cacheKeyPrefix + columnName
-			valInCache, exist := p.cache.Get(cacheKey)
-			valDelta := valInAtts
-			if exist {
-				valDelta = valInAtts - valInCache
+			current[columnName] = valInAtts
+		}
+		previous, _ := p.cache.Get(cacheKey)
+		snapshot := statementSnapshot{counters: current, statsReset: statsReset}
+		deltas := statementDelta(previous, snapshot)
+		p.cache.Add(cacheKey, snapshot)
+		merged, exists := queries[statementKey]
+		if !exists {
+			merged = row
+			queries[statementKey] = merged
+		}
+		for columnName := range updatedOnly {
+			value := deltas[columnName]
+			if exists {
+				value += merged[dbAttributePrefix+columnName].(float64)
 			}
-			finalValue := float64(0)
-			if valDelta > 0 {
-				p.cache.Add(cacheKey, valInAtts)
-				finalValue = valDelta
-			}
-			if info.finalConverter != nil {
-				row[dbAttributePrefix+columnName] = info.finalConverter(finalValue)
-			} else {
-				row[dbAttributePrefix+columnName] = finalValue
+			merged[dbAttributePrefix+columnName] = value
+		}
+	}
+
+	pq := make(priorityqueue.PriorityQueue[map[string]any, float64], 0, len(queries))
+	for _, row := range queries {
+		for columnName, convert := range updatedOnly {
+			if convert != nil {
+				row[dbAttributePrefix+columnName] = convert(row[dbAttributePrefix+columnName].(float64))
 			}
 		}
 		if row[dbAttributePrefix+totalExecTimeColumnName] == 0.0 {
@@ -562,7 +618,7 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 		item := priorityqueue.QueueItem[map[string]any, float64]{
 			Value:    row,
 			Priority: row[dbAttributePrefix+totalExecTimeColumnName].(float64),
-			Index:    i,
+			Index:    len(pq),
 		}
 		pq.Push(&item)
 	}
@@ -585,10 +641,14 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 		plan, ok := p.queryPlanCache.Get(planCacheKey)
 		if !ok && explained < maxExplainEachInterval {
 			dbClient, err := clientFactory.getClient(ctx, database)
-			if err == nil {
-				plan, err = dbClient.explainQuery(ctx, rawQuery, queryID, logger)
+			if err != nil {
+				logger.Warn("query plan unavailable", zap.String("query_id", queryID), zap.String("database", database), zap.Error(err))
+				p.queryPlanCache.Add(planCacheKey, "")
+			} else {
+				explainFunction := p.explainFunction(ctx, database, dbClient)
+				plan, err = dbClient.explainQuery(ctx, rawQuery, queryID, explainFunction, logger)
 				if err != nil {
-					logger.Error("failed to explain query", zap.String("query", rawQuery), zap.Error(err))
+					logger.Warn("query plan unavailable", zap.String("query_id", queryID), zap.String("database", database), zap.Error(err))
 				}
 				// to avoid flood the error message. there are some internal queries meant to not be
 				// explained. we wait for the cache to expire and report the error again.
@@ -733,6 +793,18 @@ func (p *postgreSQLScraper) executionTimeMetricsEnabled() bool {
 	return p.config.MetricsBuilderConfig.Metrics.PostgresqlQueryExecutionTime.Enabled
 }
 
+// The session and checksum counters come from their own query because the columns depend on the
+// server version, so it only runs when one of those metrics is enabled.
+func (p *postgreSQLScraper) sessionStatsMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlSessionCount.Enabled ||
+		m.PostgresqlSessionTerminated.Enabled ||
+		m.PostgresqlSessionTime.Enabled ||
+		m.PostgresqlSessionActiveTime.Enabled ||
+		m.PostgresqlSessionIdleInTransactionTime.Enabled ||
+		m.PostgresqlChecksumFailures.Enabled
+}
+
 func (p *postgreSQLScraper) retrieveDBMetrics(
 	ctx context.Context,
 	listClient client,
@@ -762,6 +834,11 @@ func (p *postgreSQLScraper) retrieveDBMetrics(
 		go p.retrieveDatabaseConflicts(ctx, wg, listClient, databases, r, errs)
 	}
 
+	if p.sessionStatsMetricsEnabled() {
+		wg.Add(1)
+		go p.retrieveDatabaseSessionStats(ctx, wg, listClient, databases, r, errs)
+	}
+
 	if p.executionTimeMetricsEnabled() {
 		wg.Add(1)
 		go p.retrieveExecutionTime(ctx, wg, listClient, databases, r, errs)
@@ -773,8 +850,8 @@ func (p *postgreSQLScraper) retrieveDBMetrics(
 func (p *postgreSQLScraper) recordDatabase(now pcommon.Timestamp, db string, r *dbRetrieval, numTables int64) {
 	dbName := databaseName(db)
 	p.mb.RecordPostgresqlTableCountDataPoint(now, numTables, db)
-	if backendCount, ok := r.backendCountByDB[dbName]; ok {
-		p.mb.RecordPostgresqlBackendsDataPoint(now, backendCount, db)
+	for _, bs := range r.backendStateMap[dbName] {
+		p.mb.RecordPostgresqlBackendsDataPoint(now, bs.count, db, bs.backendType, bs.state, bs.waitEventType)
 	}
 	if size, ok := r.dbSizeMap[dbName]; ok {
 		p.mb.RecordPostgresqlDbSizeDataPoint(now, size, db)
@@ -792,6 +869,9 @@ func (p *postgreSQLScraper) recordDatabase(now pcommon.Timestamp, db string, r *
 		p.mb.RecordPostgresqlTupDeletedDataPoint(now, stats.tupDeleted, db)
 		p.mb.RecordPostgresqlBlksHitDataPoint(now, stats.blksHit, db)
 		p.mb.RecordPostgresqlBlksReadDataPoint(now, stats.blksRead, db)
+	}
+	if sessionStats, ok := r.sessionStats[dbName]; ok {
+		p.recordSessionStats(now, db, sessionStats)
 	}
 	if executionTime, ok := r.executionTimeMap[dbName]; ok {
 		p.mb.RecordPostgresqlQueryExecutionTimeDataPoint(now, executionTime, db)
@@ -1294,6 +1374,30 @@ func (p *postgreSQLScraper) collectWalAge(
 	p.mb.RecordPostgresqlWalAgeDataPoint(now, walAge)
 }
 
+func (p *postgreSQLScraper) archiverMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlArchiverArchived.Enabled || m.PostgresqlArchiverFailed.Enabled
+}
+
+func (p *postgreSQLScraper) collectArchiverStats(
+	ctx context.Context,
+	now pcommon.Timestamp,
+	client client,
+	errs *errsMux,
+) {
+	if !p.archiverMetricsEnabled() {
+		return
+	}
+
+	stats, err := client.getArchiverStats(ctx)
+	if err != nil {
+		errs.addPartial(err)
+		return
+	}
+	p.mb.RecordPostgresqlArchiverArchivedDataPoint(now, stats.archivedCount)
+	p.mb.RecordPostgresqlArchiverFailedDataPoint(now, stats.failedCount)
+}
+
 func (p *postgreSQLScraper) retrieveDatabaseStats(
 	ctx context.Context,
 	wg *sync.WaitGroup,
@@ -1312,6 +1416,53 @@ func (p *postgreSQLScraper) retrieveDatabaseStats(
 	r.Lock()
 	r.dbStats = dbStats
 	r.Unlock()
+}
+
+func (p *postgreSQLScraper) retrieveDatabaseSessionStats(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	client client,
+	databases []string,
+	r *dbRetrieval,
+	errs *errsMux,
+) {
+	defer wg.Done()
+	sessionStats, err := client.getDatabaseSessionStats(ctx, databases)
+	if err != nil {
+		p.logger.Error("Errors encountered while fetching database session statistics", zap.Error(err))
+		errs.addPartial(err)
+		return
+	}
+	r.Lock()
+	r.sessionStats = sessionStats
+	r.Unlock()
+}
+
+func (p *postgreSQLScraper) recordSessionStats(now pcommon.Timestamp, db string, s databaseSessionStats) {
+	if s.sessions.Valid {
+		p.mb.RecordPostgresqlSessionCountDataPoint(now, s.sessions.Int64, db)
+	}
+	if s.sessionsAbandoned.Valid {
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsAbandoned.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonAbandoned)
+	}
+	if s.sessionsFatal.Valid {
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsFatal.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonFatal)
+	}
+	if s.sessionsKilled.Valid {
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsKilled.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonKilled)
+	}
+	if s.sessionTime.Valid {
+		p.mb.RecordPostgresqlSessionTimeDataPoint(now, s.sessionTime.Float64, db)
+	}
+	if s.activeTime.Valid {
+		p.mb.RecordPostgresqlSessionActiveTimeDataPoint(now, s.activeTime.Float64, db)
+	}
+	if s.idleInTransaction.Valid {
+		p.mb.RecordPostgresqlSessionIdleInTransactionTimeDataPoint(now, s.idleInTransaction.Float64, db)
+	}
+	if s.checksumFailures.Valid {
+		p.mb.RecordPostgresqlChecksumFailuresDataPoint(now, s.checksumFailures.Int64, db)
+	}
 }
 
 func (p *postgreSQLScraper) retrieveDatabaseConflicts(
@@ -1374,7 +1525,7 @@ func (p *postgreSQLScraper) retrieveDatabaseSize(
 	r.Unlock()
 }
 
-func (*postgreSQLScraper) retrieveBackends(
+func (p *postgreSQLScraper) retrieveBackends(
 	ctx context.Context,
 	wg *sync.WaitGroup,
 	client client,
@@ -1383,13 +1534,13 @@ func (*postgreSQLScraper) retrieveBackends(
 	errs *errsMux,
 ) {
 	defer wg.Done()
-	backendCountByDB, err := client.getBackends(ctx, databases)
+	backendStateByDB, err := client.getBackends(ctx, databases, p.backendGrouping)
 	if err != nil {
 		errs.addPartial(err)
 		return
 	}
 	r.Lock()
-	r.backendCountByDB = backendCountByDB
+	r.backendStateMap = backendStateByDB
 	r.Unlock()
 }
 

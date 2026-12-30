@@ -129,11 +129,6 @@ exclusions:
       enabled: false
     shutdown_test:
       enabled: false
-  - component: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter
-    feature_gates:
-      - name: exporter.prometheusexporter.DisableAddMetricSuffixes
-        validation:
-          enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter
     feature_gates:
       - name: exporter.prometheusremotewritexporter.EnableMultipleWorkers
@@ -248,9 +243,9 @@ exclusions:
     shutdown_test:
       enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer/dockerobserver
+    # Start dials the Docker daemon, which CI runners do not provide.
+    # TestLifecycle in lifecycle_test.go covers start/shutdown against a mock daemon.
     lifecycle_test:
-      enabled: false
-    shutdown_test:
       enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer/ecsobserver
     # TODO: Update the extension to make the tests pass
@@ -296,9 +291,6 @@ exclusions:
       - name: internal.coreinternal.goldendataset.DontEmitV0MessagingConventions
         validation:
           enabled: false
-      - name: internal.coreinternal.goldendataset.DontEmitV0NetworkConventions
-        validation:
-          enabled: false
       - name: internal.coreinternal.goldendataset.EmitV1DatabaseConventions
         validation:
           enabled: false
@@ -309,9 +301,6 @@ exclusions:
         validation:
           enabled: false
       - name: internal.coreinternal.goldendataset.EmitV1MessagingConventions
-        validation:
-          enabled: false
-      - name: internal.coreinternal.goldendataset.EmitV1NetworkConventions
         validation:
           enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog
@@ -393,6 +382,9 @@ exclusions:
       - name: filelog.windows.caseInsensitive
         validation:
           enabled: false
+      - name: filelog.windows.keepFilesOpen
+        validation:
+          enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs
     feature_gates:
       - name: pkg.translator.azurelogs.DontEmitV0LogConventions
@@ -422,9 +414,6 @@ exclusions:
       - name: pkg.translator.prometheus.CorrectUCUMUnits
         validation:
           enabled: false
-      - name: pkg.translator.prometheus.PermissiveLabelSanitization
-        validation:
-          enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/skywalking
     feature_gates:
       - name: translator.skywalking.useStableSemconv
@@ -438,9 +427,6 @@ exclusions:
       - name: pkg.translator.zipkin.DontEmitV0HttpConventions
         validation:
           enabled: false
-      - name: pkg.translator.zipkin.DontEmitV0NetworkConventions
-        validation:
-          enabled: false
       - name: pkg.translator.zipkin.DontEmitV0ScopeConventions
         validation:
           enabled: false
@@ -448,9 +434,6 @@ exclusions:
         validation:
           enabled: false
       - name: pkg.translator.zipkin.EmitV1HttpConventions
-        validation:
-          enabled: false
-      - name: pkg.translator.zipkin.EmitV1NetworkConventions
         validation:
           enabled: false
       - name: pkg.translator.zipkin.EmitV1ScopeConventions

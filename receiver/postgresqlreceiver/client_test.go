@@ -4,14 +4,193 @@
 package postgresqlreceiver
 
 import (
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/postgresqlreceiver/internal/metadata"
 )
+
+func TestGetBackendsRowError(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	client := &postgreSQLClient{client: db, closeFn: func() error { return nil }}
+	rows := sqlmock.NewRows([]string{"datname", "count"}).
+		AddRow("db1", int64(3)).
+		AddRow("db2", int64(1)).
+		AddRow("db3", int64(4)).
+		RowError(1, errors.New("connection reset by peer"))
+	mock.ExpectQuery("SELECT datname, count(*) as count from pg_stat_activity GROUP BY datname;").
+		WillReturnRows(rows)
+
+	got, err := client.getBackends(t.Context(), nil, backendGrouping{})
+	require.ErrorContains(t, err, "connection reset by peer")
+	assert.Equal(t, map[databaseName][]backendStateCount{
+		databaseName("db1"): {{count: 3}},
+	}, got)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestListDatabasesRowError(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	client := &postgreSQLClient{client: db, closeFn: func() error { return nil }}
+	rows := sqlmock.NewRows([]string{"datname"}).
+		AddRow("db1").
+		AddRow("db2").
+		RowError(1, errors.New("connection reset by peer"))
+	mock.ExpectQuery("SELECT datname FROM pg_database\n\tWHERE datistemplate = false;").
+		WillReturnRows(rows)
+
+	got, err := client.listDatabases(t.Context())
+	require.ErrorContains(t, err, "connection reset by peer")
+	assert.Equal(t, []string{"db1"}, got)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestQueryRowErrors(t *testing.T) {
+	rowErr := errors.New("connection reset by peer")
+	tests := []struct {
+		name  string
+		cols  int
+		lead  int
+		setup func(t *testing.T)
+		call  func(t *testing.T, client *postgreSQLClient) (int, error)
+	}{
+		{
+			name: "getDatabaseStats",
+			cols: 13,
+			lead: 1,
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.getDatabaseStats(t.Context(), nil)
+				return len(got), err
+			},
+		},
+		{
+			name: "queryDatabaseLocks",
+			cols: 4,
+			lead: 3,
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.queryDatabaseLocks(t.Context(), "SELECT locks")
+				return len(got), err
+			},
+		},
+		{
+			name: "getDatabaseSize",
+			cols: 2,
+			lead: 1,
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.getDatabaseSize(t.Context(), nil)
+				return len(got), err
+			},
+		},
+		{
+			name: "getDatabaseTableMetrics",
+			cols: 11,
+			lead: 2,
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.getDatabaseTableMetrics(t.Context(), "db1")
+				return len(got), err
+			},
+		},
+		{
+			name: "getBlocksReadByTable",
+			cols: 10,
+			lead: 2,
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.getBlocksReadByTable(t.Context(), "db1")
+				return len(got), err
+			},
+		},
+		{
+			name: "getIndexStats",
+			cols: 5,
+			lead: 3,
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.getIndexStats(t.Context(), "db1")
+				return len(got), err
+			},
+		},
+		{
+			name: "getFunctionStats",
+			cols: 3,
+			lead: 2,
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.getFunctionStats(t.Context(), "db1")
+				return len(got), err
+			},
+		},
+		{
+			name: "getDeprecatedReplicationStats",
+			cols: 5,
+			lead: 1,
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.getDeprecatedReplicationStats(t.Context())
+				return len(got), err
+			},
+		},
+		{
+			name: "getReplicationStats",
+			cols: 5,
+			lead: 1,
+			setup: func(t *testing.T) {
+				t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PostgresqlreceiverPreciselagmetricsFeatureGate, true))
+			},
+			call: func(t *testing.T, client *postgreSQLClient) (int, error) {
+				got, err := client.getReplicationStats(t.Context())
+				return len(got), err
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.setup != nil {
+				tc.setup(t)
+			}
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = db.Close() })
+
+			cols := make([]string, tc.cols)
+			for i := range cols {
+				cols[i] = "c"
+			}
+			row := make([]driver.Value, tc.cols)
+			for i := range row {
+				switch {
+				case i < tc.lead:
+					row[i] = "db1"
+				case tc.name == "getReplicationStats" && i > 1:
+					row[i] = float64(1)
+				default:
+					row[i] = int64(1)
+				}
+			}
+			rows := sqlmock.NewRows(cols).AddRow(row...).AddRow(row...).RowError(1, rowErr)
+			mock.ExpectQuery(".*").WillReturnRows(rows).RowsWillBeClosed()
+
+			client := &postgreSQLClient{client: db, closeFn: func() error { return nil }}
+			got, err := tc.call(t, client)
+			require.ErrorContains(t, err, "connection reset by peer")
+			assert.Equal(t, 1, got)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
 
 func TestQuoteDatabaseList(t *testing.T) {
 	tests := []struct {
@@ -185,6 +364,265 @@ func TestGetExecutionTimeStats(t *testing.T) {
 			}
 			assert.Equal(t, tc.expected, stats)
 			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestGetBackends(t *testing.T) {
+	const (
+		selectDatname       = "SELECT datname"
+		selectBackendType   = ", coalesce(backend_type, 'unknown') as backend_type"
+		selectState         = ", coalesce(state, 'unknown') as state"
+		waitEventTypeExpr   = "CASE WHEN backend_type IS NULL THEN 'unknown' ELSE coalesce(wait_event_type, 'none') END"
+		selectWaitEventType = ", " + waitEventTypeExpr + " as wait_event_type"
+		fromActivity        = ", count(*) as count from pg_stat_activity"
+	)
+	allGrouping := backendGrouping{backendType: true, state: true, waitEventType: true}
+	allSQL := selectDatname + selectBackendType + selectState + selectWaitEventType + fromActivity
+	allGroupBy := " GROUP BY datname, backend_type, state, " + waitEventTypeExpr + ";"
+	allColumns := []string{"datname", "backend_type", "state", "wait_event_type", "count"}
+
+	tests := []struct {
+		name        string
+		databases   []string
+		grouping    backendGrouping
+		expectedSQL string
+		rows        *sqlmock.Rows
+		queryErr    error
+		expected    map[databaseName][]backendStateCount
+		wantErr     bool
+	}{
+		{
+			// The default query is the same as before the breakdown existed.
+			name:        "no grouping counts backends per database only",
+			grouping:    backendGrouping{},
+			expectedSQL: "SELECT datname, count(*) as count from pg_stat_activity GROUP BY datname;",
+			rows: sqlmock.NewRows([]string{"datname", "count"}).
+				AddRow("otel", 12).
+				AddRow("telemetry", 1),
+			expected: map[databaseName][]backendStateCount{
+				"otel":      {{count: 12}},
+				"telemetry": {{count: 1}},
+			},
+		},
+		{
+			name:        "no grouping filtered by database",
+			databases:   []string{"otel"},
+			grouping:    backendGrouping{},
+			expectedSQL: "SELECT datname, count(*) as count from pg_stat_activity WHERE datname IN ('otel') GROUP BY datname;",
+			rows:        sqlmock.NewRows([]string{"datname", "count"}).AddRow("otel", 12),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {{count: 12}},
+			},
+		},
+		{
+			name:        "backend type only",
+			grouping:    backendGrouping{backendType: true},
+			expectedSQL: selectDatname + selectBackendType + fromActivity + " GROUP BY datname, backend_type;",
+			rows: sqlmock.NewRows([]string{"datname", "backend_type", "count"}).
+				AddRow("otel", "client backend", 10).
+				AddRow("otel", "autovacuum worker", 2),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {
+					{backendType: "client backend", count: 10},
+					{backendType: "autovacuum worker", count: 2},
+				},
+			},
+		},
+		{
+			name:        "state only",
+			grouping:    backendGrouping{state: true},
+			expectedSQL: selectDatname + selectState + fromActivity + " GROUP BY datname, state;",
+			rows: sqlmock.NewRows([]string{"datname", "state", "count"}).
+				AddRow("otel", "active", 5).
+				AddRow("otel", "idle", 7),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {
+					{state: "active", count: 5},
+					{state: "idle", count: 7},
+				},
+			},
+		},
+		{
+			name:        "wait event type only",
+			grouping:    backendGrouping{waitEventType: true},
+			expectedSQL: selectDatname + selectWaitEventType + fromActivity + " GROUP BY datname, " + waitEventTypeExpr + ";",
+			rows: sqlmock.NewRows([]string{"datname", "wait_event_type", "count"}).
+				AddRow("otel", "none", 4).
+				AddRow("otel", "Lock", 8),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {
+					{waitEventType: "none", count: 4},
+					{waitEventType: "Lock", count: 8},
+				},
+			},
+		},
+		{
+			// Hidden backends report "unknown", not "none".
+			name:        "wait event type of hidden backends is unknown",
+			grouping:    backendGrouping{waitEventType: true},
+			expectedSQL: selectDatname + selectWaitEventType + fromActivity + " GROUP BY datname, " + waitEventTypeExpr + ";",
+			rows: sqlmock.NewRows([]string{"datname", "wait_event_type", "count"}).
+				AddRow("otel", "none", 1).
+				AddRow("otel", "unknown", 3),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {
+					{waitEventType: "none", count: 1},
+					{waitEventType: "unknown", count: 3},
+				},
+			},
+		},
+		{
+			name:        "state and wait event type",
+			grouping:    backendGrouping{state: true, waitEventType: true},
+			expectedSQL: selectDatname + selectState + selectWaitEventType + fromActivity + " GROUP BY datname, state, " + waitEventTypeExpr + ";",
+			rows: sqlmock.NewRows([]string{"datname", "state", "wait_event_type", "count"}).
+				AddRow("otel", "active", "Lock", 3),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {{state: "active", waitEventType: "Lock", count: 3}},
+			},
+		},
+		{
+			name:        "groups backends by backend type, state and wait event type",
+			grouping:    allGrouping,
+			expectedSQL: allSQL + allGroupBy,
+			rows: sqlmock.NewRows(allColumns).
+				AddRow("otel", "client backend", "active", "none", 3).
+				AddRow("otel", "client backend", "idle", "Client", 7).
+				AddRow("otel", "autovacuum worker", "active", "none", 2).
+				AddRow("telemetry", "client backend", "idle in transaction", "Lock", 1),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {
+					{backendType: "client backend", state: "active", waitEventType: "none", count: 3},
+					{backendType: "client backend", state: "idle", waitEventType: "Client", count: 7},
+					{backendType: "autovacuum worker", state: "active", waitEventType: "none", count: 2},
+				},
+				"telemetry": {
+					{backendType: "client backend", state: "idle in transaction", waitEventType: "Lock", count: 1},
+				},
+			},
+		},
+		{
+			name:        "full grouping filtered by database",
+			databases:   []string{"otel"},
+			grouping:    allGrouping,
+			expectedSQL: allSQL + " WHERE datname IN ('otel')" + allGroupBy,
+			rows: sqlmock.NewRows(allColumns).
+				AddRow("otel", "client backend", "active", "none", 2),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {{backendType: "client backend", state: "active", waitEventType: "none", count: 2}},
+			},
+		},
+		{
+			name:        "rows with empty datname are skipped",
+			grouping:    allGrouping,
+			expectedSQL: allSQL + allGroupBy,
+			rows: sqlmock.NewRows(allColumns).
+				AddRow("", "client backend", "active", "none", 9).
+				AddRow("otel", "client backend", "active", "none", 1),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {{backendType: "client backend", state: "active", waitEventType: "none", count: 1}},
+			},
+		},
+		{
+			name:        "query error",
+			grouping:    allGrouping,
+			expectedSQL: allSQL + allGroupBy,
+			queryErr:    errors.New("permission denied for view pg_stat_activity"),
+			expected:    nil,
+			wantErr:     true,
+		},
+		{
+			// A bad row must not leak values into the next row, which reuses the scan destinations.
+			name:        "row scan error skips only the bad row",
+			grouping:    allGrouping,
+			expectedSQL: allSQL + allGroupBy,
+			rows: sqlmock.NewRows(allColumns).
+				AddRow("otel", "client backend", "active", "none", "not-a-number").
+				AddRow("otel", "autovacuum worker", "idle", "IO", 2),
+			expected: map[databaseName][]backendStateCount{
+				"otel": {{backendType: "autovacuum worker", state: "idle", waitEventType: "IO", count: 2}},
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+			require.NoError(t, err)
+			defer db.Close()
+
+			client := &postgreSQLClient{client: db, closeFn: func() error { return nil }}
+
+			if tc.queryErr != nil {
+				mock.ExpectQuery(tc.expectedSQL).WillReturnError(tc.queryErr)
+			} else {
+				mock.ExpectQuery(tc.expectedSQL).WillReturnRows(tc.rows)
+			}
+
+			backends, err := client.getBackends(t.Context(), tc.databases, tc.grouping)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.expected, backends)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestFilterQueryByDatabases(t *testing.T) {
+	tests := []struct {
+		name      string
+		baseQuery string
+		databases []string
+		groupBy   []string
+		expected  string
+	}{
+		{
+			name:      "no databases and no group by",
+			baseQuery: "SELECT datname FROM pg_stat_database",
+			expected:  "SELECT datname FROM pg_stat_database;",
+		},
+		{
+			name:      "no databases with group by",
+			baseQuery: "SELECT datname, count(*) FROM pg_stat_activity",
+			groupBy:   []string{"datname"},
+			expected:  "SELECT datname, count(*) FROM pg_stat_activity GROUP BY datname;",
+		},
+		{
+			name:      "single database",
+			baseQuery: "SELECT datname FROM pg_stat_database",
+			databases: []string{"otel"},
+			expected:  "SELECT datname FROM pg_stat_database WHERE datname IN ('otel');",
+		},
+		{
+			name:      "multiple databases with group by",
+			baseQuery: "SELECT datname, count(*) FROM pg_stat_activity",
+			databases: []string{"otel", "open"},
+			groupBy:   []string{"datname"},
+			expected:  "SELECT datname, count(*) FROM pg_stat_activity WHERE datname IN ('otel','open') GROUP BY datname;",
+		},
+		{
+			name:      "existing WHERE clause is extended with AND",
+			baseQuery: "SELECT datname FROM pg_catalog.pg_database WHERE datistemplate = false",
+			databases: []string{"otel"},
+			expected:  "SELECT datname FROM pg_catalog.pg_database WHERE datistemplate = false AND datname IN ('otel');",
+		},
+		{
+			name:      "multi-column group by",
+			baseQuery: "SELECT datname, state, count(*) FROM pg_stat_activity",
+			databases: []string{"otel"},
+			groupBy:   []string{"datname", "state"},
+			expected:  "SELECT datname, state, count(*) FROM pg_stat_activity WHERE datname IN ('otel') GROUP BY datname, state;",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, filterQueryByDatabases(tc.baseQuery, tc.databases, tc.groupBy...))
 		})
 	}
 }
@@ -895,4 +1333,217 @@ func TestGetIndexStatsRowsErr(t *testing.T) {
 	require.ErrorIs(t, err, iterErr)
 	assert.Len(t, stats, 1)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetDatabaseSessionStats(t *testing.T) {
+	const (
+		nulls = "NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint, NULL::float8, NULL::float8, NULL::float8"
+		sess  = "sessions, sessions_abandoned, sessions_fatal, sessions_killed, session_time / 1000.0, active_time / 1000.0, idle_in_transaction_time / 1000.0"
+		from  = " FROM pg_stat_database WHERE datname IS NOT NULL"
+	)
+	columns := []string{"datname", "sessions", "sessions_abandoned", "sessions_fatal", "sessions_killed", "session_time", "active_time", "idle_in_transaction_time", "checksum_failures"}
+
+	tests := []struct {
+		name          string
+		serverVersion string
+		databases     []string
+		expectedSQL   string
+		rows          [][]any
+		want          map[databaseName]databaseSessionStats
+	}{
+		{
+			name:          "PostgreSQL 16 selects every column",
+			serverVersion: "16.2 (Debian 16.2-1.pgdg120+2)",
+			expectedSQL:   "SELECT datname, " + sess + ", checksum_failures" + from + ";",
+			rows:          [][]any{{"otel", 10, 1, 2, 3, 12.5, 4.5, 0.25, 6}},
+			want: map[databaseName]databaseSessionStats{"otel": {
+				sessions:          sql.NullInt64{Int64: 10, Valid: true},
+				sessionsAbandoned: sql.NullInt64{Int64: 1, Valid: true},
+				sessionsFatal:     sql.NullInt64{Int64: 2, Valid: true},
+				sessionsKilled:    sql.NullInt64{Int64: 3, Valid: true},
+				sessionTime:       sql.NullFloat64{Float64: 12.5, Valid: true},
+				activeTime:        sql.NullFloat64{Float64: 4.5, Valid: true},
+				idleInTransaction: sql.NullFloat64{Float64: 0.25, Valid: true},
+				checksumFailures:  sql.NullInt64{Int64: 6, Valid: true},
+			}},
+		},
+		{
+			name:          "PostgreSQL 14 is the first version with session columns",
+			serverVersion: "14.0",
+			expectedSQL:   "SELECT datname, " + sess + ", checksum_failures" + from + ";",
+			rows:          [][]any{{"otel", 1, 0, 0, 0, 1.0, 1.0, 0.0, nil}},
+			want: map[databaseName]databaseSessionStats{"otel": {
+				sessions:          sql.NullInt64{Int64: 1, Valid: true},
+				sessionsAbandoned: sql.NullInt64{Valid: true},
+				sessionsFatal:     sql.NullInt64{Valid: true},
+				sessionsKilled:    sql.NullInt64{Valid: true},
+				sessionTime:       sql.NullFloat64{Float64: 1, Valid: true},
+				activeTime:        sql.NullFloat64{Float64: 1, Valid: true},
+				idleInTransaction: sql.NullFloat64{Valid: true},
+			}},
+		},
+		{
+			name:          "PostgreSQL 13 has checksums but no session columns",
+			serverVersion: "13.23",
+			expectedSQL:   "SELECT datname, " + nulls + ", checksum_failures" + from + ";",
+			rows:          [][]any{{"otel", nil, nil, nil, nil, nil, nil, nil, 4}},
+			want: map[databaseName]databaseSessionStats{"otel": {
+				checksumFailures: sql.NullInt64{Int64: 4, Valid: true},
+			}},
+		},
+		{
+			name:          "PostgreSQL 11 has neither",
+			serverVersion: "11.5",
+			expectedSQL:   "SELECT datname, " + nulls + ", NULL::bigint" + from + ";",
+			rows:          [][]any{{"otel", nil, nil, nil, nil, nil, nil, nil, nil}},
+			want:          map[databaseName]databaseSessionStats{"otel": {}},
+		},
+		{
+			name:          "configured databases filter the query",
+			serverVersion: "16.2",
+			databases:     []string{"otel", "o'brien"},
+			expectedSQL:   "SELECT datname, " + sess + ", checksum_failures" + from + " AND datname IN ('otel','o''brien');",
+			rows:          nil,
+			want:          map[databaseName]databaseSessionStats{},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+			require.NoError(t, err)
+			defer db.Close()
+			client := &postgreSQLClient{client: db, closeFn: func() error { return nil }}
+
+			mock.ExpectQuery("SHOW server_version;").
+				WillReturnRows(sqlmock.NewRows([]string{"server_version"}).AddRow(tc.serverVersion))
+			rows := sqlmock.NewRows(columns)
+			for _, row := range tc.rows {
+				vals := make([]driver.Value, len(row))
+				for i, v := range row {
+					vals[i] = v
+				}
+				rows.AddRow(vals...)
+			}
+			mock.ExpectQuery(tc.expectedSQL).WillReturnRows(rows)
+
+			got, err := client.getDatabaseSessionStats(t.Context(), tc.databases)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestGetStatStatementsState(t *testing.T) {
+	reset := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		name      string
+		available bool
+		toplevel  bool
+		probeErr  error
+		readErr   error
+	}{
+		{name: "supported", available: true, toplevel: true},
+		{name: "older extension without reset information"},
+		{name: "capability query fails", probeErr: errors.New("connection failed")},
+		{name: "reset query fails", available: true, readErr: &pq.Error{Code: "42501"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+			require.NoError(t, err)
+			defer db.Close()
+			probe := mock.ExpectQuery(`/* otel-collector-ignore */ SELECT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_attribute
+  WHERE attrelid = pg_catalog.to_regclass('pg_stat_statements_info')
+    AND attname = 'stats_reset' AND NOT attisdropped
+), EXISTS (
+  SELECT 1 FROM pg_catalog.pg_attribute
+  WHERE attrelid = pg_catalog.to_regclass('pg_stat_statements')
+    AND attname = 'toplevel' AND NOT attisdropped
+);`)
+			if tt.probeErr != nil {
+				probe.WillReturnError(tt.probeErr)
+			} else {
+				probe.WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(tt.available, tt.toplevel))
+			}
+			if tt.available {
+				query := mock.ExpectQuery("/* otel-collector-ignore */ SELECT stats_reset FROM pg_stat_statements_info;")
+				if tt.readErr != nil {
+					query.WillReturnError(tt.readErr)
+				} else {
+					query.WillReturnRows(sqlmock.NewRows([]string{"stats_reset"}).AddRow(reset))
+				}
+			}
+			client := &postgreSQLClient{client: db}
+			got, toplevel, err := client.getStatStatementsState(t.Context())
+			assert.Equal(t, tt.toplevel, toplevel)
+			switch {
+			case tt.probeErr != nil:
+				require.ErrorIs(t, err, tt.probeErr)
+			case tt.readErr != nil:
+				require.ErrorIs(t, err, tt.readErr)
+			case !tt.available:
+				require.NoError(t, err)
+				assert.True(t, got.IsZero())
+			default:
+				require.NoError(t, err)
+				assert.True(t, got.Equal(reset))
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestGetDatabaseSessionStatsErrors(t *testing.T) {
+	newClient := func(t *testing.T) (*postgreSQLClient, sqlmock.Sqlmock) {
+		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+		require.NoError(t, err)
+		t.Cleanup(func() { db.Close() })
+		return &postgreSQLClient{client: db, closeFn: func() error { return nil }}, mock
+	}
+
+	t.Run("version lookup fails", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("SHOW server_version;").WillReturnError(errors.New("boom"))
+		got, err := client.getDatabaseSessionStats(t.Context(), nil)
+		require.Error(t, err)
+		assert.Nil(t, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("unparsable version runs no stats query", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("SHOW server_version;").
+			WillReturnRows(sqlmock.NewRows([]string{"server_version"}).AddRow("not-a-version"))
+		got, err := client.getDatabaseSessionStats(t.Context(), nil)
+		require.Error(t, err)
+		assert.Nil(t, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("stats query fails", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("SHOW server_version;").
+			WillReturnRows(sqlmock.NewRows([]string{"server_version"}).AddRow("16.2"))
+		mock.ExpectQuery("FROM pg_stat_database").WillReturnError(errors.New("permission denied"))
+		got, err := client.getDatabaseSessionStats(t.Context(), nil)
+		require.ErrorContains(t, err, "permission denied")
+		assert.Nil(t, got)
+	})
+
+	t.Run("a bad row does not drop valid rows", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("SHOW server_version;").
+			WillReturnRows(sqlmock.NewRows([]string{"server_version"}).AddRow("16.2"))
+		mock.ExpectQuery("FROM pg_stat_database").WillReturnRows(
+			sqlmock.NewRows([]string{"datname", "sessions", "a", "b", "c", "d", "e", "f", "g"}).
+				AddRow("bad", "not-a-number", 0, 0, 0, 0.0, 0.0, 0.0, 0).
+				AddRow("good", 1, 0, 0, 0, 0.0, 0.0, 0.0, 0),
+		)
+		got, err := client.getDatabaseSessionStats(t.Context(), nil)
+		require.Error(t, err)
+		require.Contains(t, got, databaseName("good"))
+		assert.NotContains(t, got, databaseName("bad"))
+	})
 }

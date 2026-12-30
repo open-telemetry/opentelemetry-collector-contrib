@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
@@ -38,7 +37,7 @@ func NewFactory() exporter.Factory {
 
 func createDefaultConfig() component.Config {
 	return &Config{
-		QueueSettings:   configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings:   metadata.NewDefaultSendingQueueConfig(),
 		TimeoutSettings: exporterhelper.TimeoutConfig{Timeout: 30 * time.Second},
 		Auth: Authentication{
 			Type: ConnectionString,
@@ -56,6 +55,7 @@ func createDefaultConfig() component.Config {
 			SerialNumRange:    10000,
 			Params:            map[string]string{},
 			TemplateEnabled:   false,
+			TemplateScope:     TemplateScopeRequest,
 			TimeParserEnabled: true,
 			TimeParserRanges:  nil,
 		},
@@ -75,7 +75,10 @@ func createLogsExporter(ctx context.Context,
 	config component.Config,
 ) (exporter.Logs, error) {
 	cfg := config.(*Config)
-	azBlobExporter := newAzureBlobExporter(cfg, params.Logger, pipeline.SignalLogs)
+	azBlobExporter, err := newAzureBlobExporter(cfg, params.Logger, pipeline.SignalLogs)
+	if err != nil {
+		return nil, err
+	}
 
 	return exporterhelper.NewLogs(ctx, params,
 		config,
@@ -91,7 +94,10 @@ func createMetricsExporter(ctx context.Context,
 	config component.Config,
 ) (exporter.Metrics, error) {
 	cfg := config.(*Config)
-	azBlobExporter := newAzureBlobExporter(cfg, params.Logger, pipeline.SignalMetrics)
+	azBlobExporter, err := newAzureBlobExporter(cfg, params.Logger, pipeline.SignalMetrics)
+	if err != nil {
+		return nil, err
+	}
 
 	return exporterhelper.NewMetrics(ctx, params,
 		config,
@@ -107,7 +113,10 @@ func createTracesExporter(ctx context.Context,
 	config component.Config,
 ) (exporter.Traces, error) {
 	cfg := config.(*Config)
-	azBlobExporter := newAzureBlobExporter(cfg, params.Logger, pipeline.SignalTraces)
+	azBlobExporter, err := newAzureBlobExporter(cfg, params.Logger, pipeline.SignalTraces)
+	if err != nil {
+		return nil, err
+	}
 
 	return exporterhelper.NewTraces(ctx,
 		params,

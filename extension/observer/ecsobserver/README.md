@@ -172,6 +172,20 @@ ecs:DescribeTasks
 ecs:DescribeTaskDefinition
 ```
 
+### Security considerations
+
+The extension selects targets and sets target attributes, such as the metrics path and job name, from information
+that is controlled by whoever can register ECS tasks, services, and task definitions, for example Docker labels and
+tags. Steps to consider:
+
+- Limit the IAM permissions to register or update ECS task definitions, services, and tags to trusted principals.
+- Use the filters (service name, task definition, and Docker label) to select only the workloads that are expected
+  to be scraped.
+- Grant the Collector's task role only the read permissions listed above.
+- If the discovered targets are consumed by the
+  [receiver creator](../../../receiver/receivercreator/README.md#security-considerations), avoid using label or tag
+  values in sensitive receiver settings such as paths, URLs, or credentials.
+
 ## Design
 
 - [Discovery](#discovery-mechanism)

@@ -20,7 +20,7 @@ type Config struct {
 	// opening PostgreSQL connections. It cannot be combined with a datasource
 	// string or a static password.
 	DBAuth configdbauth.ID `mapstructure:"db_auth,omitempty"`
-	// The maximumn number of open connections to the sql server. <= 0 means unlimited
+	// The maximum number of open connections to the sql server. <= 0 means unlimited
 	MaxOpenConn int `mapstructure:"max_open_conn"`
 
 	// prevent unkeyed literal initialization
@@ -51,7 +51,7 @@ func (cfg *Config) Validate() error {
 
 func createDefaultConfig() component.Config {
 	cfg := scraperhelper.NewDefaultControllerConfig()
-	cfg.CollectionInterval = 10 * time.Second
+	cfg.CollectionInterval = 60 * time.Second
 	return &Config{
 		Config: sqlquery.Config{
 			ControllerConfig: cfg,

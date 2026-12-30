@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: receiver/skywalking
+
+note: Fix crashes when a `JVMMetric` omits the optional `thread` or `cpu` fields, or a trace segment id contains malformed `.` separators.
+
+issues: [55000]
+
+subtext:
+
+change_logs: [user]

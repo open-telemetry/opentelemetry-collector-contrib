@@ -13,6 +13,14 @@ dictionary:
     - keyStrindex: 1
       value:
         stringValue: notfoo
+  functionTable:
+    - {}
+  linkTable:
+    - {}
+  locationTable:
+    - {}
+  mappingTable:
+    - {}
   stackTable:
     - {}
   stringTable:

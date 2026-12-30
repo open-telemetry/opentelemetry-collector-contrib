@@ -18,8 +18,12 @@ func NewBufferPool() *BufferPool {
 }
 
 func (w *BufferPool) NewPooledBuffer() PooledBuffer {
+	buf, ok := w.pool.Get().(*bytes.Buffer)
+	if !ok {
+		buf = &bytes.Buffer{}
+	}
 	return PooledBuffer{
-		Buffer: w.pool.Get().(*bytes.Buffer),
+		Buffer: buf,
 		pool:   w.pool,
 	}
 }

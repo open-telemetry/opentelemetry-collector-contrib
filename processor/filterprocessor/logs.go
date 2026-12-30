@@ -16,8 +16,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/expr"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterconfig"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterlog"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottllog"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
@@ -50,7 +48,7 @@ func newFilterLogsProcessor(set processor.Settings, cfg *Config) (*filterLogProc
 		}
 		var errs error
 		for _, cs := range cfg.LogConditions {
-			consumer, parseErr := pc.ParseContextConditions(cs)
+			consumer, parseErr := pc.ParseContextConditions(cs.toCondition())
 			errs = multierr.Append(errs, parseErr)
 			flp.consumers = append(flp.consumers, consumer)
 		}
@@ -61,6 +59,15 @@ func newFilterLogsProcessor(set processor.Settings, cfg *Config) (*filterLogProc
 	}
 
 	if cfg.Logs.ResourceConditions != nil || cfg.Logs.LogConditions != nil {
+		var deprecatedKeys []string
+		if cfg.Logs.ResourceConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "logs.resource")
+		}
+		if cfg.Logs.LogConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "logs.log_record")
+		}
+		warnDeprecatedConditions(set.Logger, "log_conditions", deprecatedKeys)
+
 		if cfg.Logs.ResourceConditions != nil {
 			flp.skipResourceExpr, err = filterottl.NewBoolExprForResource(cfg.Logs.ResourceConditions, cfg.resourceFunctions, cfg.ErrorMode, set.TelemetrySettings)
 			if err != nil {
@@ -76,21 +83,6 @@ func newFilterLogsProcessor(set processor.Settings, cfg *Config) (*filterLogProc
 		}
 		return flp, nil
 	}
-
-	cfgMatch := filterconfig.MatchConfig{}
-	if cfg.Logs.Include != nil && !cfg.Logs.Include.isEmpty() {
-		cfgMatch.Include = cfg.Logs.Include.matchProperties()
-	}
-
-	if cfg.Logs.Exclude != nil && !cfg.Logs.Exclude.isEmpty() {
-		cfgMatch.Exclude = cfg.Logs.Exclude.matchProperties()
-	}
-
-	skipExpr, err := filterlog.NewSkipExpr(&cfgMatch)
-	if err != nil {
-		return nil, fmt.Errorf("failed to build skip matcher: %w", err)
-	}
-	flp.skipLogRecordExpr = skipExpr
 
 	return flp, nil
 }

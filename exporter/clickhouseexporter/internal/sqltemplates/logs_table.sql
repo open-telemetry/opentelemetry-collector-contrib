@@ -48,3 +48,4 @@ PARTITION BY toDate(Timestamp)
 ORDER BY (toStartOfFiveMinutes(Timestamp), ServiceName, Timestamp)
 {{.TTL}}
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1
+{{- if .HasTextIndexDictionaryBlockSize}}, text_index_dictionary_block_size = 8192{{end}}

@@ -44,6 +44,7 @@ type k8sobjectsreceiver struct {
 	mu              sync.Mutex
 	cancel          context.CancelFunc
 	registry        *informer.FactoryRegistry
+	registryOpts    []informer.Option
 	observerFunc    func(ctx context.Context, reg *informer.FactoryRegistry, object *K8sObjectsConfig) (k8sinventory.Observer, error)
 	wg              sync.WaitGroup
 	stopped         bool
@@ -85,6 +86,14 @@ func newReceiver(params receiver.Settings, config *Config, consumer consumer.Log
 		mu:       sync.Mutex{},
 	}
 
+	if config.DropManagedFields {
+		if !metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
+			params.Logger.Warn("drop_managed_fields has no effect unless receiver.k8sobjects.useInformerObserver is enabled.")
+		} else {
+			kr.registryOpts = append(kr.registryOpts, informer.WithTransform(dropManagedFields))
+		}
+	}
+
 	kr.observerFunc = getObserverFunc(kr)
 
 	return kr, nil
@@ -111,6 +120,7 @@ func getObserverFunc(kr *k8sobjectsreceiver) func(ctx context.Context, reg *info
 						Config:           obsConf,
 						Interval:         object.Interval,
 						CacheSyncTimeout: kr.config.CacheSyncTimeout,
+						OnSyncTimeout:    kr.syncTimeoutHandler(),
 					},
 					kr.setting.Logger,
 					func(objects *unstructured.UnstructuredList) {
@@ -147,6 +157,7 @@ func getObserverFunc(kr *k8sobjectsreceiver) func(ctx context.Context, reg *info
 						Exclude:             object.exclude,
 						CacheSyncTimeout:    kr.config.CacheSyncTimeout,
 						StorageClient:       kr.storageClient,
+						OnSyncTimeout:       kr.syncTimeoutHandler(),
 					},
 					kr.setting.Logger,
 					func(data *apiWatch.Event) {
@@ -259,7 +270,7 @@ func (kr *k8sobjectsreceiver) Start(ctx context.Context, host component.Host) er
 				cctx, cancel := context.WithCancel(ctx)
 				var registry *informer.FactoryRegistry
 				if metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
-					registry = informer.NewFactoryRegistry(kr.client, 0)
+					registry = informer.NewFactoryRegistry(kr.client, kr.config.WatchSyncPeriod, kr.registryOpts...)
 				}
 				kr.mu.Lock()
 				if kr.stopped {
@@ -291,7 +302,7 @@ func (kr *k8sobjectsreceiver) Start(ctx context.Context, host component.Host) er
 		cctx, cancel := context.WithCancel(ctx)
 		var registry *informer.FactoryRegistry
 		if metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
-			registry = informer.NewFactoryRegistry(kr.client, 0)
+			registry = informer.NewFactoryRegistry(kr.client, kr.config.WatchSyncPeriod, kr.registryOpts...)
 		}
 		kr.mu.Lock()
 		kr.cancel = cancel
@@ -435,6 +446,25 @@ func (kr *k8sobjectsreceiver) startObserver(ctx context.Context, obs k8sinventor
 	})
 
 	return stopChan, nil
+}
+
+// syncTimeoutHandler lets ignore/silent error_mode keep waiting for cache sync in the
+// background instead of failing the start. It returns nil for propagate.
+func (kr *k8sobjectsreceiver) syncTimeoutHandler() func(error) {
+	if kr.config.ErrorMode == PropagateError {
+		return nil
+	}
+	return func(err error) {
+		_ = kr.handleError(err, "informer cache not synced, still waiting")
+	}
+}
+
+// dropManagedFields is an informer transform that removes metadata.managedFields.
+func dropManagedFields(obj any) (any, error) {
+	if u, ok := obj.(*unstructured.Unstructured); ok {
+		u.SetManagedFields(nil)
+	}
+	return obj, nil
 }
 
 // handleError handles errors according to the configured error mode

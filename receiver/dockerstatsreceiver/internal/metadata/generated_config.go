@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // ContainerBlockioIoMergedRecursiveMetricAttributeKey specifies the key of an attribute for the container.blockio.io_merged_recursive metric.
@@ -46,7 +46,7 @@ func (ms *ContainerBlockioIoMergedRecursiveMetricConfig) Validate() error {
 		switch val {
 		case ContainerBlockioIoMergedRecursiveMetricAttributeKeyDeviceMajor, ContainerBlockioIoMergedRecursiveMetricAttributeKeyDeviceMinor, ContainerBlockioIoMergedRecursiveMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric container.blockio.io_merged_recursive doesn't have an attribute %v, valid attributes: [device_major, device_minor, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.blockio.io_merged_recursive", val, "device_major, device_minor, operation")
 		}
 	}
 
@@ -96,7 +96,7 @@ func (ms *ContainerBlockioIoQueuedRecursiveMetricConfig) Validate() error {
 		switch val {
 		case ContainerBlockioIoQueuedRecursiveMetricAttributeKeyDeviceMajor, ContainerBlockioIoQueuedRecursiveMetricAttributeKeyDeviceMinor, ContainerBlockioIoQueuedRecursiveMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric container.blockio.io_queued_recursive doesn't have an attribute %v, valid attributes: [device_major, device_minor, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.blockio.io_queued_recursive", val, "device_major, device_minor, operation")
 		}
 	}
 
@@ -146,7 +146,7 @@ func (ms *ContainerBlockioIoServiceBytesRecursiveMetricConfig) Validate() error 
 		switch val {
 		case ContainerBlockioIoServiceBytesRecursiveMetricAttributeKeyDeviceMajor, ContainerBlockioIoServiceBytesRecursiveMetricAttributeKeyDeviceMinor, ContainerBlockioIoServiceBytesRecursiveMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric container.blockio.io_service_bytes_recursive doesn't have an attribute %v, valid attributes: [device_major, device_minor, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.blockio.io_service_bytes_recursive", val, "device_major, device_minor, operation")
 		}
 	}
 
@@ -196,7 +196,7 @@ func (ms *ContainerBlockioIoServiceTimeRecursiveMetricConfig) Validate() error {
 		switch val {
 		case ContainerBlockioIoServiceTimeRecursiveMetricAttributeKeyDeviceMajor, ContainerBlockioIoServiceTimeRecursiveMetricAttributeKeyDeviceMinor, ContainerBlockioIoServiceTimeRecursiveMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric container.blockio.io_service_time_recursive doesn't have an attribute %v, valid attributes: [device_major, device_minor, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.blockio.io_service_time_recursive", val, "device_major, device_minor, operation")
 		}
 	}
 
@@ -246,7 +246,7 @@ func (ms *ContainerBlockioIoServicedRecursiveMetricConfig) Validate() error {
 		switch val {
 		case ContainerBlockioIoServicedRecursiveMetricAttributeKeyDeviceMajor, ContainerBlockioIoServicedRecursiveMetricAttributeKeyDeviceMinor, ContainerBlockioIoServicedRecursiveMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric container.blockio.io_serviced_recursive doesn't have an attribute %v, valid attributes: [device_major, device_minor, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.blockio.io_serviced_recursive", val, "device_major, device_minor, operation")
 		}
 	}
 
@@ -296,7 +296,7 @@ func (ms *ContainerBlockioIoTimeRecursiveMetricConfig) Validate() error {
 		switch val {
 		case ContainerBlockioIoTimeRecursiveMetricAttributeKeyDeviceMajor, ContainerBlockioIoTimeRecursiveMetricAttributeKeyDeviceMinor, ContainerBlockioIoTimeRecursiveMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric container.blockio.io_time_recursive doesn't have an attribute %v, valid attributes: [device_major, device_minor, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.blockio.io_time_recursive", val, "device_major, device_minor, operation")
 		}
 	}
 
@@ -346,7 +346,7 @@ func (ms *ContainerBlockioIoWaitTimeRecursiveMetricConfig) Validate() error {
 		switch val {
 		case ContainerBlockioIoWaitTimeRecursiveMetricAttributeKeyDeviceMajor, ContainerBlockioIoWaitTimeRecursiveMetricAttributeKeyDeviceMinor, ContainerBlockioIoWaitTimeRecursiveMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric container.blockio.io_wait_time_recursive doesn't have an attribute %v, valid attributes: [device_major, device_minor, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.blockio.io_wait_time_recursive", val, "device_major, device_minor, operation")
 		}
 	}
 
@@ -396,7 +396,7 @@ func (ms *ContainerBlockioSectorsRecursiveMetricConfig) Validate() error {
 		switch val {
 		case ContainerBlockioSectorsRecursiveMetricAttributeKeyDeviceMajor, ContainerBlockioSectorsRecursiveMetricAttributeKeyDeviceMinor, ContainerBlockioSectorsRecursiveMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric container.blockio.sectors_recursive doesn't have an attribute %v, valid attributes: [device_major, device_minor, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.blockio.sectors_recursive", val, "device_major, device_minor, operation")
 		}
 	}
 
@@ -584,7 +584,7 @@ func (ms *ContainerCPUUsagePercpuMetricConfig) Validate() error {
 		switch val {
 		case ContainerCPUUsagePercpuMetricAttributeKeyCore:
 		default:
-			return fmt.Errorf("metric container.cpu.usage.percpu doesn't have an attribute %v, valid attributes: [core]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.cpu.usage.percpu", val, "core")
 		}
 	}
 
@@ -1492,7 +1492,7 @@ func (ms *ContainerNetworkIoUsageRxBytesMetricConfig) Validate() error {
 		switch val {
 		case ContainerNetworkIoUsageRxBytesMetricAttributeKeyInterface:
 		default:
-			return fmt.Errorf("metric container.network.io.usage.rx_bytes doesn't have an attribute %v, valid attributes: [interface]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.network.io.usage.rx_bytes", val, "interface")
 		}
 	}
 
@@ -1540,7 +1540,7 @@ func (ms *ContainerNetworkIoUsageRxDroppedMetricConfig) Validate() error {
 		switch val {
 		case ContainerNetworkIoUsageRxDroppedMetricAttributeKeyInterface:
 		default:
-			return fmt.Errorf("metric container.network.io.usage.rx_dropped doesn't have an attribute %v, valid attributes: [interface]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.network.io.usage.rx_dropped", val, "interface")
 		}
 	}
 
@@ -1588,7 +1588,7 @@ func (ms *ContainerNetworkIoUsageRxErrorsMetricConfig) Validate() error {
 		switch val {
 		case ContainerNetworkIoUsageRxErrorsMetricAttributeKeyInterface:
 		default:
-			return fmt.Errorf("metric container.network.io.usage.rx_errors doesn't have an attribute %v, valid attributes: [interface]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.network.io.usage.rx_errors", val, "interface")
 		}
 	}
 
@@ -1636,7 +1636,7 @@ func (ms *ContainerNetworkIoUsageRxPacketsMetricConfig) Validate() error {
 		switch val {
 		case ContainerNetworkIoUsageRxPacketsMetricAttributeKeyInterface:
 		default:
-			return fmt.Errorf("metric container.network.io.usage.rx_packets doesn't have an attribute %v, valid attributes: [interface]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.network.io.usage.rx_packets", val, "interface")
 		}
 	}
 
@@ -1684,7 +1684,7 @@ func (ms *ContainerNetworkIoUsageTxBytesMetricConfig) Validate() error {
 		switch val {
 		case ContainerNetworkIoUsageTxBytesMetricAttributeKeyInterface:
 		default:
-			return fmt.Errorf("metric container.network.io.usage.tx_bytes doesn't have an attribute %v, valid attributes: [interface]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.network.io.usage.tx_bytes", val, "interface")
 		}
 	}
 
@@ -1732,7 +1732,7 @@ func (ms *ContainerNetworkIoUsageTxDroppedMetricConfig) Validate() error {
 		switch val {
 		case ContainerNetworkIoUsageTxDroppedMetricAttributeKeyInterface:
 		default:
-			return fmt.Errorf("metric container.network.io.usage.tx_dropped doesn't have an attribute %v, valid attributes: [interface]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.network.io.usage.tx_dropped", val, "interface")
 		}
 	}
 
@@ -1780,7 +1780,7 @@ func (ms *ContainerNetworkIoUsageTxErrorsMetricConfig) Validate() error {
 		switch val {
 		case ContainerNetworkIoUsageTxErrorsMetricAttributeKeyInterface:
 		default:
-			return fmt.Errorf("metric container.network.io.usage.tx_errors doesn't have an attribute %v, valid attributes: [interface]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.network.io.usage.tx_errors", val, "interface")
 		}
 	}
 
@@ -1828,7 +1828,7 @@ func (ms *ContainerNetworkIoUsageTxPacketsMetricConfig) Validate() error {
 		switch val {
 		case ContainerNetworkIoUsageTxPacketsMetricAttributeKeyInterface:
 		default:
-			return fmt.Errorf("metric container.network.io.usage.tx_packets doesn't have an attribute %v, valid attributes: [interface]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.network.io.usage.tx_packets", val, "interface")
 		}
 	}
 
@@ -1936,7 +1936,7 @@ func (ms *ContainerStateHealthStatusMetricConfig) Validate() error {
 		switch val {
 		case ContainerStateHealthStatusMetricAttributeKeyContainerStateHealthState:
 		default:
-			return fmt.Errorf("metric container.state.health.status doesn't have an attribute %v, valid attributes: [container.state.health.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.state.health.status", val, "container.state.health.state")
 		}
 	}
 
@@ -1984,7 +1984,7 @@ func (ms *ContainerStateStatusMetricConfig) Validate() error {
 		switch val {
 		case ContainerStateStatusMetricAttributeKeyContainerStateStatus:
 		default:
-			return fmt.Errorf("metric container.state.status doesn't have an attribute %v, valid attributes: [container.state.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.state.status", val, "container.state.status")
 		}
 	}
 
@@ -2361,11 +2361,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

@@ -1,9 +1,13 @@
 default:
 all_set:
   metrics:
+    postgresql.archiver.archived:
+      enabled: true
+    postgresql.archiver.failed:
+      enabled: true
     postgresql.backends:
       enabled: true
-      attributes: ["db.namespace"]
+      attributes: ["db.namespace","postgresql.backend.type","postgresql.backend.state","postgresql.backend.wait_event.type"]
     postgresql.bgwriter.buffers.allocated:
       enabled: true
     postgresql.bgwriter.buffers.writes:
@@ -26,6 +30,9 @@ all_set:
     postgresql.blocks_read:
       enabled: true
       attributes: ["source","db.namespace","db.collection.name"]
+    postgresql.checksum.failures:
+      enabled: true
+      attributes: ["db.namespace"]
     postgresql.commits:
       enabled: true
       attributes: ["db.namespace"]
@@ -72,6 +79,21 @@ all_set:
     postgresql.sequential_scans:
       enabled: true
       attributes: ["db.namespace","db.collection.name"]
+    postgresql.session.active.time:
+      enabled: true
+      attributes: ["db.namespace"]
+    postgresql.session.count:
+      enabled: true
+      attributes: ["db.namespace"]
+    postgresql.session.idle_in_transaction.time:
+      enabled: true
+      attributes: ["db.namespace"]
+    postgresql.session.terminated:
+      enabled: true
+      attributes: ["db.namespace","postgresql.session.termination_reason"]
+    postgresql.session.time:
+      enabled: true
+      attributes: ["db.namespace"]
     postgresql.table.count:
       enabled: true
       attributes: ["db.namespace"]
@@ -155,6 +177,10 @@ all_set:
       enabled: true
 reaggregate_set:
   metrics:
+    postgresql.archiver.archived:
+      enabled: true
+    postgresql.archiver.failed:
+      enabled: true
     postgresql.backends:
       enabled: true
       attributes: []
@@ -178,6 +204,9 @@ reaggregate_set:
       enabled: true
       attributes: []
     postgresql.blocks_read:
+      enabled: true
+      attributes: []
+    postgresql.checksum.failures:
       enabled: true
       attributes: []
     postgresql.commits:
@@ -224,6 +253,21 @@ reaggregate_set:
       enabled: true
       attributes: []
     postgresql.sequential_scans:
+      enabled: true
+      attributes: []
+    postgresql.session.active.time:
+      enabled: true
+      attributes: []
+    postgresql.session.count:
+      enabled: true
+      attributes: []
+    postgresql.session.idle_in_transaction.time:
+      enabled: true
+      attributes: []
+    postgresql.session.terminated:
+      enabled: true
+      attributes: []
+    postgresql.session.time:
       enabled: true
       attributes: []
     postgresql.table.count:
@@ -309,9 +353,13 @@ reaggregate_set:
       enabled: true
 none_set:
   metrics:
+    postgresql.archiver.archived:
+      enabled: false
+    postgresql.archiver.failed:
+      enabled: false
     postgresql.backends:
       enabled: false
-      attributes: ["db.namespace"]
+      attributes: ["db.namespace","postgresql.backend.type","postgresql.backend.state","postgresql.backend.wait_event.type"]
     postgresql.bgwriter.buffers.allocated:
       enabled: false
     postgresql.bgwriter.buffers.writes:
@@ -334,6 +382,9 @@ none_set:
     postgresql.blocks_read:
       enabled: false
       attributes: ["source","db.namespace","db.collection.name"]
+    postgresql.checksum.failures:
+      enabled: false
+      attributes: ["db.namespace"]
     postgresql.commits:
       enabled: false
       attributes: ["db.namespace"]
@@ -380,6 +431,21 @@ none_set:
     postgresql.sequential_scans:
       enabled: false
       attributes: ["db.namespace","db.collection.name"]
+    postgresql.session.active.time:
+      enabled: false
+      attributes: ["db.namespace"]
+    postgresql.session.count:
+      enabled: false
+      attributes: ["db.namespace"]
+    postgresql.session.idle_in_transaction.time:
+      enabled: false
+      attributes: ["db.namespace"]
+    postgresql.session.terminated:
+      enabled: false
+      attributes: ["db.namespace","postgresql.session.termination_reason"]
+    postgresql.session.time:
+      enabled: false
+      attributes: ["db.namespace"]
     postgresql.table.count:
       enabled: false
       attributes: ["db.namespace"]

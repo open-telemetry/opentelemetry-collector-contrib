@@ -1,6 +1,21 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
+// Package signingprocessor - HMAC-SHA256 Algorithm Integration Tests
+//
+// This file contains end-to-end tests for HMAC-SHA256 signing:
+// - HMAC-SHA256 signing and verification
+// - Configuration validation for HMAC algorithm
+//
+// Components tested:
+// - processor.go: Log record signing and verification flow
+// - inline_provider.go: In-memory key material provider for HMAC keys
+// - base_provider.go: Base provider functionality
+// - config.go: HMAC-specific configuration validation
+//
+// Tests cover the complete signing flow from configuration through key loading
+// to signature generation and verification for HMAC-SHA256 algorithm.
+
 package signingprocessor
 
 import (
@@ -12,6 +27,7 @@ import (
 	"hash"
 	"testing"
 
+	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 )
@@ -162,7 +178,7 @@ func TestConfigGetHashHMAC(t *testing.T) {
 
 func TestHMACProviderFromEnv(t *testing.T) {
 	secret := []byte("super-secret-key")
-	prov, err := newInlineKeyMaterialProvider(&EnvKeyConfig{HMACKey: base64.StdEncoding.EncodeToString(secret)})
+	prov, err := newInlineKeyMaterialProvider(&EnvKeyConfig{HMACKey: configopaque.String(base64.StdEncoding.EncodeToString(secret))})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -209,7 +225,7 @@ func TestHMACProviderMissingFile(t *testing.T) {
 
 func TestSignVerifyHMACSHA256(t *testing.T) {
 	secret := "test-hmac-secret-32-bytes-padded!"
-	prov, err := newInlineKeyMaterialProvider(&EnvKeyConfig{HMACKey: base64.StdEncoding.EncodeToString([]byte(secret))})
+	prov, err := newInlineKeyMaterialProvider(&EnvKeyConfig{HMACKey: configopaque.String(base64.StdEncoding.EncodeToString([]byte(secret)))})
 	if err != nil {
 		t.Fatalf("create provider: %v", err)
 	}
@@ -240,7 +256,7 @@ func TestSignVerifyHMACSHA256(t *testing.T) {
 		t.Fatalf("decode sig: %v", err)
 	}
 
-	payload, err := p.serializeLogRecord(lr)
+	payload, err := serializeLogRecordWithDefaults(lr)
 	if err != nil {
 		t.Fatalf("serialize: %v", err)
 	}
@@ -258,7 +274,7 @@ func TestSignVerifyHMACSHA256(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestConsumeLogsHMACNoCertAttribute(t *testing.T) {
-	prov, _ := newInlineKeyMaterialProvider(&EnvKeyConfig{HMACKey: base64.StdEncoding.EncodeToString([]byte("secret"))})
+	prov, _ := newInlineKeyMaterialProvider(&EnvKeyConfig{HMACKey: configopaque.String(base64.StdEncoding.EncodeToString([]byte("secret")))})
 	sink := &logSink{}
 
 	p := &signingProcessor{
@@ -296,7 +312,7 @@ func TestConsumeLogsHMACNoCertAttribute(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHMACTamperedPayloadDetected(t *testing.T) {
-	prov, _ := newInlineKeyMaterialProvider(&EnvKeyConfig{HMACKey: base64.StdEncoding.EncodeToString([]byte("tamper-test-secret"))})
+	prov, _ := newInlineKeyMaterialProvider(&EnvKeyConfig{HMACKey: configopaque.String(base64.StdEncoding.EncodeToString([]byte("tamper-test-secret")))})
 
 	p := &signingProcessor{
 		config:       &Config{Algorithm: AlgorithmHMACSHA256},
@@ -317,7 +333,7 @@ func TestHMACTamperedPayloadDetected(t *testing.T) {
 	storedMAC, _ := base64.StdEncoding.DecodeString(sigVal.Str())
 
 	lr.SetEventName("tampered.event")
-	tamperedPayload, _ := p.serializeLogRecord(lr)
+	tamperedPayload, _ := serializeLogRecordWithDefaults(lr)
 
 	mac := hmac.New(sha256.New, []byte("tamper-test-secret"))
 	mac.Write(tamperedPayload)

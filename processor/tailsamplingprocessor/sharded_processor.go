@@ -125,6 +125,7 @@ func divideAndSubPolicyRates(subs []AndSubPolicyCfg, numShards uint32) []AndSubP
 	out := slices.Clone(subs)
 	for i := range out {
 		divideSharedPolicyRates(&out[i].sharedPolicyCfg, numShards)
+		divideSharedPolicyRates(&out[i].NotCfg.SubPolicy.sharedPolicyCfg, numShards)
 	}
 	return out
 }
@@ -188,8 +189,8 @@ func (sp *shardedProcessor) ConsumeTraces(ctx context.Context, td ptrace.Traces)
 
 	shardBatches := make([][]traceBatch, sp.numShards)
 
-	// The split moves spans out of td, so returning an error after it would
-	// make a retry resend empty spans.
+	// The split consumes td (spans, resources and scopes), so returning an
+	// error after it would make a retry resend empty data.
 	for _, rss := range td.ResourceSpans().All() {
 		totalResourceSpans++
 		for _, batch := range splitResourceSpansByTrace(rss) {

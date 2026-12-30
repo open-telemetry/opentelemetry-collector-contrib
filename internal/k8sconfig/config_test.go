@@ -113,6 +113,15 @@ func TestCreateRestConfigAppliesRateLimits(t *testing.T) {
 	}
 }
 
+func TestCreateRestConfigUnsupportedAuthType(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.96.0.1")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "443")
+
+	rc, err := CreateRestConfig(APIConfig{AuthType: AuthTypeTLS})
+	require.ErrorContains(t, err, "unsupported auth_type")
+	assert.Nil(t, rc)
+}
+
 func TestCreateRestConfigDisablesSystemProxy(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "10.96.0.1")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "443")

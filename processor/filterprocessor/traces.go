@@ -17,7 +17,6 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/expr"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterottl"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
@@ -52,7 +51,7 @@ func newFilterSpansProcessor(set processor.Settings, cfg *Config) (*filterSpanPr
 		}
 		var errs error
 		for _, cs := range cfg.TraceConditions {
-			consumer, parseErr := pc.ParseContextConditions(cs)
+			consumer, parseErr := pc.ParseContextConditions(cs.toCondition())
 			errs = multierr.Append(errs, parseErr)
 			fsp.consumers = append(fsp.consumers, consumer)
 		}
@@ -63,6 +62,18 @@ func newFilterSpansProcessor(set processor.Settings, cfg *Config) (*filterSpanPr
 	}
 
 	if cfg.Traces.ResourceConditions != nil || cfg.Traces.SpanConditions != nil || cfg.Traces.SpanEventConditions != nil {
+		var deprecatedKeys []string
+		if cfg.Traces.ResourceConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "traces.resource")
+		}
+		if cfg.Traces.SpanConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "traces.span")
+		}
+		if cfg.Traces.SpanEventConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "traces.spanevent")
+		}
+		warnDeprecatedConditions(set.Logger, "trace_conditions", deprecatedKeys)
+
 		if cfg.Traces.ResourceConditions != nil {
 			fsp.skipResourceExpr, err = filterottl.NewBoolExprForResource(cfg.Traces.ResourceConditions, cfg.resourceFunctions, cfg.ErrorMode, set.TelemetrySettings)
 			if err != nil {
@@ -84,26 +95,6 @@ func newFilterSpansProcessor(set processor.Settings, cfg *Config) (*filterSpanPr
 		}
 		return fsp, nil
 	}
-
-	fsp.skipSpanExpr, err = filterspan.NewSkipExpr(&cfg.Spans)
-	if err != nil {
-		return nil, err
-	}
-
-	includeMatchType, excludeMatchType := "[None]", "[None]"
-	if cfg.Spans.Include != nil {
-		includeMatchType = string(cfg.Spans.Include.MatchType)
-	}
-
-	if cfg.Spans.Exclude != nil {
-		excludeMatchType = string(cfg.Spans.Exclude.MatchType)
-	}
-
-	set.Logger.Info(
-		"Span filter configured",
-		zap.String("[Include] match_type", includeMatchType),
-		zap.String("[Exclude] match_type", excludeMatchType),
-	)
 
 	return fsp, nil
 }
