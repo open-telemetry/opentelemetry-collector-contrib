@@ -24,14 +24,15 @@ const (
 // podEndpointOptions selects the containers of a pod that get endpoints, next to its app
 // containers.
 type podEndpointOptions struct {
+	// sidecarContainers also reports the native sidecars of a pod, which are init containers having restartPolicy Always.
+	sidecarContainers bool
 	// ephemeralContainers also reports the ephemeral containers of a pod.
 	ephemeralContainers bool
 }
 
 // convertPodToEndpoints converts a pod instance into a slice of endpoints. The endpoints
 // include the pod itself as well as an endpoint for each container port that is mapped
-// to a container that is in a running state. Native sidecars (init containers with
-// restartPolicy Always) are treated like regular containers.
+// to a container that is in a running state.
 func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOptions) []observer.Endpoint {
 	podID := observer.EndpointID(fmt.Sprintf("%s/%s", idNamespace, pod.UID))
 	podIP := pod.Status.PodIP
@@ -112,10 +113,12 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 	}
 
 	// Native sidecars are init containers with restartPolicy Always; they run for the pod's lifetime.
-	for i := range pod.Spec.InitContainers {
-		container := &pod.Spec.InitContainers[i]
-		if container.RestartPolicy != nil && *container.RestartPolicy == v1.ContainerRestartPolicyAlways {
-			appendContainerAndPorts(container, containerKindSidecar)
+	if opts.sidecarContainers {
+		for i := range pod.Spec.InitContainers {
+			container := &pod.Spec.InitContainers[i]
+			if container.RestartPolicy != nil && *container.RestartPolicy == v1.ContainerRestartPolicyAlways {
+				appendContainerAndPorts(container, containerKindSidecar)
+			}
 		}
 	}
 	for i := range pod.Spec.Containers {

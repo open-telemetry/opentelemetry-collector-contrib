@@ -7,7 +7,7 @@ change_type: enhancement
 component: extension/k8s_observer
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Includes running native sidecar containers in the Port and PodContainer discovery.
+note: Add the `observe_sidecar_containers` option to include native sidecar containers in the Port and PodContainer discovery.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [42810]

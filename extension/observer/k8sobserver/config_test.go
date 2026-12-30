@@ -61,6 +61,18 @@ func TestLoadConfig(t *testing.T) {
 			expectedErr: "observe_ephemeral_containers requires observe_pods",
 		},
 		{
+			id: component.NewIDWithName(metadata.Type, "sidecar-containers"),
+			expected: &Config{
+				APIConfig:                k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeNone},
+				ObservePods:              true,
+				ObserveSidecarContainers: true,
+			},
+		},
+		{
+			id:          component.NewIDWithName(metadata.Type, "invalid_sidecar_without_pods"),
+			expectedErr: "observe_sidecar_containers requires observe_pods",
+		},
+		{
 			id:          component.NewIDWithName(metadata.Type, "invalid_auth"),
 			expectedErr: "invalid authType for kubernetes: not a real auth type",
 		},

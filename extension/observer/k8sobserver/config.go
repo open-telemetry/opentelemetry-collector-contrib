@@ -33,6 +33,10 @@ type Config struct {
 	// ObserveEphemeralContainers determines whether to also report pod container endpoints for ephemeral
 	// containers, such as the ones `kubectl debug` adds. Requires ObservePods. `false` by default.
 	ObserveEphemeralContainers bool `mapstructure:"observe_ephemeral_containers"`
+	// ObserveSidecarContainers determines whether to also report port and pod container endpoints for
+	// native sidecars, which are init containers with restartPolicy Always. Requires ObservePods.
+	// `false` by default.
+	ObserveSidecarContainers bool `mapstructure:"observe_sidecar_containers"`
 	// ObserveNodes determines whether to report observer k8s.node endpoints. If `true` and Node is specified
 	// it will only discover node endpoints whose `metadata.name` matches the provided node name. If `true` and
 	// Node isn't specified, it will discover all available node endpoints. `false` by default.
@@ -52,6 +56,9 @@ func (cfg *Config) Validate() error {
 	}
 	if cfg.ObserveEphemeralContainers && !cfg.ObservePods {
 		return errors.New("observe_ephemeral_containers requires observe_pods")
+	}
+	if cfg.ObserveSidecarContainers && !cfg.ObservePods {
+		return errors.New("observe_sidecar_containers requires observe_pods")
 	}
 	return nil
 }
