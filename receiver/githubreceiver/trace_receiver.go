@@ -195,9 +195,11 @@ func (gtr *githubTracesReceiver) handleReq(w http.ResponseWriter, req *http.Requ
 }
 
 // Simple healthcheck endpoint.
-func (*githubTracesReceiver) handleHealthCheck(w http.ResponseWriter, _ *http.Request) {
+func (gtr *githubTracesReceiver) handleHealthCheck(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
-	_, _ = w.Write([]byte(healthyResponse))
+	if _, err := w.Write([]byte(healthyResponse)); err != nil {
+		gtr.logger.Debug("Failed to write health check response", zap.Error(err))
+	}
 }

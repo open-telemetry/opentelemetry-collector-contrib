@@ -323,9 +323,6 @@ linters:
         path: ^receiver/flinkmetricsreceiver/
       - linters:
           - errcheck
-        path: ^receiver/githubreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/googlecloudpubsubreceiver/
       - linters:
           - errcheck

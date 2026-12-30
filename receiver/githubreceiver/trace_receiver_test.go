@@ -162,3 +162,17 @@ func TestHandleReq_RequiredHeaders(t *testing.T) {
 		})
 	}
 }
+
+type failingHealthWriter struct{ *httptest.ResponseRecorder }
+
+func (failingHealthWriter) Write([]byte) (int, error) {
+	return 0, http.ErrHandlerTimeout
+}
+
+func TestHealthCheckWriteFailure(t *testing.T) {
+	r := &githubTracesReceiver{logger: componenttest.NewNopTelemetrySettings().Logger}
+	w := failingHealthWriter{httptest.NewRecorder()}
+	r.handleHealthCheck(w, httptest.NewRequest(http.MethodGet, "/health", http.NoBody))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Empty(t, w.Body.String())
+}
