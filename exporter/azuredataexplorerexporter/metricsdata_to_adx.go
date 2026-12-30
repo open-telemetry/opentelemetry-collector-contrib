@@ -157,6 +157,16 @@ func extractExemplars(exemplars pmetric.ExemplarSlice) []map[string]any {
 	return out
 }
 
+// minMaxDataPoint is implemented by the explicit and exponential histogram data points.
+type minMaxDataPoint interface {
+	Timestamp() pcommon.Timestamp
+	Attributes() pcommon.Map
+	HasMin() bool
+	Min() float64
+	HasMax() bool
+	Max() float64
+}
+
 func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[string]any, logger *zap.Logger) []*adxMetric {
 	logger.Debug("Entering processing of toAdxMetric function")
 	// default to collectors host name. Ignore the error here. This should not cause the failure of the process
@@ -188,6 +198,25 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 			Host:               host,
 			ResourceAttributes: resourceAttrs,
 		}
+	}
+	// Emit min and max when available from the SDK
+	createMinMaxMetrics := func(dataPoint minMaxDataPoint, mt pmetric.MetricType) []*adxMetric {
+		var minMaxMetrics []*adxMetric
+		if dataPoint.HasMin() {
+			minMaxMetrics = append(minMaxMetrics,
+				createMetric(dataPoint.Timestamp().AsTime(), dataPoint.Attributes(), dataPoint.Min,
+					fmt.Sprintf("%s_%s", md.Name(), minsuffix),
+					fmt.Sprintf("%s%s", md.Description(), mindescription),
+					mt))
+		}
+		if dataPoint.HasMax() {
+			minMaxMetrics = append(minMaxMetrics,
+				createMetric(dataPoint.Timestamp().AsTime(), dataPoint.Attributes(), dataPoint.Max,
+					fmt.Sprintf("%s_%s", md.Name(), maxsuffix),
+					fmt.Sprintf("%s%s", md.Description(), maxdescription),
+					mt))
+		}
+		return minMaxMetrics
 	}
 	//exhaustive:enforce
 	switch md.Type() {
@@ -231,24 +260,7 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 					pmetric.MetricTypeHistogram))
 			// Exemplars belong to the data point as a whole, so attach them once, to the _count row.
 			adxMetrics[len(adxMetrics)-1].Exemplars = extractExemplars(dataPoint.Exemplars())
-			// Emit min and max when available from the SDK
-			for _, stat := range []struct {
-				present     bool
-				value       func() float64
-				suffix      string
-				description string
-			}{
-				{dataPoint.HasMin(), dataPoint.Min, minsuffix, mindescription},
-				{dataPoint.HasMax(), dataPoint.Max, maxsuffix, maxdescription},
-			} {
-				if stat.present {
-					adxMetrics = append(adxMetrics,
-						createMetric(dataPoint.Timestamp().AsTime(), dataPoint.Attributes(), stat.value,
-							fmt.Sprintf("%s_%s", md.Name(), stat.suffix),
-							fmt.Sprintf("%s%s", md.Description(), stat.description),
-							pmetric.MetricTypeHistogram))
-				}
-			}
+			adxMetrics = append(adxMetrics, createMinMaxMetrics(dataPoint, pmetric.MetricTypeHistogram)...)
 			// Spec says counts is optional but if present it must have one more
 			// element than the bounds array.
 			if counts.Len() == 0 || counts.Len() != bounds.Len()+1 {
@@ -327,23 +339,7 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 				AggregationTemporality: md.ExponentialHistogram().AggregationTemporality().String(),
 				StartTimeUnixNano:      uint64(dataPoint.StartTimestamp()),
 			}
-			for _, stat := range []struct {
-				present     bool
-				value       func() float64
-				suffix      string
-				description string
-			}{
-				{dataPoint.HasMin(), dataPoint.Min, minsuffix, mindescription},
-				{dataPoint.HasMax(), dataPoint.Max, maxsuffix, maxdescription},
-			} {
-				if stat.present {
-					adxMetrics = append(adxMetrics,
-						createMetric(timestamp, dataPoint.Attributes(), stat.value,
-							fmt.Sprintf("%s_%s", md.Name(), stat.suffix),
-							fmt.Sprintf("%s%s", md.Description(), stat.description),
-							pmetric.MetricTypeExponentialHistogram))
-				}
-			}
+			adxMetrics = append(adxMetrics, createMinMaxMetrics(dataPoint, pmetric.MetricTypeExponentialHistogram)...)
 		}
 		return adxMetrics
 	case pmetric.MetricTypeSum:
