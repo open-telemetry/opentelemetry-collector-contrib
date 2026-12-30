@@ -690,6 +690,21 @@ events:
     enabled: true
 ```
 
+### db.server.procedure_definition
+
+The obfuscated source text of the functions and procedures reported on db.server.top_procedure. Correlates with db.server.top_procedure via postgresql.procedure.id and db.namespace.
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| db.system.name | The database management system (DBMS) product as identified by the client instrumentation. | Str: ``postgresql`` | - |
+| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | - |
+| db.stored_procedure.name | The name of the function or procedure. | Any Str | - |
+| postgresql.procedure.id | The object identifier of the function or procedure, unique within its database. It stays the same when the routine is replaced. | Any Str | - |
+| postgresql.procedure.type | The kind of routine. | Str: ``function``, ``procedure`` | - |
+| postgresql.procedure.definition | The source text of the function or procedure body, with literals obfuscated and truncated to `top_procedure_collection.definition_max_length` characters. | Any Str | - |
+
 ### db.server.query_plan
 
 The execution plan for a query.
@@ -737,6 +752,25 @@ query sample
 | postgresql.blocking.lock.type | The type of lock resource being waited on (e.g. relation, transactionid, tuple). Empty string when not blocked. | Any Str | - |
 | postgresql.blocking.lock.relation | The name of the relation (table) being waited on. Empty string when not blocked or when lock is not on a relation. | Any Str | - |
 | postgresql.blocking.transaction.start_time | UTC timestamp (RFC3339) when the current transaction started. Empty string when no active transaction. | Any Str | - |
+
+### db.server.top_procedure
+
+Aggregated performance metrics for the top functions and stored procedures by elapsed time, computed as deltas over the collection interval.
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| db.system.name | The database management system (DBMS) product as identified by the client instrumentation. | Str: ``postgresql`` | - |
+| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | - |
+| db.stored_procedure.name | The name of the function or procedure. | Any Str | - |
+| postgresql.procedure.id | The object identifier of the function or procedure, unique within its database. It stays the same when the routine is replaced. | Any Str | - |
+| postgresql.procedure.type | The kind of routine. | Str: ``function``, ``procedure`` | - |
+| postgresql.procedure.arguments | The argument list of the function or procedure, with argument modes, names and types, which tells overloaded routines apart. | Any Str | - |
+| postgresql.procedure.language | The language the function or procedure is written in, for example `plpgsql` or `sql`. | Any Str | - |
+| postgresql.procedure.execution_count | Number of times the function or procedure was executed, reported as a delta value. | Any Int | - |
+| postgresql.procedure.total_elapsed_time | Time spent executing the function or procedure, including the routines it calls, reported in delta seconds. | Any Double | - |
+| postgresql.procedure.self_time | Time spent executing the function or procedure itself, excluding the routines it calls, reported in delta seconds. | Any Double | - |
 
 ### db.server.top_query
 

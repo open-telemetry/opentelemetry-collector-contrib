@@ -22,6 +22,30 @@ $defs:
       max_rows_per_query:
         type: integer
         x-customType: int64
+  top_procedure_collection:
+    description: TopProcedureCollection configures function and procedure collection.
+    type: object
+    properties:
+      collection_interval:
+        description: CollectionInterval is how often routines are collected.
+        type: string
+        format: duration
+      definition_max_length:
+        description: DefinitionMaxLength caps the characters of the obfuscated body
+          reported on db.server.procedure_definition.
+        type: integer
+        x-customType: uint64
+      max_procedure_sample_count:
+        description: MaxProcedureSampleCount is the number of routines read from each
+          database, in order of their total elapsed time since the statistics were
+          last reset.
+        type: integer
+        x-customType: uint64
+      top_procedure_count:
+        description: TopProcedureCount is the number of routines reported across all
+          databases, ranked by their elapsed time since the previous collection.
+        type: integer
+        x-customType: uint64
   top_query_collection:
     type: object
     properties:
@@ -84,6 +108,8 @@ properties:
     $ref: query_sample_collection
   tls:
     $ref: go.opentelemetry.io/collector/config/configtls.client_config
+  top_procedure_collection:
+    $ref: top_procedure_collection
   top_query_collection:
     $ref: top_query_collection
   username:

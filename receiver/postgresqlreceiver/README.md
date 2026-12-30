@@ -364,6 +364,68 @@ receivers:
         enabled: true
 ```
 
+### Top Procedure Collection
+
+The receiver can report the functions and stored procedures that take the most time in each monitored
+database, so the work of a routine shows up as one record instead of as the separate queries it runs. The
+events are emitted on a logs pipeline and are disabled by default:
+
+```yaml
+receivers:
+  postgresql:
+    events:
+      db.server.top_procedure:
+        enabled: true
+      db.server.procedure_definition:            # optional, reports the obfuscated body of each routine
+        enabled: true
+```
+
+PostgreSQL counts calls only in sessions where the
+[`track_functions`](https://www.postgresql.org/docs/current/runtime-config-statistics.html#GUC-TRACK-FUNCTIONS)
+setting is `pl` (functions and procedures in procedural languages such as PL/pgSQL) or `all` (also SQL and
+C functions). It defaults to `none`. A superuser can change it for the server without a restart, or for one
+database or role with `ALTER DATABASE` or `ALTER ROLE`:
+
+```sql
+ALTER SYSTEM SET track_functions = 'pl';
+SELECT pg_reload_conf();
+```
+
+On a managed service, set the parameter in the server's parameter group, server parameters or database
+flags. While a database has no statistics and `track_functions` is `none` for the receiver's session, the
+receiver logs one warning for that database. No grants are needed beyond the ones for metrics collection.
+
+The `postgresql.function.calls` metric reports the total calls of each function. These events report the
+routines with the most elapsed time since the previous collection, with their bodies, and leave out the
+routines listed under **Not reported**.
+
+- **Databases:** the databases in `databases`, or every database when it is empty, without those in
+  `exclude_databases`. The receiver connects to each of them. `db.namespace` is `{database}|{schema}`.
+- **Identity:** `postgresql.procedure.id` identifies a routine within its database and stays the same when
+  the routine is replaced. `postgresql.procedure.arguments` tells overloaded routines apart.
+- **Deltas:** `postgresql.procedure.execution_count`, `postgresql.procedure.total_elapsed_time` and
+  `postgresql.procedure.self_time` cover the time since the previous collection, with durations in seconds.
+  A routine seen for the first time, for example after the receiver starts, only has its starting values
+  recorded, and routines that did not run are not reported. A routine whose counters drop, or whose
+  statistics reset time changes on PostgreSQL 19 and later, reports its current values. A call is counted
+  once it completes.
+- **Not reported:** SQL functions that PostgreSQL inlines into the calling query (PostgreSQL never counts
+  them), functions that belong to an extension, and the function set in `explain_function_name`.
+- **Bodies:** `db.server.procedure_definition` needs `db.server.top_procedure` and emits one record for each
+  routine reported there, joined by `postgresql.procedure.id` and `db.namespace`. Literals are replaced and
+  whitespace is collapsed, as for query text; identifiers such as table and column names are kept. Functions
+  written in C, and bodies that can't be obfuscated, are not reported.
+
+The following options are available under `top_procedure_collection`:
+- `max_procedure_sample_count`: (optional, default=1000, at most 10000) The maximum number of routines read
+  from each database in a single run, in order of their total elapsed time since the statistics were last reset.
+- `top_procedure_count`: (optional, default=100) The maximum number of routines reported in a single run,
+  across all databases, ranked by their elapsed time since the previous collection. It can't exceed
+  `max_procedure_sample_count`.
+- `collection_interval`: (optional, default=60s) How often routines are collected. It must not be negative.
+- `definition_max_length`: (optional, default=1000, at most 100000) The maximum number of characters of each body
+  reported on `db.server.procedure_definition`.
+
 ### Vector Metrics
 
 The receiver can report [pgvector](https://github.com/pgvector/pgvector) similarity-search and insert activity

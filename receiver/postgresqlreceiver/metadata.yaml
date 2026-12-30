@@ -129,6 +129,9 @@ attributes:
   db.query.text:
     description: The text of the database query being executed.
     type: string
+  db.stored_procedure.name:
+    description: The name of the function or procedure.
+    type: string
   db.system.name:
     description: The database management system (DBMS) product as identified by the client instrumentation.
     type: string
@@ -222,6 +225,31 @@ attributes:
   postgresql.pid:
     description: Process ID of this backend.
     type: int
+  postgresql.procedure.arguments:
+    description: The argument list of the function or procedure, with argument modes, names and types, which tells overloaded routines apart.
+    type: string
+  postgresql.procedure.definition:
+    description: The source text of the function or procedure body, with literals obfuscated and truncated to `top_procedure_collection.definition_max_length` characters.
+    type: string
+  postgresql.procedure.execution_count:
+    description: Number of times the function or procedure was executed, reported as a delta value.
+    type: int
+  postgresql.procedure.id:
+    description: The object identifier of the function or procedure, unique within its database. It stays the same when the routine is replaced.
+    type: string
+  postgresql.procedure.language:
+    description: The language the function or procedure is written in, for example `plpgsql` or `sql`.
+    type: string
+  postgresql.procedure.self_time:
+    description: Time spent executing the function or procedure itself, excluding the routines it calls, reported in delta seconds.
+    type: double
+  postgresql.procedure.total_elapsed_time:
+    description: Time spent executing the function or procedure, including the routines it calls, reported in delta seconds.
+    type: double
+  postgresql.procedure.type:
+    description: The kind of routine.
+    type: string
+    enum: [function, procedure]
   postgresql.query_id:
     description: Identifier of this backend's most recent query. If state is active this field shows the identifier of the currently executing query. In all other states, it shows the identifier of last query that was executed.
     type: string
@@ -313,6 +341,17 @@ attributes:
     enum: [flush, replay, write]
     requirement_level: recommended
 events:
+  db.server.procedure_definition:
+    enabled: false
+    description: The obfuscated source text of the functions and procedures reported on db.server.top_procedure. Correlates with db.server.top_procedure via postgresql.procedure.id and db.namespace.
+    attributes:
+      - db.system.name
+      - db.namespace
+      - db.stored_procedure.name
+      - postgresql.procedure.id
+      - postgresql.procedure.type
+      - postgresql.procedure.definition
+
   db.server.query_plan:
     enabled: false
     description: The execution plan for a query.
@@ -352,6 +391,20 @@ events:
       - postgresql.blocking.lock.type
       - postgresql.blocking.lock.relation
       - postgresql.blocking.transaction.start_time
+  db.server.top_procedure:
+    enabled: false
+    description: Aggregated performance metrics for the top functions and stored procedures by elapsed time, computed as deltas over the collection interval.
+    attributes:
+      - db.system.name
+      - db.namespace
+      - db.stored_procedure.name
+      - postgresql.procedure.id
+      - postgresql.procedure.type
+      - postgresql.procedure.arguments
+      - postgresql.procedure.language
+      - postgresql.procedure.execution_count
+      - postgresql.procedure.total_elapsed_time
+      - postgresql.procedure.self_time
   db.server.top_query:
     enabled: false
     description: top query

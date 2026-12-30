@@ -79,6 +79,9 @@ type client interface {
 	getVersion(ctx context.Context) (string, error)
 	getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error)
 	getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error)
+	getProcedureStatsInfo(ctx context.Context) (procedureStatsInfo, error)
+	getTopProcedures(ctx context.Context, limit uint64, functionStatsReset bool) ([]procedureStat, error)
+	getProcedureDefinitions(ctx context.Context, ids []string, sqlStandardBodies bool) (map[string]string, error)
 	explainQuery(ctx context.Context, query, queryID, explainFunction string, logger *zap.Logger) (string, error)
 	probeExplainFunction(ctx context.Context, quotedFunctionName string) error
 }
@@ -1872,4 +1875,110 @@ func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, exclude
 	}
 
 	return finalAttributes, statsReset, errors.Join(errs...)
+}
+
+// procedureStatsInfo describes the function statistics of the connected database.
+type procedureStatsInfo struct {
+	// trackFunctions is the track_functions setting; "none" means no statistics are collected.
+	trackFunctions   string
+	serverVersionNum int
+}
+
+// procedureStat holds the cumulative statistics of one function or procedure.
+type procedureStat struct {
+	id          string
+	schema      string
+	name        string
+	arguments   string
+	isProcedure bool
+	language    string
+	calls       int64
+	// totalTime and selfTime are in milliseconds.
+	totalTime float64
+	selfTime  float64
+	// statsReset is when the routine's statistics were last reset; zero if they never were or the
+	// server doesn't keep a reset time per function.
+	statsReset time.Time
+}
+
+const procedureStatsInfoQuery = `/* otel-collector-ignore */ SELECT current_setting('track_functions'), current_setting('server_version_num')::INT`
+
+func (c *postgreSQLClient) getProcedureStatsInfo(ctx context.Context) (procedureStatsInfo, error) {
+	var info procedureStatsInfo
+	if err := c.client.QueryRowContext(ctx, procedureStatsInfoQuery).Scan(&info.trackFunctions, &info.serverVersionNum); err != nil {
+		return procedureStatsInfo{}, err
+	}
+	return info, nil
+}
+
+//go:embed templates/topProcedureTemplate.tmpl
+var topProcedureTemplate string
+
+var topProcedureTmpl = template.Must(template.New("topProcedure").Option("missingkey=error").Parse(topProcedureTemplate))
+
+// getTopProcedures returns up to limit routines with the most elapsed time. functionStatsReset reports
+// whether the server keeps a reset time per function (PostgreSQL 19 and later).
+func (c *postgreSQLClient) getTopProcedures(ctx context.Context, limit uint64, functionStatsReset bool) ([]procedureStat, error) {
+	var buf bytes.Buffer
+	if err := topProcedureTmpl.Execute(&buf, map[string]any{"functionStatsReset": functionStatsReset}); err != nil {
+		return nil, fmt.Errorf("failed executing template: %w", err)
+	}
+	rows, err := c.client.QueryContext(ctx, buf.String(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var (
+		stats []procedureStat
+		errs  []error
+	)
+	for rows.Next() {
+		var (
+			stat       procedureStat
+			statsReset sql.NullTime
+		)
+		if err := rows.Scan(&stat.id, &stat.schema, &stat.name, &stat.arguments, &stat.isProcedure, &stat.language, &stat.calls, &stat.totalTime, &stat.selfTime, &statsReset); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if statsReset.Valid {
+			stat.statsReset = statsReset.Time
+		}
+		stats = append(stats, stat)
+	}
+	errs = append(errs, rows.Err())
+	return stats, errors.Join(errs...)
+}
+
+//go:embed templates/procedureDefinitionTemplate.tmpl
+var procedureDefinitionTemplate string
+
+var procedureDefinitionTmpl = template.Must(template.New("procedureDefinition").Option("missingkey=error").Parse(procedureDefinitionTemplate))
+
+// getProcedureDefinitions returns the bodies of the given routines, keyed by OID. sqlStandardBodies
+// reports whether the server keeps SQL-standard bodies (PostgreSQL 14 and later).
+func (c *postgreSQLClient) getProcedureDefinitions(ctx context.Context, ids []string, sqlStandardBodies bool) (map[string]string, error) {
+	var buf bytes.Buffer
+	if err := procedureDefinitionTmpl.Execute(&buf, map[string]any{"sqlStandardBodies": sqlStandardBodies}); err != nil {
+		return nil, fmt.Errorf("failed executing template: %w", err)
+	}
+	rows, err := c.client.QueryContext(ctx, buf.String(), pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	definitions := make(map[string]string, len(ids))
+	var errs []error
+	for rows.Next() {
+		var id, body string
+		if err := rows.Scan(&id, &body); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		definitions[id] = body
+	}
+	errs = append(errs, rows.Err())
+	return definitions, errors.Join(errs...)
 }
