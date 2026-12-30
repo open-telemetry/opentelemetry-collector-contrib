@@ -4,10 +4,10 @@ go 1.26.9
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0
-	github.com/DataDog/datadog-agent/comp/otelcol/otlp/testutil v0.82.0
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/inframetadata v0.83.0-devel.0.20260714134811-fee4bbf7ff73
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.84.0-devel.0.20260930220258-a8c2777f7050
-	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.82.0
+	github.com/DataDog/datadog-agent/comp/otelcol/otlp/testutil v0.87.0
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/inframetadata v0.87.0
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.87.0
+	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.87.0
 	github.com/DataDog/datadog-api-client-go/v2 v2.69.0
 	github.com/DataDog/gohai v0.0.0-20230524154621-4316413895ee
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.39.0
@@ -15,7 +15,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.33.30
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.13
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.354.0
-	github.com/cenkalti/backoff/v7 v7.0.3
+	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/google/go-cmp v0.7.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/ecsutil v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
@@ -41,37 +41,37 @@ require (
 )
 
 require (
-	github.com/DataDog/datadog-agent/comp/core/delegatedauth v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/secrets/def v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/types v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/utils v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/collector/check/defaults v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/basic v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/buildschema v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/create v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/env v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/helper v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/mock v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/model v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/nodetreemodel v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/setup v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/structure v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/fips v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/proto v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/serializer v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/template v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/log v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.80.2 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/defaultpaths v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/executable v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/filesystem v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/log v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/pointer v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/system v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/winutil v0.82.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/version v0.85.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/delegatedauth v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/secrets/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/types v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/utils v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/basic v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/create v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/env v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/helper v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/mock v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/model v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/nodetreemodel v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/setup v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/setup/constants v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/setup/generatedsettings v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/structure v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/fips v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/proto v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/serializer v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/template v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/log v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/defaultpaths v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/executable v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/filesystem v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/log v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/pointer v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/system v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/winutil v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/version v0.87.0 // indirect
 	github.com/DataDog/go-acl v1.0.1 // indirect
 	github.com/DataDog/sketches-go v1.4.8 // indirect
 	github.com/DataDog/zstd v1.5.8-0.20260421145859-31a7e515a571 // indirect
@@ -115,7 +115,7 @@ require (
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/gobwas/glob v1.1.0 // indirect
 	github.com/goccy/go-json v0.10.2 // indirect
-	github.com/gofrs/flock v0.13.0 // indirect
+	github.com/gofrs/flock v0.13.2 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/gnostic-models v0.7.0 // indirect
@@ -127,7 +127,7 @@ require (
 	github.com/knadh/koanf/maps v0.1.3 // indirect
 	github.com/knadh/koanf/providers/confmap v1.0.1 // indirect
 	github.com/knadh/koanf/v2 v2.4.1 // indirect
-	github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e // indirect
+	github.com/lufia/plan9stats v0.0.0-20260802145828-341c2f0c90b5 // indirect
 	github.com/mdlayher/socket v0.8.0 // indirect
 	github.com/mdlayher/vsock v1.4.0 // indirect
 	github.com/mitchellh/copystructure v1.2.0 // indirect
@@ -148,9 +148,9 @@ require (
 	github.com/shirou/gopsutil/v4 v4.26.11 // indirect
 	github.com/shoenig/go-m1cpu v0.1.6 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
-	github.com/spf13/pflag v1.0.10 // indirect
+	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
-	github.com/tinylib/msgp v1.6.4 // indirect
+	github.com/tinylib/msgp v1.6.5 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
@@ -183,7 +183,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	go.yaml.in/yaml/v2 v2.4.4 // indirect
+	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
@@ -193,8 +193,8 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	golang.org/x/time v0.15.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459 // indirect
+	golang.org/x/time v0.16.0 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261019180522-ce908d29299b // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
