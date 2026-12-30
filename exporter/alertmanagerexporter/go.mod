@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/exporter/alertm
 go 1.26.0
 
 require (
-	github.com/cenkalti/backoff/v7 v7.1.4
+	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/prometheus/common v0.75.0
 	github.com/stretchr/testify v1.12.1
