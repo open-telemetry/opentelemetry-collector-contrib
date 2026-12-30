@@ -46,7 +46,7 @@ func (ms *HwTemperatureMetricConfig) Validate() error {
 		switch val {
 		case HwTemperatureMetricAttributeKeyHwID, HwTemperatureMetricAttributeKeyHwName, HwTemperatureMetricAttributeKeyHwParent, HwTemperatureMetricAttributeKeyHwSensorLocation:
 		default:
-			return fmt.Errorf("metric hw.temperature doesn't have an attribute %v, valid attributes: [hw.id, hw.name, hw.parent, hw.sensor_location]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "hw.temperature", val, "hw.id, hw.name, hw.parent, hw.sensor_location")
 		}
 	}
 
@@ -98,7 +98,7 @@ func (ms *HwTemperatureLimitMetricConfig) Validate() error {
 		switch val {
 		case HwTemperatureLimitMetricAttributeKeyHwID, HwTemperatureLimitMetricAttributeKeyHwLimitType, HwTemperatureLimitMetricAttributeKeyHwName, HwTemperatureLimitMetricAttributeKeyHwParent, HwTemperatureLimitMetricAttributeKeyHwSensorLocation:
 		default:
-			return fmt.Errorf("metric hw.temperature.limit doesn't have an attribute %v, valid attributes: [hw.id, hw.limit_type, hw.name, hw.parent, hw.sensor_location]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "hw.temperature.limit", val, "hw.id, hw.limit_type, hw.name, hw.parent, hw.sensor_location")
 		}
 	}
 

@@ -234,7 +234,7 @@ var nfsdV4Operations = []string{
 	"REMOVEXATTR",
 }
 
-func getOSNfsStats() (*nfsStats, error) {
+func getOSNfsStats() (stats *nfsStats, err error) {
 	/* for testing: (nfsProcFileOut from nfs_scraper_linux_test.go)
 	data := strings.NewReader(nfsProcFileOut)
 
@@ -249,12 +249,14 @@ func getOSNfsStats() (*nfsStats, error) {
 		return nil, nil
 	}
 
-	defer f.Close()
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
 
 	return parseNfsStats(f)
 }
 
-func getOSNfsdStats() (*nfsdStats, error) {
+func getOSNfsdStats() (stats *nfsdStats, err error) {
 	/* for testing: (nfsdProcFileOut from nfs_scraper_linux_test.go)
 	data := strings.NewReader(nfsdProcFileOut)
 
@@ -269,7 +271,9 @@ func getOSNfsdStats() (*nfsdStats, error) {
 		return nil, nil
 	}
 
-	defer f.Close()
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
 
 	return parseNfsdStats(f)
 }

@@ -24,6 +24,19 @@ The Filter Processor allows dropping spans, span events, metrics, datapoints, an
 > [!NOTE]
 > This documentation applies only to version `0.146.0` and later. **Configuration from previous version is still supported**, but no longer documented in this README. For information on earlier versions, please refer to the previous [documentation](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/release/v0.145.x/processor/filterprocessor/README.md).
 
+- [Configuration](#configuration)
+  - [Examples](#examples)
+  - [OTTL Functions](#ottl-functions)
+- [Function stability](#function-stability)
+- [Legacy Configuration](#legacy-configuration)
+- [Feature Gates](#feature-gates)
+- [Troubleshooting](#troubleshooting)
+- [Warnings](#warnings)
+- [Compatibility](#compatibility)
+- [Performance and scaling](#performance-and-scaling)
+- [Self-observability](#self-observability)
+- [Available Benchmarks](#available-benchmarks)
+
 ## Configuration
 
 The Filter Processor utilizes the [OpenTelemetry Transformation Language](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/pkg/ottl/README.md)
@@ -476,6 +489,42 @@ In general, understand your data before using the filter processor.
 
 - When using the Filter Processor make sure you understand the look of your incoming data and test the configuration thoroughly. In general, use as specific a configuration as possible to lower the risk of the wrong data being dropped.
 - [Orphaned Telemetry](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/standard-warnings.md#orphaned-telemetry): The processor allows dropping spans. Dropping a span may lead to orphaned spans if the dropped span is a parent. Dropping a span may lead to orphaned logs if the log references the dropped span.
+
+## Compatibility
+
+The Filter Processor operates only on the telemetry flowing through the pipeline and has no
+external service or system dependencies. Its behavior is defined by the OTTL functions, paths, and
+enums available to its conditions, which are versioned together with the processor in each OpenTelemetry
+Collector release. There are no external dependency versions to track for compatibility.
+
+Configuration syntax and OTTL semantics follow the [OpenTelemetry Collector's versioning and
+stability policies](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md).
+Changes are announced in the [changelog](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CHANGELOG.md).
+
+## Performance and scaling
+
+The Filter Processor is stateless across batches: each incoming batch is evaluated independently and the
+processor keeps no data between batches. It requires no coordination, so it can be scaled horizontally by running
+additional Collector replicas, and telemetry does not need to be routed to a particular replica. Because it keeps no state,
+it needs no persistent storage and there is nothing to flush when the Collector shuts down or restarts.
+
+CPU cost scales with the number and complexity of the conditions you configure and with the volume of telemetry
+flowing through the pipeline. To keep the processor efficient:
+
+- Place the processor early in the pipeline so downstream processors and exporters never spend resources on
+  telemetry that will be dropped.
+- Use `resource` or `scope` conditions when they are enough. They are evaluated once per resource or scope instead of
+  once per span, datapoint, or log record, and a match drops everything below it without evaluating the lower-level
+  conditions. See [Context Inference](#context-inference).
+- Conditions of the same context are evaluated in the order they are configured and evaluation stops at the first match,
+  so put cheaper and more frequently matching conditions first.
+- Prefer exact comparisons over regular expressions, such as `IsMatch`, when an exact match is enough.
+- Avoid conditions that return an error for a large share of your telemetry. With the default `ignore` error mode, each
+  failure is logged at `warn` level.
+- Don't leave debug logging enabled in production. At `debug`, OTTL logs the result of every condition evaluation along with the
+  `TransformContext`. See [Troubleshooting](#troubleshooting).
+
+For measured CPU and memory usage, see [Available Benchmarks](#available-benchmarks).
 
 ## Self-observability
 

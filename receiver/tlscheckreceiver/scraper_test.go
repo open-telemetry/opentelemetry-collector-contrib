@@ -4,6 +4,7 @@
 package tlscheckreceiver
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -22,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	"software.sslmate.com/src/go-pkcs12"
@@ -29,8 +31,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/tlscheckreceiver/internal/metadata"
 )
 
-//nolint:revive
-func mockGetConnectionStateValid(endpoint string) (tls.ConnectionState, error) {
+func mockGetConnectionStateValid(_ context.Context, _ string) (tls.ConnectionState, error) {
 	cert := &x509.Certificate{
 		NotBefore: time.Now().Add(-1 * time.Hour),
 		NotAfter:  time.Now().Add(24 * time.Hour),
@@ -43,8 +44,7 @@ func mockGetConnectionStateValid(endpoint string) (tls.ConnectionState, error) {
 	}, nil
 }
 
-//nolint:revive
-func mockGetConnectionStateExpired(endpoint string) (tls.ConnectionState, error) {
+func mockGetConnectionStateExpired(_ context.Context, _ string) (tls.ConnectionState, error) {
 	cert := &x509.Certificate{
 		NotBefore: time.Now().Add(-48 * time.Hour),
 		NotAfter:  time.Now().Add(-24 * time.Hour),
@@ -56,8 +56,7 @@ func mockGetConnectionStateExpired(endpoint string) (tls.ConnectionState, error)
 	}, nil
 }
 
-//nolint:revive
-func mockGetConnectionStateNotYetValid(endpoint string) (tls.ConnectionState, error) {
+func mockGetConnectionStateNotYetValid(_ context.Context, _ string) (tls.ConnectionState, error) {
 	cert := &x509.Certificate{
 		NotBefore: time.Now().Add(24 * time.Hour),
 		NotAfter:  time.Now().Add(48 * time.Hour),
@@ -69,7 +68,7 @@ func mockGetConnectionStateNotYetValid(endpoint string) (tls.ConnectionState, er
 	}, nil
 }
 
-func mockGetConnectionStateMultipleCerts(_ string) (tls.ConnectionState, error) {
+func mockGetConnectionStateMultipleCerts(_ context.Context, _ string) (tls.ConnectionState, error) {
 	leaf := &x509.Certificate{
 		NotBefore: time.Now().Add(-1 * time.Hour),
 		NotAfter:  time.Now().Add(24 * time.Hour),
@@ -512,6 +511,83 @@ func TestScrape_MultipleEndpoints(t *testing.T) {
 
 	// Verify we found all expected endpoints
 	assert.Empty(t, expectedMetrics, "All expected endpoints should have been found")
+}
+
+func TestScrape_EndpointDialDeadline(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		dialTimeout   time.Duration
+		scrapeTimeout time.Duration
+	}{
+		{name: "default"},
+		{name: "configured", dialTimeout: 15 * time.Second},
+		{name: "shorter scrape timeout", dialTimeout: time.Minute, scrapeTimeout: 30 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &Config{
+				Targets: []*CertificateTarget{
+					{TCPAddrConfig: confignet.TCPAddrConfig{
+						Endpoint:     "example.com:443",
+						DialerConfig: confignet.DialerConfig{Timeout: tt.dialTimeout},
+					}},
+				},
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+			}
+			var deadline time.Time
+			var hasDeadline bool
+			settings := receivertest.NewNopSettings(receivertest.NewNopFactory().Type())
+			s := newScraper(cfg, settings, func(ctx context.Context, endpoint string) (tls.ConnectionState, error) {
+				deadline, hasDeadline = ctx.Deadline()
+				return mockGetConnectionStateValid(ctx, endpoint)
+			})
+
+			ctx := t.Context()
+			if tt.scrapeTimeout > 0 {
+				scrapeCtx, cancel := context.WithTimeout(ctx, tt.scrapeTimeout)
+				defer cancel()
+				ctx = scrapeCtx
+			}
+			start := time.Now()
+			metrics, err := s.scrape(ctx)
+			require.NoError(t, err)
+			require.True(t, hasDeadline)
+			assert.Equal(t, 1, metrics.DataPointCount())
+
+			if tt.scrapeTimeout > 0 {
+				scrapeDeadline, _ := ctx.Deadline()
+				assert.Equal(t, scrapeDeadline, deadline)
+				return
+			}
+			timeout := tt.dialTimeout
+			if timeout == 0 {
+				timeout = defaultDialTimeout
+			}
+			assert.WithinRange(t, deadline, start.Add(timeout), time.Now().Add(timeout))
+		})
+	}
+}
+
+func TestScrape_CanceledEndpointReportsPartialError(t *testing.T) {
+	cfg := &Config{
+		Targets: []*CertificateTarget{
+			{TCPAddrConfig: confignet.TCPAddrConfig{Endpoint: "example.com:443"}},
+			{FilePath: createMockCertFile(t, time.Now().Add(time.Hour))},
+		},
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+	settings := receivertest.NewNopSettings(receivertest.NewNopFactory().Type())
+	s := newScraper(cfg, settings, func(ctx context.Context, _ string) (tls.ConnectionState, error) {
+		return tls.ConnectionState{}, ctx.Err()
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	metrics, err := s.scrape(ctx)
+	require.ErrorContains(t, err, context.Canceled.Error())
+	var partialErr scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, 1, partialErr.Failed)
+	assert.Equal(t, 1, metrics.DataPointCount())
 }
 
 func TestScrape_ExpiredFilepathCertificate(t *testing.T) {
@@ -988,7 +1064,7 @@ func TestScrape_SameIdentityCertificatesHaveDifferentFingerprints(t *testing.T) 
 	}
 	factory := receivertest.NewNopFactory()
 	settings := receivertest.NewNopSettings(factory.Type())
-	s := newScraper(cfg, settings, func(_ string) (tls.ConnectionState, error) {
+	s := newScraper(cfg, settings, func(context.Context, string) (tls.ConnectionState, error) {
 		return tls.ConnectionState{PeerCertificates: certs}, nil
 	})
 

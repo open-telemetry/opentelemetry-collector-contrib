@@ -112,6 +112,41 @@ all_set:
       enabled: true
     openshift.clusterquota.used:
       enabled: true
+  entities:
+    k8s.namespace:
+      enabled: true
+    k8s.node:
+      enabled: true
+    k8s.deployment:
+      enabled: true
+    k8s.replicaset:
+      enabled: true
+    k8s.statefulset:
+      enabled: true
+    k8s.daemonset:
+      enabled: true
+    k8s.cronjob:
+      enabled: true
+    k8s.job:
+      enabled: true
+    k8s.pod:
+      enabled: true
+    k8s.container:
+      enabled: true
+    k8s.replicationcontroller:
+      enabled: true
+    k8s.resourcequota:
+      enabled: true
+    k8s.service:
+      enabled: true
+    k8s.persistentvolume:
+      enabled: true
+    k8s.persistentvolumeclaim:
+      enabled: true
+    k8s.hpa:
+      enabled: true
+    openshift.clusterquota:
+      enabled: true
   resource_attributes:
     container.id:
       enabled: true
@@ -543,6 +578,41 @@ none_set:
     openshift.clusterquota.limit:
       enabled: false
     openshift.clusterquota.used:
+      enabled: false
+  entities:
+    k8s.namespace:
+      enabled: false
+    k8s.node:
+      enabled: false
+    k8s.deployment:
+      enabled: false
+    k8s.replicaset:
+      enabled: false
+    k8s.statefulset:
+      enabled: false
+    k8s.daemonset:
+      enabled: false
+    k8s.cronjob:
+      enabled: false
+    k8s.job:
+      enabled: false
+    k8s.pod:
+      enabled: false
+    k8s.container:
+      enabled: false
+    k8s.replicationcontroller:
+      enabled: false
+    k8s.resourcequota:
+      enabled: false
+    k8s.service:
+      enabled: false
+    k8s.persistentvolume:
+      enabled: false
+    k8s.persistentvolumeclaim:
+      enabled: false
+    k8s.hpa:
+      enabled: false
+    openshift.clusterquota:
       enabled: false
   resource_attributes:
     container.id:

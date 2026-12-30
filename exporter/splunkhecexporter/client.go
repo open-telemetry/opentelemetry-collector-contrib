@@ -1063,7 +1063,10 @@ func (c *client) start(ctx context.Context, host component.Host) (err error) {
 	}
 
 	if c.config.HecHealthCheckEnabled {
-		healthCheckURL, _ := c.config.getURL()
+		healthCheckURL, urlErr := c.config.getURL()
+		if urlErr != nil {
+			return fmt.Errorf("%s: invalid endpoint: %w", c.exporterName, urlErr)
+		}
 		healthCheckURL.Path = c.config.HealthPath
 		if err := checkHecHealth(ctx, httpClient, healthCheckURL); err != nil {
 			return fmt.Errorf("%s: health check failed: %w", c.exporterName, err)

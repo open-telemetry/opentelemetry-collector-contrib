@@ -40,7 +40,7 @@ type Config struct {
 
 	// ResourceToTelemetrySettings defines configuration for converting resource attributes to metric labels.
 	//
-	// Deprecated: Use ResourceConstantLabels instead.
+	// Deprecated: [v0.160.0] Use ResourceConstantLabels instead. This option is disabled and rejected during validation.
 	ResourceToTelemetrySettings resourcetotelemetry.Config `mapstructure:"resource_to_telemetry_conversion"`
 
 	// ResourceConstantLabels controls which resource attributes are added as constant labels on Prometheus metrics.
@@ -72,15 +72,8 @@ func (cfg *Config) Validate() error {
 			return errors.New("sending_queue is disabled by the exporter.prometheus.DisableSendingQueue feature gate; the Prometheus exporter is pull-based and does not support queuing")
 		}
 	}
-	if metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate.IsEnabled() {
-		if !cfg.ResourceToTelemetrySettings.IsEmpty() {
-			return errors.New("resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate; use resource_constant_labels instead")
-		}
-	} else if !cfg.ResourceToTelemetrySettings.IsEmpty() && !cfg.ResourceConstantLabels.IsEmpty() {
-		return errors.New("cannot configure both resource_to_telemetry_conversion and resource_constant_labels; resource_to_telemetry_conversion is deprecated")
-	}
-	if err := cfg.ResourceToTelemetrySettings.Validate(); err != nil {
-		return err
+	if !cfg.ResourceToTelemetrySettings.IsEmpty() {
+		return errors.New("resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate; use resource_constant_labels instead")
 	}
 	if err := cfg.ResourceConstantLabels.Validate(); err != nil {
 		return err

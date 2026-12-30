@@ -14,16 +14,16 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver v0.167.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/connector v0.167.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/exporter v1.73.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/otelcol v0.167.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/otelcol/otelcoltest v0.167.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/processor v1.73.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/processor/batchprocessor v0.167.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.167.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/receiver v1.73.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/service v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/connector v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/exporter v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/otelcol v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/otelcol/otelcoltest v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/processor v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/processor/batchprocessor v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/receiver v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/service v0.167.1-0.20261218190251-85ffb9cdea48
 	go.yaml.in/yaml/v4 v4.0.0
 )
 
@@ -38,110 +38,112 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v8 v8.0.0 // indirect
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 // indirect
 	github.com/Code-Hex/go-generics-cache v1.5.1 // indirect
-	github.com/DataDog/agent-payload/v5 v5.0.217 // indirect
-	github.com/DataDog/datadog-agent/comp/api/api/def v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/core/config v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/core/configstreamconsumer/def v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/delegatedauth v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/core/flare/builder v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/flare/types v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/hostname/hostnameinterface/def v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/log/def v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/secrets/def v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/secrets/noop-impl v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/core/status v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/def v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/tags v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/types v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/tagger/utils v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/core/telemetry v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/def v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/forwarder/defaultforwarder v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/forwarder/orchestrator/orchestratorinterface v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/logs-library v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/logs/agent/config v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/otelcol/logsagentpipeline v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/otelcol/logsagentpipeline/logsagentpipelineimpl v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/datadogconfig v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/exporter/logsagentexporter v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/exporter/serializerexporter v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/metricsclient v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/serializer/logscompression v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/serializer/metricscompression v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/comp/trace/compression/def v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/comp/trace/compression/impl-gzip v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/aggregator/ckey v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/api v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/basic v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/create v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/env v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/helper v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/mock v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/model v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/nodetreemodel v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/setup v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/setup/constants v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/setup/generatedsettings v0.0.0-20261028224924-1c255663adbd // indirect
-	github.com/DataDog/datadog-agent/pkg/config/structure v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/config/utils v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/fips v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/logs/message v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/logs/sources v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/logs/status/statusinterface v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/logs/status/utils v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/logs/types v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/metrics v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/obfuscate v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/inframetadata v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/logs v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/metrics v0.84.0-devel.0.20261201123825-949f1ac28c4c // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/rum v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/orchestrator/model v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/orchestrator/util v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/process/util/api v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/proto v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/serializer v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/status/health v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/tagger/types v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/tagset v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/template v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/log v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/otel v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/stats v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/backoff v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/buf v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/cgroups v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/compression v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/defaultpaths v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/executable v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/filesystem v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/fxutil v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/hostport v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/http v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/json v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/log v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/option v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/otel v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/pointer v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/quantile v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/sort v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/startstop v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/statstracker v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/system v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/winutil v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/version v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/zstd v0.0.0-20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-api-client-go/v2 v2.68.0 // indirect
+	github.com/DataDog/agent-payload/v5 v5.0.219 // indirect
+	github.com/DataDog/datadog-agent/comp/api/api/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/config v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/configstreamconsumer/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/delegatedauth v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/flare/builder v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/flare/types v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/hostname/hostnameinterface/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/log/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/schema/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/schema/noop-impl v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/secrets/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/secrets/noop-impl v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/status v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/tags v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/types v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/utils v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/telemetry v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/forwarder/defaultforwarder v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/forwarder/orchestrator/orchestratorinterface v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/logs-library v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/logs/agent/config v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/otelcol/logsagentpipeline v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/otelcol/logsagentpipeline/logsagentpipelineimpl v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/datadogconfig v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/exporter/logsagentexporter v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/exporter/serializerexporter v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/metricsclient v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/serializer/logscompression v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/serializer/metricscompression v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/trace/compression/def v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/comp/trace/compression/impl-gzip v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/aggregator/ckey v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/api v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/basic v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/create v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/env v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/helper v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/mock v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/model v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/nodetreemodel v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/setup v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/setup/constants v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/setup/generatedsettings v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/structure v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/config/utils v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/fips v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/logs/message v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/logs/sources v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/logs/status/statusinterface v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/logs/status/utils v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/logs/types v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/metrics v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/obfuscate v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/inframetadata v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/logs v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/metrics v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/rum v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/orchestrator/model v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/orchestrator/util v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/process/util/api v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/proto v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/serializer v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/status/health v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/tagger/types v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/tagset v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/template v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/log v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/otel v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/stats v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/backoff v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/buf v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/cgroups v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/compression v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/defaultpaths v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/executable v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/filesystem v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/fxutil v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/hostport v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/http v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/json v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/log v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/option v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/otel v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/pointer v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/quantile v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/sort v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/startstop v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/statstracker v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/system v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/winutil v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/version v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/zstd v0.87.0 // indirect
+	github.com/DataDog/datadog-api-client-go/v2 v2.69.0 // indirect
 	github.com/DataDog/datadog-go/v5 v5.9.1 // indirect
 	github.com/DataDog/go-acl v1.0.1 // indirect
-	github.com/DataDog/go-sqllexer v0.2.6 // indirect
+	github.com/DataDog/go-sqllexer v0.2.7 // indirect
 	github.com/DataDog/go-tuf v1.1.1-0.5.2 // indirect
 	github.com/DataDog/gohai v0.0.0-20230524154621-4316413895ee // indirect
 	github.com/DataDog/mmh3 v0.0.0-20210722141835-012dc69a9e49 // indirect
@@ -153,8 +155,8 @@ require (
 	github.com/Showmax/go-fqdn v1.0.0 // indirect
 	github.com/alecthomas/participle/v2 v2.1.4 // indirect
 	github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b // indirect
-	github.com/antchfx/xmlquery v1.5.2 // indirect
-	github.com/antchfx/xpath v1.3.9 // indirect
+	github.com/antchfx/xmlquery v1.6.0 // indirect
+	github.com/antchfx/xpath v1.4.1 // indirect
 	github.com/aws/aws-sdk-go v1.55.8 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.49.1 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.33.30 // indirect
@@ -180,12 +182,12 @@ require (
 	github.com/bboreham/go-loser v0.0.0-20230920113527-fcc2c21820a3 // indirect
 	github.com/benbjohnson/clock v1.3.5 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
-	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
+	github.com/bmatcuk/doublestar/v4 v4.10.9 // indirect
 	github.com/brunoscheufler/aws-ecs-metadata-go v0.0.0-20221221133751-67e37ae746cd // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
-	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
+	github.com/cenkalti/backoff/v7 v7.1.5 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cihub/seelog v0.0.0-20170130134532-f561c5e57575 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
@@ -246,9 +248,9 @@ require (
 	github.com/gobwas/glob v1.1.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
-	github.com/gofrs/flock v0.13.1 // indirect
+	github.com/gofrs/flock v0.13.2 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
-	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
+	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/gnostic-models v0.7.1 // indirect
@@ -288,7 +290,7 @@ require (
 	github.com/jpillora/backoff v1.1.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/julienschmidt/httprouter v1.3.0 // indirect
-	github.com/klauspost/compress v1.20.5 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/knadh/koanf/maps v0.1.3 // indirect
 	github.com/knadh/koanf/providers/confmap v1.0.1 // indirect
 	github.com/knadh/koanf/v2 v2.4.1 // indirect
@@ -367,7 +369,7 @@ require (
 	github.com/prometheus/client_golang v1.25.0 // indirect
 	github.com/prometheus/client_golang/exp v0.0.0-20261019101427-217707f26b14 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
-	github.com/prometheus/common v0.74.0 // indirect
+	github.com/prometheus/common v0.75.0 // indirect
 	github.com/prometheus/common/assets v0.2.0 // indirect
 	github.com/prometheus/exporter-toolkit v0.21.0 // indirect
 	github.com/prometheus/otlptranslator v1.0.0 // indirect
@@ -386,7 +388,7 @@ require (
 	github.com/sony/gobreaker/v2 v2.4.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
-	github.com/spf13/pflag v1.0.10 // indirect
+	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/stackitcloud/stackit-sdk-go/core v0.27.1 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect
 	github.com/tilinna/clock v1.1.0 // indirect
@@ -400,71 +402,71 @@ require (
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
-	github.com/zeebo/xxh3 v1.2.0 // indirect
+	github.com/zeebo/xxh3 v1.2.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/component/componentstatus v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configgrpc v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/confighttp v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configmiddleware v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/confignet v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configretry v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configstorage v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configtelemetry v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configtls v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/confmap v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/confmap/provider/envprovider v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/confmap/provider/fileprovider v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/confmap/provider/httpprovider v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/confmap/provider/yamlprovider v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/confmap/xconfmap v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/connector/connectortest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/connector/xconnector v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/consumer v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/consumer/consumererror v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/exporter/exporterhelper v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/exporter/exportertest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/exporter/xexporter v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/extension v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/extension/extensionauth v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/extension/extensioncapabilities v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/extension/extensionmiddleware v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/extension/extensiontest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/internal/memorylimiter v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/internal/sharedcomponent v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/internal/statusutil v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/internal/telemetry v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/pdata/testdata v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/pdata/xpdata v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/pipeline v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/pipeline/xpipeline v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/processor/processorhelper v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/processor/processorhelper/xprocessorhelper v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/processor/processortest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/processor/xprocessor v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/receiver/receiverhelper v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/receiver/receivertest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/receiver/xreceiver v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/scraper v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/scraper/scraperhelper v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/service/hostcapabilities v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/strmatch v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/contrib/bridges/otelzap v0.21.0 // indirect
+	go.opentelemetry.io/collector/client v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/component v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/component/componentstatus v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configgrpc v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/confighttp v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configmiddleware v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/confignet v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configretry v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configstorage v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configtelemetry v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/config/configtls v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/confmap/provider/envprovider v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/confmap/provider/fileprovider v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/confmap/provider/httpprovider v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/confmap/provider/yamlprovider v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/confmap/xconfmap v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/connector/connectortest v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/connector/xconnector v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/consumer v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/consumer/consumererror v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/exporter/exporterhelper v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/exporter/exportertest v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/exporter/xexporter v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/extension v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/extension/extensionauth v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/extension/extensioncapabilities v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/extension/extensionmiddleware v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/extension/extensiontest v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/internal/memorylimiter v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/internal/sharedcomponent v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/internal/statusutil v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/internal/telemetry v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/pdata/testdata v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/pdata/xpdata v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/pipeline v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/pipeline/xpipeline v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/processor/processorhelper v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/processor/processorhelper/xprocessorhelper v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/processor/processortest v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/processor/xprocessor v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/receiver/receiverhelper v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/receiver/receivertest v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/receiver/xreceiver v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/scraper v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/scraper/scraperhelper v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/service/hostcapabilities v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/collector/strmatch v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
+	go.opentelemetry.io/contrib/bridges/otelzap v0.21.1 // indirect
 	go.opentelemetry.io/contrib/detectors/akamai v0.0.0-20261106092722-ca27f49bc143 // indirect
 	go.opentelemetry.io/contrib/detectors/alibaba/ecs v0.0.0-20261106092722-ca27f49bc143 // indirect
 	go.opentelemetry.io/contrib/detectors/aws/ec2/v2 v2.7.0 // indirect
@@ -490,13 +492,14 @@ require (
 	go.opentelemetry.io/contrib/detectors/kubeadm v0.19.0 // indirect
 	go.opentelemetry.io/contrib/detectors/openshift v0.19.0 // indirect
 	go.opentelemetry.io/contrib/detectors/openstack/nova v0.0.0-20261106092722-ca27f49bc143 // indirect
+	go.opentelemetry.io/contrib/detectors/oraclecloud v0.0.0-20261211081029-a86a5ef21e3f // indirect
 	go.opentelemetry.io/contrib/detectors/scaleway v0.0.0-20261106092722-ca27f49bc143 // indirect
 	go.opentelemetry.io/contrib/detectors/tencent/cvm v0.0.0-20261123093453-857c9bedc28f // indirect
 	go.opentelemetry.io/contrib/detectors/upcloud v0.0.0-20261125100424-e9f7990aef3b // indirect
 	go.opentelemetry.io/contrib/detectors/vultr v0.19.0 // indirect
-	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
+	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.73.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace v0.72.0 // indirect
-	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
+	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 // indirect
 	go.opentelemetry.io/contrib/otelconf v0.28.0 // indirect
 	go.opentelemetry.io/contrib/propagators/autoprop v0.73.0 // indirect
 	go.opentelemetry.io/contrib/propagators/aws v1.48.0 // indirect
@@ -542,7 +545,7 @@ require (
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
-	gonum.org/v1/gonum v0.17.0 // indirect
+	gonum.org/v1/gonum v0.18.0 // indirect
 	google.golang.org/api v0.305.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect

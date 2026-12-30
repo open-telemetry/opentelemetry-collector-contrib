@@ -65,6 +65,7 @@ receivers:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `dialer.timeout` | duration | `10s` | Timeout for the TCP connection and TLS handshake combined. A shorter receiver-level `timeout` takes precedence. Non-positive values use the default. |
 | `file_path` | string | | Path to a certificate file on disk. Mutually exclusive with `endpoint`. |
 | `file_format` | string | `auto` | Format of the certificate file. One of: `auto`, `pem`, `jks`, `pkcs12`. When `auto`, the format is inferred from the file extension (`.jks` → JKS; `.p12` / `.pfx` → PKCS#12; all others → PEM). |
 | `password` | string | | Password for JKS or PKCS#12 keystores. The value is masked in logs and diagnostic output. Optional for unprotected JKS files. |

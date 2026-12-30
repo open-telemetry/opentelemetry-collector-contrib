@@ -34,7 +34,7 @@ resourceMetrics:
                         stringValue: dirty
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{page}"
           - description: The configured size of the InnoDB buffer pool.
             name: mysql.buffer_pool.limit
             sum:
@@ -99,7 +99,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of requests to flush pages from the InnoDB buffer pool.
             name: mysql.buffer_pool.page_flushes
             sum:
@@ -109,7 +109,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{request}"
           - description: The number of pages in the InnoDB buffer pool.
             name: mysql.buffer_pool.pages
             sum:
@@ -143,7 +143,7 @@ resourceMetrics:
                         stringValue: total
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{page}"
           - description: The number of bytes in the InnoDB buffer pool.
             name: mysql.buffer_pool.usage
             sum:
@@ -261,7 +261,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{command}"
           - description: The number of connection attempts (successful or not) to the MySQL server.
             name: mysql.connection.count
             sum:
@@ -271,7 +271,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{connection}"
           - description: Errors that occur during the client connection process.
             name: mysql.connection.errors
             sum:
@@ -341,7 +341,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: The number of writes to the InnoDB doublewrite buffer.
             name: mysql.double_writes
             sum:
@@ -370,7 +370,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: mysql.file.open
-            unit: "1"
+            unit: "{file}"
           - description: The number of requests to various MySQL handlers.
             name: mysql.handlers
             sum:
@@ -503,7 +503,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{request}"
           - description: The total count of I/O wait events for an index.
             name: mysql.index.io.wait.count
             sum:
@@ -574,7 +574,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{event}"
           - description: The total time of I/O wait events for an index.
             name: mysql.index.io.wait.time
             sum:
@@ -702,7 +702,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: false
-            unit: "1"
+            unit: "{operation}"
           - description: The number of InnoDB row lock waits currently pending.
             gauge:
               dataPoints:
@@ -784,7 +784,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{join}"
           - description: The number of MySQL locks.
             name: mysql.locks
             sum:
@@ -805,7 +805,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{lock}"
           - description: The number of InnoDB log operations.
             name: mysql.log_operations
             sum:
@@ -840,7 +840,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of mysqlx connections.
             name: mysql.mysqlx_connections
             sum:
@@ -868,7 +868,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{connection}"
           - description: The number of worker threads available.
             name: mysql.mysqlx_worker_threads
             sum:
@@ -888,7 +888,7 @@ resourceMetrics:
                         stringValue: available
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{thread}"
           - description: The number of opened resources.
             name: mysql.opened_resources
             sum:
@@ -916,7 +916,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{resource}"
           - description: The number of InnoDB operations.
             name: mysql.operations
             sum:
@@ -944,7 +944,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of InnoDB page operations.
             name: mysql.page_operations
             sum:
@@ -972,7 +972,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: InnoDB page size.
             name: mysql.page_size
             sum:
@@ -1030,7 +1030,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{command}"
           - description: The number of statements executed by the server. This includes only statements sent to the server by clients.
             name: mysql.query.client.count
             sum:
@@ -1040,7 +1040,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{statement}"
           - description: The number of statements executed by the server.
             name: mysql.query.count
             sum:
@@ -1050,7 +1050,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{statement}"
           - description: The number of slow queries.
             name: mysql.query.slow.count
             sum:
@@ -1060,7 +1060,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{statement}"
           - description: The number of seconds that the replica must lag the source.
             name: mysql.replica.sql_delay
             sum:
@@ -1167,7 +1167,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of MySQL sorts.
             name: mysql.sorts
             sum:
@@ -1516,7 +1516,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{event}"
           - description: The total time of I/O wait events for a table.
             name: mysql.table.io.wait.time
             sum:
@@ -1646,7 +1646,7 @@ resourceMetrics:
                         stringValue: otel
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{event}"
           - description: The total table lock wait read events times.
             name: mysql.table.lock_wait.read.time
             sum:
@@ -1788,7 +1788,7 @@ resourceMetrics:
                         stringValue: otel
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{event}"
           - description: The total table lock wait write events times.
             name: mysql.table.lock_wait.write.time
             sum:
@@ -1867,7 +1867,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: mysql.table.open
-            unit: "1"
+            unit: "{table}"
           - description: The number of rows for a given table.
             name: mysql.table.rows
             sum:
@@ -1883,7 +1883,7 @@ resourceMetrics:
                         stringValue: a_table
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{row}"
           - description: The table size in bytes for a given table.
             name: mysql.table.size
             sum:
@@ -1943,7 +1943,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{event}"
           - description: The number of threads that have taken more than slow_launch_time seconds to create.
             name: mysql.thread.slow_launch
             sum:
@@ -1953,7 +1953,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{thread}"
           - description: The state of MySQL threads.
             name: mysql.threads
             sum:
@@ -1987,7 +1987,7 @@ resourceMetrics:
                         stringValue: running
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{thread}"
           - description: The number of created temporary resources.
             name: mysql.tmp_resources
             sum:
@@ -2015,7 +2015,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{resource}"
           - description: The number of seconds that the server has been up.
             name: mysql.uptime
             sum:

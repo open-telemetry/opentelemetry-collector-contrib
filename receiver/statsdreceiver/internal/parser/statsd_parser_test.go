@@ -160,6 +160,58 @@ func Test_ParseMessageToMetric(t *testing.T) {
 			),
 		},
 		{
+			name:  "distribution metric with external data",
+			input: "test.metric:42|d|#key:value|e:it-false,cn-nginx-webserver,pu-75a2b6d5-3949-4afb-ad0d-92ff0674e759",
+			wantMetric: testStatsDMetric(
+				"test.metric",
+				42,
+				false,
+				"d",
+				0,
+				[]string{"key"},
+				[]string{"value"},
+				0,
+			),
+		},
+		{
+			name:  "counter metric with empty external data",
+			input: "test.metric:42|c|e:",
+			wantMetric: testStatsDMetric(
+				"test.metric",
+				42,
+				false,
+				"c", 0, nil, nil, 0,
+			),
+		},
+		{
+			name:  "counter metric with cardinality",
+			input: "test.metric:42|c|#key:value|card:low",
+			wantMetric: testStatsDMetric(
+				"test.metric",
+				42,
+				false,
+				"c",
+				0,
+				[]string{"key"},
+				[]string{"value"},
+				0,
+			),
+		},
+		{
+			name:  "counter metric with container ID, external data and cardinality",
+			input: "test.metric:42|c|@0.1|#key:value|c:abc123|e:it-false,cn-nginx-webserver,pu-75a2b6d5-3949-4afb-ad0d-92ff0674e759|card:orchestrator",
+			wantMetric: testStatsDMetric(
+				"test.metric",
+				42,
+				false,
+				"c",
+				0.1,
+				[]string{"key", "container.id"},
+				[]string{"value", "abc123"},
+				0,
+			),
+		},
+		{
 			name:  "counter metric with sample rate(not divisible) and tag",
 			input: "test.metric:42|c|@0.8|#key:value",
 			wantMetric: testStatsDMetric(

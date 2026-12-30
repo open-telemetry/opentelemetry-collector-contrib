@@ -553,6 +553,96 @@ func TestInputReadWithRetry_RecursiveBatchReduction(t *testing.T) {
 	assert.Equal(t, 4, nextCalls)
 }
 
+// TestInputReadWithRetry_PersistentInvalidBoundStopsAtBatchSizeOne verifies that a persistent
+// RPC_S_INVALID_BOUND error halves the batch size down to 1 and then returns an error instead of
+// recursing forever.
+func TestInputReadWithRetry_PersistentInvalidBoundStopsAtBatchSizeOne(t *testing.T) {
+	originalEvtNext := evtNext
+	originalEvtClose := evtClose
+	originalEvtSubscribe := evtSubscribe
+	defer func() {
+		evtNext = originalEvtNext
+		evtClose = originalEvtClose
+		evtSubscribe = originalEvtSubscribe
+	}()
+
+	var subscribeCalls int
+	evtClose = func(_ uintptr) error { return nil }
+	evtSubscribe = func(_ uintptr, _ windows.Handle, _, _ *uint16, _, _, _ uintptr, _ uint32) (uintptr, error) {
+		subscribeCalls++
+		return 42, nil
+	}
+
+	// Stop failing after a safety cap so a regression fails the assertions instead of hanging.
+	const safetyCap = 50
+	var batchSizes []uint32
+	evtNext = func(_ uintptr, eventsSize uint32, _ *uintptr, _, _ uint32, _ *uint32) error {
+		batchSizes = append(batchSizes, eventsSize)
+		if len(batchSizes) >= safetyCap {
+			return nil
+		}
+		return windows.RPC_S_INVALID_BOUND
+	}
+
+	input := newTestInput()
+	input.maxReads = 100
+	input.currentMaxReads = 100
+	input.subscription = Subscription{handle: 42}
+	defer input.subscription.Close()
+
+	events, err := input.readWithRetry(100)
+	require.Error(t, err)
+	require.ErrorIs(t, err, windows.RPC_S_INVALID_BOUND)
+	assert.Nil(t, events)
+
+	assert.Equal(t, []uint32{100, 50, 25, 12, 6, 3, 1}, batchSizes)
+	assert.Equal(t, 6, subscribeCalls, "subscription should be reopened once per halving, not after the final batch size 1 failure")
+	assert.Equal(t, 1, input.currentMaxReads)
+}
+
+// TestInputReadWithRetry_InvalidBoundAtBatchSizeOne verifies that RPC_S_INVALID_BOUND at batch
+// size 1 returns an error immediately without closing or reopening the subscription.
+func TestInputReadWithRetry_InvalidBoundAtBatchSizeOne(t *testing.T) {
+	originalEvtNext := evtNext
+	originalEvtClose := evtClose
+	originalEvtSubscribe := evtSubscribe
+	defer func() {
+		evtNext = originalEvtNext
+		evtClose = originalEvtClose
+		evtSubscribe = originalEvtSubscribe
+	}()
+
+	var closeCalls, subscribeCalls, nextCalls int
+	evtClose = func(_ uintptr) error {
+		closeCalls++
+		return nil
+	}
+	evtSubscribe = func(_ uintptr, _ windows.Handle, _, _ *uint16, _, _, _ uintptr, _ uint32) (uintptr, error) {
+		subscribeCalls++
+		return 42, nil
+	}
+	evtNext = func(_ uintptr, _ uint32, _ *uintptr, _, _ uint32, _ *uint32) error {
+		nextCalls++
+		if nextCalls > 1 {
+			return nil
+		}
+		return windows.RPC_S_INVALID_BOUND
+	}
+
+	input := newTestInput()
+	input.maxReads = 1
+	input.currentMaxReads = 1
+	input.subscription = Subscription{handle: 42}
+
+	_, err := input.readWithRetry(1)
+	require.ErrorIs(t, err, windows.RPC_S_INVALID_BOUND)
+
+	assert.Equal(t, 1, nextCalls)
+	assert.Zero(t, closeCalls, "subscription should not be closed")
+	assert.Zero(t, subscribeCalls, "subscription should not be reopened")
+	assert.Equal(t, uintptr(42), input.subscription.handle)
+}
+
 // TestInputIncludeLogRecordOriginal tests that the log.record.original attribute is added when include_log_record_original is true
 func TestInputIncludeLogRecordOriginal(t *testing.T) {
 	input := newTestInput()

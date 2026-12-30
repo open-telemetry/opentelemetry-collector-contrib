@@ -6,85 +6,50 @@ package azuremonitorreceiver
 import (
 	"testing"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	azfake "github.com/Azure/azure-sdk-for-go/sdk/azcore/fake"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/component/componenttest"
-	"go.uber.org/zap"
 )
 
+var testAuthID = component.MustNewIDWithName("azure_auth", "monitor")
+
+type testHost map[component.ID]component.Component
+
+func (h testHost) GetExtensions() map[component.ID]component.Component {
+	return h
+}
+
+type nopExtension struct {
+	component.StartFunc
+	component.ShutdownFunc
+}
+
+type testCredential struct {
+	nopExtension
+	azfake.TokenCredential
+}
+
+func newTestHost() testHost {
+	return testHost{testAuthID: &testCredential{}}
+}
+
 func TestLoadCredentials(t *testing.T) {
-	tests := []struct {
-		name     string
-		testFunc func(*testing.T)
+	auth := &AuthConfig{AuthenticatorID: testAuthID}
+	for _, tt := range []struct {
+		name string
+		auth *AuthConfig
+		host testHost
+		want string
 	}{
-		{
-			name: "default_credentials",
-			testFunc: func(t *testing.T) {
-				cfg := &Config{
-					Credentials: defaultCredentials,
-				}
-				cred, err := loadCredentials(zap.NewNop(), cfg, componenttest.NewNopHost())
-				require.NoError(t, err)
-				require.NotNil(t, cred)
-				require.IsType(t, &azidentity.DefaultAzureCredential{}, cred)
-			},
-		},
-		{
-			name: "service_principal",
-			testFunc: func(t *testing.T) {
-				cfg := &Config{
-					Credentials:  servicePrincipal,
-					TenantID:     "test",
-					ClientID:     "test",
-					ClientSecret: "test",
-				}
-				cred, err := loadCredentials(zap.NewNop(), cfg, componenttest.NewNopHost())
-				require.NoError(t, err)
-				require.NotNil(t, cred)
-				require.IsType(t, &azidentity.ClientSecretCredential{}, cred)
-			},
-		},
-		{
-			name: "workload_identity",
-			testFunc: func(t *testing.T) {
-				cfg := &Config{
-					Credentials:        workloadIdentity,
-					ClientID:           "test",
-					FederatedTokenFile: "test",
-					TenantID:           "test",
-				}
-				cred, err := loadCredentials(zap.NewNop(), cfg, componenttest.NewNopHost())
-				require.NoError(t, err)
-				require.NotNil(t, cred)
-				require.IsType(t, &azidentity.WorkloadIdentityCredential{}, cred)
-			},
-		},
-		{
-			name: "managed_identity",
-			testFunc: func(t *testing.T) {
-				cfg := &Config{
-					Credentials: managedIdentity,
-					ClientID:    "test",
-				}
-				cred, err := loadCredentials(zap.NewNop(), cfg, componenttest.NewNopHost())
-				require.NoError(t, err)
-				require.NotNil(t, cred)
-				require.IsType(t, &azidentity.ManagedIdentityCredential{}, cred)
-			},
-		},
-		{
-			name: "auth",
-			testFunc: func(t *testing.T) {
-				cfg := &Config{
-					Authentication: &AuthConfig{AuthenticatorID: component.MustNewID("test")},
-				}
-				_, err := loadCredentials(zap.NewNop(), cfg, componenttest.NewNopHost())
-				require.ErrorContains(t, err, `unknown azureauth extension "test"`)
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, tt.testFunc)
+		{"missing auth", nil, newTestHost(), "auth.authenticator"},
+		{"missing authenticator", &AuthConfig{}, newTestHost(), "auth.authenticator"},
+		{"unregistered", auth, testHost{}, `extension "azure_auth/monitor" not found; enable it in service.extensions`},
+		{"wrong type", auth, testHost{testAuthID: nopExtension{}}, `extension "azure_auth/monitor" does not implement azcore.TokenCredential`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cred, err := tt.auth.loadCredentials(tt.host)
+			require.ErrorContains(t, err, tt.want)
+			require.Nil(t, cred)
+		})
 	}
 }

@@ -164,7 +164,7 @@ func (ms *AerospikeNamespaceMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case AerospikeNamespaceMemoryUsageMetricAttributeKeyNamespaceComponent:
 		default:
-			return fmt.Errorf("metric aerospike.namespace.memory.usage doesn't have an attribute %v, valid attributes: [component]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "aerospike.namespace.memory.usage", val, "component")
 		}
 	}
 
@@ -214,7 +214,7 @@ func (ms *AerospikeNamespaceQueryCountMetricConfig) Validate() error {
 		switch val {
 		case AerospikeNamespaceQueryCountMetricAttributeKeyQueryType, AerospikeNamespaceQueryCountMetricAttributeKeyIndexType, AerospikeNamespaceQueryCountMetricAttributeKeyQueryResult:
 		default:
-			return fmt.Errorf("metric aerospike.namespace.query.count doesn't have an attribute %v, valid attributes: [type, index, result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "aerospike.namespace.query.count", val, "type, index, result")
 		}
 	}
 
@@ -263,7 +263,7 @@ func (ms *AerospikeNamespaceScanCountMetricConfig) Validate() error {
 		switch val {
 		case AerospikeNamespaceScanCountMetricAttributeKeyScanType, AerospikeNamespaceScanCountMetricAttributeKeyScanResult:
 		default:
-			return fmt.Errorf("metric aerospike.namespace.scan.count doesn't have an attribute %v, valid attributes: [type, result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "aerospike.namespace.scan.count", val, "type, result")
 		}
 	}
 
@@ -312,7 +312,7 @@ func (ms *AerospikeNamespaceTransactionCountMetricConfig) Validate() error {
 		switch val {
 		case AerospikeNamespaceTransactionCountMetricAttributeKeyTransactionType, AerospikeNamespaceTransactionCountMetricAttributeKeyTransactionResult:
 		default:
-			return fmt.Errorf("metric aerospike.namespace.transaction.count doesn't have an attribute %v, valid attributes: [type, result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "aerospike.namespace.transaction.count", val, "type, result")
 		}
 	}
 
@@ -361,7 +361,7 @@ func (ms *AerospikeNodeConnectionCountMetricConfig) Validate() error {
 		switch val {
 		case AerospikeNodeConnectionCountMetricAttributeKeyConnectionType, AerospikeNodeConnectionCountMetricAttributeKeyConnectionOp:
 		default:
-			return fmt.Errorf("metric aerospike.node.connection.count doesn't have an attribute %v, valid attributes: [type, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "aerospike.node.connection.count", val, "type, operation")
 		}
 	}
 
@@ -409,7 +409,7 @@ func (ms *AerospikeNodeConnectionOpenMetricConfig) Validate() error {
 		switch val {
 		case AerospikeNodeConnectionOpenMetricAttributeKeyConnectionType:
 		default:
-			return fmt.Errorf("metric aerospike.node.connection.open doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "aerospike.node.connection.open", val, "type")
 		}
 	}
 

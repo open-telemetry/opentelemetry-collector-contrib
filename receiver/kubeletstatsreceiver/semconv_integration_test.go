@@ -43,6 +43,8 @@ var semconvCompliantMetrics = map[kubelet.MetricGroup][]string{
 	kubelet.NodeMetricGroup: {
 		"k8s.node.cpu.time",
 		"k8s.node.cpu.usage",
+		"k8s.node.filesystem.inode.count",
+		"k8s.node.filesystem.inode.free",
 	},
 	kubelet.PodMetricGroup: {
 		"k8s.pod.cpu.time",
@@ -103,6 +105,11 @@ func TestSemconvComplianceV1(t *testing.T) {
 func testSemconvCompliance(t *testing.T, compliant map[kubelet.MetricGroup][]string) {
 	for group, expected := range compliant {
 		t.Run(string(group), func(t *testing.T) {
+			// The node inode metrics are disabled by default.
+			metricsConfig := metadata.NewDefaultMetricsBuilderConfig()
+			metricsConfig.Metrics.K8sNodeFilesystemInodeCount.Enabled = true
+			metricsConfig.Metrics.K8sNodeFilesystemInodeFree.Enabled = true
+
 			r, err := newKubeletScraper(
 				&fakeRestClient{advanceCPU: true},
 				receivertest.NewNopSettings(metadata.Type),
@@ -113,7 +120,7 @@ func testSemconvCompliance(t *testing.T, compliant map[kubelet.MetricGroup][]str
 					// required. The receiver only populates it when opted in.
 					extraMetadataLabels: []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID},
 				},
-				metadata.NewDefaultMetricsBuilderConfig(),
+				metricsConfig,
 				"worker-42",
 			)
 			require.NoError(t, err)
