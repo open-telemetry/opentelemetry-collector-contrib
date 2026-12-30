@@ -74,6 +74,12 @@ properties:
     type: array
     items:
       type: string
+  exclude_system_databases:
+    description: ExcludeSystemDatabases excludes the internal databases that managed
+      PostgreSQL services create and that no customer credential can connect to (rdsadmin,
+      azure_maintenance, cloudsqladmin, alloydbadmin, alloydbmetadata). Combined with
+      ExcludeDatabases. Defaults to true.
+    type: boolean
   exclude_users:
     type: array
     items:

@@ -224,6 +224,7 @@ func TestLoadConfig(t *testing.T) {
 		expected.Databases = []string{"otel"}
 		expected.ExcludeDatabases = []string{"template0"}
 		expected.ExcludeUsers = []string{"otel_monitor"}
+		expected.ExcludeSystemDatabases = false
 		expected.ConnectDatabase = "monitoring"
 		expected.ControllerConfig.CollectionInterval = 10 * time.Second
 		expected.ClientConfig = configtls.ClientConfig{

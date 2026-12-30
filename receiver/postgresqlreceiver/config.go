@@ -35,6 +35,17 @@ const (
 	ErrEmptyConnectDatabase = "invalid config: 'connect_database' cannot be empty"
 )
 
+// systemDatabases are internal databases created by managed PostgreSQL
+// services. The provider rejects every customer connection to them via
+// pg_hba.conf, so the receiver skips them when exclude_system_databases is set.
+var systemDatabases = []string{
+	"rdsadmin",          // Amazon RDS / Aurora PostgreSQL
+	"azure_maintenance", // Azure Database for PostgreSQL
+	"cloudsqladmin",     // Google Cloud SQL
+	"alloydbadmin",      // Google AlloyDB
+	"alloydbmetadata",   // Google AlloyDB
+}
+
 // db.server.query_plan is collected as part of top query collection, so on its own it reports nothing.
 var errQueryPlanWithoutTopQuery = errors.New("`db.server.query_plan` requires `db.server.top_query` to be enabled")
 
@@ -68,6 +79,11 @@ type Config struct {
 	Databases        []string                       `mapstructure:"databases"`
 	ExcludeDatabases []string                       `mapstructure:"exclude_databases"`
 	ExcludeUsers     []string                       `mapstructure:"exclude_users"`
+	// ExcludeSystemDatabases excludes the internal databases that managed
+	// PostgreSQL services create and that no customer credential can connect
+	// to (rdsadmin, azure_maintenance, cloudsqladmin, alloydbadmin,
+	// alloydbmetadata). Combined with ExcludeDatabases. Defaults to true.
+	ExcludeSystemDatabases bool `mapstructure:"exclude_system_databases"`
 	// ConnectDatabase is the connection target for cluster-wide queries.
 	// Defaults to "postgres" (see createDefaultConfig). Independent of
 	// Databases (the reporting scope).
