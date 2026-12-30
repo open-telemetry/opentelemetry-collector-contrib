@@ -444,10 +444,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/sentryexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/signalfxexporter/
         text: (ReadAll)
       - linters:

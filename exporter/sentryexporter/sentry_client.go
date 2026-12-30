@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/getsentry/sentry-go"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 // sentryAPIClient defines the interface for interacting with Sentry API.
@@ -157,11 +159,11 @@ func (c *sentryClient) GetAllProjects(ctx context.Context, orgSlug string) ([]pr
 		}
 
 		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
+			body := readResponsePreview(resp.Body)
 			resp.Body.Close()
 			return nil, &sentryHTTPError{
 				statusCode: resp.StatusCode,
-				body:       string(body),
+				body:       body,
 				headers:    resp.Header,
 			}
 		}
@@ -213,11 +215,11 @@ func (c *sentryClient) GetProjectKeys(ctx context.Context, orgSlug, projectSlug 
 		}
 
 		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
+			body := readResponsePreview(resp.Body)
 			resp.Body.Close()
 			return nil, &sentryHTTPError{
 				statusCode: resp.StatusCode,
-				body:       string(body),
+				body:       body,
 				headers:    resp.Header,
 			}
 		}
@@ -262,10 +264,10 @@ func (c *sentryClient) GetOrgProjectKeys(ctx context.Context, orgSlug string) ([
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body := readResponsePreview(resp.Body)
 		return nil, &sentryHTTPError{
 			statusCode: resp.StatusCode,
-			body:       string(body),
+			body:       body,
 			headers:    resp.Header,
 		}
 	}
@@ -308,10 +310,10 @@ func (c *sentryClient) CreateProject(ctx context.Context, orgSlug, teamSlug, pro
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
+		respBody := readResponsePreview(resp.Body)
 		return nil, &sentryHTTPError{
 			statusCode: resp.StatusCode,
-			body:       string(respBody),
+			body:       respBody,
 			headers:    resp.Header,
 		}
 	}
@@ -360,4 +362,13 @@ func (c *sentryClient) GetOTLPEndpoints(ctx context.Context, orgSlug, projectSlu
 	}
 
 	return endpoints, nil
+}
+
+// readResponsePreview reads up to 4 KiB for diagnostics. The HTTP status
+// determines the outcome even if the preview is truncated or unreadable.
+// Closing a truncated body may prevent HTTP connection reuse. Draining the
+// remaining data would exceed the preview read budget.
+func readResponsePreview(body io.Reader) string {
+	preview, _ := boundedio.ReadAll(body, 4<<10)
+	return string(preview)
 }

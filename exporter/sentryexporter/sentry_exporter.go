@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -695,14 +694,14 @@ func (s *endpointState) sendOTLPData(ctx context.Context, logger *zap.Logger, ds
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
+	body := readResponsePreview(resp.Body)
 	now := time.Now()
 	s.rateLimiter.updateFromResponse(dsn, resp, now)
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return &sentryHTTPError{
 			statusCode: resp.StatusCode,
-			body:       string(body),
+			body:       body,
 			headers:    resp.Header,
 		}
 	}

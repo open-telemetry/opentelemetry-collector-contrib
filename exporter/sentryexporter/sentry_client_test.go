@@ -205,3 +205,8 @@ func TestSentryClient_EscapesPathSegments(t *testing.T) {
 		)
 	})
 }
+
+func TestReadResponsePreviewTruncates(t *testing.T) {
+	prefix := strings.Repeat("a", 4<<10)
+	assert.Equal(t, prefix, readResponsePreview(strings.NewReader(prefix+"trailing")))
+}
