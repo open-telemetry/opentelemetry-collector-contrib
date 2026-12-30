@@ -7,6 +7,159 @@ If you are looking for user-facing changes, check out [CHANGELOG.md](./CHANGELOG
 
 <!-- next version -->
 
+## v1.6.0/v0.167.0
+
+### 🛑 Breaking changes 🛑
+
+- `exporter/prometheus`: Remove the deprecated `add_metric_suffixes` (`Config.AddMetricSuffixes`) configuration option and the stable `exporter.prometheusexporter.DisableAddMetricSuffixes` feature gate. (#53366)
+  Use `translation_strategy` instead of `add_metric_suffixes` (for example, `translation_strategy: UnderscoreEscapingWithoutSuffixes` replaces `add_metric_suffixes: false`), and remove `exporter.prometheusexporter.DisableAddMetricSuffixes` from `--feature-gates`.
+  
+- `pkg/prometheus`: Promote the `pkg.prometheus.KeepIdentifyingResourceAttributes` feature gate to beta. (#48890)
+  `KeepIdentifyingResourceAttributesGate` is now enabled by default, changing the default `target_info` labels emitted by `exporter/prometheusexporter` and `pkg/translator/prometheusremotewrite` (`FromMetrics` and `FromMetricsV2`).
+  Pass `--feature-gates=-pkg.prometheus.KeepIdentifyingResourceAttributes` to temporarily restore the legacy stripping behavior.
+  
+- `pkg/resourcetotelemetry`: `Settings` can no longer be initialized with unkeyed struct literals. (#53368)
+- `processor/filter`: Remove the deprecated legacy `include`/`exclude` match configuration. Use OTTL conditions instead. (#47233)
+  Removed options are `spans`, `metrics.include`, `metrics.exclude`, `metrics.regexp`, `logs.include` and `logs.exclude`.
+
+### 🚩 Deprecations 🚩
+
+- `pkg/resourcetotelemetry`: Rename `Settings` to `Config` and deprecate the `Settings` type alias. (#53368)
+
+### 💡 Enhancements 💡
+
+- `exporter/awss3`: Add `s3uploader.compression_settings.level` to configure gzip, zstd, zlib, and deflate compression levels. (#53568)
+- `exporter/azure_blob`: Add `compression_settings.level` to configure gzip, zstd, zlib, and deflate compression levels. (#53568)
+- `pkg/semconvtest`: Add a WithSchemaURL option that validates against the semantic-conventions release matching the given schema URL (#52124)
+- `pkg/xcompression`: Add the `AppendFileExtension` helper for appending compression suffixes to filenames. (#53568)
+- `processor/transform`: Add `WithResourceFunctions` and `WithScopeFunctions` factory options to the experimental `xtransformprocessor` module to override the OTTL functions available in the resource and scope contexts. (#53403)
+
+### 🧰 Bug fixes 🧰
+
+- `pkg/ottl`: Fix data race in StandardFunctionGetter.Get when instantiating functions concurrently (#53461)
+- `pkg/translator/prometheusremotewrite`: Deduplicate `target_info` metrics across resources with the same `job` and `instance` labels in a batch by keeping the resource with the most recent metric timestamp. (#53545)
+- `pkg/xcompression`: Release the zstd reader's input when its lease is closed. (#53568)
+
+<!-- previous-version -->
+
+## v1.5.0/v0.166.0
+
+### 🛑 Breaking changes 🛑
+
+- `exporter/azure_blob`: Change the type of the `auth.client_secret` and `auth.connection_string` options to `configopaque.String` so they are redacted when the configuration is printed. (#53192)
+- `exporter/pulsar`: Change the type of the `auth.oauth2.private_key` option to `configopaque.String` so it is redacted when the configuration is printed. (#53260)
+- `exporter/rabbitmq`: Change the type of the `connection.auth.plain.password` option to `configopaque.String` so it is redacted when the configuration is printed. (#53258)
+- `exporter/sematext`: Change the type of the `metrics.app_token` and `logs.app_token` options to `configopaque.String` so they are redacted when the configuration is printed, and stop including them in validation errors. (#53321)
+- `extension/azure_auth`: Change the type of `service_principal.client_secret` to `configopaque.String` so it is redacted when the configuration is printed. (#53193)
+- `extension/cfgarden_observer`: Change the type of the `cloud_foundry.auth` `password`, `access_token`, `refresh_token` and `client_secret` options to `configopaque.String` so they are redacted when the configuration is printed. (#53197)
+- `extension/db_storage`: Change the type of the `datasource` option to `configopaque.String` so it is redacted when the configuration is printed. (#53200)
+- `extension/headers_setter`: Change the type of the header `value` option to `configopaque.String` so it is redacted when the configuration is printed. (#53263)
+- `extension/solarwindsapmsettings`: Change the type of the `key` option to `configopaque.String` so it is redacted when the configuration is printed. (#53318)
+- `processor/signing`: Change the type of the inline `private_key` and `hmac_key` options and the OpenBao `token` option to `configopaque.String` so they are redacted when the configuration is printed. (#53320)
+- `processor/transform`: Move `WithProfileFunctions` and `DefaultProfileFunctions` to the new `processor/transformprocessor/xtransformprocessor` module. (#52564)
+- `processor/verify`: Change the type of the inline `hmac_key` option to `configopaque.String` so it is redacted when the configuration is printed. (#53314)
+- `receiver/aws_s3`: Limit decompressed objects buffered by non-streaming decoders with s3downloader.max_unmarshal_size. (#53137)
+  The default limit is 256 MiB; increase s3downloader.max_unmarshal_size for larger objects. Streaming decoders are not subject to this limit.
+- `receiver/azure_blob`: Change the type of the `connection_string` and `event_hub.endpoint` options to `configopaque.String` so they are redacted when the configuration is printed. (#53196)
+- `receiver/azure_event_hub`: Change the type of the `connection` and blob checkpoint store `connection` options to `configopaque.String` so they are redacted when the configuration is printed. (#53195)
+- `receiver/azure_monitor`: Change the type of the `client_secret` option to `configopaque.String` so it is redacted when the configuration is printed. (#53194)
+- `receiver/cloudflare`: Change the type of the `logs.secret` option to `configopaque.String` so it is redacted when the configuration is printed. (#53201)
+- `receiver/github`: Change the type of the webhook `secret` option to `configopaque.String` so it is redacted when the configuration is printed. (#53199)
+- `receiver/gitlab`: Change the type of the webhook `secret` option to `configopaque.String` so it is redacted when the configuration is printed. (#53198)
+- `receiver/huaweicloudcesreceiver`: Change the type of the `proxy_password` option to `configopaque.String` so it is redacted when the configuration is printed. (#53262)
+- `receiver/oracledb`: Change the type of the `datasource` and `password` options to `configopaque.String` so they are redacted when the configuration is printed. (#53261)
+- `receiver/pulsar`: Change the type of the `auth.oauth2.private_key` option to `configopaque.String` so it is redacted when the configuration is printed. (#53259)
+- `receiver/snmp`: Change the type of the `community` option to `configopaque.String` so it is redacted when the configuration is printed. (#53319)
+- `receiver/sql_query`: Change the type of the `datasource` option to `configopaque.String` so it is redacted when the configuration is printed. (#53317)
+- `receiver/sql_server`: Change the type of the `datasource` option to `configopaque.String` so it is redacted when the configuration is printed. (#53316)
+- `receiver/ssh_check`: Change the type of the `password` option to `configopaque.String` so it is redacted when the configuration is printed. (#53315)
+- `receiver/webhook_event`: Change the type of the `required_header.value` option to `configopaque.String` so it is redacted when the configuration is printed, and compare it in constant time. (#53313)
+- `receiver/windows_event_log`: Change the type of the `remote.password` option to `configopaque.String` so it is redacted when the configuration is printed. (#53312)
+
+### 🚀 New components 🚀
+
+- `pkg/xcompression`: This library is the initial design of improving compression usage throughout the collector. (#53293)
+
+### 💡 Enhancements 💡
+
+- `extension/oidc`: Add a provider-level jwks_url option to retrieve JWT verification keys without OpenID Connect discovery, with a five-minute cache lifetime. (#53168)
+- `processor/transform`: Export `ContextStatements` and `ContextID` from the `transformprocessor` package so the statement fields of a factory-created `Config` can be set in Go. (#52566)
+- `receiver/aws_s3`: Add optional SQS message visibility-timeout renewal with sqs.visibility_timeout_seconds. (#53139)
+- `scraper/hardware`: Add hardwarescraper -- adds Linux hardware temperature metrics from hwmon (#41269)
+
+### 🧰 Bug fixes 🧰
+
+- `exporter/prometheus_remote_write`: Drop explicit histogram data points without a sum instead of converting them to NHCB with a zero sum when `convert_explicit_histograms_to_nhcb` is enabled. (#53042)
+- `pkg/translator/prometheusremotewrite`: Drop exemplars on Gauges and non-monotonic Sums in FromMetricsV2 to align with the OpenTelemetry specification and FromMetrics. (#52941)
+- `pkg/translator/prometheusremotewrite`: Preserve the zero threshold when converting exponential histograms to Prometheus remote-write v1 and v2 native histograms. (#52834)
+- `pkg/translator/prometheusremotewrite`: Attach exemplars to classic histogram _bucket series in FromMetricsV2 to align with the OpenTelemetry specification and FromMetrics. (#52941)
+- `pkg/translator/prometheusremotewrite`: Align Exponential Histogram NoRecordedValue staleness marker with the specification. (#52939)
+  Exponential histogram staleness markers (`NoRecordedValue`) now leave `Count`, `ZeroCount`, and
+  bucket spans/deltas empty instead of setting `CountInt` to `value.StaleNaN` and populating
+  buckets.
+  
+- `pkg/translator/prometheusremotewrite`: Enforce trace_id and span_id precedence over colliding filtered_attributes on exemplars in FromMetrics. (#52941)
+
+<!-- previous-version -->
+
+## v1.4.0/v0.165.0
+
+### 🛑 Breaking changes 🛑
+
+- `all`: Remove the deprecated SignalFx receiver. Use the OTLP receiver instead. (#51934)
+- `processor/resource_detection`: Change the type of the `openshift` detector `token` option to `configopaque.String` so it is redacted when the configuration is printed. (#52775)
+- `processor/transform`: Remove the deprecated `flatten_data` config option. Use `flatten.log` instead. (#32080)
+
+### 💡 Enhancements 💡
+
+- `extension/encoding`: Add optional message decoding interfaces with explicit client metadata options for all signals. (#51752)
+- `pkg/ottl/contexts/xspanlink`: Add `ottlspanlink` context, in the new experimental `xspanlink` module, exposing per-span-link fields (`trace_id`, `span_id`, `trace_state`, `attributes`, `dropped_attributes_count`, `flags`) for use in OTTL statements. (#26660)
+- `pkg/semconvtest`: Pin the default semantic-conventions registry to a release instead of floating on main (#52122)
+- `receiver/receiver_creator`: Improve extensibility of `receivercreator` rules by allowing use of custom `observer.EndpointDetails` "types" (#50548)
+  The `receivercreator` configuration validation no longer requires that the rule's `type == <endpoint_details>`
+  prefix match one of the `observer.EndpointDetails` "types" defined in this repository. Now it only enforces the syntax requirements.
+  The old enforcement didn't allow downstream distributions to create their own `observer.EndpointDetails` maps
+  making harder to developer new observers that could be used with the `receivercreator`.
+  
+
+<!-- previous-version -->
+
+## v1.3.1/v0.164.1
+
+<!-- previous-version -->
+
+## v1.3.0/v0.164.0
+
+### 🛑 Breaking changes 🛑
+
+- `exporter/nats`: Move NATS connection settings and auth types to the shared `internal/natsclient` module. The YAML configuration is unchanged. (#50735)
+  `Config.Endpoint`, `Config.Pedantic`, `Config.TLS`, and `Config.Auth` are now under `Config.ClientConfig`. `AuthConfig`, `TokenConfig`, `UserConfig`, `NkeyConfig`, `NkeyJWTConfig`, and `NkeyUserFileConfig` moved to `internal/natsclient`.
+- `pkg/azurelogs`: Promote the `pkg.translator.azurelogs.EmitV1LogConventions` and `pkg.translator.azurelogs.DontEmitV0LogConventions` feature gates to beta. (#52096)
+  `code.function.name` and `code.file.path` are now emitted instead of `code.function` and `code.filepath` by default.
+  The gates no longer control the `event.name` resource attribute, which is always emitted.
+  
+- `pkg/ottl`: Remove the stable `ottl.set.allowNil` feature gate. (#48714)
+- `pkg/prometheus`: Promote the pkg.translator.prometheus.PermissiveLabelSanitization feature gate to stable and deprecate DropSanitizationGate. (#50429)
+  The gate can no longer be disabled and will be removed in v0.166.0.
+  
+- `pkg/prometheus`: Remove NormalizeLabel. Use github.com/prometheus/otlptranslator.LabelNamer.Build for label name translation instead. (#50429)
+
+### 🚩 Deprecations 🚩
+
+- `processor/transform`: Deprecate the `flatten_data` option in favor of the new `flatten.log` option. (#51766)
+  Replace `flatten_data: true` with `flatten: {log: true}`. `flatten_data` will be removed in a future release.
+
+### 💡 Enhancements 💡
+
+- `extension/datadog`: Add `NewFactoryWithOptions` so a host embedding the collector can supply extra Agent-config options, for example to propagate an API key rotation into the extension's forwarder. (#51877)
+- `extension/redis_storage`: Add `IncrementBy` and `BatchIncrementBy` for atomic integer counters shared across Collector instances. (#51567)
+
+### 🧰 Bug fixes 🧰
+
+- `exporter/prometheus_remote_write`: Drop exponential histogram data points without a sum instead of exporting a zero sum. (#52232)
+
+<!-- previous-version -->
+
 ## v1.2.0/v0.163.0
 
 ### 🛑 Breaking changes 🛑

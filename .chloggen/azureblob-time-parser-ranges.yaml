@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: exporter/azure_blob
+note: Apply `time_parser_ranges` to the original blob name even when formatting changes the length of an earlier range.
+issues: [44650]

@@ -46,12 +46,12 @@ When configured to directly connect to the SQL Server instance, the user must ha
    - `VIEW ANY DEFINITION` — makes the index, object, and schema catalog views visible in
      every database so the physical stats query can resolve index metadata.
 
-4. To collect the `db.server.top_procedure` event, `VIEW ANY DEFINITION` is also required.
-   The query resolves each procedure's schema and name with `OBJECT_SCHEMA_NAME` and
-   `OBJECT_NAME` across databases, and both return `NULL` without metadata visibility in the
-   target database. Rows that cannot be resolved are skipped, so a login missing this grant
-   sees procedures silently absent rather than an error. Procedures in the system databases
-   (`master`, `tempdb`, `model`, `msdb`) are never reported.
+4. To collect the `db.server.top_procedure` and `db.server.procedure_definition` events,
+   `VIEW ANY DEFINITION` is also required. The query resolves each procedure's schema and name
+   with `OBJECT_SCHEMA_NAME` and `OBJECT_NAME` across databases, and both return `NULL` without
+   metadata visibility in the target database. Rows that cannot be resolved are skipped, so a
+   login missing this grant sees procedures silently absent rather than an error. Procedures in
+   the system databases (`master`, `tempdb`, `model`, `msdb`) are never reported.
 
 > [!NOTE]
 > `db.server.top_procedure` requires SQL Server 2017 CU3 or later, where
@@ -80,6 +80,8 @@ sql_server:
     db.server.top_query:
       enabled: true
     db.server.top_procedure:
+      enabled: true
+    db.server.procedure_definition:
       enabled: true
     db.server.query_plan:
       enabled: true
@@ -129,6 +131,14 @@ Direct connection options (optional, but all must be specified to enable):
 - `server`: IP Address or hostname of SQL Server instance to connect to.
 - `port`: Port of the SQL Server instance to connect to.
 
+For extension-provided credentials, configure `db_auth` with the component ID of
+an extension implementing `dbauth.Provider` instead of `password`. The provider
+is resolved from the Collector's `extensions` map and may refresh credentials
+for each new database connection. `db_auth` and `password` are mutually
+exclusive; `username` may still be supplied as provider input. The `azure_auth`
+extension implements this provider interface. Its `scopes` setting controls
+the token audience; when unset, Azure Public SQL is used by default.
+
 For finer control over the direct connection use the `datasource`, a.k.a. the "connection string", instead.
 Note: it can't be used in conjunction with the `username`, `password`, `server` and `port` options.
 
@@ -145,6 +155,31 @@ The defaults are derived from the number of enabled scrapers so that every scrap
 while keeping the total number of connections bounded. Most deployments do not need to set these; tune them
 only when connecting to an instance with strict connection limits or a large number of enabled scrapers.
 
+The databases reported on over a direct connection can be limited with:
+- `databases` (default = `[]`): Report only on these databases. Empty reports on every database.
+- `exclude_databases` (default = `[]`): Do not report on these databases. A database in both lists is excluded.
+
+```yaml
+sql_server:
+  databases: [sales, inventory]
+  exclude_databases: [rdsadmin]
+```
+
+Names match case-insensitively. The filter applies to:
+- the `db.server.top_query`, `db.server.query_plan`, `db.server.query_sample` and `db.server.top_procedure`
+  events. It is applied in the query, so `max_query_sample_count`, `max_rows_per_query` and
+  `max_procedure_sample_count` count only rows of the allowed databases. A query whose database SQL Server
+  does not resolve has an empty database name, which `exclude_databases` keeps and `databases` drops.
+  Idle sessions that block a reported query sample are reported whatever their database.
+- the per-database metrics: database IO, availability group replica, index physical stats, and the
+  `SQLServer:Databases` performance counters. Index physical stats are only scanned in the allowed
+  databases, except on Azure SQL Database, where the connected database is scanned.
+
+Metrics of the whole instance, such as wait stats, CPU, memory, worker threads, tempdb and
+`sqlserver.database.count`, are reported regardless of the filter, as are the metrics collected from
+Windows performance counters. Wait stats carry the name of the connected database in
+`sqlserver.database.name`.
+
 Windows-specific options:
 - `computer_name` (optional): The computer name identifies the SQL Server name or IP address of the computer being monitored.
   If specified, `instance_name` is also required to be defined. This option is ignored in non-Windows environments.
@@ -152,7 +187,7 @@ Windows-specific options:
 Top-Query collection specific options (only useful when top-query collection are enabled):
 - `lookback_time` (optional, example = `60s`, default = `2 * collection_interval`): The time window (in second) in which to query for top queries.
   - Queries that were finished execution outside the lookback window are not included in the collection. Increasing the lookback window (in seconds) will be useful for capturing long-running queries.
-- `max_query_sample_count` (optional, example = `5000`, default = `1000`): The maximum number of records to fetch in a single run.
+- `max_query_sample_count` (optional, example = `5000`, default = `1000`): The maximum number of records to fetch in a single run. The records with the highest total elapsed time are fetched.
 - `top_query_count`: (optional, example = `100`, default = `250`): The maximum number of active queries to report (to the next consumer) in a single run.
 - `collection_interval`: (optional, default = `60s`): The interval at which top queries should be emitted by this receiver.
   - This value can only guarantee that the top queries are collected at most once in this interval.
@@ -163,7 +198,7 @@ Top-Query collection specific options (only useful when top-query collection are
       - In this case, `top_query_collection.collection_internal` will make no effects to the collection
 
 By default, `db.server.top_query` carries the query's execution plan in its `sqlserver.query_plan`
-attribute. Execution plans can be large, so an oversized plan can push its record past a
+attribute. The plan covers the reported statement only, not the rest of its batch or stored procedure. Execution plans can be large, so an oversized plan can push its record past a
 transport/buffer limit and take the lightweight query statistics down with it. Enabling the
 `db.server.query_plan` event (disabled by default, like the other events above) moves the plan onto
 its own record: `db.server.top_query` is then emitted without `sqlserver.query_plan`, and the plan
@@ -174,6 +209,12 @@ previous behavior exactly.
 
 `db.server.query_plan` is sourced from the same query as `db.server.top_query` and only splits the
 plan out of it, so it collects nothing unless `db.server.top_query` is enabled too.
+
+`db.server.procedure_definition` captures the DDL definition of each stored procedure observed in
+`db.server.top_procedure` during the same collection interval. It correlates with
+`db.server.top_procedure` via `sqlserver.procedure_id` + `db.namespace`. An empty string is
+emitted for `sqlserver.procedure.definition` when the definition is unavailable, rather than
+dropping the row. This event collects nothing unless `db.server.top_procedure` is enabled too.
 
 Query sample collection related options (only useful when query sample is enabled)
 - `max_rows_per_query`: (optional, default = `100`) use this to limit rows returned by the sampling query.

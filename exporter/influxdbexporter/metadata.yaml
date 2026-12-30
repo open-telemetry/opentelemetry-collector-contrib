@@ -7,10 +7,15 @@ status:
     beta: [traces, metrics, logs]
   distributions: [contrib]
   codeowners:
-    active: [jacobmarble]
+    active: [chinmaychahar]
+    emeritus: [jacobmarble]
 
 sending_queue:
-  support: default
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true
 
 tests:
   expect_consumer_error: true

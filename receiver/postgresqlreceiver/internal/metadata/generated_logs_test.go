@@ -141,7 +141,7 @@ func TestLogsBuilder(t *testing.T) {
 			lb.RecordDbServerQueryPlanEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "postgresql.queryid-val", "db.namespace-val", "postgresql.userid-val", "postgresql.rolname-val", "postgresql.query_plan-val")
 
 			allEventsCount++
-			lb.RecordDbServerQuerySampleEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "db.namespace-val", "db.query.text-val", "user.name-val", "postgresql.state-val", 14, "postgresql.backend.connection.start-val", "postgresql.application_name-val", "network.peer.address-val", 17, "postgresql.client_hostname-val", "postgresql.query_start-val", "postgresql.wait_event-val", "postgresql.wait_event_type-val", "postgresql.query_id-val", 26.100000, "postgresql.blocking.pids-val", "postgresql.blocking.start_time-val", 33, "postgresql.blocking.lock.mode-val", "postgresql.blocking.lock.type-val", "postgresql.blocking.lock.relation-val", "postgresql.blocking.transaction.start_time-val")
+			lb.RecordDbServerQuerySampleEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "db.namespace-val", "db.query.text-val", "user.name-val", "postgresql.state-val", 14, "postgresql.backend.connection.start-val", "postgresql.application_name-val", "postgresql.backend.type-val", "network.peer.address-val", 17, "postgresql.client_hostname-val", "postgresql.query_start-val", "postgresql.wait_event-val", "postgresql.wait_event_type-val", "postgresql.query_id-val", 26.100000, "postgresql.blocking.pids-val", "postgresql.blocking.start_time-val", 33, "postgresql.blocking.lock.mode-val", "postgresql.blocking.lock.type-val", "postgresql.blocking.lock.relation-val", "postgresql.blocking.transaction.start_time-val")
 
 			allEventsCount++
 			lb.RecordDbServerTopQueryEvent(ctx, timestamp, AttributeDbSystemNamePostgresql, "db.namespace-val", "db.query.text-val", 16, 15, 30, 26, 27, 30, 25, 28, "postgresql.queryid-val", "postgresql.userid-val", "postgresql.rolname-val", 26.100000, 26.100000, "postgresql.query_plan-val")
@@ -235,6 +235,9 @@ func TestLogsBuilder(t *testing.T) {
 					attrVal, ok = lr.Attributes().Get("postgresql.application_name")
 					assert.True(t, ok)
 					assert.Equal(t, "postgresql.application_name-val", attrVal.Str())
+					attrVal, ok = lr.Attributes().Get("postgresql.backend.type")
+					assert.True(t, ok)
+					assert.Equal(t, "postgresql.backend.type-val", attrVal.Str())
 					attrVal, ok = lr.Attributes().Get("network.peer.address")
 					assert.True(t, ok)
 					assert.Equal(t, "network.peer.address-val", attrVal.Str())
@@ -258,7 +261,7 @@ func TestLogsBuilder(t *testing.T) {
 					assert.Equal(t, "postgresql.query_id-val", attrVal.Str())
 					attrVal, ok = lr.Attributes().Get("postgresql.total_exec_time")
 					assert.True(t, ok)
-					assert.Equal(t, 26.100000, attrVal.Double())
+					assert.InDelta(t, 26.100000, attrVal.Double(), 0.001)
 					attrVal, ok = lr.Attributes().Get("postgresql.blocking.pids")
 					assert.True(t, ok)
 					assert.Equal(t, "postgresql.blocking.pids-val", attrVal.Str())
@@ -331,10 +334,10 @@ func TestLogsBuilder(t *testing.T) {
 					assert.Equal(t, "postgresql.rolname-val", attrVal.Str())
 					attrVal, ok = lr.Attributes().Get("postgresql.total_exec_time")
 					assert.True(t, ok)
-					assert.Equal(t, 26.100000, attrVal.Double())
+					assert.InDelta(t, 26.100000, attrVal.Double(), 0.001)
 					attrVal, ok = lr.Attributes().Get("postgresql.total_plan_time")
 					assert.True(t, ok)
-					assert.Equal(t, 26.100000, attrVal.Double())
+					assert.InDelta(t, 26.100000, attrVal.Double(), 0.001)
 					attrVal, ok = lr.Attributes().Get("postgresql.query_plan")
 					assert.True(t, ok)
 					assert.Equal(t, "postgresql.query_plan-val", attrVal.Str())

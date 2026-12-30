@@ -1,12 +1,10 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// github.com/DataDog/datadog-agent/comp/core/config is not supported on AIX
-//go:build !aix
-
 package agentcomponents // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/agentcomponents"
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 
@@ -308,7 +306,10 @@ func newForwarderComponent(cfg coreconfig.Component, log corelog.Component) forw
 	keysPerDomain := map[string][]pkgconfigutils.APIKeys{
 		"https://api." + cfg.GetString("site"): {pkgconfigutils.NewAPIKeys("api_key", cfg.GetString("api_key"))},
 	}
-	forwarderOptions, _ := defaultforwarderimpl.NewOptions(cfg, log, keysPerDomain)
+	forwarderOptions, err := defaultforwarderimpl.NewOptions(cfg, log, keysPerDomain)
+	if err != nil {
+		panic(fmt.Sprintf("Unexpected error: %v", err))
+	}
 	forwarderOptions.DisableAPIKeyChecking = true
 	return defaultforwarderimpl.NewDefaultForwarder(cfg, log, forwarderOptions)
 }

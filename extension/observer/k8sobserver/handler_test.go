@@ -6,10 +6,14 @@ package k8sobserver
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/tools/cache"
+	fcache "k8s.io/client-go/tools/cache/testing"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 )
@@ -44,6 +48,7 @@ func TestPodEndpointsAdded(t *testing.T) {
 				Name:        "container-2",
 				Image:       "container-image-2",
 				ContainerID: "a808232bb4a57d421bb16f20dc9ab2a441343cb0aae8c369dc375838c7a49fd7",
+				Kind:        "app",
 				Pod: observer.Pod{
 					Name:      "pod-2",
 					Namespace: "default",
@@ -78,6 +83,61 @@ func TestPodEndpointsRemoved(t *testing.T) {
 	th.OnAdd(podWithNamedPorts, true)
 	th.OnDelete(podWithNamedPorts)
 	assert.Empty(t, th.ListEndpoints())
+}
+
+func TestEndpointsRemovedAfterMissedDelete(t *testing.T) {
+	// An informer that missed the delete event passes the last state it knows wrapped in a
+	// cache.DeletedFinalStateUnknown value.
+	for name, object := range map[string]any{
+		"pod":     podWithNamedPorts,
+		"service": serviceWithClusterIP,
+		"ingress": ingress,
+		"node":    node1V1,
+	} {
+		t.Run(name, func(t *testing.T) {
+			th := newTestHandler()
+			th.OnAdd(object, true)
+			require.NotEmpty(t, th.ListEndpoints())
+
+			th.OnDelete(cache.DeletedFinalStateUnknown{Key: name, Obj: object})
+			assert.Empty(t, th.ListEndpoints())
+		})
+	}
+}
+
+// TestPodEndpointsRemovedWhenInformerMissedDelete deletes a pod without a delete event and
+// breaks the watch of the informer, so the informer lists again and finds the pod gone.
+func TestPodEndpointsRemovedWhenInformerMissedDelete(t *testing.T) {
+	pod := podWithNamedPorts.DeepCopy()
+	source := fcache.NewFakeControllerSource()
+	source.Add(pod)
+
+	th := newTestHandler()
+	informer := cache.NewSharedInformer(source, &v1.Pod{}, 0)
+	_, err := informer.AddEventHandler(th)
+	require.NoError(t, err)
+
+	stop := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		informer.Run(stop)
+		close(stopped)
+	}()
+	defer func() {
+		close(stop)
+		<-stopped
+	}()
+
+	require.Eventually(t, func() bool {
+		return len(th.ListEndpoints()) == 3
+	}, 10*time.Second, 10*time.Millisecond, "the endpoints of the pod were not added")
+
+	source.DeleteDropWatch(pod)
+	source.ResetWatch()
+
+	require.Eventually(t, func() bool {
+		return len(th.ListEndpoints()) == 0
+	}, 30*time.Second, 10*time.Millisecond, "the endpoints of the pod were not removed")
 }
 
 func TestPodEndpointsChanged(t *testing.T) {
@@ -119,6 +179,7 @@ func TestPodEndpointsChanged(t *testing.T) {
 				Name:        "container-2",
 				Image:       "container-image-2",
 				ContainerID: "a808232bb4a57d421bb16f20dc9ab2a441343cb0aae8c369dc375838c7a49fd7",
+				Kind:        "app",
 				Pod: observer.Pod{
 					Name:      "pod-2",
 					Namespace: "default",
@@ -362,4 +423,33 @@ func TestNodeEndpointsChanged(t *testing.T) {
 			},
 		},
 	}, th.ListEndpoints())
+}
+
+func TestPodEndpointsEphemeralContainerAdded(t *testing.T) {
+	th := newTestHandler()
+	th.podOptions = podEndpointOptions{ephemeralContainers: true}
+	th.OnAdd(podWithNamedPorts, true)
+	require.Len(t, th.ListEndpoints(), 3)
+
+	// An ephemeral container is added to the running pod and starts.
+	debugged := podWithNamedPorts.DeepCopy()
+	debugged.Spec.EphemeralContainers = []v1.EphemeralContainer{
+		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "debugger", Image: "debug-image"}},
+	}
+	debugged.Status.EphemeralContainerStatuses = []v1.ContainerStatus{
+		{Name: "debugger", ContainerID: "containerd://debugger-id", State: v1.ContainerState{Running: &v1.ContainerStateRunning{}}},
+	}
+	th.OnUpdate(podWithNamedPorts, debugged)
+	_, ok := th.endpoints.Load(observer.EndpointID("test-1/pod-2-UID/debugger"))
+	require.True(t, ok)
+	require.Len(t, th.ListEndpoints(), 4)
+
+	// It exits: its endpoint goes, the others stay.
+	exited := debugged.DeepCopy()
+	exited.Status.EphemeralContainerStatuses[0].State = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{}}
+	th.OnUpdate(debugged, exited)
+	require.Len(t, th.ListEndpoints(), 3)
+
+	th.OnDelete(exited)
+	require.Empty(t, th.ListEndpoints())
 }

@@ -5,6 +5,8 @@ package libhoneyreceiver
 
 import (
 	"bytes"
+	"compress/flate"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,6 +30,9 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/libhoneyreceiver/internal/libhoneyevent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/libhoneyreceiver/internal/metadata"
@@ -1290,4 +1295,187 @@ func TestMsgpackEmptyArray(t *testing.T) {
 	recv.handleEvent(resp, req)
 
 	assert.Equal(t, http.StatusOK, resp.Code, "Expected 200 OK for empty array")
+}
+
+// repeatedByteReader generates a stream of identical bytes up to 'remaining'
+type repeatedByteReader struct {
+	remaining int64
+}
+
+func (r *repeatedByteReader) Read(p []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
+	if int64(len(p)) > r.remaining {
+		p = p[:r.remaining]
+	}
+	for i := range p {
+		p[i] = 'A'
+	}
+	r.remaining -= int64(len(p))
+	return len(p), nil
+}
+
+func makeGzip(t *testing.T, size int64) []byte {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, err := io.Copy(zw, &repeatedByteReader{remaining: size})
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	return buf.Bytes()
+}
+
+func makeDeflate(t *testing.T, size int64) []byte {
+	var buf bytes.Buffer
+	zw, err := flate.NewWriter(&buf, flate.DefaultCompression)
+	require.NoError(t, err)
+	_, err = io.Copy(zw, &repeatedByteReader{remaining: size})
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	return buf.Bytes()
+}
+
+func makeZstd(t *testing.T, size int64) []byte {
+	var buf bytes.Buffer
+	zw, err := zstd.NewWriter(&buf)
+	require.NoError(t, err)
+	_, err = io.Copy(zw, &repeatedByteReader{remaining: size})
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	return buf.Bytes()
+}
+
+// TestReceiverDecompressionLimits ensures that decompressed payloads exceeding
+// the maxDecodedBodySize limit are rejected to prevent OOM vulnerabilities.
+func TestReceiverDecompressionLimits(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	getOrInsertDefault(t, &cfg.HTTP)
+
+	// EXPLICITLY set the config limit to 1MB for the test
+	cfg.HTTP.Get().ServerConfig.MaxRequestBodySize = 1024 * 1024
+
+	set := receivertest.NewNopSettings(metadata.Type)
+	r, err := newLibhoneyReceiver(cfg, &set)
+	require.NoError(t, err)
+
+	sink := &consumertest.LogsSink{}
+	r.registerLogConsumer(sink)
+
+	// Now the limit dynamically picks up your 1MB config!
+	limit := cfg.HTTP.Get().ServerConfig.MaxRequestBodySize
+
+	tests := []struct {
+		name             string
+		encoding         string
+		payload          []byte
+		expectedStatus   int
+		expectedErrMatch string
+	}{
+		{
+			name:             "gzip_exact_limit",
+			encoding:         "gzip",
+			payload:          makeGzip(t, limit),
+			expectedStatus:   http.StatusBadRequest,
+			expectedErrMatch: "failed to decode events",
+		},
+		{
+			name:             "gzip_one_byte_over",
+			encoding:         "gzip",
+			payload:          makeGzip(t, limit+1),
+			expectedStatus:   http.StatusBadRequest,
+			expectedErrMatch: "exceeds limit",
+		},
+		{
+			name:             "deflate_exact_limit",
+			encoding:         "deflate",
+			payload:          makeDeflate(t, limit),
+			expectedStatus:   http.StatusBadRequest,
+			expectedErrMatch: "failed to decode events",
+		},
+		{
+			name:             "deflate_one_byte_over",
+			encoding:         "deflate",
+			payload:          makeDeflate(t, limit+1),
+			expectedStatus:   http.StatusBadRequest,
+			expectedErrMatch: "exceeds limit",
+		},
+		{
+			name:             "zstd_exact_limit",
+			encoding:         "zstd",
+			payload:          makeZstd(t, limit),
+			expectedStatus:   http.StatusBadRequest,
+			expectedErrMatch: "window size exceeded",
+		},
+		{
+			name:             "zstd_one_byte_over",
+			encoding:         "zstd",
+			payload:          makeZstd(t, limit+1),
+			expectedStatus:   http.StatusBadRequest,
+			expectedErrMatch: "window size exceeded",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/1/events/test", bytes.NewReader(tt.payload))
+			req.Header.Set("Content-Type", "application/json")
+			if tt.encoding != "" {
+				req.Header.Set("Content-Encoding", tt.encoding)
+			}
+
+			resp := httptest.NewRecorder()
+			r.handleEvent(resp, req)
+
+			assert.Equal(t, tt.expectedStatus, resp.Code)
+			assert.Contains(t, resp.Body.String(), tt.expectedErrMatch)
+		})
+	}
+}
+
+// TestLibhoneyReceiver_HandleEvent_QueryStringNotInDatasetOrLogs verifies that the query string of the
+// request is neither used as part of the dataset (and therefore service.name) nor written to the logs.
+func TestLibhoneyReceiver_HandleEvent_QueryStringNotInDatasetOrLogs(t *testing.T) {
+	const queryValue = "query-value"
+
+	cfg := createDefaultConfig().(*Config)
+	getOrInsertDefault(t, &cfg.HTTP)
+
+	core, observed := observer.New(zapcore.DebugLevel)
+	set := receivertest.NewNopSettings(metadata.Type)
+	set.Logger = zap.New(core)
+	recv, err := newLibhoneyReceiver(cfg, &set)
+	require.NoError(t, err)
+
+	sink := &consumertest.LogsSink{}
+	recv.registerLogConsumer(sink)
+
+	// A valid body: the dataset becomes service.name as the event has no service name.
+	req := httptest.NewRequest(http.MethodPost, "/batch/my%20dataset?param="+queryValue, strings.NewReader(`[{"data":{"body":"hello"}}]`))
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+	recv.handleEvent(resp, req)
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+
+	require.Len(t, sink.AllLogs(), 1)
+	serviceName, ok := sink.AllLogs()[0].ResourceLogs().At(0).Resource().Attributes().Get("service.name")
+	require.True(t, ok)
+	assert.Equal(t, "/my dataset", serviceName.Str())
+
+	// An invalid body: the error log must have the path without the query string.
+	req = httptest.NewRequest(http.MethodPost, "/batch/my%20dataset?param="+queryValue, strings.NewReader(`[`))
+	req.Header.Set("Content-Type", "application/json")
+	resp = httptest.NewRecorder()
+	recv.handleEvent(resp, req)
+	require.Equal(t, http.StatusBadRequest, resp.Code, resp.Body.String())
+
+	failed := observed.FilterMessage("Failed to decode events").All()
+	require.Len(t, failed, 1)
+	assert.Equal(t, "/batch/my%20dataset", failed[0].ContextMap()["endpoint"])
+
+	for _, entry := range observed.All() {
+		assert.NotContains(t, entry.Message, queryValue)
+		for _, value := range entry.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(value), queryValue)
+		}
+	}
 }

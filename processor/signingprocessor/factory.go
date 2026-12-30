@@ -20,6 +20,7 @@ func NewFactory() processor.Factory {
 		metadata.Type,
 		createDefaultConfig,
 		processor.WithLogs(createLogsProcessor, metadata.LogsStability),
+		processor.WithTraces(createTracesProcessor, metadata.TracesStability),
 	)
 }
 
@@ -29,6 +30,29 @@ func createLogsProcessor(
 	cfg component.Config,
 	nextConsumer consumer.Logs,
 ) (processor.Logs, error) {
+	proc, err := newConfiguredProcessor(ctx, settings, cfg)
+	if err != nil {
+		return nil, err
+	}
+	proc.nextLogs = nextConsumer
+	return proc, nil
+}
+
+func createTracesProcessor(
+	ctx context.Context,
+	settings processor.Settings,
+	cfg component.Config,
+	nextConsumer consumer.Traces,
+) (processor.Traces, error) {
+	proc, err := newConfiguredProcessor(ctx, settings, cfg)
+	if err != nil {
+		return nil, err
+	}
+	proc.nextTraces = nextConsumer
+	return proc, nil
+}
+
+func newConfiguredProcessor(ctx context.Context, settings processor.Settings, cfg component.Config) (*signingProcessor, error) {
 	processorCfg, ok := cfg.(*Config)
 	if !ok {
 		return nil, fmt.Errorf("invalid config type: %+v", cfg)
@@ -38,7 +62,7 @@ func createLogsProcessor(
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
 
-	proc, err := newProcessor(ctx, processorCfg, nextConsumer, settings)
+	proc, err := newProcessor(ctx, processorCfg, settings)
 	if err != nil {
 		return nil, fmt.Errorf("error creating processor: %w", err)
 	}
@@ -53,7 +77,10 @@ func newKeyMaterialProvider(ctx context.Context, cfg *Config, logger *zap.Logger
 			zap.String("name", cfg.KeySource.K8sSecret.Name),
 			zap.String("namespace", cfg.KeySource.K8sSecret.Namespace),
 		)
-		return newK8sKeyMaterialProvider(ctx, cfg.KeySource.K8sSecret, logger)
+		return loadWithRetry(ctx, cfg.KeySource.RetryOnFailure, logger, KeySourceK8sSecret,
+			func(ctx context.Context) (KeyMaterialProvider, error) {
+				return newK8sKeyMaterialProvider(ctx, cfg.KeySource.K8sSecret, logger)
+			})
 	case KeySourceEnv:
 		logger.Info("Initializing key material provider from inline env config (use ${env:VAR} in YAML)")
 		return newInlineKeyMaterialProvider(cfg.KeySource.Env)
@@ -73,7 +100,10 @@ func newKeyMaterialProvider(ctx context.Context, cfg *Config, logger *zap.Logger
 		logger.Info("Initializing key material provider from OpenBao/Vault",
 			zap.String("secret_path", cfg.KeySource.Bao.SecretPath),
 		)
-		return newBaoKeyMaterialProvider(ctx, cfg.KeySource.Bao)
+		return loadWithRetry(ctx, cfg.KeySource.RetryOnFailure, logger, KeySourceBao,
+			func(ctx context.Context) (KeyMaterialProvider, error) {
+				return newBaoKeyMaterialProvider(ctx, cfg.KeySource.Bao)
+			})
 	default:
 		return nil, fmt.Errorf("unknown key_source.type: %q", cfg.KeySource.Type)
 	}

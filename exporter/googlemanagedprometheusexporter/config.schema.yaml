@@ -1,6 +1,7 @@
 $defs:
   gmp_config:
-    description: GMPConfig is a subset of the collector config applicable to the GMP exporter.
+    description: GMPConfig is a subset of the collector config applicable to the GMP
+      exporter.
     type: object
     properties:
       metric:
@@ -13,10 +14,16 @@ $defs:
     type: object
     properties:
       cumulative_normalization:
-        description: CumulativeNormalization normalizes cumulative metrics without start times or with explicit reset points by subtracting subsequent points from the initial point. It is enabled by default. Since it caches starting points, it may result in increased memory usage.
+        description: CumulativeNormalization normalizes cumulative metrics without
+          start times or with explicit reset points by subtracting subsequent points
+          from the initial point. It is enabled by default. Since it caches starting
+          points, it may result in increased memory usage.
         type: boolean
       prefix:
-        description: Prefix configures the prefix of metrics sent to GoogleManagedPrometheus.  Defaults to prometheus.googleapis.com. Changing this prefix is not recommended, as it may cause metrics to not be queryable with promql in the Cloud Monitoring UI.
+        description: Prefix configures the prefix of metrics sent to GoogleManagedPrometheus.  Defaults
+          to prometheus.googleapis.com. Changing this prefix is not recommended, as
+          it may cause metrics to not be queryable with promql in the Cloud Monitoring
+          UI.
         type: string
       resource_filters:
         type: array
@@ -25,7 +32,8 @@ $defs:
     allOf:
       - x-customType: github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/collector.client_config
       - x-customType: github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/collector/googlemanagedprometheus.config
-description: Config defines configuration for Google Cloud Managed Service for Prometheus exporter.
+description: Config defines configuration for Google Cloud Managed Service for Prometheus
+  exporter.
 type: object
 properties:
   sending_queue:

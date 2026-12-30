@@ -6,15 +6,26 @@ package watch
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"slices"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -29,9 +40,11 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory/checkpoint"
 )
 
-func setResourceVersionRetryDelay(observer *Observer, delay time.Duration) {
+func setRetryBackoffs(observer *Observer, delay time.Duration) {
 	observer.resourceVersionRetryBackoff.Duration = delay
 	observer.resourceVersionRetryBackoff.Jitter = 0
+	observer.watchRestartBackoff.Duration = delay
+	observer.watchRestartBackoff.Jitter = 0
 }
 
 func TestObserver(t *testing.T) {
@@ -243,6 +256,61 @@ func TestObserverMultipleNamespaces(t *testing.T) {
 	wg.Wait()
 }
 
+func TestObserverConcurrentNamespaceRestarts(t *testing.T) {
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	client := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "PodList"})
+	versions := map[string]string{"first": "21", "second": "31"}
+	client.PrependReactor("list", "pods", func(action k8s_testing.Action) (bool, runtime.Object, error) {
+		list := &unstructured.UnstructuredList{}
+		list.SetResourceVersion(versions[action.GetNamespace()])
+		return true, list, nil
+	})
+	type watchCall struct {
+		namespace string
+		version   string
+		watcher   *apiWatch.RaceFreeFakeWatcher
+	}
+	calls := make(chan watchCall, 4)
+	client.PrependWatchReactor("pods", func(action k8s_testing.Action) (bool, apiWatch.Interface, error) {
+		watcher := apiWatch.NewRaceFreeFake()
+		calls <- watchCall{action.GetNamespace(), action.(k8s_testing.WatchAction).GetWatchRestrictions().ResourceVersion, watcher}
+		return true, watcher, nil
+	})
+	obs, err := New(client, Config{Config: k8sinventory.Config{Gvr: gvr, Namespaces: []string{"first", "second"}, ResourceVersion: "17"}}, zap.NewNop(), nil, nil)
+	require.NoError(t, err)
+	setRetryBackoffs(obs, 0)
+	var wg sync.WaitGroup
+	stop, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		close(stop)
+		wg.Wait()
+	})
+	nextCall := func() watchCall {
+		t.Helper()
+		select {
+		case call := <-calls:
+			return call
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for watch")
+			return watchCall{}
+		}
+	}
+	initial := []watchCall{nextCall(), nextCall()}
+	for _, call := range initial {
+		assert.Equal(t, "17", call.version)
+	}
+	for _, call := range initial {
+		call.watcher.Error(&v1.Status{Status: v1.StatusFailure, Reason: v1.StatusReasonExpired, Code: http.StatusGone})
+	}
+	restarted := []watchCall{nextCall(), nextCall()}
+	assert.NotEqual(t, restarted[0].namespace, restarted[1].namespace)
+	for _, call := range restarted {
+		assert.Equal(t, versions[call.namespace], call.version)
+	}
+	assert.Equal(t, "17", obs.config.ResourceVersion, "watch restarts must not mutate shared configuration")
+}
+
 func TestObserverWithSelectors(t *testing.T) {
 	mockClient := newMockDynamicClient()
 
@@ -423,7 +491,7 @@ func TestObserverRetriesResourceVersionRelistPastBackoffCap(t *testing.T) {
 		receivedEventsChan <- event
 	})
 	require.NoError(t, err)
-	setResourceVersionRetryDelay(obs, time.Millisecond)
+	setRetryBackoffs(obs, time.Millisecond)
 	obs.resourceVersionRetryBackoff.Cap = 2 * time.Millisecond
 
 	wg := sync.WaitGroup{}
@@ -469,7 +537,7 @@ func TestResourceVersionRetryStopsPromptly(t *testing.T) {
 		nil,
 	)
 	require.NoError(t, err)
-	setResourceVersionRetryDelay(obs, time.Hour)
+	setRetryBackoffs(obs, time.Hour)
 
 	stopperChan := make(chan struct{})
 	retryDone := make(chan error, 1)
@@ -477,6 +545,7 @@ func TestResourceVersionRetryStopsPromptly(t *testing.T) {
 		_, err := obs.getResourceVersionWithRetry(
 			t.Context(),
 			fakeClient.Resource(gvr),
+			"",
 			"",
 			stopperChan,
 		)
@@ -538,7 +607,7 @@ func TestObserverBypassesPersistedResourceVersionAfter410(t *testing.T) {
 		receivedEventsChan <- event
 	})
 	require.NoError(t, err)
-	setResourceVersionRetryDelay(obs, 10*time.Millisecond)
+	setRetryBackoffs(obs, 10*time.Millisecond)
 
 	wg := sync.WaitGroup{}
 	stopChan, err := obs.Start(t.Context(), &wg)
@@ -561,12 +630,202 @@ func TestObserverBypassesPersistedResourceVersionAfter410(t *testing.T) {
 }
 
 func TestObserverNonStatusWatchErrorDoesNotPanic(t *testing.T) {
-	assert.NotPanics(t, func() {
-		assert.False(t, isExpiredResourceVersionEvent(apiWatch.Event{
-			Type:   apiWatch.Error,
-			Object: generatePod("not-a-status", "default", nil, "1"),
-		}))
+	cfg := Config{Config: k8sinventory.Config{Gvr: schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}}}
+	receivedEventsChan := make(chan *apiWatch.Event, 1)
+	obs, err := New(newMockDynamicClient(), cfg, zap.NewNop(), nil, func(event *apiWatch.Event) {
+		receivedEventsChan <- event
 	})
+	require.NoError(t, err)
+
+	watchCalls := 0
+	watchFunc := func(context.Context, v1.ListOptions) (apiWatch.Interface, error) {
+		watchCalls++
+		watcher := apiWatch.NewFakeWithChanSize(1, false)
+		switch watchCalls {
+		case 1:
+			// Not a *metav1.Status: exercises the defensive FromObject() path.
+			go watcher.Error(generatePod("not-a-status", "default", nil, "1"))
+		case 2:
+			go watcher.Add(generatePod("pod-after-error", "default", nil, "2"))
+		case 3:
+			return nil, errors.New("unexpected extra watch call")
+		}
+		return watcher, nil
+	}
+
+	stopperChan := make(chan struct{})
+	doneChan := make(chan struct{})
+	go func() {
+		defer close(doneChan)
+		assert.NotPanics(t, func() {
+			obs.doWatch(t.Context(), "1", "default", watchFunc, stopperChan, func(string) {})
+		})
+	}()
+
+	select {
+	case event := <-receivedEventsChan:
+		assert.Equal(t, apiWatch.Added, event.Type)
+	case <-time.After(2 * time.Second):
+		close(stopperChan)
+		<-doneChan
+		t.Fatal("timeout waiting for event after non-status error")
+	}
+
+	close(stopperChan)
+	<-doneChan
+}
+
+// TestObserverForbiddenKeepsPersistedResourceVersion verifies that a 403
+// Forbidden watch error (unlike a 410) does not clear the persisted
+// resourceVersion: the watch is restarted from the same checkpoint.
+func TestObserverForbiddenKeepsPersistedResourceVersion(t *testing.T) {
+	storageClient := storagetest.NewInMemoryClient(component.KindReceiver, component.MustNewID("test"), "test")
+	cp := checkpoint.New(storageClient, zap.NewNop())
+	require.NoError(t, cp.SetCheckpoint(t.Context(), "default", "pods", "50"))
+	require.NoError(t, cp.Flush(t.Context()))
+
+	scheme := runtime.NewScheme()
+	gvrToListKind := map[schema.GroupVersionResource]string{
+		{Group: "", Version: "v1", Resource: "pods"}: "PodList",
+	}
+	fakeClient := fake.NewSimpleDynamicClientWithCustomListKinds(scheme, gvrToListKind)
+	fakeClient.PrependReactor("list", "pods", func(_ k8s_testing.Action) (bool, runtime.Object, error) {
+		return true, podListWithResourceVersion("200"), nil
+	})
+
+	watchResourceVersions := make(chan string, 2)
+	watchCalls := 0
+	fakeClient.PrependWatchReactor("pods", func(action k8s_testing.Action) (bool, apiWatch.Interface, error) {
+		watchCalls++
+		watchAction := action.(k8s_testing.WatchAction)
+		watchResourceVersions <- watchAction.GetWatchRestrictions().ResourceVersion
+
+		if watchCalls == 1 {
+			// A Forbidden error returned directly from the watch call (as
+			// opposed to an error event on the channel) is what client-go's
+			// RetryWatcher forwards as a watch.Error event before stopping.
+			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("forbidden"))
+		}
+		return true, apiWatch.NewFakeWithChanSize(1, false), nil
+	})
+
+	cfg := Config{
+		Config: k8sinventory.Config{
+			Gvr:        schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"},
+			Namespaces: []string{"default"},
+		},
+	}
+
+	events := make(chan *apiWatch.Event, 16)
+	obs, err := New(mockDynamicClient{client: fakeClient}, cfg, zap.NewNop(), storageClient, func(e *apiWatch.Event) {
+		select {
+		case events <- e:
+		default:
+		}
+	})
+	require.NoError(t, err)
+	setRetryBackoffs(obs, 10*time.Millisecond)
+
+	wg := sync.WaitGroup{}
+	stopChan, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+
+	var rv1, rv2 string
+	select {
+	case rv1 = <-watchResourceVersions:
+	case <-time.After(2 * time.Second):
+		close(stopChan)
+		wg.Wait()
+		t.Fatal("timeout waiting for first watch call")
+	}
+	select {
+	case rv2 = <-watchResourceVersions:
+	case <-time.After(2 * time.Second):
+		close(stopChan)
+		wg.Wait()
+		t.Fatal("timeout waiting for second watch call")
+	}
+
+	close(stopChan)
+	wg.Wait()
+
+	close(events)
+	for e := range events {
+		assert.NotEqual(t, apiWatch.Error, e.Type, "non-410 watch errors must not reach handleWatchEventFunc")
+	}
+
+	assert.Equal(t, "50", rv1, "first watch should start from the persisted resourceVersion")
+	assert.Equal(t, "50", rv2, "watch restarted after Forbidden should reuse the persisted resourceVersion, not the list RV")
+
+	rv, err := cp.GetCheckpoint(t.Context(), "default", "pods")
+	require.NoError(t, err)
+	assert.Equal(t, "50", rv, "persisted checkpoint must survive a non-410 watch error")
+}
+
+// TestWatchRestartBackoffStopsPromptly verifies that closing stopperChan while
+// startWatch is sleeping between watch restarts (not blocked inside doWatch)
+// interrupts the backoff promptly instead of waiting out the full delay.
+func TestWatchRestartBackoffStopsPromptly(t *testing.T) {
+	scheme := runtime.NewScheme()
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	fakeClient := fake.NewSimpleDynamicClientWithCustomListKinds(
+		scheme,
+		map[schema.GroupVersionResource]string{gvr: "PodList"},
+	)
+
+	watchCalled := make(chan struct{}, 1)
+	fakeClient.PrependWatchReactor("pods", func(_ k8s_testing.Action) (bool, apiWatch.Interface, error) {
+		select {
+		case watchCalled <- struct{}{}:
+		default:
+		}
+		watcher := apiWatch.NewFakeWithChanSize(1, false)
+		// An object without a resourceVersion makes client-go's RetryWatcher
+		// give up immediately, so doWatch returns (false, false) right away
+		// and startWatch enters its restart backoff sleep.
+		go watcher.Add(generatePod("no-rv", "default", nil, ""))
+		return true, watcher, nil
+	})
+
+	obs, err := New(
+		mockDynamicClient{client: fakeClient},
+		Config{Config: k8sinventory.Config{Gvr: gvr, Namespaces: []string{"default"}, ResourceVersion: "1"}},
+		zap.NewNop(),
+		nil,
+		nil,
+	)
+	require.NoError(t, err)
+	obs.watchRestartBackoff.Duration = time.Hour
+	obs.watchRestartBackoff.Jitter = 0
+
+	wg := sync.WaitGroup{}
+	stopChan, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+
+	select {
+	case <-watchCalled:
+	case <-time.After(2 * time.Second):
+		close(stopChan)
+		wg.Wait()
+		t.Fatal("timeout waiting for first watch call")
+	}
+	// Give doWatch time to return so startWatch is sleeping in the backoff,
+	// not blocked on its own stopperChan select inside doWatch.
+	time.Sleep(50 * time.Millisecond)
+
+	close(stopChan)
+
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("startWatch did not stop promptly during restart backoff")
+	}
 }
 
 // TestSendInitialStateReturnsListRV verifies that sendInitialState returns the
@@ -1177,7 +1436,7 @@ func TestGetResourceVersion(t *testing.T) {
 				require.NoError(t, err)
 
 				resource := mockClient.Resource(cfg.Gvr)
-				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default")
+				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default", cfg.ResourceVersion)
 				require.NoError(t, err)
 				assert.Equal(t, tt.expectedVersion, version)
 
@@ -1232,7 +1491,7 @@ func TestGetResourceVersion(t *testing.T) {
 				require.NoError(t, err)
 
 				resource := mockClient.Resource(cfg.Gvr)
-				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default")
+				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default", cfg.ResourceVersion)
 				require.NoError(t, err)
 				assert.Equal(t, tt.expectedVersion, version)
 			})
@@ -1280,10 +1539,401 @@ func TestGetResourceVersion(t *testing.T) {
 				require.NoError(t, err)
 
 				resource := mockClient.Resource(cfg.Gvr)
-				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default")
+				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default", cfg.ResourceVersion)
 				require.NoError(t, err)
 				assert.Equal(t, tt.expectedVersion, version)
 			})
 		}
 	})
+}
+
+type watchTestClient struct {
+	client    *fake.FakeDynamicClient
+	listCalls atomic.Int32
+
+	mu       sync.Mutex
+	watchRVs map[string][]string
+}
+
+// newWatchTestClient returns a fake client whose pod lists return listRVs in
+// order, repeating the last one, and whose pod watches are set up by watchFn.
+// An error from watchFn fails the watch call.
+func newWatchTestClient(watchFn func(ns, rv string, w *apiWatch.FakeWatcher) error, listRVs ...string) *watchTestClient {
+	tc := &watchTestClient{watchRVs: map[string][]string{}}
+	tc.client = fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		{Version: "v1", Resource: "pods"}: "PodList",
+	})
+	tc.client.PrependReactor("list", "pods", func(k8s_testing.Action) (bool, runtime.Object, error) {
+		i := min(int(tc.listCalls.Add(1)), len(listRVs)) - 1
+		return true, podListWithResourceVersion(listRVs[i]), nil
+	})
+	tc.client.PrependWatchReactor("pods", func(action k8s_testing.Action) (bool, apiWatch.Interface, error) {
+		watchAction := action.(k8s_testing.WatchAction)
+		ns, rv := watchAction.GetNamespace(), watchAction.GetWatchRestrictions().ResourceVersion
+		tc.mu.Lock()
+		tc.watchRVs[ns] = append(tc.watchRVs[ns], rv)
+		tc.mu.Unlock()
+		w := apiWatch.NewFakeWithChanSize(1, false)
+		if err := watchFn(ns, rv, w); err != nil {
+			return true, nil, err
+		}
+		return true, w, nil
+	})
+	return tc
+}
+
+// watched returns the resourceVersions that watches in ns started from.
+func (tc *watchTestClient) watched(ns string) []string {
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	return slices.Clone(tc.watchRVs[ns])
+}
+
+// runPodWatch runs an observer with fast restarts that re-lists after five
+// restarts without progress, and stops it once every namespace has delivered
+// an event.
+func runPodWatch(t *testing.T, tc *watchTestClient, storageClient storage.Client, namespaces []string, configRV string) (*Observer, *observer.ObservedLogs) {
+	t.Helper()
+	core, logs := observer.New(zapcore.InfoLevel)
+	cfg := Config{Config: k8sinventory.Config{
+		Gvr:             schema.GroupVersionResource{Version: "v1", Resource: "pods"},
+		Namespaces:      namespaces,
+		ResourceVersion: configRV,
+	}}
+	events := make(chan *apiWatch.Event, 16)
+	obs, err := New(mockDynamicClient{client: tc.client}, cfg, zap.New(core), storageClient, func(e *apiWatch.Event) {
+		events <- e
+	})
+	require.NoError(t, err)
+	setRetryBackoffs(obs, time.Millisecond)
+	obs.noProgressRestarts = 5
+
+	wg := sync.WaitGroup{}
+	stopChan, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	for range namespaces {
+		select {
+		case e := <-events:
+			assert.Equal(t, apiWatch.Added, e.Type)
+		case <-time.After(15 * time.Second):
+			close(stopChan)
+			wg.Wait()
+			t.Fatal("timeout waiting for watch event")
+		}
+	}
+	close(stopChan)
+	wg.Wait()
+	return obs, logs
+}
+
+// TestObserverRelistsStuckWatch verifies that a watch that client-go's
+// RetryWatcher would retry forever from the same resourceVersion is restarted
+// from a fresh one, without touching the shared config.
+func TestObserverRelistsStuckWatch(t *testing.T) {
+	t.Parallel()
+	const stuckLog = "watch is stuck, grabbing new resource version"
+	stuck := []string{"50", "50", "50", "50", "50", "200"}
+	emptyWatch := func(w *apiWatch.FakeWatcher) error {
+		w.Stop()
+		return nil
+	}
+	for _, tt := range []struct {
+		name        string
+		namespaces  []string
+		persistedRV string
+		configRV    string
+		onStale     func(w *apiWatch.FakeWatcher) error
+		wantWatched []string
+		wantLog     string
+		wantLevel   zapcore.Level
+	}{
+		{
+			name:        "empty_watch_with_checkpoint",
+			namespaces:  []string{"default"},
+			persistedRV: "50",
+			onStale:     emptyWatch,
+			wantWatched: stuck,
+			wantLog:     stuckLog,
+			wantLevel:   zapcore.WarnLevel,
+		},
+		{
+			name:       "failing_watch_with_config_version",
+			namespaces: []string{"default"},
+			configRV:   "50",
+			onStale: func(*apiWatch.FakeWatcher) error {
+				return apierrors.NewInternalError(errors.New("watch failed"))
+			},
+			wantWatched: stuck,
+			wantLog:     stuckLog,
+			wantLevel:   zapcore.WarnLevel,
+		},
+		{
+			name:       "in_band_internal_error",
+			namespaces: []string{"default"},
+			configRV:   "50",
+			onStale: func(w *apiWatch.FakeWatcher) error {
+				status := apierrors.NewInternalError(errors.New("etcdserver: mvcc: required revision has been compacted")).Status()
+				w.Error(&status)
+				return nil
+			},
+			wantWatched: stuck,
+			wantLog:     stuckLog,
+			wantLevel:   zapcore.WarnLevel,
+		},
+		{
+			name:       "too_large_resource_version",
+			namespaces: []string{"default"},
+			configRV:   "50",
+			onStale: func(*apiWatch.FakeWatcher) error {
+				err := apierrors.NewTimeoutError("Too large resource version: 50, current: 40", 1)
+				err.ErrStatus.Details.Causes = []v1.StatusCause{{Type: v1.CauseTypeResourceVersionTooLarge}}
+				return err
+			},
+			wantWatched: stuck,
+			wantLog:     stuckLog,
+			wantLevel:   zapcore.WarnLevel,
+		},
+		{
+			name:       "resource_expired",
+			namespaces: []string{"default"},
+			configRV:   "50",
+			onStale: func(*apiWatch.FakeWatcher) error {
+				return apierrors.NewResourceExpired("too old resource version: 50 (200)")
+			},
+			wantWatched: []string{"50", "200"},
+			wantLog:     "received a 410, grabbing new resource version",
+			wantLevel:   zapcore.InfoLevel,
+		},
+		{
+			name:        "concurrent_namespaces",
+			namespaces:  []string{"ns-a", "ns-b"},
+			configRV:    "50",
+			onStale:     emptyWatch,
+			wantWatched: stuck,
+			wantLog:     stuckLog,
+			wantLevel:   zapcore.WarnLevel,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var storageClient storage.Client
+			if tt.persistedRV != "" {
+				storageClient = storagetest.NewInMemoryClient(component.KindReceiver, component.MustNewID("test"), "test")
+				cp := checkpoint.New(storageClient, zap.NewNop())
+				require.NoError(t, cp.SetCheckpoint(t.Context(), "default", "pods", tt.persistedRV))
+				require.NoError(t, cp.Flush(t.Context()))
+			}
+			tc := newWatchTestClient(func(ns, rv string, w *apiWatch.FakeWatcher) error {
+				if rv == "50" {
+					return tt.onStale(w)
+				}
+				go w.Add(generatePod("pod-"+ns, ns, nil, "201"))
+				return nil
+			}, "200")
+
+			obs, logs := runPodWatch(t, tc, storageClient, tt.namespaces, tt.configRV)
+			for _, ns := range tt.namespaces {
+				assert.Equal(t, tt.wantWatched, tc.watched(ns), ns)
+			}
+			assert.Equal(t, len(tt.namespaces), int(tc.listCalls.Load()))
+			assert.Equal(t, len(tt.namespaces), logs.FilterMessage(tt.wantLog).FilterLevelExact(tt.wantLevel).Len())
+			assert.Equal(t, tt.configRV, obs.config.ResourceVersion)
+			if storageClient != nil {
+				rv, err := checkpoint.New(storageClient, zap.NewNop()).GetCheckpoint(t.Context(), "default", "pods")
+				require.NoError(t, err)
+				assert.Equal(t, "201", rv)
+			}
+		})
+	}
+}
+
+// TestObserverKeepsResourceVersionWhileAPIServerUnavailable verifies that a
+// blip of network errors or 403, 429, 503 and 504 responses longer than the
+// stall threshold keeps retrying from the same resourceVersion and keeps the
+// checkpoint.
+func TestObserverKeepsResourceVersionWhileAPIServerUnavailable(t *testing.T) {
+	t.Parallel()
+	dialErr := func(err error) error {
+		return &url.Error{Op: "Get", URL: "https://10.0.0.1/api/v1/namespaces/default/pods", Err: &net.OpError{Op: "dial", Net: "tcp", Err: err}}
+	}
+	inBand := func(status v1.Status) func(*apiWatch.FakeWatcher) error {
+		return func(w *apiWatch.FakeWatcher) error {
+			w.Error(&status)
+			return nil
+		}
+	}
+	for _, tt := range []struct {
+		name      string
+		onFailure func(w *apiWatch.FakeWatcher) error
+	}{
+		{
+			name: "connection_refused",
+			onFailure: func(*apiWatch.FakeWatcher) error {
+				return dialErr(os.NewSyscallError("connect", syscall.ECONNREFUSED))
+			},
+		},
+		{
+			name: "no_such_host",
+			onFailure: func(*apiWatch.FakeWatcher) error {
+				return dialErr(&net.DNSError{Err: "no such host", Name: "kubernetes.default.svc", IsNotFound: true})
+			},
+		},
+		{
+			name: "too_many_requests",
+			onFailure: func(*apiWatch.FakeWatcher) error {
+				return apierrors.NewTooManyRequests("throttled", 0)
+			},
+		},
+		{
+			name: "service_unavailable",
+			onFailure: func(*apiWatch.FakeWatcher) error {
+				return apierrors.NewServiceUnavailable("apiserver is shutting down")
+			},
+		},
+		{
+			name: "gateway_timeout",
+			onFailure: func(*apiWatch.FakeWatcher) error {
+				return apierrors.NewTimeoutError("request timed out", 0)
+			},
+		},
+		{
+			name:      "in_band_too_many_requests",
+			onFailure: inBand(apierrors.NewTooManyRequests("storage is (re)initializing", 1).Status()),
+		},
+		{
+			name:      "in_band_forbidden",
+			onFailure: inBand(apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("forbidden")).Status()),
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			storageClient := storagetest.NewInMemoryClient(component.KindReceiver, component.MustNewID("test"), "test")
+			var attempts atomic.Int32
+			tc := newWatchTestClient(func(_, rv string, w *apiWatch.FakeWatcher) error {
+				if attempts.Add(1) <= 6 {
+					return tt.onFailure(w)
+				}
+				go w.Add(generatePod("pod", "default", nil, rv+"1"))
+				return nil
+			}, "100", "300")
+
+			_, logs := runPodWatch(t, tc, storageClient, []string{"default"}, "")
+			assert.Equal(t, slices.Repeat([]string{"100"}, 7), tc.watched("default"))
+			assert.Equal(t, int32(1), tc.listCalls.Load())
+			assert.Empty(t, logs.Filter(func(e observer.LoggedEntry) bool { return e.Level >= zapcore.WarnLevel }).All())
+			// 1001 comes from the watch at 100; a re-list would have watched from 300.
+			rv, err := checkpoint.New(storageClient, zap.NewNop()).GetCheckpoint(t.Context(), "default", "pods")
+			require.NoError(t, err)
+			assert.Equal(t, "1001", rv)
+		})
+	}
+}
+
+func TestStallDetector(t *testing.T) {
+	internalErr := apierrors.NewInternalError(errors.New("watch failed"))
+	unavailableErr := apierrors.NewServiceUnavailable("apiserver is shutting down")
+	expiredErr := apierrors.NewResourceExpired("too old resource version: 50 (200)")
+	type attempt struct {
+		rv    string
+		after time.Duration
+		err   error
+	}
+	for _, tt := range []struct {
+		name     string
+		attempts []attempt
+		stalled  bool
+	}{
+		{
+			name:     "short_restarts_from_same_version",
+			attempts: []attempt{{"50", 0, internalErr}, {"50", time.Second, internalErr}, {"50", time.Second, internalErr}},
+			stalled:  true,
+		},
+		{
+			name:     "moved_version_resets_count",
+			attempts: []attempt{{"50", 0, internalErr}, {"50", time.Second, internalErr}, {"51", time.Second, internalErr}, {"51", time.Second, internalErr}},
+		},
+		{
+			name:     "long_attempt_resets_count",
+			attempts: []attempt{{"50", 0, internalErr}, {"50", time.Second, internalErr}, {"50", time.Minute, internalErr}, {"50", time.Second, internalErr}},
+		},
+		{
+			name:     "unavailable_attempt_is_not_counted",
+			attempts: []attempt{{"50", 0, unavailableErr}, {"50", time.Second, internalErr}, {"50", time.Second, internalErr}},
+		},
+		{
+			name:     "unavailable_flag_is_cleared",
+			attempts: []attempt{{"50", 0, unavailableErr}, {"50", time.Second, internalErr}, {"50", time.Second, internalErr}, {"50", time.Second, internalErr}},
+			stalled:  true,
+		},
+		{
+			name:     "resource_expired",
+			attempts: []attempt{{"50", 0, expiredErr}},
+			stalled:  true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			now := time.Now()
+			var watchErr error
+			calls := 0
+			d := newStallDetector(2)
+			d.now = func() time.Time { return now }
+			watchFunc := d.wrap(func(context.Context, v1.ListOptions) (apiWatch.Interface, error) {
+				calls++
+				return nil, watchErr
+			})
+			for _, a := range tt.attempts {
+				now, watchErr = now.Add(a.after), a.err
+				_, err := watchFunc(t.Context(), v1.ListOptions{ResourceVersion: a.rv})
+				require.Error(t, err)
+			}
+			select {
+			case <-d.detected:
+				require.True(t, tt.stalled, "unexpected stall: %v", d.err)
+				// RetryWatcher may retry once more before doWatch stops it.
+				callsBefore := calls
+				_, err := watchFunc(t.Context(), v1.ListOptions{ResourceVersion: "50"})
+				assert.Equal(t, d.err, err)
+				assert.Equal(t, callsBefore, calls)
+			default:
+				assert.False(t, tt.stalled, "expected a stall")
+			}
+		})
+	}
+}
+
+type stopCountingWatcher struct {
+	*apiWatch.FakeWatcher
+	stops atomic.Int32
+}
+
+func (w *stopCountingWatcher) Stop() {
+	w.stops.Add(1)
+	w.FakeWatcher.Stop()
+}
+
+func TestStallDetectorForwardStop(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		pending bool
+	}{
+		{name: "idle"},
+		{name: "blocked_on_send", pending: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				inner := &stopCountingWatcher{FakeWatcher: apiWatch.NewFakeWithChanSize(1, false)}
+				if tt.pending {
+					inner.Add(generatePod("pod", "default", nil, "1"))
+				}
+				w := newStallDetector(1).forward(inner)
+				synctest.Wait()
+				w.Stop()
+				w.Stop()
+				synctest.Wait()
+				_, ok := <-w.ResultChan()
+				assert.False(t, ok, "result channel should be closed")
+				assert.Equal(t, int32(1), inner.stops.Load())
+			})
+		})
+	}
 }

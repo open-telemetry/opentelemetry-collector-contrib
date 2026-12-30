@@ -10,8 +10,7 @@ The OpenTelemetry Collector has a pluggable architecture that allows you to buil
 components](https://opentelemetry.io/docs/collector/building/) using the [OpenTelemetry Collector
 Builder](https://opentelemetry.io/docs/collector/custom-collector/). You **don't need** to include
 your component in this repository to be able to use or distribute your component: you can just host
-it in your own repository as a Go module and add it to the [OpenTelemetry
-registry](https://opentelemetry.io/ecosystem/registry/).
+it in your own repository as a Go module.
 
 To donate your component you need to start by hosting your component outside of this repository as a
 first step. This gives you time to develop your component and gather community feedback.
@@ -22,10 +21,10 @@ This section explains how to go from a component idea to publishing and distribu
 
 ### Exploring available options
 
-Before building a new component, check if existing components on the [OpenTelemetry
-registry](https://opentelemetry.io/ecosystem/registry/?s=&component=all&language=collector&flag=all)
-can be a good fit for your use case. You can ask on the CNCF Slack #otel-collector channel to
-understand how you may leverage existing components for your use case.
+Before building a new component, check if existing components listed in the [OpenTelemetry Ecosystem
+Explorer](https://explorer.opentelemetry.io/) can be a good fit for your use case. You can ask on the
+CNCF Slack #otel-collector channel to understand how you may leverage existing components for your
+use case.
 
 ### Building your component
 
@@ -72,8 +71,8 @@ change on any of the Go modules you depend on.
 
 ### Distributing your component
 
-Finally, to distribute your component and make sure others can easily discover it, add it to the
-[OpenTelemetry registry](https://opentelemetry.io/ecosystem/registry/adding/).
+Others can use your component by adding its Go module to their own Collector distribution with the
+[OpenTelemetry Collector Builder](https://opentelemetry.io/docs/collector/custom-collector/).
 
 If you think your component fits the requisites to be in this repository, you may choose to donate
 it following the steps on the next section. Your activity, community, and popularity within your own

@@ -811,3 +811,12 @@ func TestEventTimeoutBreaksFireDeadlock(t *testing.T) {
 		t.Fatal("the handler's fire never completed: the worker is deadlocked against itself")
 	}
 }
+
+func TestNewSeededHashMatchesPooledHash(t *testing.T) {
+	for _, traceID := range []pcommon.TraceID{{1}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, {0xff}} {
+		hash := newSeededHash()
+		_, err := hash.Write(traceID[:])
+		require.NoError(t, err)
+		assert.Equal(t, workerIndexForTraceID(traceID, 100), hash.Sum64()%100)
+	}
+}

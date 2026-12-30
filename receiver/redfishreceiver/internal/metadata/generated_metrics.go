@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 const (
@@ -25,8 +25,8 @@ const (
 func dataPointKey(dp pmetric.NumberDataPoint) uint64 {
 	return xhash.Hash64(
 		xhash.WithMap(dp.Attributes()),
-		xhash.WithValue(pcommon.NewValueInt(int64(dp.StartTimestamp()))),
-		xhash.WithValue(pcommon.NewValueInt(int64(dp.Timestamp()))),
+		xhash.WithUint64(uint64(dp.StartTimestamp())),
+		xhash.WithUint64(uint64(dp.Timestamp())),
 	)
 }
 
@@ -1071,7 +1071,7 @@ type metricTemperatureReading struct {
 	data          pmetric.Metric                 // data buffer for generated metric.
 	config        TemperatureReadingMetricConfig // metric config provided by user.
 	capacity      int                            // max observed number of data points added to the metric.
-	aggDataPoints []int64                        // slice containing number of aggregated datapoints at each index
+	aggDataPoints []float64                      // slice containing number of aggregated datapoints at each index
 	dpIndex       map[uint64]int                 // maps a data point's hash to its index, for O(1) dedup lookup.
 }
 
@@ -1086,7 +1086,7 @@ func (m *metricTemperatureReading) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricTemperatureReading) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, chassisIDAttributeValue string, temperatureNameAttributeValue string) {
+func (m *metricTemperatureReading) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, chassisIDAttributeValue string, temperatureNameAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -1108,23 +1108,23 @@ func (m *metricTemperatureReading) recordDataPoint(start pcommon.Timestamp, ts p
 		dpi := dps.At(i)
 		switch s = m.config.AggregationStrategy; s {
 		case AggregationStrategySum, AggregationStrategyAvg:
-			dpi.SetIntValue(dpi.IntValue() + val)
+			dpi.SetDoubleValue(dpi.DoubleValue() + val)
 			m.aggDataPoints[i] += 1
 			return
 		case AggregationStrategyMin:
-			if dpi.IntValue() > val {
-				dpi.SetIntValue(val)
+			if dpi.DoubleValue() > val {
+				dpi.SetDoubleValue(val)
 			}
 			return
 		case AggregationStrategyMax:
-			if dpi.IntValue() < val {
-				dpi.SetIntValue(val)
+			if dpi.DoubleValue() < val {
+				dpi.SetDoubleValue(val)
 			}
 			return
 		}
 	}
 
-	dp.SetIntValue(val)
+	dp.SetDoubleValue(val)
 	m.aggDataPoints = append(m.aggDataPoints, 1)
 	m.dpIndex[key] = dps.Len()
 	dp.MoveTo(dps.AppendEmpty())
@@ -1142,7 +1142,7 @@ func (m *metricTemperatureReading) emit(metrics pmetric.MetricSlice) {
 	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
 		if m.config.AggregationStrategy == AggregationStrategyAvg {
 			for i, aggCount := range m.aggDataPoints {
-				m.data.Gauge().DataPoints().At(i).SetIntValue(m.data.Gauge().DataPoints().At(i).IntValue() / aggCount)
+				m.data.Gauge().DataPoints().At(i).SetDoubleValue(m.data.Gauge().DataPoints().At(i).DoubleValue() / aggCount)
 			}
 		}
 		m.updateCapacity()
@@ -1357,8 +1357,8 @@ type MetricsBuilder struct {
 	metricsCapacity                int                  // maximum observed number of metrics per resource.
 	metricsBuffer                  pmetric.Metrics      // accumulates metrics data before emitting.
 	buildInfo                      component.BuildInfo  // contains version information.
-	resourceAttributeIncludeFilter map[string]filter.Filter
-	resourceAttributeExcludeFilter map[string]filter.Filter
+	resourceAttributeIncludeFilter map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter map[string]strmatch.Matcher
 	metricChassisPowerstate        metricChassisPowerstate
 	metricChassisStatusHealth      metricChassisStatusHealth
 	metricChassisStatusState       metricChassisStatusState
@@ -1408,20 +1408,20 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricTemperatureReading:       newMetricTemperatureReading(mbc.Metrics.TemperatureReading),
 		metricTemperatureStatusHealth:  newMetricTemperatureStatusHealth(mbc.Metrics.TemperatureStatusHealth),
 		metricTemperatureStatusState:   newMetricTemperatureStatusState(mbc.Metrics.TemperatureStatusState),
-		resourceAttributeIncludeFilter: make(map[string]filter.Filter),
-		resourceAttributeExcludeFilter: make(map[string]filter.Filter),
+		resourceAttributeIncludeFilter: make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter: make(map[string]strmatch.Matcher),
 	}
 	if mbc.ResourceAttributes.HostName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["host.name"] = filter.CreateFilter(mbc.ResourceAttributes.HostName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["host.name"] = strmatch.New(mbc.ResourceAttributes.HostName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.HostName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["host.name"] = filter.CreateFilter(mbc.ResourceAttributes.HostName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["host.name"] = strmatch.New(mbc.ResourceAttributes.HostName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.URLFull.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["url.full"] = filter.CreateFilter(mbc.ResourceAttributes.URLFull.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["url.full"] = strmatch.New(mbc.ResourceAttributes.URLFull.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.URLFull.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["url.full"] = filter.CreateFilter(mbc.ResourceAttributes.URLFull.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["url.full"] = strmatch.New(mbc.ResourceAttributes.URLFull.MetricsExclude)
 	}
 
 	for _, op := range options {
@@ -1581,7 +1581,7 @@ func (mb *MetricsBuilder) RecordSystemStatusStateDataPoint(ts pcommon.Timestamp,
 }
 
 // RecordTemperatureReadingDataPoint adds a data point to temperature.reading metric.
-func (mb *MetricsBuilder) RecordTemperatureReadingDataPoint(ts pcommon.Timestamp, val int64, chassisIDAttributeValue string, temperatureNameAttributeValue string) {
+func (mb *MetricsBuilder) RecordTemperatureReadingDataPoint(ts pcommon.Timestamp, val float64, chassisIDAttributeValue string, temperatureNameAttributeValue string) {
 	mb.metricTemperatureReading.recordDataPoint(mb.startTime, ts, val, chassisIDAttributeValue, temperatureNameAttributeValue)
 }
 

@@ -15,8 +15,6 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.uber.org/multierr"
-
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
 )
 
 type Settings struct {
@@ -24,7 +22,6 @@ type Settings struct {
 	ExternalLabels      map[string]string
 	DisableTargetInfo   bool
 	DisableScopeInfo    bool
-	AddMetricSuffixes   bool
 	TranslationStrategy string
 	SendMetadata        bool
 	// ConvertExplicitHistogramsToNHCB converts explicit-bucket histograms to NHCB (schema -53) instead of classic series.
@@ -57,16 +54,7 @@ type prometheusConverter struct {
 }
 
 func getTranslationConfiguration(settings Settings) (withSuffixes, utf8Allowed bool) {
-	withSuffixes = settings.AddMetricSuffixes
-	utf8Allowed = false
-
-	if settings.TranslationStrategy == "" {
-		return withSuffixes, utf8Allowed
-	}
-
 	switch settings.TranslationStrategy {
-	case "UnderscoreEscapingWithSuffixes":
-		return true, false
 	case "UnderscoreEscapingWithoutSuffixes":
 		return false, false
 	case "NoUTF8EscapingWithSuffixes":
@@ -74,28 +62,30 @@ func getTranslationConfiguration(settings Settings) (withSuffixes, utf8Allowed b
 	case "NoTranslation":
 		return false, true
 	default:
-		return withSuffixes, utf8Allowed
+		// Default to UnderscoreEscapingWithSuffixes.
+		return true, false
 	}
 }
 
 func newPrometheusConverter(settings Settings) *prometheusConverter {
 	withSuffixes, utf8Allowed := getTranslationConfiguration(settings)
-	permissiveSanitization := prometheus.DropSanitizationGate.IsEnabled()
 
 	return &prometheusConverter{
 		unique:      map[uint64]*prompb.TimeSeries{},
 		conflicts:   map[uint64][]*prompb.TimeSeries{},
 		metricNamer: otlptranslator.MetricNamer{WithMetricSuffixes: withSuffixes, Namespace: settings.Namespace, UTF8Allowed: utf8Allowed},
-		// TODO: SA1019: (github.com/prometheus/otlptranslator.LabelNamer).UnderscoreLabelSanitization is deprecated: This will be removed in a future version of otlptranslator.
-		// https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/50429
-		labelNamer: otlptranslator.LabelNamer{UnderscoreLabelSanitization: !permissiveSanitization, PreserveMultipleUnderscores: permissiveSanitization, UTF8Allowed: utf8Allowed}, //nolint:staticcheck
-		unitNamer:  otlptranslator.UnitNamer{UTF8Allowed: utf8Allowed},
+		labelNamer:  otlptranslator.LabelNamer{PreserveMultipleUnderscores: true, UTF8Allowed: utf8Allowed},
+		unitNamer:   otlptranslator.UnitNamer{UTF8Allowed: utf8Allowed},
 	}
 }
 
 // fromMetrics converts pmetric.Metrics to Prometheus remote write format.
 func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings) (errs error) {
 	resourceMetricsSlice := md.ResourceMetrics()
+	var targetInfoCandidates []targetInfoCandidate
+	if !settings.DisableTargetInfo && resourceMetricsSlice.Len() > 1 {
+		targetInfoCandidates = make([]targetInfoCandidate, 0, resourceMetricsSlice.Len())
+	}
 	for i := 0; i < resourceMetricsSlice.Len(); i++ {
 		resourceMetrics := resourceMetricsSlice.At(i)
 		resource := resourceMetrics.Resource()
@@ -107,11 +97,11 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 			scopeMetrics := scopeMetricsSlice.At(j)
 			metricSlice := scopeMetrics.Metrics()
 			scope := scopeMetrics.Scope()
+			schemaURL := scopeMetrics.SchemaUrl()
 
 			// TODO: decide if instrumentation library information should be exported as labels
 			for k := 0; k < metricSlice.Len(); k++ {
 				metric := metricSlice.At(k)
-				mostRecentTimestamp = max(mostRecentTimestamp, mostRecentTimestampInMetric(metric))
 
 				if !isValidAggregationTemporality(metric) {
 					errs = multierr.Append(errs, fmt.Errorf("invalid temporality and type combination for metric %q", metric.Name()))
@@ -124,6 +114,8 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 					continue
 				}
 
+				mostRecentTimestamp = max(mostRecentTimestamp, mostRecentTimestampInMetric(metric))
+
 				// handle individual metrics based on type
 				//exhaustive:enforce
 				switch metric.Type() {
@@ -133,7 +125,7 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 						errs = multierr.Append(errs, fmt.Errorf("empty data points. %s is dropped", metric.Name()))
 						break
 					}
-					errs = multierr.Append(errs, c.addGaugeNumberDataPoints(dataPoints, resource, scope, settings, promName))
+					errs = multierr.Append(errs, c.addGaugeNumberDataPoints(dataPoints, resource, scope, schemaURL, settings, promName))
 				case pmetric.MetricTypeSum:
 					dataPoints := metric.Sum().DataPoints()
 					if dataPoints.Len() == 0 {
@@ -141,9 +133,9 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 						break
 					}
 					if metric.Sum().IsMonotonic() {
-						errs = multierr.Append(errs, c.addSumNumberDataPoints(dataPoints, resource, scope, metric, settings, promName))
+						errs = multierr.Append(errs, c.addSumNumberDataPoints(dataPoints, resource, scope, schemaURL, metric, settings, promName))
 					} else {
-						errs = multierr.Append(errs, c.addGaugeNumberDataPoints(dataPoints, resource, scope, settings, promName))
+						errs = multierr.Append(errs, c.addGaugeNumberDataPoints(dataPoints, resource, scope, schemaURL, settings, promName))
 					}
 				case pmetric.MetricTypeHistogram:
 					dataPoints := metric.Histogram().DataPoints()
@@ -151,7 +143,7 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 						errs = multierr.Append(errs, fmt.Errorf("empty data points. %s is dropped", metric.Name()))
 						break
 					}
-					errs = multierr.Append(errs, c.addHistogramDataPoints(dataPoints, resource, scope, settings, promName))
+					errs = multierr.Append(errs, c.addHistogramDataPoints(dataPoints, resource, scope, schemaURL, settings, promName))
 				case pmetric.MetricTypeExponentialHistogram:
 					dataPoints := metric.ExponentialHistogram().DataPoints()
 					if dataPoints.Len() == 0 {
@@ -162,6 +154,7 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 						dataPoints,
 						resource,
 						scope,
+						schemaURL,
 						settings,
 						promName,
 					))
@@ -171,13 +164,25 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 						errs = multierr.Append(errs, fmt.Errorf("empty data points. %s is dropped", metric.Name()))
 						break
 					}
-					errs = multierr.Append(errs, c.addSummaryDataPoints(dataPoints, resource, scope, settings, promName))
+					errs = multierr.Append(errs, c.addSummaryDataPoints(dataPoints, resource, scope, schemaURL, settings, promName))
 				default:
 					errs = multierr.Append(errs, errors.New("unsupported metric type"))
 				}
 			}
 		}
-		errs = multierr.Append(errs, c.addResourceTargetInfo(resource, settings, mostRecentTimestamp))
+		if !settings.DisableTargetInfo && mostRecentTimestamp != 0 {
+			if resourceMetricsSlice.Len() == 1 {
+				errs = multierr.Append(errs, c.addResourceTargetInfo(resource, settings, mostRecentTimestamp))
+			} else {
+				targetInfoCandidates = append(targetInfoCandidates, targetInfoCandidate{
+					resource:  resource,
+					timestamp: mostRecentTimestamp,
+				})
+			}
+		}
+	}
+	for _, cand := range selectTargetInfoResources(targetInfoCandidates, settings) {
+		errs = multierr.Append(errs, c.addResourceTargetInfo(cand.resource, settings, cand.timestamp))
 	}
 
 	return errs

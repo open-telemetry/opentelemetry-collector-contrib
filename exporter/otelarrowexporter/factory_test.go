@@ -41,12 +41,13 @@ func TestCreateDefaultConfig(t *testing.T) {
 	assert.Equal(t, ocfg.TimeoutSettings, exporterhelper.NewDefaultTimeoutConfig())
 	assert.Equal(t, configcompression.TypeZstd, ocfg.ClientConfig.Compression)
 	assert.Equal(t, ArrowConfig{
-		Disabled:           false,
-		NumStreams:         max(1, runtime.NumCPU()/2),
-		MaxStreamLifetime:  30 * time.Second,
-		PayloadCompression: "zstd",
-		Zstd:               zstd.DefaultEncoderConfig(),
-		Prioritizer:        arrow.DefaultPrioritizer,
+		StreamRestartBackOff: arrow.NewDefaultStreamRestartConfig(),
+		Disabled:             false,
+		NumStreams:           max(1, runtime.NumCPU()/2),
+		MaxStreamLifetime:    30 * time.Second,
+		PayloadCompression:   "zstd",
+		Zstd:                 zstd.DefaultEncoderConfig(),
+		Prioritizer:          arrow.DefaultPrioritizer,
 	}, ocfg.Arrow)
 }
 
@@ -238,4 +239,50 @@ func TestCreateArrowTracesExporter(t *testing.T) {
 	oexp, err := factory.CreateTraces(t.Context(), set, cfg)
 	require.NoError(t, err)
 	require.NotNil(t, oexp)
+}
+
+func TestQueueSettingsWithMetadataKeys(t *testing.T) {
+	t.Run("adds metadata_keys to partition keys when batching is enabled", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cfg.MetadataKeys = []string{"tenant_id", "region"}
+
+		got := queueSettingsWithMetadataKeys(cfg)
+		require.True(t, got.HasValue())
+		require.True(t, got.Get().Batch.HasValue())
+		assert.Equal(t, []string{"tenant_id", "region"}, got.Get().Batch.Get().Partition.MetadataKeys)
+		// Original config slice is not mutated.
+		assert.Empty(t, cfg.QueueSettings.Get().Batch.Get().Partition.MetadataKeys)
+	})
+
+	t.Run("preserves existing partition keys and avoids case-insensitive duplicates", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		batch := cfg.QueueSettings.Get().Batch.Get()
+		batch.Partition.MetadataKeys = []string{"existing_key", "Tenant_ID"}
+		cfg.MetadataKeys = []string{"tenant_id", "region"}
+
+		got := queueSettingsWithMetadataKeys(cfg)
+		require.True(t, got.HasValue())
+		assert.Equal(t, []string{"existing_key", "Tenant_ID", "region"}, got.Get().Batch.Get().Partition.MetadataKeys)
+	})
+
+	t.Run("no-op when queue is disabled", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cfg.QueueSettings = configoptional.Default(*cfg.QueueSettings.Get())
+		cfg.MetadataKeys = []string{"tenant_id"}
+
+		got := queueSettingsWithMetadataKeys(cfg)
+		assert.False(t, got.HasValue())
+	})
+
+	t.Run("no-op when batching is disabled", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		q := *cfg.QueueSettings.Get()
+		q.Batch = configoptional.Default(*q.Batch.Get())
+		cfg.QueueSettings = configoptional.Some(q)
+		cfg.MetadataKeys = []string{"tenant_id"}
+
+		got := queueSettingsWithMetadataKeys(cfg)
+		require.True(t, got.HasValue())
+		assert.False(t, got.Get().Batch.HasValue())
+	})
 }

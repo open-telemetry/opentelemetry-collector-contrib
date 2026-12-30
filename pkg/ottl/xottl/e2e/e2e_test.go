@@ -92,6 +92,65 @@ func Test_e2e_converters(t *testing.T) {
 			},
 		},
 		{
+			statement: `set(attributes["x"], Filter([{"a": "1"}], (_, v) => true))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutEmptySlice("x").AppendEmpty().SetEmptyMap().PutStr("a", "1")
+			},
+		},
+		{
+			statement: `set(attributes["x"], Filter(["s", {"a": "1"}], (_, v) => true))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				x := tCtx.GetLogRecord().Attributes().PutEmptySlice("x")
+				x.AppendEmpty().SetStr("s")
+				x.AppendEmpty().SetEmptyMap().PutStr("a", "1")
+			},
+		},
+		{
+			statement: `set(attributes["x"], Filter([[{"a": "1"}]], (_, v) => true))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutEmptySlice("x").AppendEmpty().SetEmptySlice().AppendEmpty().SetEmptyMap().PutStr("a", "1")
+			},
+		},
+		{
+			statement: `set(attributes["x"], MapEach([{"a": "1"}], (_, v) => v))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutEmptySlice("x").AppendEmpty().SetEmptyMap().PutStr("a", "1")
+			},
+		},
+		{
+			statement: `set(attributes["x"], MapEach([attributes["foo"]], (_, v) => v))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				foo, _ := tCtx.GetLogRecord().Attributes().Get("foo")
+				foo.Map().CopyTo(tCtx.GetLogRecord().Attributes().PutEmptySlice("x").AppendEmpty().SetEmptyMap())
+			},
+		},
+		{
+			statement: `set(attributes["x"], MapEach([attributes["things"]], (_, v) => v))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				things, _ := tCtx.GetLogRecord().Attributes().Get("things")
+				things.Slice().CopyTo(tCtx.GetLogRecord().Attributes().PutEmptySlice("x").AppendEmpty().SetEmptySlice())
+			},
+		},
+		{
+			statement: `set(attributes["x"], MapEach(["1"], (_, v) => [{"a": v}]))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutEmptySlice("x").AppendEmpty().SetEmptySlice().AppendEmpty().SetEmptyMap().PutStr("a", "1")
+			},
+		},
+		{
+			statement: `set(attributes["x"], MapEach(["1"], (_, v) => [attributes["foo"]]))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				foo, _ := tCtx.GetLogRecord().Attributes().Get("foo")
+				foo.Map().CopyTo(tCtx.GetLogRecord().Attributes().PutEmptySlice("x").AppendEmpty().SetEmptySlice().AppendEmpty().SetEmptyMap())
+			},
+		},
+		{
+			statement: `set(attributes["x"], MapEach(["1"], (_, v) => {"a": [{"b": v}]}))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutEmptySlice("x").AppendEmpty().SetEmptyMap().PutEmptySlice("a").AppendEmpty().SetEmptyMap().PutStr("b", "1")
+			},
+		},
+		{
 			statement: `set(attributes["all_slice"], All(attributes["primitiveValuesSlice"], (_, v) => v == "value1"))`,
 			want: func(tCtx *ottllog.TransformContext) {
 				tCtx.GetLogRecord().Attributes().PutBool("all_slice", false)
@@ -218,6 +277,84 @@ func Test_e2e_converters(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_e2e_toValidUTF8(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableExperimentalFeatureGate, true))
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.OttlFunctionsEnableLambdaFeatureGate, true))
+
+	tests := []struct {
+		statement string
+		want      func(tCtx *ottllog.TransformContext)
+	}{
+		{
+			statement: `set(body, ToValidUTF8(body))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Body().SetStr("operation\uFFFDA")
+			},
+		},
+		{
+			statement: `set(body, ToValidUTF8(body, "?"))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Body().SetStr("operation?A")
+			},
+		},
+		{
+			statement: `set(attributes["invalid"], ToValidUTF8(attributes["invalid"]))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutStr("invalid", "bad\uFFFDvalue")
+			},
+		},
+		{
+			statement: `set(attributes["http.method"], ToValidUTF8(attributes["http.method"]))`,
+			want:      func(*ottllog.TransformContext) {},
+		},
+		{
+			statement: `set(attributes["bad_list"], MapEach(attributes["bad_list"], (_, v) => ToValidUTF8(v)))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				list := tCtx.GetLogRecord().Attributes().PutEmptySlice("bad_list")
+				list.AppendEmpty().SetStr("one\uFFFD")
+				list.AppendEmpty().SetStr("two")
+			},
+		},
+	}
+
+	construct := func() *ottllog.TransformContext {
+		tCtx := constructLogTransformContext()
+		tCtx.GetLogRecord().Body().SetStr("operation\xffA")
+		tCtx.GetLogRecord().Attributes().PutStr("invalid", "bad\xffvalue")
+		list := tCtx.GetLogRecord().Attributes().PutEmptySlice("bad_list")
+		list.AppendEmpty().SetStr("one\xff")
+		list.AppendEmpty().SetStr("two")
+		return tCtx
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.statement, func(t *testing.T) {
+			logStatements, err := parseStatementWithAndWithoutPathContext(tt.statement)
+			require.NoError(t, err)
+
+			for _, statement := range logStatements {
+				tCtx := construct()
+				_, _, err = statement.Execute(t.Context(), tCtx)
+				require.NoError(t, err)
+
+				exTCtx := construct()
+				tt.want(exTCtx)
+
+				require.NoError(t, plogtest.CompareResourceLogs(newResourceLogs(exTCtx), newResourceLogs(tCtx)))
+				tCtx.Close()
+				exTCtx.Close()
+			}
+		})
+	}
+}
+
+func Test_e2e_experimental_gate_disabled(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableExperimentalFeatureGate, false))
+
+	_, err := parseStatementWithAndWithoutPathContext(`set(body, ToValidUTF8(body))`)
+	require.ErrorContains(t, err, "function \"ToValidUTF8\" is experimental and requires the `pkg.ottl.functions.enableExperimental` feature gate to be enabled")
 }
 
 func Test_e2e_lambda_gate_disabled(t *testing.T) {

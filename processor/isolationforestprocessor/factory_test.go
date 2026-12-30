@@ -17,13 +17,15 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/processor/processortest"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/isolationforestprocessor/internal/metadata"
 )
 
 func TestFactory_Type_And_DefaultConfig(t *testing.T) {
 	factory := NewFactory()
 
 	// Ensure the registered type matches what we expect.
-	wantType := component.MustNewType("isolationforest")
+	wantType := component.MustNewType("isolation_forest")
 	assert.Equal(t, wantType, factory.Type())
 
 	// Default config should be non-nil and of our concrete *Config type.
@@ -33,12 +35,37 @@ func TestFactory_Type_And_DefaultConfig(t *testing.T) {
 	require.True(t, ok, "CreateDefaultConfig should return *Config")
 }
 
+func TestFactoryTypeAlias(t *testing.T) {
+	factory := NewFactory()
+	require.Equal(t, metadata.Type, factory.Type())
+
+	for _, typ := range []component.Type{metadata.Type, metadata.DeprecatedType} {
+		t.Run(typ.String(), func(t *testing.T) {
+			settings := processortest.NewNopSettings(typ)
+			cfg := factory.CreateDefaultConfig()
+			next := consumertest.NewNop()
+
+			tp, err := factory.CreateTraces(t.Context(), settings, cfg, next)
+			require.NoError(t, err)
+			mp, err := factory.CreateMetrics(t.Context(), settings, cfg, next)
+			require.NoError(t, err)
+			lp, err := factory.CreateLogs(t.Context(), settings, cfg, next)
+			require.NoError(t, err)
+
+			for _, p := range []component.Component{tp, mp, lp} {
+				require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+				require.NoError(t, p.Shutdown(t.Context()))
+			}
+		})
+	}
+}
+
 func TestFactory_CreateTraces(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
 
 	// NewNopSettings() has NO args in current API.
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 
 	next := consumertest.NewNop()
 	p, err := factory.CreateTraces(t.Context(), settings, rawCfg, next)
@@ -52,7 +79,7 @@ func TestFactory_CreateTraces(t *testing.T) {
 func TestFactory_CreateMetrics(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 
 	next := consumertest.NewNop()
 	p, err := factory.CreateMetrics(t.Context(), settings, rawCfg, next)
@@ -66,7 +93,7 @@ func TestFactory_CreateMetrics(t *testing.T) {
 func TestFactory_CreateLogs(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 
 	next := consumertest.NewNop()
 	p, err := factory.CreateLogs(t.Context(), settings, rawCfg, next)
@@ -81,7 +108,7 @@ func TestFactory_CreateLogs(t *testing.T) {
 
 func TestFactory_CreateTraces_InvalidConfig(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Test with wrong config type
@@ -93,7 +120,7 @@ func TestFactory_CreateTraces_InvalidConfig(t *testing.T) {
 
 func TestFactory_CreateMetrics_InvalidConfig(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Test with wrong config type
@@ -105,7 +132,7 @@ func TestFactory_CreateMetrics_InvalidConfig(t *testing.T) {
 
 func TestFactory_CreateLogs_InvalidConfig(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Test with wrong config type
@@ -117,7 +144,7 @@ func TestFactory_CreateLogs_InvalidConfig(t *testing.T) {
 
 func TestFactory_CreateTraces_ValidationError(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Create invalid config that will fail validation
@@ -132,7 +159,7 @@ func TestFactory_CreateTraces_ValidationError(t *testing.T) {
 
 func TestFactory_CreateMetrics_ValidationError(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Create invalid config that will fail validation
@@ -147,7 +174,7 @@ func TestFactory_CreateMetrics_ValidationError(t *testing.T) {
 
 func TestFactory_CreateLogs_ValidationError(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Create invalid config that will fail validation
@@ -164,7 +191,7 @@ func TestFactory_CreateLogs_ValidationError(t *testing.T) {
 // since validation happens before processor creation
 func TestFactory_CreateTraces_ConfigValidationError(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Create config with invalid update frequency to trigger validation error
@@ -192,7 +219,7 @@ func TestFactory_CreateTraces_ConfigValidationError(t *testing.T) {
 
 func TestFactory_CreateMetrics_ConfigValidationError(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Create config with invalid update frequency to trigger validation error
@@ -220,7 +247,7 @@ func TestFactory_CreateMetrics_ConfigValidationError(t *testing.T) {
 
 func TestFactory_CreateLogs_ConfigValidationError(t *testing.T) {
 	factory := NewFactory()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Create config with invalid update frequency to trigger validation error
@@ -249,7 +276,7 @@ func TestFactory_CreateLogs_ConfigValidationError(t *testing.T) {
 func TestTracesProcessor_ConsumeTraces(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	p, err := factory.CreateTraces(t.Context(), settings, rawCfg, next)
@@ -275,7 +302,7 @@ func TestTracesProcessor_ConsumeTraces(t *testing.T) {
 func TestMetricsProcessor_ConsumeMetrics(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	p, err := factory.CreateMetrics(t.Context(), settings, rawCfg, next)
@@ -304,7 +331,7 @@ func TestMetricsProcessor_ConsumeMetrics(t *testing.T) {
 func TestLogsProcessor_ConsumeLogs(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	p, err := factory.CreateLogs(t.Context(), settings, rawCfg, next)
@@ -330,7 +357,7 @@ func TestLogsProcessor_ConsumeLogs(t *testing.T) {
 func TestProcessorCapabilities(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Test traces processor capabilities
@@ -355,7 +382,7 @@ func TestProcessorCapabilities(t *testing.T) {
 func TestProcessorConsumerErrors(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 
 	// Test with error consumer for traces
 	errorConsumer := consumertest.NewErr(assert.AnError)
@@ -396,7 +423,7 @@ func TestProcessorConsumerErrors(t *testing.T) {
 func TestProcessorErrorPropagation(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 	next := consumertest.NewNop()
 
 	// Create traces processor and test error scenarios
@@ -418,5 +445,6 @@ func TestProcessorErrorPropagation(t *testing.T) {
 func TestFactoryStability(t *testing.T) {
 	// Verify factory stability level and type constants
 	assert.Equal(t, component.StabilityLevelAlpha, stability)
-	assert.Equal(t, "isolationforest", typeStr)
+	assert.Equal(t, "isolation_forest", metadata.Type.String())
+	assert.Equal(t, "isolationforest", metadata.DeprecatedType.String())
 }

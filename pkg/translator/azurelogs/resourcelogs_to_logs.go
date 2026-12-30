@@ -16,10 +16,11 @@ import (
 	"github.com/relvacode/iso8601"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs/internal/metadata"
+	// Keeps the stable feature gates registered until their removal.
+	_ "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs/internal/metadata"
 )
 
 const (
@@ -69,6 +70,13 @@ const (
 )
 
 var errMissingTimestamp = errors.New("missing timestamp")
+
+// CheckFeatureGates always returns nil.
+//
+// Deprecated: [v0.168.0] The feature gates are stable and can no longer be disabled.
+func CheckFeatureGates(*zap.Logger) error {
+	return nil
+}
 
 // as exported via an Azure Event Hub
 type azureRecords struct {
@@ -159,11 +167,6 @@ func (r ResourceLogsUnmarshaler) UnmarshalLogs(buf []byte) (plog.Logs, error) {
 		return plog.Logs{}, fmt.Errorf("JSON parse failed: %w", iter.Error)
 	}
 
-	if metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.IsEnabled() &&
-		!metadata.PkgTranslatorAzurelogsEmitV1LogConventionsFeatureGate.IsEnabled() {
-		return plog.Logs{}, errors.New("pkg.translator.azurelogs.DontEmitV0LogConventions cannot be enabled without enabling pkg.translator.azurelogs.EmitV1LogConventions")
-	}
-
 	var rawRecordMap map[int]json.RawMessage
 	getRawRecord := func(index int) json.RawMessage {
 		if rawRecordMap == nil {
@@ -213,9 +216,6 @@ func (r ResourceLogsUnmarshaler) UnmarshalLogs(buf []byte) (plog.Logs, error) {
 		lr := scopeLogs.LogRecords().AppendEmpty()
 		lr.SetTimestamp(nanos)
 		lr.SetObservedTimestamp(observedTimestamp)
-		if metadata.PkgTranslatorAzurelogsEmitV1LogConventionsFeatureGate.IsEnabled() {
-			lr.SetEventName("az.resource.log")
-		}
 
 		if log.Level != nil {
 			severity := asSeverity(*log.Level)
@@ -259,11 +259,9 @@ func (r ResourceLogsUnmarshaler) UnmarshalLogs(buf []byte) (plog.Logs, error) {
 		rl.Resource().Attributes().PutStr(string(conventions.CloudProviderKey), conventions.CloudProviderAzure.Value.AsString())
 		rl.Resource().Attributes().PutStr(string(conventions.CloudResourceIDKey), resourceID)
 		// NOTE: event.name semantically belongs on each LogRecord (not the Resource).
-		// Legacy behavior incorrectly placed it on the Resource for all records.
-		// Use pkg.translator.azurelogs.EmitV1LogConventions to migrate to SetEventName().
-		if !metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.IsEnabled() {
-			rl.Resource().Attributes().PutStr("event.name", "az.resource.log")
-		}
+		// It is not migrated by the semconv feature gates because semantic conventions
+		// renamed this event to azure.resource.log, which is still in development.
+		rl.Resource().Attributes().PutStr("event.name", "az.resource.log")
 		scopeLogs.MoveTo(rl.ScopeLogs().AppendEmpty())
 	}
 

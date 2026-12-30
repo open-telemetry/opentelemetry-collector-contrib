@@ -16,7 +16,6 @@ beta_modules=(
   "go.opentelemetry.io/collector/component/componentstatus"
   "go.opentelemetry.io/collector/component/componenttest"
   "go.opentelemetry.io/collector/confmap/xconfmap"
-  "go.opentelemetry.io/collector/config/confighttp"
   "go.opentelemetry.io/collector/config/confighttp/xconfighttp"
   "go.opentelemetry.io/collector/config/configstorage"
   "go.opentelemetry.io/collector/config/configtelemetry"
@@ -58,8 +57,8 @@ beta_modules=(
   "go.opentelemetry.io/collector/processor/processorhelper/xprocessorhelper"
   "go.opentelemetry.io/collector/processor/xprocessor"
   "go.opentelemetry.io/collector/receiver/receiverhelper"
+  "go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper"
   "go.opentelemetry.io/collector/receiver/nopreceiver"
-  "go.opentelemetry.io/collector/receiver/otlpreceiver"
   "go.opentelemetry.io/collector/receiver/receivertest"
   "go.opentelemetry.io/collector/receiver/xreceiver"
   "go.opentelemetry.io/collector/scraper"
@@ -71,6 +70,7 @@ beta_modules=(
   "go.opentelemetry.io/collector/service/hostcapabilities"
   "go.opentelemetry.io/collector/service/telemetry/telemetrytest"
   "go.opentelemetry.io/collector/filter"
+  "go.opentelemetry.io/collector/strmatch"
 )
 
 stable_modules=(
@@ -89,6 +89,7 @@ stable_modules=(
   "go.opentelemetry.io/collector/config/configopaque"
   "go.opentelemetry.io/collector/config/configoptional"
   "go.opentelemetry.io/collector/config/configcompression"
+  "go.opentelemetry.io/collector/config/confighttp"
   "go.opentelemetry.io/collector/config/configretry"
   "go.opentelemetry.io/collector/config/configtls"
   "go.opentelemetry.io/collector/config/confignet"
@@ -100,4 +101,5 @@ stable_modules=(
   "go.opentelemetry.io/collector/pipeline"
   "go.opentelemetry.io/collector/processor"
   "go.opentelemetry.io/collector/receiver"
+  "go.opentelemetry.io/collector/receiver/otlpreceiver"
 )

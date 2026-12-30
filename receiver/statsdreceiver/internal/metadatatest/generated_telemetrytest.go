@@ -25,7 +25,7 @@ func AssertEqualReceiverReceivedStatsdMetrics(t *testing.T, tt *componenttest.Te
 	want := metricdata.Metrics{
 		Name:        "otelcol_receiver_received_statsd_metrics",
 		Description: "Number of statsd metrics received. [Development]",
-		Unit:        "1",
+		Unit:        "{metric}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,

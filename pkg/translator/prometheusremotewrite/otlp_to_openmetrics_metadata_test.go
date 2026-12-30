@@ -256,6 +256,7 @@ func TestOtelMetricsToMetadata(t *testing.T) {
 					Help: "summary description",
 				},
 			},
+			strategy: "UnderscoreEscapingWithoutSuffixes",
 		},
 		{
 			name:    "gauge_namespace",
@@ -273,6 +274,7 @@ func TestOtelMetricsToMetadata(t *testing.T) {
 				},
 			},
 			namespace: "ns",
+			strategy:  "UnderscoreEscapingWithoutSuffixes",
 		},
 		{
 			name: "metadata_utf8_unit",
@@ -313,7 +315,7 @@ func TestOtelMetricsToMetadata(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			metaData, err := OtelMetricsToMetadata(tt.metrics, Settings{Namespace: tt.namespace, AddMetricSuffixes: false, TranslationStrategy: tt.strategy})
+			metaData, err := OtelMetricsToMetadata(tt.metrics, Settings{Namespace: tt.namespace, TranslationStrategy: tt.strategy})
 			require.NoError(t, err)
 
 			for i := range metaData {

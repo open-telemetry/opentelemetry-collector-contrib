@@ -77,10 +77,16 @@ default: `[]`
 
 If true, the `Config.Hostname` field (if present) of the docker
 container will be used as the discovered host that is used to configure
-receivers.  If false or if no hostname is configured, the field
+receivers. If false or if no hostname is configured, the field
 `IPAddress` from the container's network settings is used, with
-`GlobalIPv6Address` as a fallback. These settings can be found
-in the output of the Docker API's [Container Inspect](https://docs.docker.com/engine/api/v1.41/#operation/ContainerInspect) json.
+`GlobalIPv6Address` as a fallback. When a container is attached to
+multiple networks, the network with the highest `GwPriority` (falling
+back to alphabetical order by network name) is selected to deterministically
+choose a stable IP address. Note that `GwPriority` requires Docker Engine 28.0+;
+on older Docker daemon versions where `GwPriority` is not available (or is 0
+for all networks), the observer deterministically falls back to alphabetical
+order by network name to prevent endpoint flapping. These settings can be
+found in the output of the Docker API's [Container Inspect](https://docs.docker.com/engine/api/v1.41/#operation/ContainerInspect) json.
 
 default: `false`
 
@@ -118,6 +124,21 @@ The time to wait before resyncing the list of containers the observer maintains
 through the docker event listener example: `cache_sync_interval: "20m"`
 
 default: `60m`
+
+## Security considerations
+
+The observer exposes container metadata, such as container labels, image, command, and exposed ports, which is
+set by whoever can create containers on the Docker daemon being observed. The
+[receiver creator](../../../receiver/receivercreator/README.md#security-considerations) can use these values in rules
+and in the configuration of the receivers it starts.
+
+Steps to consider when configuring this observer:
+
+- Make sure that access to the Docker daemon (socket or TCP endpoint) is limited to trusted users, and that the
+  Collector only has the access it needs to the `endpoint` configured.
+- Use `excluded_images` to skip containers that should not be discovered.
+- Prefer receiver creator rules that select containers narrowly (for example by image) and avoid using label values in
+  sensitive receiver settings such as paths, URLs, or credentials.
 
 ## Endpoint Variables
 

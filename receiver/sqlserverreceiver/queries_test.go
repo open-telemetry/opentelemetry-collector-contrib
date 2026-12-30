@@ -72,7 +72,8 @@ func TestQueryContents(t *testing.T) {
 			// Replace all will fix newlines when testing on Windows
 			expected := strings.ReplaceAll(string(expectedBytes), "\r\n", "\n")
 
-			actual := tt.getQuery()
+			// Without a database filter the placeholders render to nothing.
+			actual := databaseFilter{}.apply(tt.getQuery())
 			require.Equal(t, expected, actual)
 		})
 	}
@@ -101,8 +102,7 @@ func TestQueryTextAndPlanQueryContents(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			expected, err := os.ReadFile(path.Join("./testdata", tt.expectedQueryValFilename))
 			require.NoError(t, err)
-			actual := tt.getQuery()
-			require.NoError(t, err)
+			actual := databaseFilter{}.apply(tt.getQuery())
 			require.Equal(t, strings.TrimSpace(string(expected)), strings.TrimSpace(actual))
 		})
 	}
@@ -131,7 +131,7 @@ func TestGetSQLServerQuerySamplesQuery(t *testing.T) {
 			require.NoError(t, err)
 			// Replace all will fix newlines when testing on Windows
 			expected := strings.ReplaceAll(string(expectedBytes), "\r\n", "\n")
-			actual := strings.ReplaceAll(tt.getQuery(), "\r\n", "\n")
+			actual := strings.ReplaceAll(databaseFilter{}.apply(tt.getQuery()), "\r\n", "\n")
 			require.Equal(t, expected, actual)
 		})
 	}
@@ -195,6 +195,39 @@ func TestQuerySampleQueryDetectsSchemaLockBlocking(t *testing.T) {
 			"statement-level granularity is preserved for healthy sessions.")
 	require.Contains(t, query, "ib.event_info,",
 		"query sample must reference ib.event_info in the COALESCE fallback chain.")
+}
+
+// TestQuerySampleQueriesHandleMARSConnections is a regression test for duplicate
+// db.server.query_sample events from sessions that use MARS (Multiple Active Result Sets).
+// With MARS, one session has several rows in sys.dm_exec_connections (the physical TCP
+// connection plus one logical "Session" connection per active batch). Joining on
+// session_id therefore returns each request once per connection row.
+//
+// go-mssqldb cannot open a MARS session, so this cannot be reproduced in the integration
+// test; these assertions keep the joins from regressing instead.
+func TestQuerySampleQueriesHandleMARSConnections(t *testing.T) {
+	t.Run("active requests join their own connection", func(t *testing.T) {
+		query := getSQLServerQuerySamplesQuery()
+
+		require.Contains(t, query,
+			"INNER JOIN sys.dm_exec_connections c ON c.connection_id = r.connection_id",
+			"query sample must join sys.dm_exec_connections on r.connection_id: a MARS session has "+
+				"several connection rows, and a session_id join emits each request once per row.")
+		require.NotContains(t, query, "c ON s.session_id = c.session_id",
+			"query sample must not join sys.dm_exec_connections on session_id (duplicates MARS requests).")
+	})
+
+	t.Run("idle blockers pick one connection per session", func(t *testing.T) {
+		query := getSQLServerIdleBlockingSessionsQuery()
+
+		require.NotContains(t, query, "JOIN sys.dm_exec_connections",
+			"idle blocker query must not join sys.dm_exec_connections directly: idle sessions have no "+
+				"request row, so a MARS session would be emitted once per connection row.")
+		require.Contains(t, query, "SELECT TOP (1) conn.client_net_address",
+			"idle blocker query must select exactly one connection row per session.")
+		require.Contains(t, query, "WHERE conn.session_id = s.session_id",
+			"idle blocker query must correlate the connection lookup to the session.")
+	})
 }
 
 func TestGetSQLServerIdleBlockingSessionsQuery(t *testing.T) {

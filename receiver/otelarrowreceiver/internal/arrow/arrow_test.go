@@ -372,6 +372,13 @@ func (ctc *commonTestCase) start(newConsumer func() arrowRecord.ConsumerAPI, bq 
 }
 
 func (ctc *commonTestCase) startWithSignal(sig signalType, newConsumer func() arrowRecord.ConsumerAPI, bq admission2.Queue, opts ...func(*configgrpc.ServerConfig, *extensionauth.Server)) {
+	rcvr := ctc.newReceiver(newConsumer, bq, opts...)
+	go func() {
+		ctc.streamErr <- rcvr.anyStream(ctc.stream, sig)
+	}()
+}
+
+func (ctc *commonTestCase) newReceiver(newConsumer func() arrowRecord.ConsumerAPI, bq admission2.Queue, opts ...func(*configgrpc.ServerConfig, *extensionauth.Server)) *Receiver {
 	var authServer extensionauth.Server
 	var gsettings configgrpc.ServerConfig
 	for _, gf := range opts {
@@ -399,13 +406,7 @@ func (ctc *commonTestCase) startWithSignal(sig signalType, newConsumer func() ar
 		netstats.Noop{},
 	)
 	require.NoError(ctc.T, err)
-	go func() {
-		ctc.streamErr <- rcvr.anyStream(ctc.stream, sig)
-	}()
-}
-
-func requireCanceledStatus(t *testing.T, err error) {
-	requireStatus(t, codes.Canceled, err)
+	return rcvr
 }
 
 func requireCanceledOrCleanStatus(t *testing.T, err error) {
@@ -575,7 +576,6 @@ func TestReceiverLogs(t *testing.T) {
 }
 
 func TestReceiverMetrics(t *testing.T) {
-	t.Skip("Flaky Test - See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48669")
 	tc := newHealthyTestChannel(t)
 	ctc := newCommonTestCase(t, tc)
 	stdTesting := otelAssert.NewStdUnitTest(t)
@@ -586,7 +586,7 @@ func TestReceiverMetrics(t *testing.T) {
 
 	sendDone := make(chan struct{})
 	ctc.stream.EXPECT().Send(statusOKFor(batch.BatchId)).Times(1).DoAndReturn(
-		func(_ *arrowpb.BatchStatus) error { //nolint:unparam // flagged only because t.Skip makes this unreachable
+		func(_ *arrowpb.BatchStatus) error {
 			close(sendDone)
 			return nil
 		},
@@ -603,7 +603,7 @@ func TestReceiverMetrics(t *testing.T) {
 
 	<-sendDone
 	err = ctc.cancelAndWait()
-	requireCanceledStatus(t, err)
+	requireCanceledOrCleanStatus(t, err)
 }
 
 func TestReceiverRecvError(t *testing.T) {
@@ -870,7 +870,11 @@ func TestReceiverPayloadPositionIndependent(t *testing.T) {
 		payloads[i], payloads[j] = payloads[j], payloads[i]
 	}
 
-	ctc.stream.EXPECT().Send(statusOKFor(batch.BatchId)).Times(1).Return(nil)
+	sendDone := make(chan struct{})
+	ctc.stream.EXPECT().Send(statusOKFor(batch.BatchId)).Times(1).DoAndReturn(func(_ *arrowpb.BatchStatus) error {
+		close(sendDone)
+		return nil
+	})
 
 	ctc.startWithSignal(signalTraces, ctc.newRealConsumer, defaultBQ())
 	ctc.putBatch(batch, nil)
@@ -880,6 +884,8 @@ func TestReceiverPayloadPositionIndependent(t *testing.T) {
 	}, []json.Marshaler{
 		compareJSONTraces{(<-ctc.consume).Data.(ptrace.Traces)},
 	})
+
+	<-sendDone
 
 	// Like other cancel-driven shutdown tests in this file, the
 	// recv goroutine may observe EOF before the Canceled status
@@ -968,6 +974,39 @@ func TestReceiverEOF(t *testing.T) {
 	wg.Wait()
 }
 
+func TestFlushSenderDrainsPendingResponses(t *testing.T) {
+	ctc := newCommonTestCase(t, newHealthyTestChannel(t))
+	rstream := &receiverStream{Receiver: ctc.newReceiver(ctc.newRealConsumer, defaultBQ())}
+
+	// More in-flight replies than pendingCh can hold.
+	const flights = 3
+	pendingCh := make(chan batchResp, 1)
+
+	ctc.stream.EXPECT().Send(gomock.Any()).Times(flights).Return(nil)
+
+	ctx := t.Context()
+	for i := range flights {
+		flight := rstream.newInFlightData(ctx, signalTraces, int64(i), pendingCh)
+		go func() {
+			var err error
+			flight.consumeDone(ctx, &err)
+		}()
+	}
+
+	flushErr := make(chan error, 1)
+	go func() {
+		var recvWG sync.WaitGroup
+		flushErr <- rstream.flushSender(ctc.stream, &recvWG, pendingCh)
+	}()
+
+	select {
+	case err := <-flushErr:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("flushSender did not return")
+	}
+}
+
 func TestReceiverHeadersNoAuth(t *testing.T) {
 	t.Run("include", func(t *testing.T) { testReceiverHeaders(t, true) })
 	t.Run("noinclude", func(t *testing.T) { testReceiverHeaders(t, false) })
@@ -997,8 +1036,9 @@ func testReceiverHeaders(t *testing.T, includeMeta bool) {
 		var hpb bytes.Buffer
 		hpe := hpack.NewEncoder(&hpb)
 
-		for _, md := range expectData {
+		for i, md := range expectData {
 			td := testdata.GenerateTraces(2)
+			td.ResourceSpans().At(0).Resource().Attributes().PutInt("test.batch", int64(i))
 
 			batch, err := ctc.testProducer.BatchArrowRecordsFromTraces(td)
 			assert.NoError(t, err)
@@ -1031,8 +1071,21 @@ func testReceiverHeaders(t *testing.T, includeMeta bool) {
 		assert.NoError(t, ctc.wait())
 	})
 
-	for _, expect := range expectData {
-		info := client.FromContext((<-ctc.consume).Ctx)
+	seen := make([]bool, len(expectData))
+	for range expectData {
+		result := <-ctc.consume
+		traces := result.Data.(ptrace.Traces)
+
+		id, ok := traces.ResourceSpans().At(0).Resource().Attributes().Get("test.batch")
+		require.True(t, ok)
+		idx := int(id.Int())
+		require.GreaterOrEqual(t, idx, 0)
+		require.Less(t, idx, len(expectData))
+		require.False(t, seen[idx])
+		seen[idx] = true
+
+		expect := maps.Clone(expectData[idx])
+		info := client.FromContext(result.Ctx)
 
 		// The static stream context contains one extra variable.
 		if expect == nil {
@@ -1374,8 +1427,9 @@ func testReceiverAuthHeaders(t *testing.T, includeMeta, dataAuth bool) {
 		var hpb bytes.Buffer
 		hpe := hpack.NewEncoder(&hpb)
 
-		for _, md := range expectData {
+		for i, md := range expectData {
 			td := testdata.GenerateTraces(2)
+			td.ResourceSpans().At(0).Resource().Attributes().PutInt("test.batch", int64(i))
 
 			batch, err := ctc.testProducer.BatchArrowRecordsFromTraces(td)
 			assert.NoError(t, err)
@@ -1403,6 +1457,7 @@ func testReceiverAuthHeaders(t *testing.T, includeMeta, dataAuth bool) {
 	}()
 
 	var expectCodes []arrowpb.StatusCode
+	var expectedHeaders []map[string][]string
 
 	for _, testInput := range expectData {
 		// The static stream context contains one extra variable.
@@ -1425,14 +1480,30 @@ func testReceiverAuthHeaders(t *testing.T, includeMeta, dataAuth bool) {
 		}
 
 		expectCodes = append(expectCodes, expectCode)
+		expectedHeaders = append(expectedHeaders, cpy)
+	}
 
-		if expectCode != arrowpb.StatusCode_OK {
+	seen := make([]bool, len(expectData))
+	for _, code := range expectCodes {
+		if code != arrowpb.StatusCode_OK {
 			continue
 		}
 
-		info := client.FromContext((<-ctc.consume).Ctx)
+		result := <-ctc.consume
+		traces := result.Data.(ptrace.Traces)
 
-		for key, vals := range cpy {
+		id, ok := traces.ResourceSpans().At(0).Resource().Attributes().Get("test.batch")
+		require.True(t, ok)
+		idx := int(id.Int())
+		require.GreaterOrEqual(t, idx, 0)
+		require.Less(t, idx, len(expectData))
+		require.False(t, seen[idx])
+		require.Equal(t, arrowpb.StatusCode_OK, expectCodes[idx])
+		seen[idx] = true
+
+		info := client.FromContext(result.Ctx)
+
+		for key, vals := range expectedHeaders[idx] {
 			if includeMeta {
 				require.Equal(t, vals, info.Metadata.Get(key))
 			} else {

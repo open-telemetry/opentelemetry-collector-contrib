@@ -4,21 +4,30 @@
 package redactionprocessor
 
 import (
+	"bytes"
 	"context"
+	"crypto/fips140"
+	"crypto/sha3"
 	"errors"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/redactionprocessor/internal/db"
@@ -34,6 +43,14 @@ type testConfig struct {
 	allowedValues map[string]pcommon.Value
 	logBody       *pcommon.Value
 	config        *Config
+}
+
+func newTestTelemetrySettings(tb testing.TB) component.TelemetrySettings {
+	tb.Helper()
+
+	settings := componenttest.NewNopTelemetrySettings()
+	settings.Logger = zaptest.NewLogger(tb)
+	return settings
 }
 
 // TestRedactUnknownAttributes validates that the processor deletes span
@@ -572,7 +589,7 @@ func TestHMACDifferentKeys(t *testing.T) {
 		AllowedKeys:   []string{"ip_address"},
 		BlockedValues: []string{"(?:[0-9]{1,3}\\.){3}[0-9]{1,3}"},
 		HashFunction:  HMACSHA256,
-		HMACKey:       configopaque.String("key-one"),
+		HMACKey:       configopaque.String("key-one-aaaaaaaaaaaaaaaaaaaaaaaa"), // 32 bytes, the minimum Validate accepts
 		Summary:       "silent",
 	}
 
@@ -580,7 +597,7 @@ func TestHMACDifferentKeys(t *testing.T) {
 		AllowedKeys:   []string{"ip_address"},
 		BlockedValues: []string{"(?:[0-9]{1,3}\\.){3}[0-9]{1,3}"},
 		HashFunction:  HMACSHA256,
-		HMACKey:       configopaque.String("key-two"),
+		HMACKey:       configopaque.String("key-two-bbbbbbbbbbbbbbbbbbbbbbbb"), // 32 bytes, the minimum Validate accepts
 		Summary:       "silent",
 	}
 
@@ -611,6 +628,9 @@ func TestHMACDifferentKeys(t *testing.T) {
 }
 
 func TestRedactSummaryDebugHashMD5(t *testing.T) {
+	if fips140.Enabled() {
+		t.Skip("md5 is rejected by Config.Validate in FIPS 140-3 mode and panics under GODEBUG=fips140=only")
+	}
 	tc := testConfig{
 		config: &Config{
 			AllowedKeys:        []string{"id", "group", "name", "group.id", "member (id)", "token_some", "api_key_some", "email"},
@@ -1081,7 +1101,7 @@ func TestBlockedValuesAppliedInConfigOrder(t *testing.T) {
 					AllowAllKeys:  true,
 					BlockedValues: tt.blockedValues,
 				}
-				processor, err := newRedaction(t.Context(), config, zaptest.NewLogger(t))
+				processor, err := newRedaction(t.Context(), config, newTestTelemetrySettings(t))
 				require.NoError(t, err)
 
 				attrs := pcommon.NewMap()
@@ -1107,7 +1127,7 @@ func TestProcessAttrsAppliedTwice(t *testing.T) {
 		BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
 		Summary:       "debug",
 	}
-	processor, err := newRedaction(t.Context(), config, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), config, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	attrs := pcommon.NewMap()
@@ -1161,7 +1181,7 @@ func TestSummaryAcrossChainedProcessors(t *testing.T) {
 				// Three processors with the identical configuration, as a
 				// chained pipeline would apply them.
 				for pass := 1; pass <= 3; pass++ {
-					processor, err := newRedaction(t.Context(), config, zaptest.NewLogger(t))
+					processor, err := newRedaction(t.Context(), config, newTestTelemetrySettings(t))
 					require.NoError(t, err)
 					processor.processAttrs(t.Context(), attrs)
 				}
@@ -1193,7 +1213,7 @@ func TestSummaryAcrossChainedProcessors(t *testing.T) {
 		// Each processor redacts a different key, so the summary describes
 		// both by the time the data leaves the chain.
 		for _, allowed := range [][]string{{"keep", "first"}, {"keep"}} {
-			processor, err := newRedaction(t.Context(), &Config{AllowedKeys: allowed, Summary: debug}, zaptest.NewLogger(t))
+			processor, err := newRedaction(t.Context(), &Config{AllowedKeys: allowed, Summary: debug}, newTestTelemetrySettings(t))
 			require.NoError(t, err)
 			processor.processAttrs(t.Context(), attrs)
 		}
@@ -1214,7 +1234,7 @@ func TestSummaryAcrossChainedProcessors(t *testing.T) {
 			AllowedKeys:   []string{"email"},
 			AllowedValues: []string{`.+@mycompany\.com`},
 			Summary:       debug,
-		}, zaptest.NewLogger(t))
+		}, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		upstream.processAttrs(t.Context(), attrs)
 		_, found := attrs.Get(redactionAllowedKeys)
@@ -1225,7 +1245,7 @@ func TestSummaryAcrossChainedProcessors(t *testing.T) {
 		downstream, err := newRedaction(t.Context(), &Config{
 			AllowedKeys: []string{"email"},
 			Summary:     debug,
-		}, zaptest.NewLogger(t))
+		}, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		downstream.processAttrs(t.Context(), attrs)
 
@@ -1321,7 +1341,7 @@ func TestDiagnosticAttrsSurviveReentry(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			config := reentryConfig()
 			tt.mutate(config)
-			processor, err := newRedaction(t.Context(), config, zaptest.NewLogger(t))
+			processor, err := newRedaction(t.Context(), config, newTestTelemetrySettings(t))
 			require.NoError(t, err)
 
 			logs, record := reentryRecord()
@@ -1438,7 +1458,7 @@ func TestDiagnosticAttrsStrippedWhenSilent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			upstream, err := newRedaction(t.Context(), reentryConfig(), zaptest.NewLogger(t))
+			upstream, err := newRedaction(t.Context(), reentryConfig(), newTestTelemetrySettings(t))
 			require.NoError(t, err)
 
 			logs, record := reentryRecord()
@@ -1456,7 +1476,7 @@ func TestDiagnosticAttrsStrippedWhenSilent(t *testing.T) {
 				}
 			}
 
-			egress, err := newRedaction(t.Context(), tt.egress, zaptest.NewLogger(t))
+			egress, err := newRedaction(t.Context(), tt.egress, newTestTelemetrySettings(t))
 			require.NoError(t, err)
 			_, err = egress.processLogs(t.Context(), logs)
 			require.NoError(t, err)
@@ -1486,7 +1506,7 @@ func TestDiagnosticAttrsStrippedWhenSilent(t *testing.T) {
 // attributes, so such a key in a body carries user data and must not inherit
 // the exemption that the attributes get.
 func TestSummaryAttrNamesInLogBodyAreUserData(t *testing.T) {
-	processor, err := newRedaction(t.Context(), &Config{AllowedKeys: []string{"id"}, Summary: debug}, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), &Config{AllowedKeys: []string{"id"}, Summary: debug}, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	logs := plog.NewLogs()
@@ -1665,7 +1685,7 @@ func TestSpanEventRedacted(t *testing.T) {
 		BlockedValues: []string{"xyzxyz"},
 		Summary:       "debug",
 	}
-	processor, err := newRedaction(t.Context(), config, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), config, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	outTraces, err := processor.processTraces(t.Context(), inBatch)
@@ -1680,6 +1700,49 @@ func TestSpanEventRedacted(t *testing.T) {
 	val, ok = attr.Get("username")
 	require.True(t, ok)
 	require.Equal(t, "foobar", val.Str())
+}
+
+func TestLogBodyAllowedStringValue(t *testing.T) {
+	for _, summary := range []string{debug, info} {
+		t.Run(summary, func(t *testing.T) {
+			body := pcommon.NewValueStr("user@mycompany.com")
+			tc := testConfig{
+				config: &Config{
+					AllowAllKeys:  true,
+					AllowedValues: []string{`.+@mycompany\.com`},
+					BlockedValues: []string{`[a-z]+@[a-z]+\.com`},
+					Summary:       summary,
+				},
+				logBody: &body,
+			}
+
+			outLogs := runLogsTest(t, tc)
+			outLogBody := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body()
+			outLogAttrs := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+			assert.Equal(t, pcommon.ValueTypeStr, outLogBody.Type())
+			assert.Equal(t, "user@mycompany.com", outLogBody.Str())
+
+			val, found := outLogAttrs.Get(redactionBodyAllowedCount)
+			require.True(t, found)
+			assert.Equal(t, int64(1), val.Int())
+
+			// The keys list is a debug-only detail; the count is emitted at
+			// both levels.
+			if summary == debug {
+				val, found = outLogAttrs.Get(redactionBodyAllowedKeys)
+				require.True(t, found)
+				assert.Equal(t, "body", val.Str())
+			} else {
+				_, found = outLogAttrs.Get(redactionBodyAllowedKeys)
+				assert.False(t, found)
+			}
+
+			_, found = outLogAttrs.Get(redactionBodyMaskedKeys)
+			assert.False(t, found)
+			_, found = outLogAttrs.Get(redactionBodyRedactedKeys)
+			assert.False(t, found)
+		})
+	}
 }
 
 func TestLogBodyRedactionDifferentTypes(t *testing.T) {
@@ -1829,6 +1892,207 @@ func TestLogBodyMaskBlockedKeyPatterns(t *testing.T) {
 	assert.Equal(t, int64(2), val.Int())
 }
 
+// TestLogBodyKeyPathsAreBounded validates that the key paths of a deeply nested
+// log body are only built for the debug summary, and are cut there. A path is
+// held for every level of the walk, so unbounded paths take memory quadratic in
+// the nesting depth.
+func TestLogBodyKeyPathsAreBounded(t *testing.T) {
+	const (
+		depth  = 5000
+		silent = "silent"
+	)
+	newBody := func(rootKey string) pcommon.Value {
+		body := pcommon.NewValueMap()
+		m := body.Map().PutEmptyMap(rootKey)
+		for range depth {
+			m = m.PutEmptyMap("a")
+		}
+		m.PutStr("card", "4111111111111111")
+		s := m.PutEmptySlice("cards")
+		s.AppendEmpty().SetStr("4111111111111111")
+		s.AppendEmpty().SetStr("4111111111111111")
+		return body
+	}
+
+	for _, summary := range []string{debug, info, silent} {
+		for _, rootKey := range []string{"root", strings.Repeat("é", maxBodyKeyPathLen)} {
+			t.Run(fmt.Sprintf("%s/%d", summary, len(rootKey)), func(t *testing.T) {
+				body := newBody(rootKey)
+				outLogs := runLogsTest(t, testConfig{
+					config: &Config{
+						AllowAllKeys:  true,
+						BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+						Summary:       summary,
+					},
+					logBody: &body,
+				})
+				record := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+				// The values are masked however deep they are.
+				v, found := record.Body().Map().Get(rootKey)
+				require.True(t, found)
+				for range depth {
+					v, found = v.Map().Get("a")
+					require.True(t, found)
+				}
+				card, found := v.Map().Get("card")
+				require.True(t, found)
+				assert.Equal(t, "****", card.Str())
+
+				count, found := record.Attributes().Get(redactionBodyMaskedCount)
+				assert.Equal(t, summary != silent, found)
+				if found {
+					assert.Equal(t, int64(3), count.Int())
+				}
+
+				keys, found := record.Attributes().Get(redactionBodyMaskedKeys)
+				assert.Equal(t, summary == debug, found)
+				if !found {
+					return
+				}
+				paths := strings.Split(keys.Str(), attrValuesSeparator)
+				require.Len(t, paths, 3)
+				for _, path := range paths {
+					assert.LessOrEqual(t, len(path), maxBodyKeyPathLen)
+					assert.True(t, utf8.ValidString(path))
+					if rootKey == "root" {
+						assert.True(t, strings.HasPrefix(path, "root.a.a.a."))
+					} else {
+						assert.True(t, strings.HasPrefix(rootKey, path))
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestLogBodyDeeplyNestedSliceMemory validates that walking a deeply nested
+// slice body allocates memory linear in its depth, for every summary level.
+func TestLogBodyDeeplyNestedSliceMemory(t *testing.T) {
+	const depth = 20_000
+	for _, summary := range []string{"silent", info, debug} {
+		t.Run(summary, func(t *testing.T) {
+			body := pcommon.NewValueSlice()
+			s := body.Slice()
+			for range depth {
+				s = s.AppendEmpty().SetEmptySlice()
+			}
+			s.AppendEmpty().SetStr("x")
+			processor, err := newRedaction(t.Context(), &Config{Summary: summary}, newTestTelemetrySettings(t))
+			require.NoError(t, err)
+
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			processor.processLogBody(t.Context(), body, pcommon.NewMap())
+			runtime.ReadMemStats(&after)
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20))
+		})
+	}
+}
+
+func TestBodyKeyPath(t *testing.T) {
+	newProcessor := func(summary string) *redaction {
+		processor, err := newRedaction(t.Context(), &Config{AllowAllKeys: true, Summary: summary}, newTestTelemetrySettings(t))
+		require.NoError(t, err)
+		return processor
+	}
+
+	// Only the debug summary reports the paths.
+	assert.Equal(t, "parent", newProcessor(info).bodyKeyPath("parent", "child"))
+	assert.Equal(t, "parent", newProcessor("silent").bodyKeyPath("parent", "child"))
+
+	processor := newProcessor(debug)
+	assert.Equal(t, "parent.child", processor.bodyKeyPath("parent", "child"))
+	assert.Equal(t, "parent.[0]", processor.bodyKeyPath("parent", "[0]"))
+
+	// A path that fits is kept whole.
+	fits := strings.Repeat("k", maxBodyKeyPathLen-len("parent."))
+	assert.Equal(t, "parent."+fits, processor.bodyKeyPath("parent", fits))
+
+	// A longer one is cut, and is then shared by everything below it.
+	cut := processor.bodyKeyPath("parent", fits+"k")
+	assert.Equal(t, "parent."+fits, cut)
+	assert.Equal(t, cut, processor.bodyKeyPath(cut, "child"))
+
+	// The cut does not split a UTF-8 sequence.
+	cut = processor.bodyKeyPath("parent", strings.Repeat("€", maxBodyKeyPathLen))
+	assert.LessOrEqual(t, len(cut), maxBodyKeyPathLen)
+	assert.True(t, utf8.ValidString(cut))
+	assert.True(t, strings.HasSuffix(cut, "€"))
+	assert.Equal(t, cut, processor.bodyKeyPath(cut, "child"))
+
+	// A top-level key can be over the limit itself, and is cut as a parent.
+	long := strings.Repeat("é", maxBodyKeyPathLen)
+	assert.Equal(t, long[:maxBodyKeyPathLen], processor.bodyKeyPath(long, "child"))
+}
+
+// TestBlockedKeyPatternMasksMultilineValueWhole validates that a value whose key
+// matches blocked_key_patterns is replaced once, including when it spans lines.
+// A blank line is included because ".*" matches the empty string, so the old
+// pattern inserted an extra mask there as well as one per line.
+func TestBlockedKeyPatternMasksMultilineValueWhole(t *testing.T) {
+	const multiline = "-----BEGIN PRIVATE KEY-----\nsecret\n\n-----END PRIVATE KEY-----"
+
+	t.Run("attributes", func(t *testing.T) {
+		processor := newMultilineMaskProcessor(t, None)
+		attrs := pcommon.NewMap()
+		attrs.PutStr("private_key", multiline)
+		attrs.PutStr("name", "kept")
+		processor.processAttrs(t.Context(), attrs)
+
+		val, found := attrs.Get("private_key")
+		require.True(t, found)
+		assert.Equal(t, "****", val.Str())
+		name, found := attrs.Get("name")
+		require.True(t, found)
+		assert.Equal(t, "kept", name.Str())
+	})
+
+	t.Run("log body", func(t *testing.T) {
+		processor := newMultilineMaskProcessor(t, None)
+		body := pcommon.NewValueMap()
+		body.Map().PutStr("private_key", multiline)
+		nested := body.Map().PutEmptyMap("nested")
+		nested.PutStr("private_key", multiline)
+		nested.PutStr("id", "user123")
+		processor.processLogBody(t.Context(), body, pcommon.NewMap())
+
+		masked, ok := body.Map().Get("private_key")
+		require.True(t, ok)
+		assert.Equal(t, "****", masked.Str())
+		nestedVal, ok := body.Map().Get("nested")
+		require.True(t, ok)
+		masked, ok = nestedVal.Map().Get("private_key")
+		require.True(t, ok)
+		assert.Equal(t, "****", masked.Str())
+		id, ok := nestedVal.Map().Get("id")
+		require.True(t, ok)
+		assert.Equal(t, "user123", id.Str())
+	})
+
+	t.Run("hash", func(t *testing.T) {
+		processor := newMultilineMaskProcessor(t, SHA3)
+		attrs := pcommon.NewMap()
+		attrs.PutStr("private_key", multiline)
+		processor.processAttrs(t.Context(), attrs)
+
+		val, found := attrs.Get("private_key")
+		require.True(t, found)
+		assert.Equal(t, hashString(multiline, sha3.New256()), val.Str())
+	})
+}
+
+func newMultilineMaskProcessor(t *testing.T, hash HashFunction) *redaction {
+	t.Helper()
+	processor, err := newRedaction(t.Context(), &Config{
+		AllowAllKeys:       true,
+		BlockedKeyPatterns: []string{".*private_key.*"},
+		HashFunction:       hash,
+	}, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+	return processor
+}
+
 // runTest transforms the test input data and passes it through the processor
 func runTest(
 	t *testing.T,
@@ -1882,7 +2146,7 @@ func runTest(
 
 	// test
 	ctx := t.Context()
-	processor, err := newRedaction(ctx, cfg.config, zaptest.NewLogger(t))
+	processor, err := newRedaction(ctx, cfg.config, newTestTelemetrySettings(t))
 	assert.NoError(t, err)
 	outBatch, err := processor.processTraces(ctx, inBatch)
 
@@ -1954,7 +2218,7 @@ func runLogsTest(
 
 	// test
 	ctx := t.Context()
-	processor, err := newRedaction(ctx, cfg.config, zaptest.NewLogger(t))
+	processor, err := newRedaction(ctx, cfg.config, newTestTelemetrySettings(t))
 	assert.NoError(t, err)
 	outBatch, err := processor.processLogs(ctx, inBatch)
 
@@ -2030,13 +2294,277 @@ func runMetricsTest(
 
 	// test
 	ctx := t.Context()
-	processor, err := newRedaction(ctx, cfg.config, zaptest.NewLogger(t))
+	processor, err := newRedaction(ctx, cfg.config, newTestTelemetrySettings(t))
 	assert.NoError(t, err)
 	outBatch, err := processor.processMetrics(ctx, inBatch)
 
 	// verify
 	assert.NoError(t, err)
 	return outBatch
+}
+
+func TestSkipConditionsTraceResource(t *testing.T) {
+	inBatch := ptrace.NewTraces()
+	rs := inBatch.ResourceSpans().AppendEmpty()
+	rs.Resource().Attributes().PutStr("service.name", "payments")
+	ss := rs.ScopeSpans().AppendEmpty()
+	ss.Scope().Attributes().PutStr("scope.secret", "top-secret")
+	span := ss.Spans().AppendEmpty()
+	span.Attributes().PutStr("span.secret", "top-secret")
+
+	processor, err := newRedaction(t.Context(), &Config{
+		TraceSkipConditions: []string{`resource.attributes["service.name"] == "payments"`},
+	}, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+
+	out, err := processor.processTraces(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	resourceAttrs := out.ResourceSpans().At(0).Resource().Attributes()
+	scopeAttrs := out.ResourceSpans().At(0).ScopeSpans().At(0).Scope().Attributes()
+	spanAttrs := out.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Attributes()
+	serviceName, _ := resourceAttrs.Get("service.name")
+	scopeSecret, _ := scopeAttrs.Get("scope.secret")
+	spanSecret, _ := spanAttrs.Get("span.secret")
+	assert.Equal(t, "payments", serviceName.Str())
+	assert.Equal(t, "top-secret", scopeSecret.Str())
+	assert.Equal(t, "top-secret", spanSecret.Str())
+}
+
+func TestSkipConditionsTraceSpanAndSpanEvent(t *testing.T) {
+	t.Run("span", func(t *testing.T) {
+		inBatch := ptrace.NewTraces()
+		rs := inBatch.ResourceSpans().AppendEmpty()
+		rs.Resource().Attributes().PutStr("resource.secret", "hide")
+		ss := rs.ScopeSpans().AppendEmpty()
+		ss.Scope().Attributes().PutStr("scope.secret", "hide")
+		span := ss.Spans().AppendEmpty()
+		span.Attributes().PutStr("skip", "true")
+		span.Attributes().PutStr("span.secret", "hide")
+		event := span.Events().AppendEmpty()
+		event.SetName("grpc.timeout")
+		event.Attributes().PutStr("event.secret", "hide")
+
+		processor, err := newRedaction(t.Context(), &Config{
+			TraceSkipConditions: []string{`span.attributes["skip"] == "true"`},
+		}, newTestTelemetrySettings(t))
+		require.NoError(t, err)
+
+		out, err := processor.processTraces(t.Context(), inBatch)
+		require.NoError(t, err)
+
+		assert.Equal(t, 0, out.ResourceSpans().At(0).Resource().Attributes().Len())
+		assert.Equal(t, 0, out.ResourceSpans().At(0).ScopeSpans().At(0).Scope().Attributes().Len())
+		spanAttrs := out.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Attributes()
+		eventAttrs := out.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Events().At(0).Attributes()
+		assert.Equal(t, "hide", spanAttrs.AsRaw()["span.secret"])
+		assert.Equal(t, "hide", eventAttrs.AsRaw()["event.secret"])
+	})
+
+	t.Run("spanevent", func(t *testing.T) {
+		inBatch := ptrace.NewTraces()
+		rs := inBatch.ResourceSpans().AppendEmpty()
+		ss := rs.ScopeSpans().AppendEmpty()
+		span := ss.Spans().AppendEmpty()
+		span.Attributes().PutStr("span.secret", "hide")
+		skippedEvent := span.Events().AppendEmpty()
+		skippedEvent.SetName("grpc.timeout")
+		skippedEvent.Attributes().PutStr("event.secret", "hide")
+		processedEvent := span.Events().AppendEmpty()
+		processedEvent.SetName("other")
+		processedEvent.Attributes().PutStr("event.secret", "hide")
+
+		processor, err := newRedaction(t.Context(), &Config{
+			TraceSkipConditions: []string{`spanevent.name == "grpc.timeout"`},
+		}, newTestTelemetrySettings(t))
+		require.NoError(t, err)
+
+		out, err := processor.processTraces(t.Context(), inBatch)
+		require.NoError(t, err)
+
+		assert.Equal(t, 0, out.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Attributes().Len())
+		firstEventAttrs := out.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Events().At(0).Attributes()
+		secondEventAttrs := out.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Events().At(1).Attributes()
+		assert.Equal(t, "hide", firstEventAttrs.AsRaw()["event.secret"])
+		assert.Equal(t, 0, secondEventAttrs.Len())
+	})
+}
+
+func TestSkipConditionsLogs(t *testing.T) {
+	tc := testConfig{
+		config: &Config{
+			LogSkipConditions: []string{
+				`resource.attributes["service.name"] == "payments"`,
+				`log.attributes["skip"] == "true"`,
+			},
+		},
+		allowed: map[string]pcommon.Value{
+			"skip": pcommon.NewValueStr("true"),
+		},
+		masked: map[string]pcommon.Value{
+			"log.secret": pcommon.NewValueStr("hide"),
+		},
+	}
+
+	out := runLogsTest(t, tc)
+	resourceAttrs := out.ResourceLogs().At(0).Resource().Attributes()
+	scopeAttrs := out.ResourceLogs().At(0).ScopeLogs().At(0).Scope().Attributes()
+	logAttrs := out.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+	bodyAttrs := out.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Map()
+
+	assert.Equal(t, 0, resourceAttrs.Len())
+	assert.Equal(t, 0, scopeAttrs.Len())
+	assert.Equal(t, "hide", logAttrs.AsRaw()["log.secret"])
+	assert.Equal(t, "hide", bodyAttrs.AsRaw()["log.secret"])
+}
+
+func TestSkipConditionsMetrics(t *testing.T) {
+	tests := []pmetric.MetricType{
+		pmetric.MetricTypeGauge,
+		pmetric.MetricTypeSum,
+		pmetric.MetricTypeHistogram,
+		pmetric.MetricTypeExponentialHistogram,
+		pmetric.MetricTypeSummary,
+	}
+
+	for _, metricType := range tests {
+		t.Run(metricType.String(), func(t *testing.T) {
+			tc := testConfig{
+				config: &Config{
+					MetricSkipConditions: []string{`datapoint.attributes["skip"] == "true"`},
+				},
+				allowed: map[string]pcommon.Value{
+					"skip": pcommon.NewValueStr("true"),
+				},
+				masked: map[string]pcommon.Value{
+					"metric.secret": pcommon.NewValueStr("hide"),
+				},
+			}
+
+			out := runMetricsTest(t, tc, metricType)
+			resourceAttrs := out.ResourceMetrics().At(0).Resource().Attributes()
+			scopeAttrs := out.ResourceMetrics().At(0).ScopeMetrics().At(0).Scope().Attributes()
+			assert.Equal(t, 0, resourceAttrs.Len())
+			assert.Equal(t, 0, scopeAttrs.Len())
+
+			var attrs pcommon.Map
+			switch metricType {
+			case pmetric.MetricTypeGauge:
+				attrs = out.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0).Attributes()
+			case pmetric.MetricTypeSum:
+				attrs = out.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+			case pmetric.MetricTypeHistogram:
+				attrs = out.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Histogram().DataPoints().At(0).Attributes()
+			case pmetric.MetricTypeExponentialHistogram:
+				attrs = out.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).ExponentialHistogram().DataPoints().At(0).Attributes()
+			case pmetric.MetricTypeSummary:
+				attrs = out.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Summary().DataPoints().At(0).Attributes()
+			default:
+				t.Fatal("unexpected metric type")
+			}
+			assert.Equal(t, "hide", attrs.AsRaw()["metric.secret"])
+		})
+	}
+}
+
+func TestSkipConditionsMetricLevel(t *testing.T) {
+	tc := testConfig{
+		config: &Config{
+			MetricSkipConditions: []string{`metric.description == "first-batch-first-metric"`},
+		},
+		masked: map[string]pcommon.Value{
+			"metric.secret": pcommon.NewValueStr("hide"),
+		},
+	}
+
+	out := runMetricsTest(t, tc, pmetric.MetricTypeGauge)
+	attrs := out.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0).Attributes()
+	assert.Equal(t, "hide", attrs.AsRaw()["metric.secret"])
+}
+
+func TestSkipConditionHelpers(t *testing.T) {
+	settings := newTestTelemetrySettings(t)
+
+	traceSkipper, err := newTraceSkipper(nil, settings)
+	require.NoError(t, err)
+	require.Nil(t, traceSkipper)
+
+	logSkipper, err := newLogSkipper(nil, settings)
+	require.NoError(t, err)
+	require.Nil(t, logSkipper)
+
+	metricSkipper, err := newMetricSkipper(nil, settings)
+	require.NoError(t, err)
+	require.Nil(t, metricSkipper)
+
+	require.Nil(t, newTraceScopeSequence(nil, settings))
+	require.Nil(t, newLogScopeSequence(nil, settings))
+	require.Nil(t, newMetricScopeSequence(nil, settings))
+
+	_, err = newTraceSkipper([]string{`span.attributes[`}, settings)
+	require.Error(t, err)
+	_, err = newLogSkipper([]string{`log.attributes[`}, settings)
+	require.Error(t, err)
+	_, err = newMetricSkipper([]string{`metric.name == `}, settings)
+	require.Error(t, err)
+
+	td := ptrace.NewTraces()
+	traceRS := td.ResourceSpans().AppendEmpty()
+	traceRS.Resource().Attributes().PutStr("service.name", "payments")
+	traceSS := traceRS.ScopeSpans().AppendEmpty()
+	traceSS.Scope().SetName("first-library")
+	traceSpan := traceSS.Spans().AppendEmpty()
+	traceSpan.Attributes().PutStr("span.attr", "value")
+	traceEvent := traceSpan.Events().AppendEmpty()
+	traceEvent.SetName("event")
+
+	traceSkipper, err = newTraceSkipper([]string{`scope.name == "first-library"`}, settings)
+	require.NoError(t, err)
+	skip, err := traceSkipper.skipScope(t.Context(), traceRS, traceSS)
+	require.NoError(t, err)
+	assert.True(t, skip)
+
+	ld := plog.NewLogs()
+	logRL := ld.ResourceLogs().AppendEmpty()
+	logRL.Resource().Attributes().PutStr("service.name", "payments")
+	logSL := logRL.ScopeLogs().AppendEmpty()
+	logSL.Scope().SetName("first-library")
+	logRecord := logSL.LogRecords().AppendEmpty()
+	logRecord.Attributes().PutStr("log.attr", "value")
+
+	logSkipper, err = newLogSkipper([]string{
+		`resource.attributes["service.name"] == "payments"`,
+		`scope.name == "first-library"`,
+	}, settings)
+	require.NoError(t, err)
+	skip, err = logSkipper.skipResource(t.Context(), logRL)
+	require.NoError(t, err)
+	assert.True(t, skip)
+	skip, err = logSkipper.skipScope(t.Context(), logRL, logSL)
+	require.NoError(t, err)
+	assert.True(t, skip)
+
+	md := pmetric.NewMetrics()
+	metricRM := md.ResourceMetrics().AppendEmpty()
+	metricRM.Resource().Attributes().PutStr("service.name", "payments")
+	metricSM := metricRM.ScopeMetrics().AppendEmpty()
+	metricSM.Scope().SetName("first-library")
+	metric := metricSM.Metrics().AppendEmpty()
+	metric.SetName("requests")
+	dp := metric.SetEmptyGauge().DataPoints().AppendEmpty()
+	dp.Attributes().PutStr("dp.attr", "value")
+
+	metricSkipper, err = newMetricSkipper([]string{
+		`resource.attributes["service.name"] == "payments"`,
+		`scope.name == "first-library"`,
+	}, settings)
+	require.NoError(t, err)
+	skip, err = metricSkipper.skipResource(t.Context(), metricRM)
+	require.NoError(t, err)
+	assert.True(t, skip)
+	skip, err = metricSkipper.skipScope(t.Context(), metricRM, metricSM)
+	require.NoError(t, err)
+	assert.True(t, skip)
 }
 
 // BenchmarkRedactSummaryDebug measures the performance impact of running the processor
@@ -2064,7 +2592,7 @@ func BenchmarkRedactSummaryDebug(b *testing.B) {
 		"credit_card": pcommon.NewValueStr("would be nice"),
 	}
 	ctx := b.Context()
-	processor, _ := newRedaction(ctx, config, zaptest.NewLogger(b))
+	processor, _ := newRedaction(ctx, config, newTestTelemetrySettings(b))
 
 	for b.Loop() {
 		runBenchmark(allowed, redacted, masked, ignored, processor)
@@ -2095,7 +2623,7 @@ func BenchmarkMaskSummaryDebug(b *testing.B) {
 		"also_safe":      pcommon.NewValueStr("suspicious 4111111111111113"),
 	}
 	ctx := b.Context()
-	processor, _ := newRedaction(ctx, config, zaptest.NewLogger(b))
+	processor, _ := newRedaction(ctx, config, newTestTelemetrySettings(b))
 
 	for b.Loop() {
 		runBenchmark(allowed, nil, masked, ignored, processor)
@@ -2121,7 +2649,7 @@ func BenchmarkMaskBlockedKeyPatterns(b *testing.B) {
 		"name":     pcommon.NewValueStr("placeholder"),
 	}
 	ctx := b.Context()
-	processor, _ := newRedaction(ctx, config, zaptest.NewLogger(b))
+	processor, _ := newRedaction(ctx, config, newTestTelemetrySettings(b))
 
 	b.ReportAllocs()
 	for b.Loop() {
@@ -2369,7 +2897,7 @@ func TestDBObfuscationUsesDBSystemForAttributes(t *testing.T) {
 	redisSpan.Attributes().PutStr("db.system", "redis")
 	redisSpan.Attributes().PutStr("db.statement", "SET user:12345 my-secret")
 
-	processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	outTraces, err := processor.processTraces(t.Context(), inBatch)
@@ -2409,7 +2937,7 @@ func TestDBObfuscationUsesDBSystemNameForAttributes(t *testing.T) {
 	sqlSpan.Attributes().PutStr("db.system.name", "postgresql")
 	sqlSpan.Attributes().PutStr("db.statement", "SELECT email FROM users WHERE email = 'foo@bar.com'")
 
-	processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	outTraces, err := processor.processTraces(t.Context(), inBatch)
@@ -2418,6 +2946,57 @@ func TestDBObfuscationUsesDBSystemNameForAttributes(t *testing.T) {
 	stmt, ok := outTraces.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Attributes().Get("db.statement")
 	require.True(t, ok)
 	assert.Equal(t, "SELECT email FROM users WHERE email = ?", stmt.Str())
+}
+
+func TestDBObfuscationUsesDBSystemDialectForAttributes(t *testing.T) {
+	cfg := &Config{
+		AllowAllKeys: true,
+		DBSanitizer: db.DBSanitizerConfig{
+			SQLConfig: db.SQLConfig{
+				Enabled:    true,
+				Attributes: []string{"db.statement"},
+			},
+		},
+	}
+
+	spans := []struct {
+		dbSystem  string
+		statement string
+		expected  string
+	}{
+		{"postgresql", `SELECT "email" FROM users WHERE id = 42`, `SELECT "email" FROM users WHERE id = ?`},
+		{"mysql", `SELECT * FROM users WHERE email = "foo@example.com"`, "SELECT * FROM users WHERE email = ?"},
+		{"postgresql", `SELECT "email" FROM users WHERE id = 42`, `SELECT "email" FROM users WHERE id = ?`},
+		{"mariadb", `SELECT * FROM users WHERE email = "foo@example.com"`, "SELECT * FROM users WHERE email = ?"},
+		{"postgresql", `SELECT * FROM users WHERE username = 'bob\' AND password = 'secret'`, "SELECT * FROM users WHERE username = ? AND password = ?"},
+		{"mysql", `SELECT 1`, "SELECT ?"},
+		{"postgresql", `SELECT data #> '{a}' FROM t WHERE email = 'dave@example.com'`, "SELECT data #> ? FROM t WHERE email = ?"},
+	}
+
+	inBatch := ptrace.NewTraces()
+	ils := inBatch.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty()
+	for _, s := range spans {
+		span := ils.Spans().AppendEmpty()
+		span.SetName(s.statement)
+		span.SetKind(ptrace.SpanKindClient)
+		span.Attributes().PutStr("db.system", s.dbSystem)
+		span.Attributes().PutStr("db.statement", s.statement)
+	}
+
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+
+	outTraces, err := processor.processTraces(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	outSpans := outTraces.ResourceSpans().At(0).ScopeSpans().At(0).Spans()
+	for i, s := range spans {
+		assert.Equal(t, s.expected, outSpans.At(i).Name())
+
+		stmt, ok := outSpans.At(i).Attributes().Get("db.statement")
+		require.True(t, ok)
+		assert.Equal(t, s.expected, stmt.Str())
+	}
 }
 
 func TestDBObfuscationConcurrentProcessingUsesLocalDBSystem(t *testing.T) {
@@ -2435,7 +3014,7 @@ func TestDBObfuscationConcurrentProcessingUsesLocalDBSystem(t *testing.T) {
 		},
 	}
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	const workers = 16
@@ -2521,7 +3100,7 @@ func TestDBObfuscationAttributesWithoutDBSystemDoesNothing(t *testing.T) {
 	redisSpan.SetKind(ptrace.SpanKindClient)
 	redisSpan.Attributes().PutStr("db.statement", "SET user:999 secret")
 
-	processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	outTraces, err := processor.processTraces(t.Context(), inBatch)
@@ -2551,7 +3130,7 @@ func TestLogAttributesObfuscationWithoutDBSystem(t *testing.T) {
 
 	cfg.DBSanitizer.AllowFallbackWithoutSystem = true
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	logs := plog.NewLogs()
@@ -2579,7 +3158,7 @@ func TestMetricAttributesDBObfuscationWithSystem(t *testing.T) {
 		},
 	}
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	metrics := pmetric.NewMetrics()
@@ -2612,7 +3191,7 @@ func TestMetricAttributesDBObfuscationWithoutSystem(t *testing.T) {
 		},
 	}
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	metrics := pmetric.NewMetrics()
@@ -2651,7 +3230,7 @@ func TestSanitizeSpanNameFlag(t *testing.T) {
 		span.SetName("/users/123/profile")
 		span.SetKind(ptrace.SpanKindClient)
 
-		processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+		processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		outTraces, err := processor.processTraces(t.Context(), inBatch)
 		require.NoError(t, err)
@@ -2679,7 +3258,7 @@ func TestSanitizeSpanNameFlag(t *testing.T) {
 		span.SetName("/users/123/profile")
 		span.SetKind(ptrace.SpanKindClient)
 
-		processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+		processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		outTraces, err := processor.processTraces(t.Context(), inBatch)
 		require.NoError(t, err)
@@ -2707,7 +3286,7 @@ func TestSanitizeSpanNameFlag(t *testing.T) {
 		span.SetName("/users/123/profile")
 		span.SetKind(ptrace.SpanKindClient)
 
-		processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+		processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		outTraces, err := processor.processTraces(t.Context(), inBatch)
 		require.NoError(t, err)
@@ -2736,7 +3315,7 @@ func TestSanitizeSpanNameFlag(t *testing.T) {
 		span.SetKind(ptrace.SpanKindClient)
 		span.Attributes().PutStr("db.system", "mysql")
 
-		processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+		processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		outTraces, err := processor.processTraces(t.Context(), inBatch)
 		require.NoError(t, err)
@@ -2766,7 +3345,7 @@ func TestSanitizeSpanNameFlag(t *testing.T) {
 		span.SetName("SELECT * FROM users WHERE id = 123")
 		span.SetKind(ptrace.SpanKindClient)
 
-		processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+		processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		outTraces, err := processor.processTraces(t.Context(), inBatch)
 		require.NoError(t, err)
@@ -2797,7 +3376,7 @@ func TestSanitizeSpanNameFlag(t *testing.T) {
 		span.SetKind(ptrace.SpanKindClient)
 		span.Attributes().PutStr("db.system", "mysql")
 
-		processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+		processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		outTraces, err := processor.processTraces(t.Context(), inBatch)
 		require.NoError(t, err)
@@ -2832,7 +3411,7 @@ func TestSanitizeSpanNameFlag(t *testing.T) {
 		span.SetName("/api/users/123")
 		span.SetKind(ptrace.SpanKindClient)
 
-		processor, err := newRedaction(t.Context(), tc.config, zaptest.NewLogger(t))
+		processor, err := newRedaction(t.Context(), tc.config, newTestTelemetrySettings(t))
 		require.NoError(t, err)
 		outTraces, err := processor.processTraces(t.Context(), inBatch)
 		require.NoError(t, err)
@@ -2858,7 +3437,7 @@ func TestURLSanitizationOnAttributes(t *testing.T) {
 	span.SetName("test-span")
 	span.Attributes().PutStr("http.url", "/api/users/12345/profile")
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 	outTraces, err := processor.processTraces(t.Context(), inBatch)
 	require.NoError(t, err)
@@ -2886,7 +3465,7 @@ func TestDBObfuscationOnLogBody(t *testing.T) {
 	logRecord := ils.LogRecords().AppendEmpty()
 	logRecord.Body().SetStr("SELECT password FROM users WHERE id = 42")
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 	outLogs, err := processor.processLogs(t.Context(), inLogs)
 	require.NoError(t, err)
@@ -2909,7 +3488,7 @@ func TestURLSanitizationOnLogBody(t *testing.T) {
 	logRecord := ils.LogRecords().AppendEmpty()
 	logRecord.Body().SetStr("/api/orders/12345/details")
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 	outLogs, err := processor.processLogs(t.Context(), inLogs)
 	require.NoError(t, err)
@@ -2937,7 +3516,7 @@ func TestDBObfuscationErrorInAttribute(t *testing.T) {
 	span.Attributes().PutStr("db.system", "mysql")
 	span.Attributes().PutStr("db.statement", "SELECT * FROM users WHERE id = 123")
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 	outTraces, err := processor.processTraces(t.Context(), inBatch)
 	require.NoError(t, err)
@@ -2946,4 +3525,229 @@ func TestDBObfuscationErrorInAttribute(t *testing.T) {
 	val, ok := outSpan.Attributes().Get("db.statement")
 	require.True(t, ok)
 	assert.Equal(t, "SELECT * FROM users WHERE id = ?", val.Str())
+}
+
+func TestMaskingStringIsAppliedToLogs(t *testing.T) {
+	cfg := &Config{
+		AllowAllKeys:  true,
+		MaskingString: "[REDACTED]",
+		BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+	}
+
+	logs := plog.NewLogs()
+	rl := logs.ResourceLogs().AppendEmpty()
+	ils := rl.ScopeLogs().AppendEmpty()
+	logRecord := ils.LogRecords().AppendEmpty()
+	logRecord.Body().SetStr("credit card 4111111111111111")
+	logRecord.Attributes().PutStr("credit.card", "4111111111111111")
+
+	logRecordWithMap := ils.LogRecords().AppendEmpty()
+	lrMap := logRecordWithMap.Body().SetEmptyMap()
+	lrMap.PutStr("cc", "4111111111111111")
+
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+	outLogs, err := processor.processLogs(t.Context(), logs)
+	require.NoError(t, err)
+
+	outLog := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	assert.Equal(t, "credit card [REDACTED]", outLog.Body().Str())
+	creditCardAttr, ok := outLog.Attributes().Get("credit.card")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", creditCardAttr.AsString())
+
+	outLogWithMap := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(1)
+	ccFromBodyMap, ok := outLogWithMap.Body().Map().Get("cc")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", ccFromBodyMap.Str())
+}
+
+func TestMaskingStringIsAppliedToSpanAttributesAndEvents(t *testing.T) {
+	cfg := &Config{
+		AllowAllKeys:  true,
+		MaskingString: "[REDACTED]",
+		BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+	}
+
+	inBatch := ptrace.NewTraces()
+	rs := inBatch.ResourceSpans().AppendEmpty()
+	ils := rs.ScopeSpans().AppendEmpty()
+	span := ils.Spans().AppendEmpty()
+	span.SetName("test-span")
+
+	span.Attributes().PutStr("credit.card", "4111111111111111")
+
+	spanEvent := span.Events().AppendEmpty()
+	spanEvent.SetName("test-event")
+	spanEvent.Attributes().PutStr("cc", "4111111111111111")
+
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+	outTraces, err := processor.processTraces(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	outTrace := outTraces.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
+	creditCardAttr, ok := outTrace.Attributes().Get("credit.card")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", creditCardAttr.Str())
+	outSpanEvent := outTrace.Events().At(0)
+	ccFromSpanEvent, ok := outSpanEvent.Attributes().Get("cc")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", ccFromSpanEvent.Str())
+}
+
+func TestMaskingStringIsAppliedToMetrics(t *testing.T) {
+	cfg := &Config{
+		AllowAllKeys:  true,
+		MaskingString: "[REDACTED]",
+		BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+	}
+
+	metrics := pmetric.NewMetrics()
+	rm := metrics.ResourceMetrics().AppendEmpty()
+	sm := rm.ScopeMetrics().AppendEmpty()
+	metric := sm.Metrics().AppendEmpty()
+	metric.SetName("request")
+	metric.SetEmptyGauge()
+	dp := metric.Gauge().DataPoints().AppendEmpty()
+	dp.Attributes().PutStr("credit.card", "4111111111111111")
+
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+	outMetrics, err := processor.processMetrics(t.Context(), metrics)
+	require.NoError(t, err)
+	outAttrs := outMetrics.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0).Attributes()
+	creditCardAttr, ok := outAttrs.Get("credit.card")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", creditCardAttr.Str())
+}
+
+func TestSkipConditionsTraceSeesUnredactedResource(t *testing.T) {
+	inBatch := ptrace.NewTraces()
+	rs := inBatch.ResourceSpans().AppendEmpty()
+	rs.Resource().Attributes().PutStr("tenant", "internal")
+	ss := rs.ScopeSpans().AppendEmpty()
+	skipped := ss.Spans().AppendEmpty()
+	skipped.SetName("s")
+	skipped.Attributes().PutStr("span.secret", "hide")
+	other := ss.Spans().AppendEmpty()
+	other.SetName("other")
+	other.Attributes().PutStr("span.secret", "hide")
+
+	processor, err := newRedaction(t.Context(), &Config{
+		TraceSkipConditions: []string{`span.name == "s" and resource.attributes["tenant"] == "internal"`},
+	}, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+
+	out, err := processor.processTraces(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	outRS := out.ResourceSpans().At(0)
+	spans := outRS.ScopeSpans().At(0).Spans()
+	assert.Equal(t, "hide", spans.At(0).Attributes().AsRaw()["span.secret"])
+	assert.Equal(t, 0, spans.At(1).Attributes().Len())
+	_, ok := outRS.Resource().Attributes().Get("tenant")
+	assert.False(t, ok, "resource attribute must still be redacted")
+}
+
+func TestSkipConditionsRuntimeErrorRedacts(t *testing.T) {
+	inBatch := ptrace.NewTraces()
+	span := inBatch.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.Attributes().PutStr("payload", "not json")
+	span.Attributes().PutStr("span.secret", "hide")
+
+	processor, err := newRedaction(t.Context(), &Config{
+		TraceSkipConditions: []string{`ParseJSON(span.attributes["payload"])["a"] == "b"`},
+	}, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+
+	out, err := processor.processTraces(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	attrs := out.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Attributes()
+	_, ok := attrs.Get("span.secret")
+	assert.False(t, ok)
+}
+
+func TestConfigValidateSkipConditions(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     Config
+		wantErr string
+	}{
+		{
+			name: "valid",
+			cfg: Config{
+				TraceSkipConditions:  []string{`span.name == "s"`, `resource.attributes["a"] == "b"`},
+				LogSkipConditions:    []string{`log.attributes["a"] == "b"`},
+				MetricSkipConditions: []string{`datapoint.attributes["a"] == "b"`},
+			},
+		},
+		{
+			name:    "syntax error",
+			cfg:     Config{TraceSkipConditions: []string{`span.attributes[`}},
+			wantErr: "invalid trace_skip_conditions",
+		},
+		{
+			name:    "wrong context",
+			cfg:     Config{TraceSkipConditions: []string{`log.attributes["x"] == "y"`}},
+			wantErr: "invalid trace_skip_conditions",
+		},
+		{
+			name:    "wrong context for logs",
+			cfg:     Config{LogSkipConditions: []string{`span.name == "s"`}},
+			wantErr: "invalid log_skip_conditions",
+		},
+		{
+			name:    "wrong context for metrics",
+			cfg:     Config{MetricSkipConditions: []string{`log.body == "s"`}},
+			wantErr: "invalid metric_skip_conditions",
+		},
+		{
+			name:    "no context prefix",
+			cfg:     Config{TraceSkipConditions: []string{`attributes["x"] == "y"`}},
+			wantErr: "invalid trace_skip_conditions",
+		},
+		{
+			name: "context-like token in string value",
+			cfg:  Config{TraceSkipConditions: []string{`span.attributes["note"] == "see log.body for details"`}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.cfg.Validate()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tt.wantErr)
+			t.Log(err)
+		})
+	}
+}
+
+// TestSkipConditionsDoNotLogTelemetry checks that evaluating skip conditions
+// does not write the unredacted telemetry to the collector logs, even with
+// debug logging enabled.
+func TestSkipConditionsDoNotLogTelemetry(t *testing.T) {
+	var logged bytes.Buffer
+	core := zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(&logged), zapcore.DebugLevel)
+	settings := componenttest.NewNopTelemetrySettings()
+	settings.Logger = zap.New(core)
+
+	processor, err := newRedaction(t.Context(), &Config{
+		LogSkipConditions: []string{`log.attributes["skip"] == "true"`},
+	}, settings)
+	require.NoError(t, err)
+
+	inBatch := plog.NewLogs()
+	record := inBatch.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+	record.Attributes().PutStr("skip", "false")
+	record.Attributes().PutStr("log.secret", "super-secret-value")
+	record.Body().SetStr("super-secret-value")
+
+	_, err = processor.processLogs(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	assert.NotContains(t, logged.String(), "super-secret-value")
 }

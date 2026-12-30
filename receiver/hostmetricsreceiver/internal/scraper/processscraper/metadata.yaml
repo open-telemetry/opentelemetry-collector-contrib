@@ -6,7 +6,8 @@ status:
     beta: [metrics]
   distributions: [core, contrib, k8s]
   codeowners:
-    active: [dmitryax, braydonk, rogercoll]
+    active: [braydonk, rogercoll, pjanotti]
+    emeritus: [dmitryax]
 
 feature_gates:
   - id: scraper.process.DontEmitV0SystemConventions
@@ -20,7 +21,7 @@ feature_gates:
     from_version: v0.158.0
     reference_url: https://github.com/open-telemetry/semantic-conventions/issues/3041
 
-sem_conv_version: 1.43.0
+sem_conv_version: 1.45.0
 
 resource_attributes:
   process.cgroup:

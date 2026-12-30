@@ -226,15 +226,27 @@ func (e *logsExporter) renderInsertLogsSQL() error {
 // versionFullTextSearch is the minimum ClickHouse version that supports TYPE text() indexes.
 var versionFullTextSearch = proto.Version{Major: 26, Minor: 2}
 
-func renderCreateLogsTableSQL(cfg *Config, hasFullTextSearch bool) (string, error) {
+// versionTextIndexDictionaryBlockSize is the minimum ClickHouse version that supports the
+// text_index_dictionary_block_size table setting.
+var versionTextIndexDictionaryBlockSize = proto.Version{Major: 26, Minor: 6}
+
+// hasTextIndexDictionaryBlockSize reports whether the text_index_dictionary_block_size table setting
+// should be applied for the given server version.
+func hasTextIndexDictionaryBlockSize(serverVersion proto.Version) bool {
+	return proto.CheckMinVersion(versionTextIndexDictionaryBlockSize, serverVersion)
+}
+
+func renderCreateLogsTableSQL(cfg *Config, serverVersion proto.Version) (string, error) {
 	ttlExpr := internal.GenerateTTLExpr(cfg.TTL, "toDateTime(Timestamp)")
+	hasFullTextSearch := proto.CheckMinVersion(versionFullTextSearch, serverVersion)
 	data := sqltemplates.CreateTableData{
-		Database:          cfg.database(),
-		TableName:         cfg.LogsTableName,
-		ClusterString:     cfg.tableClusterString(),
-		Engine:            cfg.tableEngineString(),
-		TTL:               ttlExpr,
-		HasFullTextSearch: hasFullTextSearch,
+		Database:                        cfg.database(),
+		TableName:                       cfg.LogsTableName,
+		ClusterString:                   cfg.tableClusterString(),
+		Engine:                          cfg.tableEngineString(),
+		TTL:                             ttlExpr,
+		HasFullTextSearch:               hasFullTextSearch,
+		HasTextIndexDictionaryBlockSize: hasFullTextSearch && hasTextIndexDictionaryBlockSize(serverVersion),
 	}
 
 	var buf bytes.Buffer
@@ -246,15 +258,15 @@ func renderCreateLogsTableSQL(cfg *Config, hasFullTextSearch bool) (string, erro
 }
 
 func createLogsTable(ctx context.Context, cfg *Config, db driver.Conn, logger *zap.Logger) error {
-	hasFullTextSearch := false
+	var serverVersion proto.Version
 	sv, err := db.ServerVersion()
 	if err != nil {
 		logger.Warn("failed to get ClickHouse server version, falling back to bloom filter indexes", zap.Error(err))
 	} else {
-		hasFullTextSearch = proto.CheckMinVersion(versionFullTextSearch, sv.Version)
+		serverVersion = sv.Version
 	}
 
-	sql, err := renderCreateLogsTableSQL(cfg, hasFullTextSearch)
+	sql, err := renderCreateLogsTableSQL(cfg, serverVersion)
 	if err != nil {
 		return fmt.Errorf("render create logs table sql: %w", err)
 	}

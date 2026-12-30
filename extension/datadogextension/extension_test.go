@@ -1,7 +1,7 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !aix && !freebsd && !solaris
+//go:build !freebsd && !solaris
 
 package datadogextension
 
@@ -84,6 +84,50 @@ func TestNewExtension(t *testing.T) {
 		ext, err := newExtension(t.Context(), cfgWithHostname, set, hostProvider, uuidProvider)
 		require.NoError(t, err)
 		assert.False(t, hostProvider.called, "source provider must not be called when hostname is set in config")
+		assert.Equal(t, "my-configured-host", ext.info.host.SourceIdentifier.Primary)
+		assert.Equal(t, "config", ext.info.hostnameSource)
+	})
+
+	t.Run("config hostname skips source provider when config detector is first", func(t *testing.T) {
+		cfgWithHostname := &Config{
+			API:               datadogconfig.APIConfig{Key: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Site: "datadoghq.com"},
+			Hostname:          "my-configured-host",
+			HostnameDetection: datadogconfig.HostnameDetectionConfig{Detectors: []string{"config", "system"}},
+		}
+		hostProvider := &mockSourceProvider{err: errors.New("provider should not be called")}
+		uuidProvider := &mockUUIDProvider{mockUUID: "test-uuid"}
+		ext, err := newExtension(t.Context(), cfgWithHostname, set, hostProvider, uuidProvider)
+		require.NoError(t, err)
+		assert.False(t, hostProvider.called, "source provider must not be called when config detector is first")
+		assert.Equal(t, "config", ext.info.hostnameSource)
+	})
+
+	t.Run("config hostname uses source provider when config detector is not first", func(t *testing.T) {
+		cfgWithHostname := &Config{
+			API:               datadogconfig.APIConfig{Key: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Site: "datadoghq.com"},
+			Hostname:          "my-configured-host",
+			HostnameDetection: datadogconfig.HostnameDetectionConfig{Detectors: []string{"ec2", "config"}},
+		}
+		hostProvider := &mockSourceProvider{source: source.Source{Kind: source.HostnameKind, Identifier: "ec2-host", SourceIdentifier: source.SourceIdentifier{Primary: "ec2-host"}}} //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
+		uuidProvider := &mockUUIDProvider{mockUUID: "test-uuid"}
+		ext, err := newExtension(t.Context(), cfgWithHostname, set, hostProvider, uuidProvider)
+		require.NoError(t, err)
+		assert.True(t, hostProvider.called)
+		assert.Equal(t, "ec2-host", ext.info.host.SourceIdentifier.Primary)
+		assert.Equal(t, "inferred", ext.info.hostnameSource)
+	})
+
+	t.Run("hostname source is config when config detector is not first but wins", func(t *testing.T) {
+		cfgWithHostname := &Config{
+			API:               datadogconfig.APIConfig{Key: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Site: "datadoghq.com"},
+			Hostname:          "my-configured-host",
+			HostnameDetection: datadogconfig.HostnameDetectionConfig{Detectors: []string{"ec2", "config"}},
+		}
+		hostProvider := &mockSourceProvider{source: source.Source{Kind: source.HostnameKind, Identifier: "my-configured-host", SourceIdentifier: source.SourceIdentifier{Primary: "my-configured-host"}}} //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
+		uuidProvider := &mockUUIDProvider{mockUUID: "test-uuid"}
+		ext, err := newExtension(t.Context(), cfgWithHostname, set, hostProvider, uuidProvider)
+		require.NoError(t, err)
+		assert.True(t, hostProvider.called)
 		assert.Equal(t, "my-configured-host", ext.info.host.SourceIdentifier.Primary)
 		assert.Equal(t, "config", ext.info.hostnameSource)
 	})
@@ -311,13 +355,13 @@ func TestComponentStatusChanged(t *testing.T) {
 	ext := &datadogExtension{}
 
 	assert.NotPanics(t, func() {
-		ext.ComponentStatusChanged(nil, nil)
+		ext.Changed(nil, nil)
 	})
 
 	instanceID := &componentstatus.InstanceID{}
 	event := &componentstatus.Event{}
 	assert.NotPanics(t, func() {
-		ext.ComponentStatusChanged(instanceID, event)
+		ext.Changed(instanceID, event)
 	})
 }
 
@@ -458,7 +502,7 @@ func TestSimpleInterfaceMethods(t *testing.T) {
 	ext := &datadogExtension{}
 	assert.NoError(t, ext.Ready())
 	assert.NoError(t, ext.NotReady())
-	assert.NotPanics(t, func() { ext.ComponentStatusChanged(nil, nil) })
+	assert.NotPanics(t, func() { ext.Changed(nil, nil) })
 }
 
 func TestExtension_DeploymentTypeInPayload(t *testing.T) {

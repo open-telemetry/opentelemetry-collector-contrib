@@ -24,6 +24,19 @@ The Filter Processor allows dropping spans, span events, metrics, datapoints, an
 > [!NOTE]
 > This documentation applies only to version `0.146.0` and later. **Configuration from previous version is still supported**, but no longer documented in this README. For information on earlier versions, please refer to the previous [documentation](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/release/v0.145.x/processor/filterprocessor/README.md).
 
+- [Configuration](#configuration)
+  - [Examples](#examples)
+  - [OTTL Functions](#ottl-functions)
+- [Function stability](#function-stability)
+- [Legacy Configuration](#legacy-configuration)
+- [Feature Gates](#feature-gates)
+- [Troubleshooting](#troubleshooting)
+- [Warnings](#warnings)
+- [Compatibility](#compatibility)
+- [Performance and scaling](#performance-and-scaling)
+- [Self-observability](#self-observability)
+- [Available Benchmarks](#available-benchmarks)
+
 ## Configuration
 
 The Filter Processor utilizes the [OpenTelemetry Transformation Language](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/pkg/ottl/README.md)
@@ -43,6 +56,9 @@ and allows you to configure a list of conditions for the processor to evaluate. 
 
 - OTTL conditions. This option will meet most user's needs. See [Basic Config](#basic-config) for more details.
 - Objects, which allows users to apply configuration options to a specific list of conditions. See [Advanced Config](#advanced-config) for more details.
+
+> [!NOTE]
+> Support for the `profile` signal (the `profile_conditions` and `profiles` configuration options and the `profile` context) is in development and is controlled by the [`processor.filter.enableProfiles`](#processorfilterenableprofiles) feature gate, which is enabled by default.
 
 The OTTL allows the use of `and`, `or`, and `()` in conditions.
 See [OTTL Boolean Expressions](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/pkg/ottl/LANGUAGE.md#boolean-expressions) for more details.
@@ -102,14 +118,6 @@ The filter processor also allows configuring an optional field, `error_mode`, wh
 | ignore     | The processor ignores errors returned by conditions, logs them, and continues on to the next condition.  This is the recommended mode. |
 | silent     | The processor ignores errors returned by conditions, does not log them, and continues on to the next condition.                        |
 | propagate  | The processor returns the error up the pipeline.  This will result in the payload being dropped from the collector.                    |
-
-#### Feature Gate
-
-##### `processor.filter.defaultErrorModeIgnore`
-
-The `processor.filter.defaultErrorModeIgnore` [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates) changes the default `error_mode` of the filter processor from `propagate` to `ignore`.
-This gate is currently in `stable` (always enabled). The default `error_mode` is `ignore` and can no longer be reverted via this gate.
-The gate will be removed in v0.159.0.
 
 ### Basic Config
 
@@ -333,12 +341,16 @@ In addition, the processor defines a few of its own functions:
 - [HasAttrKeyOnDatapoint](#HasAttrKeyOnDatapoint)
 - [HasAttrOnDatapoint](#HasAttrOnDatapoint)
 
+**Experimental functions**
+
+There are currently no experimental functions. See [Function stability](#function-stability).
+
 #### HasAttrKeyOnDatapoint
 
 `HasAttrKeyOnDatapoint(key)`
 
 Returns `true` if the given key appears in the attribute map of any datapoint on a metric.
-`key` must be a string. You must use the `metrics.metric` context.
+`key` must be a string. You must use the `metric` context.
 
 Examples:
 
@@ -348,9 +360,10 @@ Examples:
 # Drops metrics containing the 'bad.metric' attribute key
 filter/keep_good_metrics:
   error_mode: ignore
-  metrics:
-    metric:
-      - HasAttrKeyOnDatapoint("bad.metric")
+  metric_conditions:
+    - context: metric
+      conditions:
+        - HasAttrKeyOnDatapoint("bad.metric")
 ```
 
 #### HasAttrOnDatapoint
@@ -358,7 +371,7 @@ filter/keep_good_metrics:
 `HasAttrOnDatapoint(key, value)`
 
 Returns `true` if the given key and value appears in the attribute map of any datapoint on a metric.
-`key` and `value` must both be strings. If the value of the attribute on the datapoint is not a string, `value` will be compared to `""`. You must use the `metrics.metric` context.
+`key` and `value` must both be strings. If the value of the attribute on the datapoint is not a string, `value` will be compared to `""`. You must use the `metric` context.
 
 Examples:
 
@@ -368,14 +381,39 @@ Examples:
 # Drops metrics containing the 'bad.metric' attribute key and 'true' value
 filter/keep_good_metrics:
   error_mode: ignore
-  metrics:
-    metric:
-      - HasAttrOnDatapoint("bad.metric", "true")
+  metric_conditions:
+    - context: metric
+      conditions:
+        - HasAttrOnDatapoint("bad.metric", "true")
 ```
+
+## Function stability
+
+The filter processor's own functions listed above under [OTTL Functions](#ottl-functions), apart from experimental functions, are **frozen**.
+No frozen function will be removed and no existing signature or behavior will change in a backward-incompatible way without a major version bump.
+The OTTL functions follow [OTTL's function stability policy](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/ottlfuncs#function-stability).
+
+New functions are introduced as experimental functions first. While a function is experimental it is **not covered by
+the stability guarantee**: its name, arguments, and behavior may change in a backward-incompatible way, and the
+function may be removed entirely, in any minor release. Conditions that use an experimental function
+only parse when the [`processor.filter.enableExperimentalFunctions`](#processorfilterenableexperimentalfunctions)
+feature gate is enabled, and the processor logs a warning for each use.
+
+An experimental function may be promoted to the frozen set in a minor release when all of the following hold:
+
+1. It has been available as an experimental function for at least two minor releases.
+2. It has complete tests and complete documentation in this README.
+3. Its name, arguments, and behavior are settled: there are no open issues or pull requests proposing changes to them.
+4. There is demonstrated user demand for the function.
+5. It has sign-off from the filter processor code owners.
+
+The signature a function has at promotion is the signature it keeps, so any change to it must be made while the
+function is still experimental.
 
 ## Legacy Configuration
 
-The following configuration options are deprecated and will be removed in a future release. Please migrate to the new `*_conditions` format.
+The following per-signal configuration options are deprecated. They are still supported, but the processor
+logs a warning at startup when any of them is used. Please migrate to the `*_conditions` options shown below.
 
 | Deprecated Config    | Migrate To                                  |
 |----------------------|---------------------------------------------|
@@ -389,6 +427,20 @@ The following configuration options are deprecated and will be removed in a futu
 | `logs.log_record`    | `log_conditions` with `log.` prefix         |
 | `profiles.resource`  | `profile_conditions` with `resource.` prefix|
 | `profiles.profile`   | `profile_conditions` with `profile.` prefix |
+
+## Feature Gates
+
+### `processor.filter.enableExperimentalFunctions`
+
+The `processor.filter.enableExperimentalFunctions` feature gate allows conditions to use the processor's [experimental functions](#function-stability). When disabled (the default), using an experimental function fails at startup.
+
+Run collector: `./otelcol --config config.yaml --feature-gates=processor.filter.enableExperimentalFunctions`
+
+### `processor.filter.enableProfiles`
+
+The `processor.filter.enableProfiles` [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates) enables support for the `profile` signal and is enabled by default. While it is disabled, configuring `profile_conditions` or `profiles` fails validation and the processor can't be used in a profiles pipeline.
+
+To disable it, run the collector with `--feature-gates=-processor.filter.enableProfiles`.
 
 ## Troubleshooting
 
@@ -437,6 +489,63 @@ In general, understand your data before using the filter processor.
 
 - When using the Filter Processor make sure you understand the look of your incoming data and test the configuration thoroughly. In general, use as specific a configuration as possible to lower the risk of the wrong data being dropped.
 - [Orphaned Telemetry](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/standard-warnings.md#orphaned-telemetry): The processor allows dropping spans. Dropping a span may lead to orphaned spans if the dropped span is a parent. Dropping a span may lead to orphaned logs if the log references the dropped span.
+
+## Compatibility
+
+The Filter Processor operates only on the telemetry flowing through the pipeline and has no
+external service or system dependencies. Its behavior is defined by the OTTL functions, paths, and
+enums available to its conditions, which are versioned together with the processor in each OpenTelemetry
+Collector release. There are no external dependency versions to track for compatibility.
+
+Configuration syntax and OTTL semantics follow the [OpenTelemetry Collector's versioning and
+stability policies](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md).
+Changes are announced in the [changelog](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CHANGELOG.md).
+
+## Performance and scaling
+
+The Filter Processor is stateless across batches: each incoming batch is evaluated independently and the
+processor keeps no data between batches. It requires no coordination, so it can be scaled horizontally by running
+additional Collector replicas, and telemetry does not need to be routed to a particular replica. Because it keeps no state,
+it needs no persistent storage and there is nothing to flush when the Collector shuts down or restarts.
+
+CPU cost scales with the number and complexity of the conditions you configure and with the volume of telemetry
+flowing through the pipeline. To keep the processor efficient:
+
+- Place the processor early in the pipeline so downstream processors and exporters never spend resources on
+  telemetry that will be dropped.
+- Use `resource` or `scope` conditions when they are enough. They are evaluated once per resource or scope instead of
+  once per span, datapoint, or log record, and a match drops everything below it without evaluating the lower-level
+  conditions. See [Context Inference](#context-inference).
+- Conditions of the same context are evaluated in the order they are configured and evaluation stops at the first match,
+  so put cheaper and more frequently matching conditions first.
+- Prefer exact comparisons over regular expressions, such as `IsMatch`, when an exact match is enough.
+- Avoid conditions that return an error for a large share of your telemetry. With the default `ignore` error mode, each
+  failure is logged at `warn` level.
+- Don't leave debug logging enabled in production. At `debug`, OTTL logs the result of every condition evaluation along with the
+  `TransformContext`. See [Troubleshooting](#troubleshooting).
+
+For measured CPU and memory usage, see [Available Benchmarks](#available-benchmarks).
+
+## Self-observability
+
+The filter processor emits the standard telemetry that the Collector produces for every processor, which is described in the
+Collector's [internal telemetry](https://opentelemetry.io/docs/collector/internal-telemetry/)
+documentation.
+
+### Metrics
+
+The following metrics are emitted for the processor:
+
+- `otelcol_processor_incoming_items`: the number of items (spans, metric data points, log records, or profiles)
+  passed to the processor.
+- `otelcol_processor_outgoing_items`: the number of items emitted by the processor.
+- `otelcol_processor_internal_duration`: a histogram of the time taken to process a batch of
+  telemetry through the processor.
+
+These metrics carry the `otel.signal` and `processor` attributes, so you can observe throughput per
+signal and per configured filter processor instance.
+
+For the component-specific metrics emitted to monitor dropped telemetry, see [documentation.md](./documentation.md#internal-telemetry).
 
 ## Available Benchmarks
 

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/host"
+	"github.com/shirou/gopsutil/v4/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
@@ -143,7 +145,7 @@ func assertIncludesExpectedMetrics(t *testing.T, got pmetric.Metrics) {
 		returnedMetricNames := getReturnedMetricNames(metrics)
 		for k := range returnedMetricNames {
 			if strings.Contains(k, "process.") {
-				assert.Equal(t, "https://opentelemetry.io/schemas/1.43.0", rm.SchemaUrl(),
+				assert.Equal(t, "https://opentelemetry.io/schemas/1.45.0", rm.SchemaUrl(),
 					"SchemaURL is incorrect for metrics: %v", returnedMetricNames)
 			} else {
 				assert.Equal(t, "https://opentelemetry.io/schemas/1.9.0", rm.SchemaUrl(),
@@ -255,6 +257,9 @@ func (s *notifyingSink) ConsumeMetrics(_ context.Context, md pmetric.Metrics) er
 func benchmarkScrapeMetrics(b *testing.B, cfg *Config) {
 	sink := &notifyingSink{ch: make(chan int, 10)}
 	tickerCh := make(chan time.Time)
+
+	host.EnableBootTimeCache(true)
+	process.EnableBootTimeCache(true)
 
 	options, err := createAddScraperOptions(b.Context(), cfg, scraperFactories)
 	require.NoError(b, err)

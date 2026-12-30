@@ -9,7 +9,6 @@ status:
   codeowners:
     active: [MovieStoreGuy]
 
-# TODO: The tests are not passing on Windows. Either fix them or mark component as not supported on Windows.
 tests:
   goleak:
     ignore:
