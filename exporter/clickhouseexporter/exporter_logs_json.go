@@ -6,7 +6,6 @@ package clickhouseexporter // import "github.com/open-telemetry/opentelemetry-co
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -141,7 +140,7 @@ func (e *logsJSONExporter) pushLogsData(ctx context.Context, ld plog.Logs) error
 		resURL := logs.SchemaUrl()
 		resAttr := res.Attributes()
 		serviceName := internal.GetServiceName(resAttr)
-		resAttrBytes, resAttrErr := json.Marshal(resAttr.AsRaw())
+		resAttrBytes, resAttrErr := marshalAttributesJSON(resAttr)
 		if resAttrErr != nil {
 			return fmt.Errorf("failed to marshal json log resource attributes: %w", resAttrErr)
 		}
@@ -160,7 +159,7 @@ func (e *logsJSONExporter) pushLogsData(ctx context.Context, ld plog.Logs) error
 			scopeVersion := scopeLogScope.Version()
 			scopeLogRecords := scopeLog.LogRecords()
 			scopeAttr := scopeLogScope.Attributes()
-			scopeAttrBytes, scopeAttrErr := json.Marshal(scopeAttr.AsRaw())
+			scopeAttrBytes, scopeAttrErr := marshalAttributesJSON(scopeAttr)
 			if scopeAttrErr != nil {
 				return fmt.Errorf("failed to marshal json log scope attributes: %w", scopeAttrErr)
 			}
@@ -174,7 +173,7 @@ func (e *logsJSONExporter) pushLogsData(ctx context.Context, ld plog.Logs) error
 			for k := range slrLen {
 				r := scopeLogRecords.At(k)
 				logAttr := r.Attributes()
-				logAttrBytes, logAttrErr := json.Marshal(logAttr.AsRaw())
+				logAttrBytes, logAttrErr := marshalAttributesJSON(logAttr)
 				if logAttrErr != nil {
 					return fmt.Errorf("failed to marshal json log attributes: %w", logAttrErr)
 				}
