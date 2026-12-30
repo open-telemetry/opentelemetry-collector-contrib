@@ -177,7 +177,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaReceiverCurrentOffset, err = builder.meter.Int64ObservableGauge(
 		"otelcol_kafka_receiver_current_offset",
 		metric.WithDescription("Current message offset [Development]"),
-		metric.WithUnit(""),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverLatency, err = builder.meter.Int64Histogram(

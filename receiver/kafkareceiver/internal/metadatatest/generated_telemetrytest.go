@@ -119,7 +119,7 @@ func AssertEqualKafkaReceiverCurrentOffset(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_current_offset",
 		Description: "Current message offset [Development]",
-		Unit:        "",
+		Unit:        "{record}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},

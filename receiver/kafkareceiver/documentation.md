@@ -115,7 +115,7 @@ Reported only for currently assigned partitions after processing at least one re
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-|  | Gauge | Int | Development |
+| {record} | Gauge | Int | Development |
 
 #### Attributes
 

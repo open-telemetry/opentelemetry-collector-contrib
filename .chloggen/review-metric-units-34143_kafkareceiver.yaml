@@ -7,7 +7,7 @@ change_type: telemetry
 component: receiver/kafka
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Use `{partition}` for the partition paused gauge and an empty unit for the current offset gauge."
+note: "Use `{partition}` for the partition paused gauge and `{record}` for the current offset gauge."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54972]
