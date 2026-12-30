@@ -41,12 +41,21 @@ func NewFactory() exporter.Factory {
 
 var exporters = map[*Config]*pubsubExporter{}
 
-func ensureExporter(params exporter.Settings, pCfg *Config) *pubsubExporter {
+func ensureExporter(params exporter.Settings, pCfg *Config) (*pubsubExporter, error) {
 	exp := exporters[pCfg]
 	if exp != nil {
-		return exp
+		return exp, nil
+	}
+	compression, err := pCfg.parseCompression()
+	if err != nil {
+		return nil, err
+	}
+	watermarkBehavior, err := pCfg.Watermark.parseWatermarkBehavior()
+	if err != nil {
+		return nil, err
 	}
 	exp = &pubsubExporter{
+		ceCompression:     compression,
 		logger:            params.Logger,
 		userAgent:         strings.ReplaceAll(pCfg.UserAgent, "{{version}}", params.BuildInfo.Version),
 		ceSource:          fmt.Sprintf("/opentelemetry/collector/%s/%s", metadata.Type.String(), params.BuildInfo.Version),
@@ -60,9 +69,6 @@ func ensureExporter(params exporter.Settings, pCfg *Config) *pubsubExporter {
 		makeUUID:          uuid.NewRandom,
 		makeClient:        newPublisherClient,
 	}
-	// we ignore the error here as the config is already validated with the same method
-	exp.ceCompression, _ = pCfg.parseCompression()
-	watermarkBehavior, _ := pCfg.Watermark.parseWatermarkBehavior()
 	switch watermarkBehavior {
 	case earliest:
 		exp.tracesWatermarkFunc = earliestTracesWatermark
@@ -74,7 +80,7 @@ func ensureExporter(params exporter.Settings, pCfg *Config) *pubsubExporter {
 		exp.logsWatermarkFunc = currentLogsWatermark
 	}
 	exporters[pCfg] = exp
-	return exp
+	return exp, nil
 }
 
 // createDefaultConfig creates the default configuration for exporter.
@@ -101,7 +107,10 @@ func createDefaultConfig() component.Config {
 
 func createTracesExporter(ctx context.Context, set exporter.Settings, cfg component.Config) (exporter.Traces, error) {
 	pCfg := cfg.(*Config)
-	exp := ensureExporter(set, pCfg)
+	exp, err := ensureExporter(set, pCfg)
+	if err != nil {
+		return nil, err
+	}
 
 	return exporterhelper.NewTraces(
 		ctx,
@@ -119,7 +128,10 @@ func createTracesExporter(ctx context.Context, set exporter.Settings, cfg compon
 
 func createMetricsExporter(ctx context.Context, set exporter.Settings, cfg component.Config) (exporter.Metrics, error) {
 	pCfg := cfg.(*Config)
-	exp := ensureExporter(set, pCfg)
+	exp, err := ensureExporter(set, pCfg)
+	if err != nil {
+		return nil, err
+	}
 	return exporterhelper.NewMetrics(
 		ctx,
 		set,
@@ -136,7 +148,10 @@ func createMetricsExporter(ctx context.Context, set exporter.Settings, cfg compo
 
 func createLogsExporter(ctx context.Context, set exporter.Settings, cfg component.Config) (exporter.Logs, error) {
 	pCfg := cfg.(*Config)
-	exp := ensureExporter(set, pCfg)
+	exp, err := ensureExporter(set, pCfg)
+	if err != nil {
+		return nil, err
+	}
 
 	return exporterhelper.NewLogs(
 		ctx,

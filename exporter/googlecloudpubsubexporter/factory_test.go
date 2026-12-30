@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 
@@ -76,7 +77,23 @@ func TestEnsureExporter(t *testing.T) {
 	eCfg := cfg.(*Config)
 	eCfg.Endpoint = "http://testing.invalid"
 
-	exporter1 := ensureExporter(exportertest.NewNopSettings(metadata.Type), eCfg)
-	exporter2 := ensureExporter(exportertest.NewNopSettings(metadata.Type), eCfg)
+	exporter1, createErr := ensureExporter(exportertest.NewNopSettings(metadata.Type), eCfg)
+	require.NoError(t, createErr)
+	exporter2, createErr := ensureExporter(exportertest.NewNopSettings(metadata.Type), eCfg)
+	require.NoError(t, createErr)
 	assert.Equal(t, exporter1, exporter2)
+}
+
+func TestEnsureExporterRejectsInvalidSettings(t *testing.T) {
+	for name, cfg := range map[string]*Config{
+		"compression": {Compression: "invalid"},
+		"watermark":   {Watermark: WatermarkConfig{Behavior: "invalid"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			exp, err := ensureExporter(exportertest.NewNopSettings(metadata.Type), cfg)
+			require.Error(t, err)
+			assert.Nil(t, exp)
+			assert.NotContains(t, exporters, cfg)
+		})
+	}
 }
