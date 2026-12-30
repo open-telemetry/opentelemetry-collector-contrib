@@ -159,6 +159,7 @@ func TestCustomKubeconfigPath(t *testing.T) {
 	const (
 		defaultServer = "https://default-kubeconfig.example:6443"
 		customServer  = "https://custom-kubeconfig.example:6443"
+		otherServer   = "https://other-kubeconfig.example:6443"
 	)
 
 	// Write two kubeconfigs pointing at distinct servers, one acting as the
@@ -169,10 +170,17 @@ func TestCustomKubeconfigPath(t *testing.T) {
 	customPath := filepath.Join(t.TempDir(), "config")
 	writeKubeconfig(t, customPath, customServer)
 
+	// A kubeconfig with a non-default context lets us verify that
+	// kubeconfig_file and context work together.
+	multiContextPath := filepath.Join(t.TempDir(), "config")
+	writeMultiContextKubeconfig(t, multiContextPath, customServer, otherServer)
+
 	tests := []struct {
 		name           string
 		kubeConfigFile string
+		context        string
 		wantServer     string
+		wantErr        string
 	}{
 		{
 			name:           "default kubeconfig",
@@ -184,6 +192,17 @@ func TestCustomKubeconfigPath(t *testing.T) {
 			kubeConfigFile: customPath,
 			wantServer:     customServer,
 		},
+		{
+			name:           "custom kubeconfig with context override",
+			kubeConfigFile: multiContextPath,
+			context:        "other",
+			wantServer:     otherServer,
+		},
+		{
+			name:           "non-existent kubeconfig path errors",
+			kubeConfigFile: filepath.Join(t.TempDir(), "does-not-exist"),
+			wantErr:        "error connecting to k8s with auth_type=kubeConfig",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -192,7 +211,13 @@ func TestCustomKubeconfigPath(t *testing.T) {
 			restConfig, err := CreateRestConfig(APIConfig{
 				AuthType:       AuthTypeKubeConfig,
 				KubeConfigFile: tt.kubeConfigFile,
+				Context:        tt.context,
 			})
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Nil(t, restConfig)
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantServer, restConfig.Host,
 				"CreateRestConfig must load the server from the expected kubeconfig")
@@ -212,6 +237,37 @@ contexts:
 - name: test
   context:
     cluster: test
+    user: test
+current-context: test
+users:
+- name: test
+  user:
+    token: fake-token
+`
+	require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
+}
+
+// writeMultiContextKubeconfig writes a kubeconfig with a current "test" context
+// and a non-default "other" context, each pointing at a distinct server.
+func writeMultiContextKubeconfig(t *testing.T, path, testServer, otherServer string) {
+	t.Helper()
+	contents := `apiVersion: v1
+kind: Config
+clusters:
+- name: test
+  cluster:
+    server: ` + testServer + `
+- name: other
+  cluster:
+    server: ` + otherServer + `
+contexts:
+- name: test
+  context:
+    cluster: test
+    user: test
+- name: other
+  context:
+    cluster: other
     user: test
 current-context: test
 users:
