@@ -23,6 +23,8 @@ subtext: |
   They now return that documented response body: internal errors use code 8 and the data
   and format errors use code 6. The Content-Type header is now set before the
   status line so error responses are correctly labeled application/json.
+  A raw endpoint line over 10 MiB now returns HTTP 413 with code 6 instead of a
+  retryable HTTP 500.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

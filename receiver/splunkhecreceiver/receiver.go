@@ -26,6 +26,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/ackextension"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
 	translator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/splunk"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/splunkhecreceiver/internal/metadata"
@@ -44,6 +45,7 @@ const (
 	responseErrEventRequired          = `{"text":"Event field is required","code":12}`
 	responseErrEventBlank             = `{"text":"Event field cannot be blank","code":13}`
 	responseErrGzipReader             = `{"text":"Error on gzip body","code":6}`
+	responseErrRawLineTooLarge        = `{"text":"Raw line is too large","code":6}`
 	responseErrUnmarshalBody          = `{"text":"Failed to unmarshal message body","code":6}`
 	responseErrInternalServerError    = `{"text":"Internal server error","code":8}`
 	responseErrUnsupportedMetricEvent = `{"text":"Unsupported metric event","code":6}`
@@ -73,6 +75,7 @@ var (
 	invalidFormatRespBody         = []byte(responseInvalidDataFormat)
 	invalidMethodRespBodyPostOnly = []byte(responseInvalidMethodPostOnly)
 	errGzipReaderRespBody         = []byte(responseErrGzipReader)
+	errRawLineTooLargeRespBody    = []byte(responseErrRawLineTooLarge)
 	errUnmarshalBodyRespBody      = []byte(responseErrUnmarshalBody)
 	errInternalServerError        = []byte(responseErrInternalServerError)
 	errUnsupportedMetricEvent     = []byte(responseErrUnsupportedMetricEvent)
@@ -306,6 +309,11 @@ func (r *splunkReceiver) handleRawReq(resp http.ResponseWriter, req *http.Reques
 	}
 
 	ld, slLen, err := splunkHecRawToLogData(r.progressReader(resp, bodyReader), query, resourceCustomizer, r.config, timestamp)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		// A retry of the same line can never succeed, so don't return a retryable 5xx.
+		r.failRequest(resp, http.StatusRequestEntityTooLarge, errRawLineTooLargeRespBody, err)
+		return
+	}
 	if err != nil {
 		r.failRequest(resp, http.StatusInternalServerError, errInternalServerError, err)
 		return

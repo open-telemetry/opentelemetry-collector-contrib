@@ -91,6 +91,7 @@ where `code` is a Splunk HEC status code. It uses these codes:
 | 400  | 10 / 11       | Data channel missing / invalid data channel |
 | 400  | 12 / 13       | Event field is required / cannot be blank |
 | 400  | 15            | Error in handling indexed fields |
+| 413  | 6             | A line sent to the raw endpoint is over 10 MiB (with `splitting: line`) |
 | 500  | 8             | Internal server error |
 
 See Splunk's [HTTP Event Collector response codes][hec-codes] for the full list
