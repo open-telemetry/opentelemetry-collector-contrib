@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	quotaclientset "github.com/openshift/client-go/quota/clientset/versioned"
@@ -77,8 +79,8 @@ type APIConfig struct {
 	// When using auth_type `kubeConfig`, override the current context.
 	Context string `mapstructure:"context"`
 
-	// When using auth_type `kubeConfig`, override the current path to the kubeconfig file.
-	KubeConfigPath string `mapstructure:"kubeconfig_path"`
+	// When using auth_type `kubeConfig`, override the path to the kubeconfig file.
+	KubeConfigFile string `mapstructure:"kubeconfig_file"`
 
 	// KubeAPIQPS is the maximum number of queries per second to the Kubernetes API.
 	// Uses client-go's default (5) if unset. Increase if you see client-side throttling warnings.
@@ -125,8 +127,12 @@ func CreateRestConfig(apiConf APIConfig) (*rest.Config, error) {
 	switch authType {
 	case AuthTypeKubeConfig:
 		loadingRules := clientcmd.NewDefaultClientConfigLoadingRules()
-		if apiConf.KubeConfigPath != "" {
-			loadingRules.ExplicitPath = apiConf.KubeConfigPath
+		if apiConf.KubeConfigFile != "" {
+			kubeConfigFile, err := expandHomeDir(apiConf.KubeConfigFile)
+			if err != nil {
+				return nil, fmt.Errorf("error resolving kubeconfig_file for auth_type=%s: %w", AuthTypeKubeConfig, err)
+			}
+			loadingRules.ExplicitPath = kubeConfigFile
 		}
 		configOverrides := &clientcmd.ConfigOverrides{}
 		if apiConf.Context != "" {
@@ -165,6 +171,24 @@ func CreateRestConfig(apiConf APIConfig) (*rest.Config, error) {
 	}
 
 	return authConf, nil
+}
+
+// expandHomeDir expands the path to include the home directory if the path is
+// prefixed with `~`. If it isn't prefixed with `~`, the path is returned as-is.
+func expandHomeDir(path string) (string, error) {
+	if !strings.HasPrefix(path, "~") {
+		return path, nil
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+
+	if path == "~" {
+		return home, nil
+	}
+	return filepath.Join(home, path[1:]), nil
 }
 
 // MakeClient can take configuration if needed for other types of auth

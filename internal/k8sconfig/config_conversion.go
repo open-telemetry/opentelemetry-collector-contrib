@@ -11,7 +11,7 @@ func FromConfigTypes(cfg k8sconfigtypes.APIConfig) APIConfig {
 	return APIConfig{
 		AuthType:       AuthType(cfg.AuthType),
 		Context:        cfg.Context,
-		KubeConfigPath: cfg.KubeConfigPath,
+		KubeConfigFile: cfg.KubeConfigFile,
 		KubeAPIQPS:     cfg.KubeAPIQPS,
 		KubeAPIBurst:   cfg.KubeAPIBurst,
 	}

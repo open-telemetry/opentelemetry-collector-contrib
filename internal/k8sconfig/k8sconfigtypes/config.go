@@ -44,8 +44,8 @@ type APIConfig struct {
 	// When using auth_type `kubeConfig`, override the current context.
 	Context string `mapstructure:"context"`
 
-	// When using auth_type `kubeConfig`, override the current path to the kubeconfig file.
-	KubeConfigPath string `mapstructure:"kubeconfig_path"`
+	// When using auth_type `kubeConfig`, override the path to the kubeconfig file.
+	KubeConfigFile string `mapstructure:"kubeconfig_file"`
 
 	// KubeAPIQPS is the maximum number of queries per second to the Kubernetes API.
 	// Uses client-go's default (5) if unset. Increase if you see client-side throttling warnings.
