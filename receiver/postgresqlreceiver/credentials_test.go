@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/receiver/receivertest"
@@ -344,27 +343,25 @@ func TestConfigUnmarshal_DBAuthNamedInstance(t *testing.T) {
 	require.NotNil(t, provider)
 }
 
-type extHost struct {
-	component.Host
-	exts map[component.ID]component.Component
-}
-
-func (h extHost) GetExtensions() map[component.ID]component.Component { return h.exts }
-
 func TestStart_WarnsWhenDBAuthSkipsCertVerification(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		skipVerify bool
 		dbAuth     bool
+		unix       bool
 		wantWarn   int
 	}{
-		{"db_auth with skip verify warns", true, true, 1},
-		{"db_auth with verification is quiet", false, true, 0},
-		{"password with skip verify is quiet", true, false, 0},
+		{"db_auth with skip verify warns", true, true, false, 1},
+		{"db_auth with verification is quiet", false, true, false, 0},
+		{"password with skip verify is quiet", true, false, false, 0},
+		{"db_auth over unix socket is quiet", true, true, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)
 			cfg.AddrConfig.Endpoint = "localhost:5432"
+			if tc.unix {
+				cfg.AddrConfig.Transport = confignet.TransportTypeUnix
+			}
 			cfg.Username = "u"
 			cfg.ClientConfig.InsecureSkipVerify = tc.skipVerify
 			if tc.dbAuth {
@@ -378,7 +375,7 @@ func TestStart_WarnsWhenDBAuthSkipsCertVerification(t *testing.T) {
 			scraper, err := newPostgreSQLScraper(settings, cfg, new(mockClientFactory), newCache(1), newTTLCache[string](1, time.Second))
 			require.NoError(t, err)
 
-			require.NoError(t, scraper.start(t.Context(), extHost{Host: componenttest.NewNopHost(), exts: credExtMap()}))
+			require.NoError(t, scraper.start(t.Context(), extensionsHost(credExtMap())))
 			assert.Equal(t, tc.wantWarn, logs.FilterMessageSnippet("db_auth is configured with tls.insecure_skip_verify").Len())
 		})
 	}

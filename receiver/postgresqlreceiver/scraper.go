@@ -682,7 +682,8 @@ func (p *postgreSQLScraper) start(ctx context.Context, host component.Host) erro
 	}
 	if provider != nil {
 		p.clientFactory.setCredentialProvider(provider)
-		if p.config.ClientConfig.InsecureSkipVerify {
+		// lib/pq disables TLS on unix sockets, so there is no certificate to verify there.
+		if p.config.ClientConfig.InsecureSkipVerify && p.config.AddrConfig.Transport != confignet.TransportTypeUnix {
 			// The connection is encrypted but the server certificate is not checked,
 			// so an impostor server could receive the db_auth credential. This stays
 			// a warning because insecure_skip_verify defaults to true.
