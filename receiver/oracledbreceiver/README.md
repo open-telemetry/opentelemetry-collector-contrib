@@ -276,12 +276,35 @@ not take those statistics with it when a batcher splits by size.
 itself is reported on `db.server.query_plan`, joined back to its cursor via `oracledb.sql_id` +
 `oracledb.child_number` + `oracledb.child_address`, with `oracledb.plan_hash_value` identifying the
 plan and `db.namespace` the database it came from. A cursor with no rows in
-`V$SQL_PLAN_STATISTICS_ALL` produces no `db.server.query_plan` record. Leaving
-`db.server.query_plan` disabled preserves the previous behavior exactly.
+`V$SQL_PLAN_STATISTICS_ALL` produces no `db.server.query_plan` record.
 
 `db.server.query_plan` is sourced from the same collection as `db.server.top_query` and only splits
 the plan out of it, so it needs no grants of its own, and enabling it without `db.server.top_query`
 is a configuration error.
+
+##### Query plan snapshots
+
+By default, the receiver fetches plans on every top-query collection. Set a positive
+`query_plan_cache_ttl` under `top_query_collection` to skip repeated plan reads.
+
+```yaml
+top_query_collection:
+  query_plan_cache_ttl: 5m  # default: 0s (disabled)
+  query_plan_cache_size: 1000  # default: 1000 cursors, must be positive when enabled
+```
+
+The receiver still reports `db.server.top_query` on a cache hit. It omits the inline
+`oracledb.query_plan` attribute or, if enabled, the separate `db.server.query_plan` event.
+Only missed cursors go into the plan query. If all cursors hit, the receiver skips that query.
+
+Each scraper remembers the last successful lookup per database namespace, SQL ID and child
+number. A changed plan hash, child address or last load time triggers a new lookup. Entries
+expire after the configured TTL even on frequent hits. The cache evicts the least recently
+used cursor when full and starts empty after a restart.
+
+Plan statistics such as `LAST_OUTPUT_ROWS` and `STARTS` can change without a new plan hash.
+With caching enabled, these values and other changes under the same cursor signature are
+sampled only on refresh. Leave the TTL at zero if you need them on every collection.
 
 #### `db.server.session.wait_sample`
 

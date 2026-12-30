@@ -491,10 +491,29 @@ func TestValidateValidKerberosConfigs(t *testing.T) {
 
 func TestCreateDefaultConfig(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
+	assert.Zero(t, cfg.TopQueryCollection.QueryPlanCacheTTL)
+	assert.Equal(t, 1000, cfg.TopQueryCollection.QueryPlanCacheSize)
 	assert.Equal(t, 10*time.Second, cfg.ControllerConfig.CollectionInterval)
 	assert.Equal(t, uint(1000), cfg.ProcedureMetrics.MaxProcedureSampleCount)
 	assert.Equal(t, uint(250), cfg.ProcedureMetrics.TopProcedureCount)
 	assert.Equal(t, time.Minute, cfg.ProcedureMetrics.CollectionInterval)
+}
+
+func TestQueryPlanCacheConfig(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.DataSource = "oracle://otel:password@localhost:1521/XE"
+	cfg.TopQueryCollection.QueryPlanCacheTTL = -time.Second
+	require.ErrorIs(t, cfg.Validate(), errQueryPlanCacheTTL)
+	cfg.TopQueryCollection.QueryPlanCacheTTL = time.Minute
+	require.NoError(t, cfg.Validate())
+	cfg.TopQueryCollection.QueryPlanCacheSize = 0
+	require.ErrorIs(t, cfg.Validate(), errQueryPlanCacheSize)
+	cfg.TopQueryCollection.QueryPlanCacheSize = -1
+	require.ErrorIs(t, cfg.Validate(), errQueryPlanCacheSize)
+	cfg.TopQueryCollection.QueryPlanCacheTTL = 0
+	require.ErrorIs(t, cfg.Validate(), errQueryPlanCacheSize)
+	cfg.TopQueryCollection.QueryPlanCacheSize = 0
+	require.NoError(t, cfg.Validate())
 }
 
 func TestParseConfig(t *testing.T) {
@@ -506,6 +525,8 @@ func TestParseConfig(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NoError(t, sub.Unmarshal(cfg))
+	assert.Equal(t, 5*time.Minute, cfg.TopQueryCollection.QueryPlanCacheTTL)
+	assert.Equal(t, 300, cfg.TopQueryCollection.QueryPlanCacheSize)
 	assert.Equal(t, configopaque.String("oracle://otel:password@localhost:51521/XE"), cfg.DataSource)
 	assert.Equal(t, "otel", cfg.Username)
 	assert.Equal(t, configopaque.String("password"), cfg.Password)
