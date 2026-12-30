@@ -54,6 +54,8 @@ func (m *mockPartialLogsRejecter) ConsumeLogs(ctx context.Context, logs plog.Log
 	for i := 1; i < logs.ResourceLogs().Len(); i++ {
 		logs.ResourceLogs().At(i).CopyTo(rejected.ResourceLogs().AppendEmpty())
 	}
-	_ = m.LogsSink.ConsumeLogs(ctx, accepted)
+	if err := m.LogsSink.ConsumeLogs(ctx, accepted); err != nil {
+		return err
+	}
 	return consumererror.NewLogs(errors.New("partial error"), rejected)
 }

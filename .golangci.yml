@@ -260,9 +260,6 @@ linters:
         path: ^internal/aws/xray/testdata/sampleserver/
       - linters:
           - errcheck
-        path: ^internal/coreinternal/
-      - linters:
-          - errcheck
         path: ^internal/k8sinventory/
       - linters:
           - errcheck
@@ -691,9 +688,6 @@ linters:
       - linters:
           - exhaustive
         path: ^exporter/prometheusexporter/
-      - linters:
-          - exhaustive
-        path: ^internal/coreinternal/
       - linters:
           - exhaustive
         path: ^internal/exp/metrics/

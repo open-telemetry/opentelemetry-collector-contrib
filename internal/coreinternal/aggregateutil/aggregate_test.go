@@ -4,6 +4,7 @@
 package aggregateutil // import "github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/aggregateutil"
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -386,6 +387,44 @@ func Test_GroupDataPoints(t *testing.T) {
 			require.Equal(t, tt.want, a)
 		})
 	}
+}
+
+func Test_GroupDataPoints_NonFiniteValues(t *testing.T) {
+	t.Run("attributes", func(t *testing.T) {
+		for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			m := pmetric.NewMetric()
+			dps := m.SetEmptyGauge().DataPoints()
+			for _, host := range []string{"a", "b", "a"} {
+				dp := dps.AppendEmpty()
+				dp.Attributes().PutStr("host", host)
+				dp.Attributes().PutDouble("value", v)
+			}
+
+			ag := AggGroups{}
+			GroupDataPoints(m, &ag)
+
+			sizes := map[string]int{}
+			for _, group := range ag.gauge {
+				host, _ := group.At(0).Attributes().Get("host")
+				sizes[host.Str()] = group.Len()
+			}
+			require.Equal(t, map[string]int{"a": 2, "b": 1}, sizes)
+		}
+	})
+
+	t.Run("histogram bounds", func(t *testing.T) {
+		m := pmetric.NewMetric()
+		dps := m.SetEmptyHistogram().DataPoints()
+		for _, host := range []string{"a", "b"} {
+			dp := dps.AppendEmpty()
+			dp.Attributes().PutStr("host", host)
+			dp.ExplicitBounds().FromRaw([]float64{1, math.Inf(1)})
+		}
+
+		ag := AggGroups{}
+		GroupDataPoints(m, &ag)
+		require.Len(t, ag.histogram, 2)
+	})
 }
 
 func Test_MergeDataPoints(t *testing.T) {
