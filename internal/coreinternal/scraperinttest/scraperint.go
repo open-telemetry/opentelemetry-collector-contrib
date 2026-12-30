@@ -294,6 +294,8 @@ func (ci *ContainerInfo) terminate(t *testing.T) {
 	}
 }
 
+const maxScriptOutputSize = 64 * 1024
+
 func RunScript(script []string) testcontainers.ContainerHook {
 	return func(ctx context.Context, container testcontainers.Container) error {
 		code, r, err := container.Exec(ctx, script)
@@ -305,8 +307,8 @@ func RunScript(script []string) testcontainers.ContainerHook {
 		}
 
 		// Try to read the error message for the sake of debugging
-		errBytes, readerErr := io.ReadAll(r)
-		if readerErr != nil {
+		var errOut strings.Builder
+		if _, readerErr := io.Copy(&errOut, io.LimitReader(r, maxScriptOutputSize)); readerErr != nil {
 			return fmt.Errorf("setup script returned non-zero exit code: %d", code)
 		}
 
@@ -316,7 +318,7 @@ func RunScript(script []string) testcontainers.ContainerHook {
 				return r
 			}
 			return -1
-		}, string(errBytes))
+		}, errOut.String())
 		return errors.New(strings.TrimSpace(errStr))
 	}
 }

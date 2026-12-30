@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.uber.org/zap"
 )
@@ -77,6 +77,7 @@ func loadWithRetry(
 			)
 		}),
 	)
+	err = unwrapRetryError(err)
 	if err != nil && attempt > 1 {
 		logger.Error("Key source still unavailable, giving up",
 			zap.String("source", source),
@@ -86,4 +87,21 @@ func loadWithRetry(
 		)
 	}
 	return provider, err
+}
+
+func unwrapRetryError(err error) error {
+	re := backoff.AsRetryError(err)
+	if re == nil {
+		return err
+	}
+	if re.Cause != nil &&
+		!errors.Is(re.Cause, backoff.ErrPermanent) &&
+		!errors.Is(re.Cause, backoff.ErrMaxElapsedTime) &&
+		!errors.Is(re.Cause, backoff.ErrExhausted) {
+		return re.Cause
+	}
+	if re.LastErr != nil {
+		return re.LastErr
+	}
+	return err
 }

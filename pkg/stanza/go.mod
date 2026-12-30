@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza
 go 1.26.0
 
 require (
-	github.com/bmatcuk/doublestar/v4 v4.10.7
+	github.com/bmatcuk/doublestar/v4 v4.10.9
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/expr-lang/expr v1.18.2
 	github.com/goccy/go-json v0.12.0
@@ -44,7 +44,7 @@ require (
 	go.uber.org/zap v1.28.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
-	gonum.org/v1/gonum v0.17.0
+	gonum.org/v1/gonum v0.18.0
 	google.golang.org/protobuf v1.36.12
 )
 
