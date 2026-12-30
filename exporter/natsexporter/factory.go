@@ -52,7 +52,7 @@ func getOrCreateExporter(set exporter.Settings, cfg component.Config) (*sharedco
 		return newExporter(set, cfg.(*Config))
 	})
 	instance, ok := sc.Unwrap().(*natsExporter)
-	if !ok {
+	if !ok || instance == nil {
 		return nil, nil, fmt.Errorf("unexpected shared NATS exporter type %T", sc.Unwrap())
 	}
 	return sc, instance, nil

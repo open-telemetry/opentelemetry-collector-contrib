@@ -67,8 +67,8 @@ func TestUnexpectedSharedExporter(t *testing.T) {
 	exporters = sharedcomponent.NewSharedComponents()
 	t.Cleanup(func() { exporters = original })
 	cfg := NewFactory().CreateDefaultConfig()
-	exporters.GetOrAdd(cfg, func() component.Component { return nil })
+	exporters.GetOrAdd(cfg, func() component.Component { return (*natsExporter)(nil) })
 
-	_, _, err := getOrCreateExporter(exportertest.NewNopSettings(NewFactory().Type()), cfg)
+	_, err := NewFactory().CreateLogs(t.Context(), exportertest.NewNopSettings(NewFactory().Type()), cfg)
 	assert.ErrorContains(t, err, "unexpected shared")
 }
