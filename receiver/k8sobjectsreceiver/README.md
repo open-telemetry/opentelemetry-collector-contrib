@@ -82,7 +82,9 @@ this case, it will select `v1` by default.
 - `k8s_leader_elector` (default: none): if specified, will enable Leader Election by using `k8sleaderelector` extension
 - `storage` (default: none): Specifies the storage extension used to save resource versions for watch-mode objects. Pull-mode objects are unaffected.
   The receiver buffers checkpoints in memory and flushes them to storage every 5 seconds and on graceful shutdown.
+  On restart, watches resume from the last saved `resourceVersion`.
   After an abrupt stop, the receiver may emit objects again if it processed them after the last successful flush.
+  With `receiver.k8sobjects.useInformerObserver` enabled, this replay occurs only when `include_initial_state: true`.
   > **Important storage considerations:**
   > - **Local or node-pinned volumes** (`hostPath`, local PV): the collector pod becomes tied to a specific node. If that node fails or the pod is rescheduled elsewhere, the persisted data will not be accessible and persistence will not work correctly.
   > - **Network-attached volumes** (`ReadWriteMany`): the volume is accessible from any node, so the collector pod can be freely rescheduled or fail over to a different node while still resuming from the correct resourceVersion. This is the recommended approach, especially when used with `k8s_leader_elector`.
