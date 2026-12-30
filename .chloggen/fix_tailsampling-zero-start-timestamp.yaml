@@ -1,0 +1,7 @@
+
+change_type: bug_fix
+component: processor/tail_sampling
+note: Fix order-dependent latency sampling decisions for traces containing spans with zero start timestamps.
+issues: [55167]
+subtext:
+change_logs: [user]
