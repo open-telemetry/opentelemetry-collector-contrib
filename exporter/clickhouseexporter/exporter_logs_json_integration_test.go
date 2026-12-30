@@ -126,3 +126,25 @@ func verifyExportLogsJSON(t *testing.T, exporter *logsJSONExporter, mapBody, tes
 
 	require.Equal(t, expectedLog, actualLog)
 }
+
+func testLogsJSONExporterNestedAttributesAsStrings(t *testing.T, endpoint string) {
+	exporter := newTestLogsJSONExporter(t, endpoint, false, func(config *Config) {
+		config.ConnectionParams["output_format_native_write_json_as_string"] = "1"
+		config.LogsTableName = "otel_logs_json_nested_attributes_as_strings"
+		config.JSONNestedAttributesAsStrings = true
+	})
+	tableName := fmt.Sprintf("%q.%q", exporter.cfg.database(), exporter.cfg.LogsTableName)
+	require.NoError(t, exporter.db.Exec(t.Context(), "TRUNCATE "+tableName))
+
+	logs := simpleLogs(1, false)
+	rl := logs.ResourceLogs().At(0)
+	putNestedAttributes(rl.Resource().Attributes())
+	sl := rl.ScopeLogs().At(0)
+	putNestedAttributes(sl.Scope().Attributes())
+	putNestedAttributes(sl.LogRecords().At(0).Attributes())
+	require.NoError(t, exporter.pushLogsData(t.Context(), logs))
+
+	verifyNestedAttributesJSON(t, exporter.db, tableName, "ResourceAttributes", "service.name")
+	verifyNestedAttributesJSON(t, exporter.db, tableName, "ScopeAttributes", "lib")
+	verifyNestedAttributesJSON(t, exporter.db, tableName, "LogAttributes", "service.namespace")
+}

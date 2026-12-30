@@ -112,6 +112,19 @@ func TestLoadConfig(t *testing.T) {
 		expected: jsonCfg,
 	})
 
+	jsonNestedAttributesAsStringsCfg := createDefaultConfig()
+	jsonNestedAttributesAsStringsCfg.(*Config).Endpoint = defaultEndpoint
+	jsonNestedAttributesAsStringsCfg.(*Config).JSON = true
+	jsonNestedAttributesAsStringsCfg.(*Config).JSONNestedAttributesAsStrings = true
+
+	tests = append(tests, struct {
+		id       component.ID
+		expected component.Config
+	}{
+		id:       component.NewIDWithName(metadata.Type, "json-nested-attributes-as-strings"),
+		expected: jsonNestedAttributesAsStringsCfg,
+	})
+
 	batchCfg := withDefaultConfig(func(cfg *Config) {
 		cfg.Endpoint = defaultEndpoint
 		cfg.QueueSettings = configoptional.Some(func() exporterhelper.QueueBatchConfig {

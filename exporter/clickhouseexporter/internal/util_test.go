@@ -4,6 +4,8 @@
 package internal
 
 import (
+	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -140,6 +142,119 @@ func TestUniqueFlattenedAttributes(t *testing.T) {
 
 		result := UniqueFlattenedAttributes(m)
 		require.Equal(t, []string{"bytes", "slice", "string"}, result)
+	})
+}
+
+func nestedAttributes() pcommon.Map {
+	m := pcommon.NewMap()
+	m.PutStr("str", "v")
+	m.PutInt("int", 1)
+	args := m.PutEmptyMap("args")
+	args.PutStr("command", "ls")
+	args.PutEmptyMap("opts").PutInt("n", 1)
+	m.PutEmptySlice("messages").AppendEmpty().SetEmptyMap().PutStr("role", "user")
+	nested := m.PutEmptySlice("nested").AppendEmpty().SetEmptySlice()
+	nested.AppendEmpty().SetInt(1)
+	nested.AppendEmpty().SetInt(2)
+	reasons := m.PutEmptySlice("reasons")
+	reasons.AppendEmpty().SetStr("stop")
+	reasons.AppendEmpty().SetStr("length")
+	m.PutEmptyMap("empty")
+	dotted := m.PutEmptyMap("dotted")
+	dotted.PutInt("a.b", 1)
+	dotted.PutEmpty("z")
+	return m
+}
+
+func TestAttributesToJSON(t *testing.T) {
+	t.Run("empty map", func(t *testing.T) {
+		for _, nestedAsStrings := range []bool{false, true} {
+			b, err := AttributesToJSON(pcommon.NewMap(), nestedAsStrings)
+			require.NoError(t, err)
+			require.JSONEq(t, `{}`, string(b))
+		}
+	})
+
+	t.Run("nested values as objects", func(t *testing.T) {
+		b, err := AttributesToJSON(nestedAttributes(), false)
+		require.NoError(t, err)
+		require.JSONEq(t, `{
+			"str": "v",
+			"int": 1,
+			"args": {"command": "ls", "opts": {"n": 1}},
+			"messages": [{"role": "user"}],
+			"nested": [[1, 2]],
+			"reasons": ["stop", "length"],
+			"empty": {},
+			"dotted": {"a.b": 1, "z": null}
+		}`, string(b))
+	})
+
+	t.Run("nested values as strings", func(t *testing.T) {
+		b, err := AttributesToJSON(nestedAttributes(), true)
+		require.NoError(t, err)
+		require.JSONEq(t, `{
+			"str": "v",
+			"int": 1,
+			"args": "{\"command\":\"ls\",\"opts\":{\"n\":1}}",
+			"messages": "[{\"role\":\"user\"}]",
+			"nested": "[[1,2]]",
+			"reasons": ["stop", "length"],
+			"empty": "{}",
+			"dotted": "{\"a.b\":1,\"z\":null}"
+		}`, string(b))
+	})
+
+	t.Run("nested values as strings are not HTML escaped", func(t *testing.T) {
+		m := pcommon.NewMap()
+		m.PutEmptyMap("args").PutStr("html", "<b>&</b>")
+
+		b, err := AttributesToJSON(m, true)
+		require.NoError(t, err)
+
+		var got map[string]string
+		require.NoError(t, json.Unmarshal(b, &got))
+		v, _ := m.Get("args")
+		require.Equal(t, v.AsString(), got["args"])
+		require.JSONEq(t, `{"html":"<b>&</b>"}`, got["args"])
+	})
+
+	t.Run("NaN or Inf in nested values returns an error", func(t *testing.T) {
+		for name, value := range map[string]float64{"NaN": math.NaN(), "+Inf": math.Inf(1), "-Inf": math.Inf(-1)} {
+			inMap := pcommon.NewMap()
+			args := inMap.PutEmptyMap("args")
+			args.PutStr("command", "ls")
+			args.PutDouble("score", value)
+
+			inNestedArray := pcommon.NewMap()
+			inNestedArray.PutEmptySlice("matrix").AppendEmpty().SetEmptySlice().AppendEmpty().SetDouble(value)
+
+			for _, m := range []pcommon.Map{inMap, inNestedArray} {
+				for _, nestedAsStrings := range []bool{false, true} {
+					_, err := AttributesToJSON(m, nestedAsStrings)
+					require.ErrorContains(t, err, "unsupported value", "%s, nestedAsStrings=%t", name, nestedAsStrings)
+				}
+			}
+		}
+	})
+}
+
+func TestUniqueAttributeKeys(t *testing.T) {
+	t.Run("empty map returns nil", func(t *testing.T) {
+		require.Nil(t, UniqueAttributeKeys(pcommon.NewMap(), false))
+		require.Nil(t, UniqueAttributeKeys(pcommon.NewMap(), true))
+	})
+
+	t.Run("flattened paths", func(t *testing.T) {
+		require.Equal(t,
+			[]string{"args.command", "args.opts.n", "dotted.a.b", "dotted.z", "int", "messages", "nested", "reasons", "str"},
+			UniqueAttributeKeys(nestedAttributes(), false))
+	})
+
+	t.Run("top-level keys with nested values as strings", func(t *testing.T) {
+		require.Equal(t,
+			[]string{"args", "dotted", "empty", "int", "messages", "nested", "reasons", "str"},
+			UniqueAttributeKeys(nestedAttributes(), true))
 	})
 }
 
