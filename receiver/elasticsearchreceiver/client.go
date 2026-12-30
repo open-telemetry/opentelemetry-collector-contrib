@@ -74,15 +74,14 @@ func newElasticsearchClient(ctx context.Context, settings component.TelemetrySet
 		logger:     settings.Logger,
 	}
 
-	// Try update es version
-	_, _ = esClient.ClusterMetadata(context.Background())
+	// Startup discovery is best effort. The scraper retries on collection.
+	if _, err := esClient.ClusterMetadata(ctx); err != nil {
+		esClient.logger.Debug("Failed to discover Elasticsearch version", zap.Error(err))
+	}
 	return &esClient, nil
 }
 
-var es7_9 = func() *version.Version {
-	v, _ := version.NewVersion("7.9")
-	return v
-}()
+var es7_9 = version.Must(version.NewVersion("7.9"))
 
 const (
 	// A comma separated list of metrics that will be gathered from NodeStats.
@@ -189,8 +188,13 @@ func (c *defaultElasticsearchClient) ClusterMetadata(ctx context.Context) (*mode
 
 	versionResponse := model.ClusterMetadataResponse{}
 	err = json.Unmarshal(body, &versionResponse)
-	if c.version == nil {
-		c.version, _ = version.NewVersion(versionResponse.Version.Number)
+	if err == nil && c.version == nil {
+		parsed, parseErr := version.NewVersion(versionResponse.Version.Number)
+		if parseErr != nil {
+			c.logger.Debug("Failed to parse Elasticsearch version", zap.Error(parseErr))
+		} else {
+			c.version = parsed
+		}
 	}
 	return &versionResponse, err
 }

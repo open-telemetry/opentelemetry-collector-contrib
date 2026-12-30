@@ -700,3 +700,19 @@ func readSamplePayload(t *testing.T, file string) []byte {
 	require.NoError(t, err)
 	return payload
 }
+
+func TestInvalidVersionLeavesMetadataAvailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"version":{"number":"invalid"}}`))
+	}))
+	defer srv.Close()
+	cfg := confighttp.NewDefaultClientConfig()
+	cfg.Endpoint = srv.URL
+	client, err := newElasticsearchClient(t.Context(), componenttest.NewNopTelemetrySettings(), Config{ClientConfig: cfg}, componenttest.NewNopHost())
+	require.NoError(t, err)
+	require.Nil(t, client.version)
+	metadata, err := client.ClusterMetadata(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "invalid", metadata.Version.Number)
+	require.Nil(t, client.version)
+}

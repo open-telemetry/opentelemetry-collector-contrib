@@ -21,14 +21,8 @@ import (
 )
 
 var (
-	es7_10 = func() *version.Version {
-		v, _ := version.NewVersion("7.10")
-		return v
-	}()
-	es7_13 = func() *version.Version {
-		v, _ := version.NewVersion("7.13")
-		return v
-	}()
+	es7_10 = version.Must(version.NewVersion("7.10"))
+	es7_13 = version.Must(version.NewVersion("7.13"))
 )
 
 var (
