@@ -4,7 +4,7 @@ component: processor/groupbytrace
 
 note: Flush buffered traces and wait for in-flight releases on shutdown when `emit_strategy` is `trace`, instead of dropping them.
 
-issues: []
+issues: [55153]
 
 subtext:
 
