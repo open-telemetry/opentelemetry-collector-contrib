@@ -106,9 +106,19 @@ The following settings are optional:
 - `endpoint` (default = `localhost:5432`): The endpoint of the PostgreSQL server. Whether using TCP or Unix sockets, this value should be `host:port`. If `transport` is set to `unix`, the endpoint will internally be translated from `host:port` to `/host.s.PGSQL.port`
 - `transport` (default = `tcp`): The transport protocol being used to connect to PostgreSQL. Available options are `tcp` and `unix`.
 
-- `databases` (default = `[]`): The list of databases for which the receiver will attempt to collect statistics. If an empty list is provided, the receiver will attempt to collect statistics for all non-template databases. This list applies to metrics only; the query sample and top query collectors ignore it and are filtered solely by `exclude_databases`.
+- `databases` (default = `[]`): The list of databases for which the receiver will attempt to collect statistics. If an empty list is provided, the receiver will attempt to collect statistics for all non-template databases. This list applies to metrics and to query samples and top queries. When it is set, query samples and top queries of other databases are not collected, nor those without a database, such as background workers; `exclude_databases` alone keeps them.
 
 - `exclude_databases` (default = `[]`): List of databases excluded from statistics, query samples, and top queries. Excluded databases are filtered out of every collection query and the receiver opens no per-database connection to them. Exception: the receiver always connects to the configured `connect_database` (default `postgres`) for discovery and server-level queries, even if it is listed here.
+
+  Entries in `databases` and `exclude_databases` may contain wildcards: `*` matches any run of characters (including none) and `?` matches exactly one character. Every other character, including `_`, `%` and `\`, matches literally, and matching is case-sensitive, like PostgreSQL database names. Entries without wildcards match exactly, and empty entries are rejected. A database that matches `exclude_databases` is excluded even if it also matches `databases`. When `databases` contains a pattern, the receiver lists the non-template databases on each scrape and keeps those matching a pattern, plus any names listed without wildcards:
+  ```yaml
+  databases:
+    - "sales_*"        # sales_eu, sales_us, ...
+    - "inventory"      # exact name
+  exclude_databases:
+    - "*_staging"      # sales_staging, inventory_staging, ...
+    - "tmp??"          # tmp01, tmpab, ... but not tmp1 or tmp001
+  ```
 
 - `exclude_users` (default = `[]`): List of database users excluded from query samples and top queries. Sessions and statements belonging to these users are filtered out in the collection queries, so they do not consume the `max_rows_per_query` / `top_n_query` limits or EXPLAIN slots. Use it to keep the receiver's own monitoring user (or other noisy service users) out of the collected queries. Does not apply to metrics.
 
@@ -198,6 +208,15 @@ We provide functionality to collect the most executed queries from PostgreSQL. I
         enabled: true
 ...
 ```
+
+Top-query counters report changes since each statement's previous observation. The first
+observation establishes a baseline and emits no top-query event, including after receiver
+restart or cache eviction. Where available, the receiver uses PostgreSQL's statistics reset
+timestamp to detect resets. Counter decreases also identify resets, including on older
+extensions without reset information.
+
+Direct and nested executions of the same statement are combined into one top-query event.
+Where `toplevel` is available, their counter changes are calculated separately before merging.
 
 Along with those attributes, we will also report the query plan we gathered if it is possible. 
 
@@ -337,8 +356,6 @@ A query with no plan available yet (not yet explained, or the `EXPLAIN` failed) 
 `db.server.query_plan` record. Leaving `db.server.query_plan` disabled preserves the previous
 behavior exactly.
 
-Known limitation of the join key: it doesn't distinguish `toplevel`, so a top-level statement and a
-nested one it calls can still collide (only with `pg_stat_statements.track = all`, not the default).
 `postgresql.userid` is an OID, so it can in principle be reused once the OID counter wraps around,
 and it is not preserved across a dump/restore. It is only meaningful within one running instance —
 the same is already true of `postgresql.queryid`.

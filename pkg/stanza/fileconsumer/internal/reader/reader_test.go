@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +32,18 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/split"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/trim"
 )
+
+func TestGetBufPtrFromPoolWithUnexpectedEntry(t *testing.T) {
+	r := &Reader{
+		bufPool:           &sync.Pool{New: func() any { return "unexpected" }},
+		initialBufferSize: 128,
+	}
+
+	buf := r.getBufPtrFromPool()
+	require.NotNil(t, buf)
+	require.Empty(t, *buf)
+	require.Equal(t, r.initialBufferSize, cap(*buf))
+}
 
 func TestFileReader_FingerprintUpdated(t *testing.T) {
 	t.Parallel()

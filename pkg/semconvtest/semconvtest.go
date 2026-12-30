@@ -53,7 +53,7 @@ const (
 	// and opens an update PR when a new Weaver release appears.
 	//
 	// renovate: datasource=github-releases depName=open-telemetry/weaver
-	defaultWeaverVersion = "v0.29.0"
+	defaultWeaverVersion = "v0.30.0"
 
 	// defaultRegistryVersion is the semantic-conventions release that the
 	// live-check validates against when a test does not select a registry
@@ -63,7 +63,7 @@ const (
 	// watches the line below and opens an update PR for each new release.
 	//
 	// renovate: datasource=github-releases depName=open-telemetry/semantic-conventions
-	defaultRegistryVersion = "v1.45.0"
+	defaultRegistryVersion = "v1.46.0"
 
 	// defaultRegistryTemplate is Weaver's default registry (the
 	// semantic-conventions Git repository, "model" sub-folder), pinned to a

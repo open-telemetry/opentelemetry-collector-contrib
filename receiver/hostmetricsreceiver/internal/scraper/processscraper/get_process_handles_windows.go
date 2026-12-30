@@ -7,6 +7,7 @@ package processscraper // import "github.com/open-telemetry/opentelemetry-collec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"unsafe"
 
@@ -14,13 +15,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func getGopsutilProcessHandles(ctx context.Context) (processHandles, error) {
+func getGopsutilProcessHandles(ctx context.Context) (handles processHandles, err error) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil, fmt.Errorf("could not create snapshot: %w", err)
 	}
 	defer func() {
-		_ = windows.CloseHandle(snap)
+		err = errors.Join(err, windows.CloseHandle(snap))
 	}()
 
 	var pe32 windows.ProcessEntry32
@@ -37,7 +38,7 @@ func getGopsutilProcessHandles(ctx context.Context) (processHandles, error) {
 		default:
 			// Ignoring any errors here to keep same behavior as the legacy implementation
 			// based on the `process.ProcessesWithContext` from the `gopsutil` package.
-			p, _ := process.NewProcess(int32(pe32.ProcessID))
+			p, _ := process.NewProcess(int32(pe32.ProcessID)) //nolint:errcheck // Per-process errors were intentionally ignored by the legacy implementation.
 			if p != nil {
 				wrappedProcess := wrappedProcessHandle{
 					Process:           p,

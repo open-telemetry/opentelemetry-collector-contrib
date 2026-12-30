@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/gitlabreceiver/internal/metadata"
 )
@@ -257,6 +258,28 @@ func TestHealthCheck(t *testing.T) {
 
 	response := w.Result()
 	require.Equal(t, http.StatusOK, response.StatusCode)
+}
+
+type failingHealthResponseWriter struct {
+	*httptest.ResponseRecorder
+}
+
+func (*failingHealthResponseWriter) Write([]byte) (int, error) {
+	return 0, io.ErrClosedPipe
+}
+
+func TestHealthCheckLogsWriteError(t *testing.T) {
+	r := setupGitlabTracesReceiver(t)
+	core, logs := observer.New(zap.DebugLevel)
+	r.logger = zap.New(core)
+	w := &failingHealthResponseWriter{ResponseRecorder: httptest.NewRecorder()}
+
+	r.handleHealthCheck(w, httptest.NewRequest(http.MethodGet, "/health", http.NoBody))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	entries := logs.FilterMessage("Failed to write health check response").All()
+	require.Len(t, entries, 1)
+	require.Equal(t, io.ErrClosedPipe.Error(), entries[0].ContextMap()["error"])
 }
 
 func TestHealthCheckDoesNotReadBody(t *testing.T) {
