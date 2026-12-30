@@ -377,9 +377,6 @@ linters:
         path: ^receiver/receivercreator/
       - linters:
           - errcheck
-        path: ^receiver/skywalkingreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/snmpreceiver/
       - linters:
           - errcheck
@@ -641,10 +638,6 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/rabbitmqreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^receiver/skywalkingreceiver/
         text: (ReadAll)
       - linters:
           - forbidigo
