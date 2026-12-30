@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configoptional"
@@ -49,6 +50,22 @@ func TestCreateMetrics(t *testing.T) {
 	)
 	require.Equal(t, errBlankPrometheusAddress, err)
 	require.Nil(t, exp)
+}
+
+func TestCreateMetricsInvalidConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  component.Config
+	}{
+		{name: "wrong type", cfg: struct{}{}},
+		{name: "typed nil", cfg: (*Config)(nil)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exp, err := createMetricsExporter(t.Context(), exportertest.NewNopSettings(metadata.Type), tc.cfg)
+			require.ErrorContains(t, err, "expected a non-nil *Config")
+			require.Nil(t, exp)
+		})
+	}
 }
 
 func TestCreateMetricsExportHelperError(t *testing.T) {

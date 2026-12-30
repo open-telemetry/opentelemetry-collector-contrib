@@ -149,11 +149,6 @@ linters:
         path: extension/jaegerremotesampling/internal/server/http/
         text: "var-naming: avoid package names that conflict with Go standard library package names"
 
-      # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45008
-      - linters:
-          - revive
-        path: extension/sumologicextension/internal/api/
-        text: "var-naming: avoid meaningless package names"
 
       # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47586
       - linters:
@@ -229,9 +224,6 @@ linters:
         path: ^exporter/otelarrowexporter/
       - linters:
           - errcheck
-        path: ^exporter/prometheusexporter/
-      - linters:
-          - errcheck
         path: ^exporter/sentryexporter/
       - linters:
           - errcheck
@@ -257,9 +249,6 @@ linters:
       - linters:
           - errcheck
         path: ^extension/healthcheckextension/
-      - linters:
-          - errcheck
-        path: ^extension/solarwindsapmsettingsextension/
       - linters:
           - errcheck
         path: ^internal/aws/containerinsight/
@@ -335,9 +324,6 @@ linters:
       - linters:
           - errcheck
         path: ^receiver/googlecloudpubsubreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/hostmetricsreceiver/
       - linters:
           - errcheck
         path: ^receiver/jaegerreceiver/
@@ -447,10 +433,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/influxdbexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/prometheusremotewriteexporter/
         text: (ReadAll)
       - linters:
@@ -492,10 +474,6 @@ linters:
       - linters:
           - forbidigo
         path: ^extension/oauth2clientauthextension/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^extension/solarwindsapmsettingsextension/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -663,10 +641,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/riakreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/skywalkingreceiver/
         text: (ReadAll)
       - linters:
@@ -680,7 +654,7 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/splunkhecreceiver/
-        text: (NewScanner|ReadAll)
+        text: (ReadAll)
       - linters:
           - forbidigo
         path: ^receiver/tlscheckreceiver/
@@ -749,9 +723,6 @@ linters:
         path: ^receiver/datadogreceiver/
       - linters:
           - exhaustive
-        path: ^receiver/prometheusremotewritereceiver/
-      - linters:
-          - exhaustive
         path: ^receiver/yanggrpcreceiver/
       - linters:
           - forcetypeassert
@@ -790,9 +761,6 @@ linters:
         path: ^exporter/azuremonitorexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/influxdbexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/logzioexporter/
       - linters:
           - forcetypeassert
@@ -803,9 +771,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/otelarrowexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/prometheusexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/prometheusremotewriteexporter/
@@ -829,9 +794,6 @@ linters:
         path: ^extension/bearertokenauthextension/
       - linters:
           - forcetypeassert
-        path: ^extension/encoding/avrologencodingextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/encoding/awslogsencodingextension/
       - linters:
           - forcetypeassert
@@ -842,9 +804,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^extension/observer/
-      - linters:
-          - forcetypeassert
-        path: ^extension/sumologicextension/
       - linters:
           - forcetypeassert
         path: ^internal/aws/cwlogs/
@@ -964,9 +923,6 @@ linters:
         path: ^receiver/postgresqlreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/prometheusremotewritereceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/receivercreator/
       - linters:
           - forcetypeassert
@@ -1074,7 +1030,6 @@ linters:
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54648
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54651
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54652
-            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54663
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54664
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54744
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54745
