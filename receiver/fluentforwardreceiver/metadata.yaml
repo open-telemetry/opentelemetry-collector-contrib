@@ -61,3 +61,11 @@ telemetry:
       sum:
         value_type: int
         monotonic:
+    fluent_refused_connections:
+      enabled: true
+      description: Number of connections refused because the max_connections limit was reached. Only counted when refuse_over_limit is enabled.
+      stability: development
+      unit: "{connection}"
+      sum:
+        value_type: int
+        monotonic: true

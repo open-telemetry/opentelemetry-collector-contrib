@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -27,11 +28,14 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/plogtest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/fluentforwardreceiver/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/fluentforwardreceiver/internal/metadatatest"
 )
 
 func setupServer(t *testing.T) (func() net.Conn, *consumertest.LogsSink, *observer.ObservedLogs, context.CancelFunc, receiver.Logs) {
@@ -337,14 +341,34 @@ func TestEventAcknowledgmentEnqueueTimeoutClosesWithoutACK(t *testing.T) {
 	require.True(t, errors.Is(readErr, io.ErrClosedPipe) || errors.Is(readErr, io.EOF), "expected closed connection, got: %v", readErr)
 }
 
-func TestConnectionsBoundedByLimitListener(t *testing.T) {
-	next := new(consumertest.LogsSink)
-	connect, cancel, recv := setupServerWithConsumer(t, next, func(r *fluentReceiver) {
-		r.conf.MaxConnections = 1
-	})
-	defer cancel()
+// startReceiver starts a receiver with conf and returns it along with the
+// telemetry its metrics are recorded to. It is shut down when the test ends.
+func startReceiver(t *testing.T, conf *Config) (*fluentReceiver, *componenttest.Telemetry) {
+	// t.Context() is canceled before cleanup functions run, so shut down with a
+	// context that outlives it.
+	ctx := context.WithoutCancel(t.Context())
 
-	srv := recv.(*fluentReceiver).server
+	tel := componenttest.NewTelemetry()
+	t.Cleanup(func() { require.NoError(t, tel.Shutdown(ctx)) })
+
+	set := receivertest.NewNopSettings(metadata.Type)
+	set.TelemetrySettings = tel.NewTelemetrySettings()
+
+	recv, err := newFluentReceiver(set, conf, new(consumertest.LogsSink))
+	require.NoError(t, err)
+	require.NoError(t, recv.Start(ctx, componenttest.NewNopHost()))
+	t.Cleanup(func() { assert.NoError(t, recv.Shutdown(ctx)) })
+	return recv.(*fluentReceiver), tel
+}
+
+func TestConnectionsBoundedByLimitListener(t *testing.T) {
+	fr, tel := startReceiver(t, &Config{ListenAddress: "127.0.0.1:0", MaxConnections: 1})
+	srv := fr.server
+	connect := func() net.Conn {
+		conn, err := net.Dial(fr.listener.Addr().Network(), fr.listener.Addr().String())
+		require.NoError(t, err)
+		return conn
+	}
 
 	// The first connection takes the only slot. It sends nothing, so its
 	// handler parks reading and keeps the connection (and the LimitListener
@@ -374,20 +398,45 @@ func TestConnectionsBoundedByLimitListener(t *testing.T) {
 	require.NoError(t, secondConn.SetReadDeadline(time.Time{}))
 	resp := readACKResponse(t, secondConn)
 	require.Equal(t, "chunk-limited", resp["ack"])
+
+	// Queued connections are not refusals, so nothing is counted as refused.
+	_, err = tel.GetMetric("otelcol_fluent_refused_connections")
+	require.Error(t, err)
 }
 
 func TestConnectionsOverLimitAreRefused(t *testing.T) {
-	set := receivertest.NewNopSettings(metadata.Type)
-	conf := &Config{ListenAddress: "127.0.0.1:0", MaxConnections: 1, RefuseOverLimit: true}
+	tests := []struct {
+		name          string
+		listenAddress func(t *testing.T) string
+	}{
+		{
+			name:          "tcp",
+			listenAddress: func(*testing.T) string { return "127.0.0.1:0" },
+		},
+		{
+			name: "unix",
+			listenAddress: func(t *testing.T) string {
+				// Keep the path short: macOS limits unix socket paths to 104
+				// bytes, which t.TempDir() with a subtest name can exceed.
+				dir, err := os.MkdirTemp("", "ff") //nolint:usetesting // t.TempDir() paths are too long for macOS unix sockets
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = os.RemoveAll(dir) })
+				return "unix://" + filepath.Join(dir, "f.sock")
+			},
+		},
+	}
 
-	recv, err := newFluentReceiver(set, conf, new(consumertest.LogsSink))
-	require.NoError(t, err)
-	require.NoError(t, recv.Start(t.Context(), componenttest.NewNopHost()))
-	defer func() { assert.NoError(t, recv.Shutdown(t.Context())) }()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testOverLimitRefused(t, tt.listenAddress(t))
+		})
+	}
+}
 
-	fr := recv.(*fluentReceiver)
+func testOverLimitRefused(t *testing.T, listenAddress string) {
+	fr, tel := startReceiver(t, &Config{ListenAddress: listenAddress, MaxConnections: 1, RefuseOverLimit: true})
 	dial := func() net.Conn {
-		conn, dialErr := net.Dial("tcp", fr.listener.Addr().String())
+		conn, dialErr := net.Dial(fr.listener.Addr().Network(), fr.listener.Addr().String())
 		require.NoError(t, dialErr)
 		t.Cleanup(func() { _ = conn.Close() })
 		return conn
@@ -397,9 +446,10 @@ func TestConnectionsOverLimitAreRefused(t *testing.T) {
 	firstConn := dial()
 	require.Eventually(t, func() bool { return connCount(fr.server) == 1 }, 5*time.Second, 10*time.Millisecond)
 
-	// The receiver resets excess connections on accept by design. A reset
-	// during dial is valid because it can arrive before Dial returns.
-	secondConn, dialErr := net.Dial("tcp", fr.listener.Addr().String())
+	// The second is closed on accept, so the client sees an error rather than
+	// a connection that is never read. A TCP reset during dial is valid
+	// because it can arrive before Dial returns.
+	secondConn, dialErr := net.Dial(fr.listener.Addr().Network(), fr.listener.Addr().String())
 	if dialErr != nil {
 		require.True(t, isConnectionReset(dialErr), "expected a connection reset during dial, got: %v", dialErr)
 	} else {
@@ -411,12 +461,15 @@ func TestConnectionsOverLimitAreRefused(t *testing.T) {
 			"expected the refused connection to be closed, got: %v", readErr)
 	}
 	require.Equal(t, 1, connCount(fr.server))
+	metadatatest.AssertEqualFluentRefusedConnections(t, tel,
+		[]metricdata.DataPoint[int64]{{Value: 1}},
+		metricdatatest.IgnoreTimestamp())
 
 	// Once the slot frees, new connections are served again.
 	require.NoError(t, firstConn.Close())
 	require.Eventually(t, func() bool { return connCount(fr.server) == 0 }, 5*time.Second, 10*time.Millisecond)
 	thirdConn := dial()
-	_, err = thirdConn.Write(makeSampleEventWithChunk("chunk-after-refusal"))
+	_, err := thirdConn.Write(makeSampleEventWithChunk("chunk-after-refusal"))
 	require.NoError(t, err)
 	resp := readACKResponse(t, thirdConn)
 	require.Equal(t, "chunk-after-refusal", resp["ack"])
