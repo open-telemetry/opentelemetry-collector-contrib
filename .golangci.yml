@@ -332,9 +332,6 @@ linters:
         path: ^receiver/k8sclusterreceiver/
       - linters:
           - errcheck
-        path: ^receiver/k8sobjectsreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/kafkametricsreceiver/
       - linters:
           - errcheck

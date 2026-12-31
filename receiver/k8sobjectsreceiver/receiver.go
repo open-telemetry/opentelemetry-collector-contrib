@@ -455,7 +455,7 @@ func (kr *k8sobjectsreceiver) syncTimeoutHandler() func(error) {
 		return nil
 	}
 	return func(err error) {
-		_ = kr.handleError(err, "informer cache not synced, still waiting")
+		_ = kr.handleError(err, "informer cache not synced, still waiting") //nolint:errcheck // only fails in propagate mode, which has no handler
 	}
 }
 
