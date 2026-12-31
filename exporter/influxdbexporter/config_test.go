@@ -25,6 +25,7 @@ import (
 
 func TestLoadConfig(t *testing.T) {
 	clientConfig := confighttp.NewDefaultClientConfig()
+	clientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	clientConfig.Endpoint = "http://localhost:8080"
 	clientConfig.Timeout = 500 * time.Millisecond
 	clientConfig.Headers = configopaque.MapList{
