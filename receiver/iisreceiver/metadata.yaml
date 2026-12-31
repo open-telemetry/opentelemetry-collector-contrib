@@ -61,7 +61,7 @@ metrics:
     stability: development
   iis.application_pool.uptime:
     description: The application pools uptime period since the last restart.
-    unit: "{ms}"
+    unit: s
     gauge:
       value_type: int
     enabled: true

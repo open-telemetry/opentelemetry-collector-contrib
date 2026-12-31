@@ -26,7 +26,7 @@ The application pools uptime period since the last restart.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| {ms} | Gauge | Int | Development |
+| s | Gauge | Int | Development |
 
 ### iis.connection.active
 

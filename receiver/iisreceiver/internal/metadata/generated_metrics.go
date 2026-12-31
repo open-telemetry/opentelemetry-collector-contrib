@@ -232,7 +232,7 @@ type metricIisApplicationPoolUptime struct {
 func (m *metricIisApplicationPoolUptime) init() {
 	m.data.SetName("iis.application_pool.uptime")
 	m.data.SetDescription("The application pools uptime period since the last restart.")
-	m.data.SetUnit("{ms}")
+	m.data.SetUnit("s")
 	m.data.SetEmptyGauge()
 }
 

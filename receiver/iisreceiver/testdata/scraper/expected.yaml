@@ -176,7 +176,7 @@ resourceMetrics:
                   startTimeUnixNano: "1752075176966599500"
                   timeUnixNano: "1752075176967588000"
             name: iis.application_pool.uptime
-            unit: '{ms}'
+            unit: s
           - description: Age of oldest request in the queue.
             gauge:
               dataPoints:
