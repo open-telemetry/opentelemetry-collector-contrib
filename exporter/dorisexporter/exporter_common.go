@@ -15,6 +15,7 @@ import (
 	_ "github.com/go-sql-driver/mysql" // for register database driver
 	"github.com/google/uuid"
 	"go.opentelemetry.io/collector/component"
+	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 )
 
@@ -51,10 +52,10 @@ type streamLoadResponse struct {
 	Status                 string
 	ExistingJobStatus      string
 	Message                string
-	NumberTotalRows        int64
-	NumberLoadedRows       int64
-	NumberFilteredRows     int64
-	NumberUnselectedRows   int64
+	NumberTotalRows        *int64
+	NumberLoadedRows       *int64
+	NumberFilteredRows     *int64
+	NumberUnselectedRows   *int64
 	LoadBytes              int64
 	LoadTimeMs             int64
 	BeginTxnTimeMs         int64
@@ -71,6 +72,31 @@ func (r *streamLoadResponse) success() bool {
 
 func (r *streamLoadResponse) duplication() bool {
 	return r.Status == "Label Already Exists"
+}
+
+func normalizedStreamLoadStatus(status string) string {
+	switch status {
+	case "Success":
+		return "success"
+	case "Publish Timeout":
+		return "publish_timeout"
+	case "Label Already Exists":
+		return "label_already_exists"
+	case "Fail":
+		return "failed"
+	case "":
+		return "unknown"
+	default:
+		return "unknown"
+	}
+}
+
+// addReportedRows records a service-reported count only when it is present and
+// non-negative. A successful response is not proof that rows are query-visible.
+func addReportedRows(ctx context.Context, counter otelmetric.Int64Counter, count *int64) {
+	if count != nil && *count >= 0 {
+		counter.Add(ctx, *count)
+	}
 }
 
 func streamLoadURL(address, db, table string) string {

@@ -12,9 +12,12 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/otel/attribute"
+	otelmetric "go.opentelemetry.io/otel/metric"
 	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/dorisexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/traceutil"
 )
 
@@ -75,12 +78,22 @@ type dLink struct {
 
 type tracesExporter struct {
 	*commonExporter
+	telemetry *metadata.TelemetryBuilder
 }
 
-func newTracesExporter(logger *zap.Logger, cfg *Config, set component.TelemetrySettings) *tracesExporter {
+func newTracesExporter(logger *zap.Logger, cfg *Config, set component.TelemetrySettings) (*tracesExporter, error) {
+	telemetry, err := metadata.NewTelemetryBuilder(set)
+	if err != nil {
+		return nil, err
+	}
 	return &tracesExporter{
 		commonExporter: newExporter(logger, cfg, set, "TRACE"),
-	}
+		telemetry:      telemetry,
+	}, nil
+}
+
+func (e *tracesExporter) recordError(ctx context.Context, stage string) {
+	e.telemetry.ExporterDorisStreamLoadErrors.Add(ctx, 1, otelmetric.WithAttributes(attribute.String("error.type", stage)))
 }
 
 func (e *tracesExporter) start(ctx context.Context, host component.Host) error {
@@ -159,6 +172,7 @@ func (e *tracesExporter) shutdown(_ context.Context) error {
 	if e.client != nil {
 		e.client.CloseIdleConnections()
 	}
+	e.telemetry.Shutdown()
 	return nil
 }
 
@@ -256,29 +270,47 @@ func (e *tracesExporter) pushTraceData(ctx context.Context, td ptrace.Traces) er
 func (e *tracesExporter) pushTraceDataInternal(ctx context.Context, traces []*dTrace, label string) error {
 	marshal, err := toJSONLines(traces)
 	if err != nil {
+		e.recordError(ctx, "marshal")
 		return err
 	}
 
 	req, err := streamLoadRequest(ctx, e.cfg, e.cfg.Table.Traces, marshal, label)
 	if err != nil {
+		e.recordError(ctx, "request")
 		return err
 	}
 
 	res, err := e.client.Do(req)
 	if err != nil {
+		e.recordError(ctx, "transport")
 		return err
 	}
 	defer res.Body.Close()
 
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
+		e.recordError(ctx, "response_read")
 		return err
 	}
 
 	response := streamLoadResponse{}
 	err = json.Unmarshal(body, &response)
 	if err != nil {
+		e.recordError(ctx, "response_parse")
 		return err
+	}
+
+	e.telemetry.ExporterDorisStreamLoadResponses.Add(ctx, 1, otelmetric.WithAttributes(
+		attribute.String("doris.stream_load.status", normalizedStreamLoadStatus(response.Status)),
+	))
+	if response.Status == "Success" {
+		// These are service-reported counts for this attempt, not a guarantee that
+		// rows were published or are query-visible. Missing/null/negative values
+		// are not evidence of zero rows.
+		addReportedRows(ctx, e.telemetry.ExporterDorisStreamLoadRowsTotal, response.NumberTotalRows)
+		addReportedRows(ctx, e.telemetry.ExporterDorisStreamLoadRowsLoaded, response.NumberLoadedRows)
+		addReportedRows(ctx, e.telemetry.ExporterDorisStreamLoadRowsFiltered, response.NumberFilteredRows)
+		addReportedRows(ctx, e.telemetry.ExporterDorisStreamLoadRowsUnselected, response.NumberUnselectedRows)
 	}
 
 	if response.success() {

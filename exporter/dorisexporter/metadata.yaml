@@ -11,6 +11,80 @@ status:
     active: [joker-star-l]
     emeritus: [atoulme]
 
+attributes:
+  doris.stream_load.status:
+    description: Normalized status of a parsed Doris StreamLoad response.
+    type: string
+    enum: [success, publish_timeout, label_already_exists, failed, unknown]
+  error.type:
+    description: The stage at which a trace StreamLoad attempt failed.
+    type: string
+    enum: [marshal, request, transport, response_read, response_parse]
+
+telemetry:
+  metrics:
+    exporter.doris.stream_load.errors:
+      prefix: otelcol.
+      stability: alpha
+      enabled: true
+      description: Number of trace StreamLoad attempts that failed before a response could be evaluated, by error stage.
+      unit: "{error}"
+      sum:
+        value_type: int
+        monotonic: true
+      attributes: [error.type]
+    exporter.doris.stream_load.responses:
+      prefix: otelcol.
+      stability: alpha
+      enabled: true
+      description: Number of StreamLoad responses parsed by the traces exporter, by normalized status. Includes retry and duplicate-label attempts; does not indicate published or query-visible rows.
+      unit: "{response}"
+      sum:
+        value_type: int
+        monotonic: true
+      attributes: [doris.stream_load.status]
+    exporter.doris.stream_load.rows.filtered:
+      prefix: otelcol.
+      stability: alpha
+      enabled: true
+      description: Filtered rows reported by Doris in trace StreamLoad responses with explicit Success status. Counts attempts, not exactly persisted rows; missing, null, and negative values are ignored.
+      unit: "{span}"
+      sum:
+        value_type: int
+        monotonic: true
+    exporter.doris.stream_load.rows.loaded:
+      prefix: otelcol.
+      stability: alpha
+      enabled: true
+      description: Loaded rows reported by Doris in trace StreamLoad responses with explicit Success status. Counts attempts, not exactly persisted rows; missing, null, and negative values are ignored.
+      unit: "{span}"
+      sum:
+        value_type: int
+        monotonic: true
+    exporter.doris.stream_load.rows.total:
+      prefix: otelcol.
+      stability: alpha
+      enabled: true
+      description: Total rows reported by Doris in trace StreamLoad responses with explicit Success status. Counts attempts, not exactly persisted rows; missing, null, and negative values are ignored.
+      extended_documentation: |
+        Counts are recorded only when all of the following hold: the JSON response has
+        `Status` equal to `Success`, and the row count is present as a non-negative integer.
+        Each retry attempt is counted separately. Reported rows are not proof that rows
+        were published or are query-visible.
+      unit: "{span}"
+      sum:
+        value_type: int
+        monotonic: true
+    exporter.doris.stream_load.rows.unselected:
+      prefix: otelcol.
+      stability: alpha
+      enabled: true
+      description: Unselected rows reported by Doris in trace StreamLoad responses with explicit Success status. Counts attempts, not exactly persisted rows; missing, null, and negative values are ignored.
+      unit: "{span}"
+      sum:
+        value_type: int
+        monotonic: true
+
 sending_queue:
   support: has_overrides
   overrides:

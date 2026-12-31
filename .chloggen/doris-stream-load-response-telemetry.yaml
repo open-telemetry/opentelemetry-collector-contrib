@@ -1,0 +1,6 @@
+change_type: telemetry
+component: exporter/doris
+note: Add trace StreamLoad response status, error stage, and service-reported row count metrics.
+issues: [49011]
+subtext: Row counters count reported values per attempt and do not guarantee published or query-visible rows.
+change_logs: [user]

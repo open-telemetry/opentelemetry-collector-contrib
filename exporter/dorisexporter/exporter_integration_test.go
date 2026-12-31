@@ -259,7 +259,8 @@ func TestDorisIntegrationTraces(t *testing.T) {
 
 	cfg := integrationConfig(db, 1)
 	logger := zaptest.NewLogger(t)
-	exp := newTracesExporter(logger, cfg, componenttest.NewNopTelemetrySettings())
+	exp, err := newTracesExporter(logger, cfg, componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -325,7 +326,8 @@ func TestDorisIntegrationTracesEndToEnd(t *testing.T) {
 	cfg.ClientConfig.Keepalive = configoptional.None[confighttp.KeepaliveClientConfig]()
 	require.NoError(t, cfg.Validate())
 	logger := zaptest.NewLogger(t)
-	exp := newTracesExporter(logger, cfg, componenttest.NewNopTelemetrySettings())
+	exp, err := newTracesExporter(logger, cfg, componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
