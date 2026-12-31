@@ -78,6 +78,7 @@ func TestLoadConfig(t *testing.T) {
 					RandomizationFactor: backoff.DefaultRandomizationFactor,
 					Multiplier:          backoff.DefaultMultiplier,
 				},
+				RetryOnHTTP429: true,
 				RemoteWriteQueue: RemoteWriteQueue{
 					Enabled:      true,
 					QueueSize:    2000,
@@ -110,6 +111,7 @@ func TestLoadConfig(t *testing.T) {
 					MaxInterval:         30 * time.Second,
 					MaxElapsedTime:      5 * time.Minute,
 				},
+				RetryOnHTTP429: true,
 				RemoteWriteQueue: RemoteWriteQueue{
 					Enabled:      true,
 					QueueSize:    10000,
@@ -191,6 +193,7 @@ func TestLoadConfig(t *testing.T) {
 					MaxInterval:         30 * time.Second,
 					MaxElapsedTime:      5 * time.Minute,
 				},
+				RetryOnHTTP429: true,
 				RemoteWriteQueue: RemoteWriteQueue{
 					Enabled:      true,
 					QueueSize:    1000,
@@ -507,4 +510,48 @@ func TestUnmarshal_AddMetricSuffixesRejected(t *testing.T) {
 	})
 	err := cm.Unmarshal(cfg)
 	require.ErrorContains(t, err, "add_metric_suffixes")
+}
+
+func TestRetryOnHTTP429Config(t *testing.T) {
+	tests := []struct {
+		name        string
+		gateEnabled bool
+		conf        map[string]any
+		want        bool
+	}{
+		{
+			name:        "gate enabled, omitted defaults to true",
+			gateEnabled: true,
+			conf:        map[string]any{},
+			want:        true,
+		},
+		{
+			name:        "gate enabled, explicit false overrides default",
+			gateEnabled: true,
+			conf:        map[string]any{"retry_on_http_429": false},
+			want:        false,
+		},
+		{
+			name:        "gate disabled, omitted defaults to false",
+			gateEnabled: false,
+			conf:        map[string]any{},
+			want:        false,
+		},
+		{
+			name:        "gate disabled, explicit true overrides default",
+			gateEnabled: false,
+			conf:        map[string]any{"retry_on_http_429": true},
+			want:        true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate, tt.gateEnabled)()
+
+			cfg := createDefaultConfig().(*Config)
+			require.NoError(t, confmap.NewFromStringMap(tt.conf).Unmarshal(cfg))
+			assert.Equal(t, tt.want, cfg.RetryOnHTTP429)
+		})
+	}
 }

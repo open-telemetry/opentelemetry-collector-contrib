@@ -26,6 +26,9 @@ type Config struct {
 	TimeoutSettings exporterhelper.TimeoutConfig `mapstructure:",squash"` // squash ensures fields are correctly decoded in embedded struct.
 	BackOffConfig   configretry.BackOffConfig    `mapstructure:"retry_on_failure"`
 
+	// RetryOnHTTP429 controls whether HTTP 429 Too Many Requests responses are retried when retry_on_failure is enabled.
+	RetryOnHTTP429 bool `mapstructure:"retry_on_http_429"`
+
 	// prefix attached to each exported metric name
 	// See: https://prometheus.io/docs/practices/naming/#metric-names
 	Namespace string `mapstructure:"namespace"`

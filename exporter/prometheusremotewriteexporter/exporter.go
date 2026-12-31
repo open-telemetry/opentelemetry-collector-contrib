@@ -274,7 +274,7 @@ func newPRWExporter(cfg *Config, set exporter.Settings) (*prwExporter, error) {
 		retrySettings:       cfg.BackOffConfig,
 		timeout:             cfg.TimeoutSettings.Timeout,
 		retryStopCh:         make(chan struct{}),
-		retryOnHTTP429:      metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate.IsEnabled(),
+		retryOnHTTP429:      cfg.RetryOnHTTP429,
 		RemoteWriteProtoMsg: cfg.RemoteWriteProtoMsg,
 		includeMetadataKeys: cfg.IncludeMetadataKeys,
 		exporterSettings: prometheusremotewrite.Settings{

@@ -717,3 +717,67 @@ func TestShutdownDeadlineBoundsQueueFlush(t *testing.T) {
 	assert.GreaterOrEqual(t, elapsed, deadline/4, "the in-flight request must be given until the deadline")
 	assert.Less(t, elapsed, (queued-1)*timeout, "the queued requests must not be attempted after the deadline of the shutdown")
 }
+
+func TestRetryOn429FeatureGateDefault(t *testing.T) {
+	require.True(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate.IsEnabled())
+
+	t.Run("enabled by default retries HTTP 429", func(t *testing.T) {
+		server := newFlakyServer(t, func(attempt int64, w http.ResponseWriter, _ *http.Request) {
+			if attempt <= 2 {
+				http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, 5*time.Second))
+
+		require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t)))
+		assert.Equal(t, int64(3), server.attempts.Load())
+	})
+
+	t.Run("disabled gate treats HTTP 429 as permanent", func(t *testing.T) {
+		defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate, false)()
+
+		server := newFlakyServer(t, func(_ int64, w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+		})
+		prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, 5*time.Second))
+
+		err := prwe.execute(t.Context(), emptyRequestBuffer(t))
+		require.Error(t, err)
+		assert.True(t, consumererror.IsPermanent(err))
+		assert.Equal(t, int64(1), server.attempts.Load())
+	})
+
+	t.Run("explicit retry_on_http_429 false disables HTTP 429 retries", func(t *testing.T) {
+		server := newFlakyServer(t, func(_ int64, w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+		})
+		cfg := retryTestConfig(server.URL, time.Second, 5*time.Second)
+		cfg.RetryOnHTTP429 = false
+		prwe := newTestPRWExporter(t, cfg)
+
+		err := prwe.execute(t.Context(), emptyRequestBuffer(t))
+		require.Error(t, err)
+		assert.True(t, consumererror.IsPermanent(err))
+		assert.Equal(t, int64(1), server.attempts.Load())
+	})
+
+	t.Run("explicit retry_on_http_429 true retries HTTP 429 even with gate disabled", func(t *testing.T) {
+		defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate, false)()
+
+		server := newFlakyServer(t, func(attempt int64, w http.ResponseWriter, _ *http.Request) {
+			if attempt <= 2 {
+				http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		cfg := retryTestConfig(server.URL, time.Second, 5*time.Second)
+		cfg.RetryOnHTTP429 = true
+		prwe := newTestPRWExporter(t, cfg)
+
+		require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t)))
+		assert.Equal(t, int64(3), server.attempts.Load())
+	})
+}

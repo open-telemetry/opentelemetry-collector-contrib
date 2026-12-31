@@ -120,6 +120,7 @@ func createDefaultConfig() component.Config {
 		// MaxBatchRequestParallelism: 5,
 		TimeoutSettings:     exporterhelper.NewDefaultTimeoutConfig(),
 		BackOffConfig:       retrySettings,
+		RetryOnHTTP429:      metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate.IsEnabled(),
 		TranslationStrategy: underscoreEscapingWithSuffixes,
 		SendMetadata:        false,
 		RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
