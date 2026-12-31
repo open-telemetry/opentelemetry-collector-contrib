@@ -1,11 +1,10 @@
 $defs:
   auth_config:
-    description: AuthConfig defines the auth settings for the azure receiver.
+    description: AuthConfig defines authentication for the Azure Monitor receiver.
     type: object
     properties:
       authenticator:
-        description: AuthenticatorID specifies the name of the azure extension to
-          authenticate the requests to azure monitor.
+        description: AuthenticatorID is the ID of an extension implementing azcore.TokenCredential.
         type: string
         x-customType: go.opentelemetry.io/collector/component.ID
   dimensions_config:
@@ -34,9 +33,8 @@ properties:
     items:
       type: string
   auth:
-    description: Authentication accepts the component azureauthextension, and uses
-      it to get an access token to make requests. Using this, `credentials` and any
-      related fields become useless.
+    description: Authentication identifies the extension that provides credentials
+      for Azure SDK clients.
     x-pointer: true
     $ref: auth_config
   cache_resources:
@@ -45,21 +43,12 @@ properties:
   cache_resources_definitions:
     type: number
     x-customType: float64
-  client_id:
-    type: string
-  client_secret:
-    $ref: go.opentelemetry.io/collector/config/configopaque.string
   cloud:
-    type: string
-  credentials:
-    description: 'Deprecated: Credentials is deprecated.'
     type: string
   dimensions:
     $ref: dimensions_config
   discover_subscriptions:
     type: boolean
-  federated_token_file:
-    type: string
   maximum_number_of_metrics_in_a_call:
     type: integer
   maximum_number_of_records_per_resource:
@@ -86,6 +75,8 @@ properties:
     items:
       type: string
   tenant_id:
+    description: TenantID sets the azuremonitor.tenant_id resource attribute, not
+      the authentication tenant.
     type: string
   time_grain_overrides:
     $ref: metric_time_grain_overrides
