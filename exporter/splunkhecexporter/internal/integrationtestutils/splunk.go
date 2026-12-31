@@ -68,7 +68,9 @@ func getSplunkSearchResults(user, password, baseURL, jobID string) []any {
 		panic(err)
 	}
 
-	var jsonResponseEvents map[string]any
+	var jsonResponseEvents struct {
+		Results []any `json:"results"`
+	}
 	err = json.Unmarshal(bodyEvents, &jsonResponseEvents)
 	if err != nil {
 		panic(err)
@@ -76,7 +78,7 @@ func getSplunkSearchResults(user, password, baseURL, jobID string) []any {
 
 	// logger.Println("json Response Events --->")   # debug
 	// logger.Println(jsonResponseEvents)			# debug
-	results := jsonResponseEvents["results"].([]any)
+	results := jsonResponseEvents.Results
 	// logger.Println(results)
 	return results
 }
@@ -104,14 +106,23 @@ func checkSearchJobStatusCode(user, password, baseURL, jobID string) any {
 	if err != nil {
 		panic(err)
 	}
-	var checkJSONResponse map[string]any
+	var checkJSONResponse struct {
+		Entry []struct {
+			Content struct {
+				IsDone any `json:"isDone"`
+			} `json:"content"`
+		} `json:"entry"`
+	}
 	err = json.Unmarshal(checkBody, &checkJSONResponse)
 	if err != nil {
 		panic(err)
 	}
 	// logger.Println(checkJSONResponse) // debug
 	// Print isDone field from response
-	isDone := checkJSONResponse["entry"].([]any)[0].(map[string]any)["content"].(map[string]any)["isDone"]
+	if len(checkJSONResponse.Entry) == 0 {
+		panic("Splunk search status response has no entries")
+	}
+	isDone := checkJSONResponse.Entry[0].Content.IsDone
 	logger.Printf("Is Splunk Search completed [isDone flag]: %v\n", isDone)
 	return isDone
 }
@@ -156,7 +167,11 @@ func postSearchRequest(user, password, baseURL, searchQuery, startTime, endTime 
 		panic(err)
 	}
 	logger.Println(jsonResponse) // debug
-	return jsonResponse["sid"].(string)
+	sid, ok := jsonResponse["sid"].(string)
+	if !ok {
+		panic(fmt.Errorf("Splunk search response has an invalid sid of type %T", jsonResponse["sid"]))
+	}
+	return sid
 }
 
 func CheckMetricsFromSplunk(index, metricName string) []any {
@@ -185,12 +200,14 @@ func CheckMetricsFromSplunk(index, metricName string) []any {
 	}
 	defer resp.Body.Close()
 
-	var data map[string]any
+	var data struct {
+		Entry []any `json:"entry"`
+	}
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
 		panic(err)
 	}
 
-	events := data["entry"].([]any)
+	events := data.Entry
 	// logger.Println(events) // debug
 
 	return events

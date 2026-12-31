@@ -138,7 +138,12 @@ type bufferPool struct {
 }
 
 func (p bufferPool) get() buffer {
-	return p.pool.Get().(buffer)
+	value := p.pool.Get()
+	buf, ok := value.(buffer)
+	if !ok {
+		panic("Splunk HEC buffer pool returned an unexpected value")
+	}
+	return buf
 }
 
 func (p bufferPool) put(bf buffer) {

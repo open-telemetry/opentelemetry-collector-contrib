@@ -229,3 +229,16 @@ func TestFactory_ExporterHelperBatchingEnabled(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateTracesRejectsInvalidConfig(t *testing.T) {
+	for name, cfg := range map[string]component.Config{
+		"wrong type": &confighttp.ClientConfig{},
+		"typed nil":  (*Config)(nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			exp, err := createTracesExporter(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
+			require.ErrorContains(t, err, "expected a non-nil *Config")
+			assert.Nil(t, exp)
+		})
+	}
+}

@@ -765,9 +765,6 @@ linters:
         path: ^exporter/signalfxexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/splunkhecexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/stefexporter/
       - linters:
           - forcetypeassert
