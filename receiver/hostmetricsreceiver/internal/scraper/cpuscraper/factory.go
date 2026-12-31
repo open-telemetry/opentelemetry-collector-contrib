@@ -5,12 +5,22 @@ package cpuscraper // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"context"
+	"runtime"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/scraper"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/cpuscraper/internal/metadata"
 )
+
+var supportedOS = isSupportedOS(runtime.GOOS)
+
+// isSupportedOS reports whether the cpu scraper can run on goos. It can't run on DragonFly BSD,
+// where gopsutil's host.BootTime returns "not implemented yet", so the scraper fails to start.
+func isSupportedOS(goos string) bool {
+	return goos != "dragonfly"
+}
 
 // NewFactory for CPU scraper.
 func NewFactory() scraper.Factory {
@@ -30,7 +40,12 @@ func createMetricsScraper(
 	settings scraper.Settings,
 	config component.Config,
 ) (scraper.Metrics, error) {
+	if !supportedOS {
+		return internal.NewUnsupportedScraper(settings.Logger, metadata.Type.String())
+	}
 	cfg := config.(*Config)
+	validatePlatformEnabledMetrics(runtime.GOOS, cgoEnabled, cfg, settings.Logger)
+
 	s := newCPUScraper(ctx, settings, cfg)
 
 	return scraper.NewMetrics(s.scrape,

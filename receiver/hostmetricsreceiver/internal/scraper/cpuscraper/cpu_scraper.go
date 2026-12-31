@@ -59,18 +59,21 @@ func (s *cpuScraper) start(ctx context.Context, _ component.Host) error {
 
 func (s *cpuScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	now := pcommon.NewTimestampFromTime(s.now())
-	cpuTimes, err := s.times(ctx, true /*percpu=*/)
-	if err != nil {
-		return pmetric.NewMetrics(), scrapererror.NewPartialScrapeError(err, metricsLen)
-	}
+	metrics := s.config.MetricsBuilderConfig.Metrics
+	if metrics.SystemCPUTime.Enabled || metrics.SystemCPUUtilization.Enabled {
+		cpuTimes, err := s.times(ctx, true /*percpu=*/)
+		if err != nil {
+			return pmetric.NewMetrics(), scrapererror.NewPartialScrapeError(err, metricsLen)
+		}
 
-	for _, cpuTime := range cpuTimes {
-		s.recordCPUTimeStateDataPoints(now, cpuTime)
-	}
+		for _, cpuTime := range cpuTimes {
+			s.recordCPUTimeStateDataPoints(now, cpuTime)
+		}
 
-	err = s.ucal.CalculateAndRecord(now, cpuTimes, s.recordCPUUtilization)
-	if err != nil {
-		return pmetric.NewMetrics(), scrapererror.NewPartialScrapeError(err, metricsLen)
+		err = s.ucal.CalculateAndRecord(now, cpuTimes, s.recordCPUUtilization)
+		if err != nil {
+			return pmetric.NewMetrics(), scrapererror.NewPartialScrapeError(err, metricsLen)
+		}
 	}
 
 	if s.config.MetricsBuilderConfig.Metrics.SystemCPUPhysicalCount.Enabled {

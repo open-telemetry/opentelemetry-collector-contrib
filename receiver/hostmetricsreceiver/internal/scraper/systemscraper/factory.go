@@ -5,12 +5,12 @@ package systemscraper // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"context"
-	"errors"
 	"runtime"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/scraper"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/systemscraper/internal/metadata"
 )
 
@@ -18,8 +18,7 @@ import (
 // See https://github.com/open-telemetry/opentelemetry-collector/issues/15020;
 // migrate to a metadata.yaml declaration and drop the runtime.GOOS check once it lands.
 var (
-	supportedOS      = isSupportedOS(runtime.GOOS)
-	errUnsupportedOS = errors.New("the system scraper is only available on Linux, Windows, macOS, AIX, FreeBSD, OpenBSD, or NetBSD")
+	supportedOS = isSupportedOS(runtime.GOOS)
 )
 
 func isSupportedOS(goos string) bool {
@@ -50,7 +49,7 @@ func createMetricsScraper(
 	cfg component.Config,
 ) (scraper.Metrics, error) {
 	if !supportedOS {
-		return nil, errUnsupportedOS
+		return internal.NewUnsupportedScraper(settings.Logger, metadata.Type.String())
 	}
 
 	systemScraper := newSystemScraper(ctx, settings, cfg.(*Config))
