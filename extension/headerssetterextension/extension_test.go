@@ -465,3 +465,51 @@ func TestFileSource_MultipleHeaders(t *testing.T) {
 	assert.Equal(t, "key123", resp.Header.Get("X-API-Key"))
 	assert.Equal(t, "token456", resp.Header.Get("X-Token"))
 }
+
+func TestDeleteActionWithoutSource(t *testing.T) {
+	key := "User-ID"
+	cfg := &Config{
+		HeadersConfig: []HeaderConfig{
+			{
+				Key:    &key,
+				Action: DELETE,
+			},
+		},
+	}
+	require.NoError(t, cfg.Validate())
+
+	ext, err := newHeadersSetterExtension(cfg, componenttest.NewNopTelemetrySettings().Logger)
+	require.NoError(t, err)
+
+	t.Run("round_tripper", func(t *testing.T) {
+		roundTripper, err := ext.RoundTripper(mrt)
+		require.NoError(t, err)
+
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "", http.NoBody)
+		require.NoError(t, err)
+		req.Header.Set("User-ID", "alice")
+		req.Header.Set("Keep-Me", "yes")
+
+		resp, err := roundTripper.RoundTrip(req)
+		require.NoError(t, err)
+		assert.Empty(t, resp.Header.Get("User-ID"))
+		assert.Equal(t, "yes", resp.Header.Get("Keep-Me"))
+	})
+
+	t.Run("per_rpc_credentials", func(t *testing.T) {
+		perRPC := &headersPerRPC{
+			headers: ext.headers,
+			baseCredentials: &mockPerRPCCredentials{
+				metadata: map[string]string{
+					"User-ID": "alice",
+					"Keep-Me": "yes",
+				},
+			},
+		}
+
+		metadata, err := perRPC.GetRequestMetadata(t.Context())
+		require.NoError(t, err)
+		assert.NotContains(t, metadata, "User-ID")
+		assert.Equal(t, "yes", metadata["Keep-Me"])
+	})
+}
