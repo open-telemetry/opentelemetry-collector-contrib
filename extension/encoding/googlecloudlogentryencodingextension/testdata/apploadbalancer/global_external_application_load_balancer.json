@@ -13,6 +13,15 @@
     "insertId": "h91ql8g1lpdqh2",
     "jsonPayload": {
       "@type": "type.googleapis.com/google.cloud.loadbalancing.type.LoadBalancerLogEntry",
+      "authzPolicyInfo": {
+        "policies": [
+          {
+            "name": "projects/8560181848/locations/global/authzPolicies/gcp-fixture-authz-policy",
+            "result": "ALLOWED"
+          }
+        ],
+        "result": "ALLOWED"
+      },
       "backendTargetProjectNumber": "projects/8560181848",
       "cacheDecision": [
         "RESPONSE_HAS_ETAG",

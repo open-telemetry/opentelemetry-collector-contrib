@@ -14,6 +14,16 @@
     "insertId": "1043fs2f1ss3li",
     "jsonPayload": {
         "@type": "type.googleapis.com/google.cloud.loadbalancing.type.LoadBalancerLogEntry",
+        "authzPolicyInfo": {
+          "policies": [
+            {
+              "details": "denied_by_authz_extension",
+              "name": "projects/8560181848/locations/europe-southwest1/authzPolicies/gcp-fixture-authz-policy",
+              "result": "DENIED"
+            }
+          ],
+          "result": "DENIED"
+        },
         "backendTargetProjectNumber": "projects/8560181848",
         "tls": {
         "cipher": "TLS_CHACHA20_POLY1305_SHA256",

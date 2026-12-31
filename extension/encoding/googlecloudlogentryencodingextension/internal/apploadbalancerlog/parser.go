@@ -41,16 +41,16 @@ const (
 	gcpLoadBalancingBackendNetworkName = "gcp.load_balancing.backend_network_name"
 
 	// Security/Authentication information
-	// gcpLoadBalancingAuthPolicyInfo stores information of the overall authorization policy result.
-	gcpLoadBalancingAuthPolicyInfoResult = "gcp.load_balancing.auth_policy_info.result"
-	// gcpLoadBalancingAuthPolicyInfoPolicies holds the list of policies that match the request.
-	gcpLoadBalancingAuthPolicyInfoPolicies = "gcp.load_balancing.auth_policy_info.policies"
-	// gcpLoadBalancingAuthPolicyName holds the name of the authorization policy.
-	gcpLoadBalancingAuthPolicyName = "name"
-	// gcpLoadBalancingAuthPolicyResult holds the result of the authorization policy.
-	gcpLoadBalancingAuthPolicyResult = "result"
-	// gcpLoadBalancingAuthPolicyDetails holds the details of the authorization policy.
-	gcpLoadBalancingAuthPolicyDetails = "details"
+	// gcpLoadBalancingAuthzPolicyInfo stores information of the overall authorization policy result.
+	gcpLoadBalancingAuthzPolicyInfoResult = "gcp.load_balancing.authz_policy_info.result"
+	// gcpLoadBalancingAuthzPolicyInfoPolicies holds the list of policies that match the request.
+	gcpLoadBalancingAuthzPolicyInfoPolicies = "gcp.load_balancing.authz_policy_info.policies"
+	// gcpLoadBalancingAuthzPolicyName holds the name of the authorization policy.
+	gcpLoadBalancingAuthzPolicyName = "name"
+	// gcpLoadBalancingAuthzPolicyResult holds the result of the authorization policy.
+	gcpLoadBalancingAuthzPolicyResult = "result"
+	// gcpLoadBalancingAuthzPolicyDetails holds the details of the authorization policy.
+	gcpLoadBalancingAuthzPolicyDetails = "details"
 	// gcpLoadBalancingTLSInfo specifies the TLS metadata for the connection between the client and the load balancer
 	gcpLoadBalancingTLSInfo = "gcp.load_balancing.tls_info"
 	// gcpLoadBalancingTLSEarlyDataRequest specifies if the request includes early data in the TLS handshake.
@@ -91,9 +91,9 @@ type loadbalancerlog struct {
 	CacheDecision              []string `json:"cacheDecision"`
 
 	// Security/Authentication information
-	AuthPolicyInfo *authPolicyInfo `json:"authPolicyInfo"`
-	TLSInfo        *tlsInfo        `json:"tls"`
-	MtlsInfo       *mtlsInfo       `json:"mtls"`
+	AuthzPolicyInfo *authzPolicyInfo `json:"authzPolicyInfo"`
+	TLSInfo         *tlsInfo         `json:"tls"`
+	MtlsInfo        *mtlsInfo        `json:"mtls"`
 
 	// ToDo: Add support for OrcaLoadReport
 
@@ -101,7 +101,7 @@ type loadbalancerlog struct {
 	armorlog
 }
 
-type authPolicyInfo struct {
+type authzPolicyInfo struct {
 	OverallResult string       `json:"result"`
 	Policies      []policyInfo `json:"policies"`
 }
@@ -165,19 +165,19 @@ func handleRequestMetadata(log *loadbalancerlog, attr pcommon.Map) error {
 	return nil
 }
 
-func handleAuthPolicyInfo(authPolicyInfo *authPolicyInfo, attr pcommon.Map) {
-	if authPolicyInfo == nil {
+func handleAuthzPolicyInfo(authzPolicyInfo *authzPolicyInfo, attr pcommon.Map) {
+	if authzPolicyInfo == nil {
 		return
 	}
-	shared.PutStr(gcpLoadBalancingAuthPolicyInfoResult, authPolicyInfo.OverallResult, attr)
+	shared.PutStr(gcpLoadBalancingAuthzPolicyInfoResult, authzPolicyInfo.OverallResult, attr)
 
-	if len(authPolicyInfo.Policies) > 0 {
-		policiesSlice := attr.PutEmptySlice(gcpLoadBalancingAuthPolicyInfoPolicies)
-		for _, policy := range authPolicyInfo.Policies {
+	if len(authzPolicyInfo.Policies) > 0 {
+		policiesSlice := attr.PutEmptySlice(gcpLoadBalancingAuthzPolicyInfoPolicies)
+		for _, policy := range authzPolicyInfo.Policies {
 			policyMap := policiesSlice.AppendEmpty().SetEmptyMap()
-			shared.PutStr(gcpLoadBalancingAuthPolicyName, policy.Name, policyMap)
-			shared.PutStr(gcpLoadBalancingAuthPolicyResult, policy.Result, policyMap)
-			shared.PutStr(gcpLoadBalancingAuthPolicyDetails, policy.Details, policyMap)
+			shared.PutStr(gcpLoadBalancingAuthzPolicyName, policy.Name, policyMap)
+			shared.PutStr(gcpLoadBalancingAuthzPolicyResult, policy.Result, policyMap)
+			shared.PutStr(gcpLoadBalancingAuthzPolicyDetails, policy.Details, policyMap)
 		}
 	}
 }
@@ -228,7 +228,7 @@ func ParsePayloadIntoAttributes(payload []byte, attr pcommon.Map) error {
 		return fmt.Errorf("error handling request metadata: %w", err)
 	}
 
-	handleAuthPolicyInfo(log.AuthPolicyInfo, attr)
+	handleAuthzPolicyInfo(log.AuthzPolicyInfo, attr)
 	handleTLSInfo(log.TLSInfo, attr)
 	handleMtlsInfo(log.MtlsInfo, attr)
 
