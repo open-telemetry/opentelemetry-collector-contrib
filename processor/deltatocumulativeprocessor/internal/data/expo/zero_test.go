@@ -42,10 +42,21 @@ func TestWidenZero(t *testing.T) {
 		// zt=2 is higher, but no change expected as no buckets in this range are populated
 		hist: hist{PosNeg: bins{ø, ø, ø, ø, ø, ø, 1, 1}.Into(), Zt: 1.0, Zc: 2},
 		want: hist{PosNeg: bins{ø, ø, ø, ø, ø, ø, 1, 1}.Into(), Zt: 2.0, Zc: 2},
+	}, {
+		// negative scale (-1): bucket -1 is (0.25, 1], bucket 0 is (1, 4].
+		// zt=2 is a power of two within bucket 0; keep buckets [1:n] and set zt=4.
+		hist: hist{Scale: -1, PosNeg: bins{ø, ø, 1, 2, 3, 4, 5, ø}.Into(), Zt: 0, Zc: 2},
+		min:  2,
+		want: hist{Scale: -1, PosNeg: bins{ø, ø, ø, ø, 3, 4, 5, ø}.Into(), Zt: 4, Zc: 2 + 2*(1+2)},
+	}, {
+		// negative scale (-1): zt=1 is upper boundary of bucket -1; keep buckets [0:n].
+		hist: hist{Scale: -1, PosNeg: bins{ø, ø, 1, 2, 3, 4, 5, ø}.Into(), Zt: 0, Zc: 2},
+		min:  1,
+		want: hist{Scale: -1, PosNeg: bins{ø, ø, ø, 2, 3, 4, 5, ø}.Into(), Zt: 1, Zc: 2 + 2*1},
 	}}
 
 	for _, cs := range cases {
-		name := fmt.Sprintf("%.2f->%.2f", cs.hist.Zt, cs.want.Zt)
+		name := fmt.Sprintf("scale=%d/%.2f->%.2f", cs.hist.Scale, cs.hist.Zt, cs.want.Zt)
 		t.Run(name, func(t *testing.T) {
 			hist := cs.hist.Into()
 			want := cs.want.Into()
