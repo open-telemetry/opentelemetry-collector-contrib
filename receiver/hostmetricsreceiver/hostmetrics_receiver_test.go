@@ -62,6 +62,32 @@ var allMetrics = []string{
 	"system.paging.usage",
 }
 
+var unsupportedMetricsByOS = map[string]map[string]bool{
+	"netbsd": {
+		"system.cpu.load_average.1m":     true,
+		"system.cpu.load_average.5m":     true,
+		"system.cpu.load_average.15m":    true,
+		"system.disk.io":                 true,
+		"system.disk.io_time":            true,
+		"system.disk.operations":         true,
+		"system.disk.operation_time":     true,
+		"system.disk.pending_operations": true,
+		"system.paging.faults":           true,
+		"system.paging.operations":       true,
+	},
+}
+
+func expectedAllMetricsForOS(goos string) []string {
+	unsupported := unsupportedMetricsByOS[goos]
+	expected := make([]string, 0, len(allMetrics))
+	for _, metric := range allMetrics {
+		if !unsupported[metric] {
+			expected = append(expected, metric)
+		}
+	}
+	return expected
+}
+
 var resourceMetrics = []string{
 	"process.cpu.time",
 	"process.memory.usage",
@@ -160,7 +186,7 @@ func assertIncludesExpectedMetrics(t *testing.T, got pmetric.Metrics) {
 	}
 
 	// verify the expected list of metrics returned (os/arch dependent)
-	expectedMetrics := allMetrics
+	expectedMetrics := expectedAllMetricsForOS(runtime.GOOS)
 
 	expectedMetrics = append(expectedMetrics, systemSpecificMetrics[runtime.GOOS]...)
 	if nfsscraper.CanScrapeAll() {
@@ -433,4 +459,17 @@ func newScrapersConfigs(factories ...scraper.Factory) map[component.Type]compone
 		factoriesCfg[typ] = factory.CreateDefaultConfig()
 	}
 	return factoriesCfg
+}
+
+func TestExpectedAllMetricsForOS(t *testing.T) {
+	netbsdMetrics := expectedAllMetricsForOS("netbsd")
+	assert.Len(t, netbsdMetrics, 10)
+	assert.NotContains(t, netbsdMetrics, "system.cpu.load_average.1m")
+	assert.NotContains(t, netbsdMetrics, "system.disk.io")
+	assert.NotContains(t, netbsdMetrics, "system.paging.faults")
+	assert.NotContains(t, netbsdMetrics, "system.paging.operations")
+	assert.Contains(t, netbsdMetrics, "system.cpu.time")
+	assert.Contains(t, netbsdMetrics, "system.paging.usage")
+
+	assert.Equal(t, allMetrics, expectedAllMetricsForOS("linux"))
 }
