@@ -619,10 +619,6 @@ linters:
         text: (NewScanner|ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/prometheusreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/prometheusremotewritereceiver/
         text: (ReadAll|ReadFrom)
       - linters:

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,9 +31,13 @@ import (
 	"go.opentelemetry.io/collector/receiver"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/sharedpromconfig"
 )
+
+// maxScrapeConfigsResponseSize bounds the job configuration response. Target lists are fetched separately.
+const maxScrapeConfigsResponseSize = 32 << 20
 
 type Manager struct {
 	settings             receiver.Settings
@@ -247,9 +250,9 @@ func getScrapeConfigsResponse(httpClient *http.Client, baseURL string) (map[stri
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.ReadAll(resp.Body, maxScrapeConfigsResponseSize)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read target allocator scrape configs response (limit %d bytes): %w", maxScrapeConfigsResponseSize, err)
 	}
 
 	jobToScrapeConfig := map[string]*promconfig.ScrapeConfig{}
