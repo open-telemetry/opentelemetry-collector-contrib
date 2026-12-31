@@ -8,6 +8,7 @@ The SQL Query Receiver uses custom SQL queries to generate logs and/or metrics f
 | Stability     | [development]: logs   |
 |               | [alpha]: metrics   |
 | Distributions | [contrib] |
+| Warnings      | [Statefulness, Identity Conflict, Other](#warnings) |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Areceiver%2Fsqlquery%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Areceiver%2Fsqlquery) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Areceiver%2Fsqlquery%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Areceiver%2Fsqlquery) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=receiver_sqlquery)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=receiver_sqlquery&displayType=list) |
 | [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@crobert-1](https://www.github.com/crobert-1) \| Seeking more code owners! |
@@ -418,3 +419,12 @@ The Oracle DB driver documentation can be found [here.](https://github.com/sijms
 
 The `datasource` format for MySQL works as follows:  
 `user:password@tcp(host:port)/databasename`
+
+## Warnings
+
+- [Statefulness](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/standard-warnings.md#statefulness): For logs queries with a `tracking_column`, the tracking value is persisted only when `storage` is configured. A restart without storage, renaming the receiver, or editing a query begins again at `tracking_start_value`. See [Tracking processed results](#tracking-processed-results).
+- [Identity Conflict](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/standard-warnings.md#identity-conflict): Each row returned by a metrics query produces a data point. Rows not distinguished by `attribute_columns` produce conflicting data points.
+- **Duplicate collection:** Each Collector running this receiver runs its queries, so the same configuration on several Collectors produces duplicate telemetry.
+- **Column names are case-sensitive:** Configured column names must match the names returned by the driver exactly. Some drivers change the case of unquoted names, for example Oracle DB returns them in upper case.
+- **Result sets are held in memory:** All rows returned by a query are loaded before they are converted, so queries that return many rows can cause high memory usage.
+- **Queries add load to the database:** Every query runs on each `collection_interval`. Metrics queries run one after another and share one connection pool per receiver; each logs query opens its own pool.
