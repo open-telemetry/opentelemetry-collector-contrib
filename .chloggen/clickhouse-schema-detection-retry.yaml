@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: exporter/clickhouse
+
+note: Detect the optional columns before the next insert if ClickHouse was unreachable at startup, instead of leaving them empty until a restart.
+
+issues: [55172]
+
+subtext:
+
+change_logs: [user]
