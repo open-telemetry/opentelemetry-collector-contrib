@@ -354,12 +354,28 @@ func BenchmarkLateSpan_CacheHit(b *testing.B) {
 				p.cache.recordNotSampled(id)
 			}
 			const spansPerBatch = 10
-			td := benchTrace(id, spansPerBatch, "")
+			const window = 512
+			// ConsumeTraces moves its input out, so each call gets a fresh
+			// copy; refills run outside the timer.
+			template := benchTrace(id, spansPerBatch, "")
+			batches := make([]ptrace.Traces, window)
+			refill := func() {
+				for i := range batches {
+					batches[i] = ptrace.NewTraces()
+					template.CopyTo(batches[i])
+				}
+			}
+			refill()
 
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if err := p.ConsumeTraces(ctx, td); err != nil {
+				if i > 0 && i%window == 0 {
+					b.StopTimer()
+					refill()
+					b.StartTimer()
+				}
+				if err := p.ConsumeTraces(ctx, batches[i%window]); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -488,5 +504,96 @@ func BenchmarkDecide_RecordFingerprint(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// benchWideTrace builds one trace spread over nResources ResourceSpans, each
+// with resourceAttrs resource attributes and spansPerResource spans. It
+// mimics an upstream tail_sampling stage, which forwards one trace per call
+// with each received batch as its own ResourceSpans.
+func benchWideTrace(traceID pcommon.TraceID, nResources, spansPerResource, resourceAttrs int) ptrace.Traces {
+	td := ptrace.NewTraces()
+	for r := range nResources {
+		rs := td.ResourceSpans().AppendEmpty()
+		rs.Resource().Attributes().PutStr("service.name", fmt.Sprintf("svc-%d", r))
+		for a := range resourceAttrs - 1 {
+			rs.Resource().Attributes().PutStr(fmt.Sprintf("k8s.attr.%d", a), "a-typical-kubernetes-metadata-value")
+		}
+		ss := rs.ScopeSpans().AppendEmpty()
+		ss.Scope().SetName("instrumentation")
+		for i := range spansPerResource {
+			span := ss.Spans().AppendEmpty()
+			span.SetTraceID(traceID)
+			span.SetSpanID([8]byte{byte(r), byte(i + 1), 3, 4, 5, 6, 7, 8})
+			span.SetParentSpanID([8]byte{9, 9, 9, 9, 9, 9, 9, 9})
+			span.SetName("GET /api/users/{id}")
+			span.Attributes().PutStr("http.route", "/api/users/{id}")
+		}
+	}
+	return td
+}
+
+// interleaveBenchTraces merges two traces' ResourceSpans pairwise, so every
+// ResourceSpans holds spans of both traces. It exercises the split path.
+func interleaveBenchTraces(a, b ptrace.Traces) ptrace.Traces {
+	for i := range a.ResourceSpans().Len() {
+		dst := a.ResourceSpans().At(i).ScopeSpans().At(0).Spans()
+		b.ResourceSpans().At(i).ScopeSpans().At(0).Spans().MoveAndAppendTo(dst)
+	}
+	return a
+}
+
+// BenchmarkConsumeTraces_WideResources measures ingest when each call carries
+// one trace across several ResourceSpans with many resource attributes.
+func BenchmarkConsumeTraces_WideResources(b *testing.B) {
+	for _, bc := range []struct {
+		name                 string
+		resources, spansPerR int
+		attrs                int
+		interleave           bool
+	}{
+		{name: "1rs_10spans_25attrs", resources: 1, spansPerR: 10, attrs: 25},
+		{name: "4rs_3spans_25attrs", resources: 4, spansPerR: 3, attrs: 25},
+		{name: "4rs_3spans_25attrs_2traces_per_rs", resources: 4, spansPerR: 3, attrs: 25, interleave: true},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			cfg := benchConfig(benchCatchAllRules())
+			cfg.NumTraces = 2_000_000
+			p := newBenchProcessor(b, cfg)
+			ctx := b.Context()
+
+			const window = 512
+			build := func(base uint64) []ptrace.Traces {
+				out := make([]ptrace.Traces, window)
+				for i := range out {
+					id := base + uint64(i)*2
+					td := benchWideTrace(benchTraceID(id), bc.resources, bc.spansPerR, bc.attrs)
+					if bc.interleave {
+						td = interleaveBenchTraces(td, benchWideTrace(benchTraceID(id+1), bc.resources, bc.spansPerR, bc.attrs))
+					}
+					out[i] = td
+				}
+				return out
+			}
+			batches := build(0)
+			spansPerCall := bc.resources * bc.spansPerR
+			if bc.interleave {
+				spansPerCall *= 2
+			}
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if i > 0 && i%window == 0 {
+					b.StopTimer()
+					batches = build(uint64(i) * 2)
+					b.StartTimer()
+				}
+				if err := p.ConsumeTraces(ctx, batches[i%window]); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(b.N*spansPerCall)/b.Elapsed().Seconds(), "spans/sec")
+		})
 	}
 }
