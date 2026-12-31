@@ -278,9 +278,6 @@ linters:
         path: ^pkg/translator/azurelogs/
       - linters:
           - errcheck
-        path: ^pkg/translator/prometheusremotewrite/
-      - linters:
-          - errcheck
         path: ^pkg/translator/zipkin/
       - linters:
           - errcheck
