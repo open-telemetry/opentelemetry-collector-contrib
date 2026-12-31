@@ -109,12 +109,10 @@ func TestMain(m *testing.M) {
 
 	// Skip known compliance gaps in receiver/prometheusremotewritereceiver:
 	// - out_of_order_rejected (SHOULD): the receiver is a stateless translator and does not track series timestamps across requests.
-	// - bad_count_histogram (MUST): integer histograms with a wire count that disagrees with their buckets are rebuilt from the buckets with 204 instead of rejected with 400.
 	// - rw1_compat/basic_compatibility (MAY): Remote Write 1.0 is intentionally unsupported.
 	// - modes/validation/* (SHOULD): stateless and stateless-st mode rejections are not implemented.
 	skip := strings.Join([]string{
 		"TestRemoteWriteReceiver/otelcol-contrib/samples/out_of_order_rejected",
-		"TestRemoteWriteReceiver/otelcol-contrib/histograms/bad_count_histogram",
 		"TestRemoteWriteReceiver/otelcol-contrib/rw1_compat/basic_compatibility",
 		"TestRemoteWriteReceiver/otelcol-contrib/modes/validation/.*",
 	}, "|")
