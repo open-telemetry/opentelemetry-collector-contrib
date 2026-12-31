@@ -4,6 +4,7 @@
 package influxdbexporter
 
 import (
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -19,6 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
+	"go.opentelemetry.io/collector/consumer/consumererror"
+	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.uber.org/zap/zaptest"
 )
 
@@ -333,4 +336,106 @@ func Test_composeWriteURL_doesNotPanic(t *testing.T) {
 		_, err := composeWriteURL(cfg)
 		assert.NoError(t, err)
 	})
+}
+
+func newTestBatch(t *testing.T, server *httptest.Server) (*influxHTTPWriter, *influxHTTPWriterBatch) {
+	t.Helper()
+	clientConfig := confighttp.NewDefaultClientConfig()
+	clientConfig.Endpoint = server.URL
+	influxWriter, err := newInfluxHTTPWriter(new(common.NoopLogger), &Config{ClientConfig: clientConfig}, componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+	influxWriter.httpClient = server.Client()
+	influxWriter.payloadMaxLines, influxWriter.payloadMaxBytes = 1000, 1<<20
+	return influxWriter, influxWriter.NewBatch().(*influxHTTPWriterBatch)
+}
+
+func Test_influxHTTPWriterBatch_EnqueuePoint_unexpectedPoolEntry(t *testing.T) {
+	var recordedRequestBody []byte
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		recordedRequestBody, _ = io.ReadAll(r.Body)
+	}))
+	t.Cleanup(server.Close)
+	influxWriter, batch := newTestBatch(t, server)
+	influxWriter.encoderPool.New = func() any { return "not an encoder" }
+
+	require.NoError(t, batch.EnqueuePoint(t.Context(), "m", map[string]string{"k": "v"}, map[string]any{"f": int64(1)}, time.Unix(1000, 2000), common.InfluxMetricValueTypeUntyped))
+	require.NoError(t, batch.WriteBatch(t.Context()))
+	assert.Equal(t, "m,k=v f=1i 1000000002000", strings.TrimSpace(string(recordedRequestBody)))
+}
+
+func Test_influxHTTPWriterBatch_WriteBatch_responseBodyLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		status    int
+		size      int
+		permanent bool
+	}{
+		{name: "retryable at limit", status: http.StatusInternalServerError, size: maxResponseBodySize},
+		{name: "retryable over limit", status: http.StatusInternalServerError, size: 2 * maxResponseBodySize},
+		{name: "permanent over limit", status: http.StatusBadRequest, size: 2 * maxResponseBodySize, permanent: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(strings.Repeat("z", tt.size)))
+			}))
+			t.Cleanup(server.Close)
+			_, batch := newTestBatch(t, server)
+
+			require.NoError(t, batch.EnqueuePoint(t.Context(), "m", nil, map[string]any{"f": int64(1)}, time.Unix(1000, 0), common.InfluxMetricValueTypeUntyped))
+			err := batch.WriteBatch(t.Context())
+			require.Error(t, err)
+			assert.Equal(t, tt.permanent, consumererror.IsPermanent(err))
+			assert.Equal(t, min(tt.size, maxResponseBodySize), strings.Count(err.Error(), "z"))
+		})
+	}
+}
+
+func Test_influxHTTPWriterBatch_WriteBatch_statusCodes(t *testing.T) {
+	writeErr := func(code int) error {
+		return fmt.Errorf("line protocol write returned %q %q", fmt.Sprintf("%d %s", code, http.StatusText(code)), "")
+	}
+	tests := []struct {
+		name       string
+		statusCode int
+		retryAfter string
+		wantErr    error
+	}{
+		{name: "success", statusCode: http.StatusNoContent},
+		{name: "bad request is permanent", statusCode: http.StatusBadRequest, wantErr: consumererror.NewPermanent(writeErr(http.StatusBadRequest))},
+		{name: "too many requests is throttled", statusCode: http.StatusTooManyRequests, wantErr: exporterhelper.NewThrottleRetry(writeErr(http.StatusTooManyRequests), 0)},
+		{name: "too many requests honors retry-after", statusCode: http.StatusTooManyRequests, retryAfter: "30", wantErr: exporterhelper.NewThrottleRetry(writeErr(http.StatusTooManyRequests), 30*time.Second)},
+		{name: "invalid retry-after is ignored", statusCode: http.StatusTooManyRequests, retryAfter: "soon", wantErr: exporterhelper.NewThrottleRetry(writeErr(http.StatusTooManyRequests), 0)},
+		{name: "service unavailable honors retry-after", statusCode: http.StatusServiceUnavailable, retryAfter: "10", wantErr: exporterhelper.NewThrottleRetry(writeErr(http.StatusServiceUnavailable), 10*time.Second)},
+		{name: "internal server error is retryable", statusCode: http.StatusInternalServerError, wantErr: writeErr(http.StatusInternalServerError)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tt.retryAfter != "" {
+					w.Header().Set("Retry-After", tt.retryAfter)
+				}
+				w.WriteHeader(tt.statusCode)
+			}))
+			t.Cleanup(server.Close)
+
+			clientConfig := confighttp.NewDefaultClientConfig()
+			clientConfig.Endpoint = server.URL
+			influxWriter, err := newInfluxHTTPWriter(
+				new(common.NoopLogger),
+				&Config{
+					ClientConfig:    clientConfig,
+					PayloadMaxLines: 10,
+					PayloadMaxBytes: 1000,
+				},
+				componenttest.NewNopTelemetrySettings(),
+			)
+			require.NoError(t, err)
+			influxWriter.httpClient = server.Client()
+
+			batch := influxWriter.NewBatch()
+			require.NoError(t, batch.EnqueuePoint(t.Context(), "m", nil, map[string]any{"f": int64(1)}, time.Unix(1, 0), common.InfluxMetricValueTypeUntyped))
+			assert.Equal(t, tt.wantErr, batch.WriteBatch(t.Context()))
+		})
+	}
 }

@@ -264,11 +264,11 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if consumererror.IsPermanent(consumerErr) {
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write(errBadRequestRespBody)
+		_, _ = w.Write(errBadRequestRespBody) //nolint:errcheck // nothing to do if the client is gone
 	} else {
 		// Transient error, due to some internal condition.
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write(errNextConsumerRespBody)
+		_, _ = w.Write(errNextConsumerRespBody) //nolint:errcheck // nothing to do if the client is gone
 	}
 }
 
