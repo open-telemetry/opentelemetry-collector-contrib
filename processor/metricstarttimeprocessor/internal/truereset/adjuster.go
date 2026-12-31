@@ -125,6 +125,7 @@ func (*Adjuster) adjustMetricHistogram(tsm *datapointstorage.TimeseriesMap, curr
 			// reset re-initialize everything.
 			resetStartTimeStamp := pcommon.NewTimestampFromTime(currentDist.Timestamp().AsTime().Add(-1 * time.Millisecond))
 			refTsi.Histogram.StartTime = resetStartTimeStamp
+			refTsi.Histogram.ExplicitBounds = currentDist.ExplicitBounds().AsRaw()
 		}
 
 		// Update only previous values.
