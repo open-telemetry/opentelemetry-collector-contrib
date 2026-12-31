@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: receiver/github
+note: Skip GitHub Actions step spans when the start or completion time is missing.
+issues: [53162]
+change_logs: [user]
