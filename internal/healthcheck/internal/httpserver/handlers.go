@@ -37,7 +37,7 @@ func (s *Server) configHandler() http.Handler {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write(conf.([]byte)); err != nil {
+		if _, err := w.Write(*conf); err != nil {
 			s.telemetry.Logger.Warn(err.Error())
 		}
 	})

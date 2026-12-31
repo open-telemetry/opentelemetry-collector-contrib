@@ -29,7 +29,7 @@ type Server struct {
 	httpServer     *http.Server
 	mux            *http.ServeMux
 	responder      responder
-	colconf        atomic.Value
+	colconf        atomic.Pointer[[]byte]
 	aggregator     *status.Aggregator
 	startTimestamp time.Time
 	doneWg         sync.WaitGroup
@@ -136,6 +136,6 @@ func (s *Server) NotifyConfigSnapshot(_ context.Context, configSnapshot extensio
 		s.telemetry.Logger.Warn("could not marshal config", zap.Error(err))
 		return err
 	}
-	s.colconf.Store(confBytes)
+	s.colconf.Store(&confBytes)
 	return nil
 }
