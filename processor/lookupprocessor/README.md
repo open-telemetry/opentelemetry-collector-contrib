@@ -37,6 +37,32 @@ processors:
 | ----- | ----------- | ------- |
 | `source.type` | The source type identifier (`noop`, `yaml`, `json`, `csv`, `dns`) | `noop` |
 | `lookups` | List of lookup rules (required, at least one) | - |
+| `background_start.enabled` | Start without waiting for the source to start. See [Background Start](#background-start) | `false` |
+| `background_start.retry_interval` | How long to wait between attempts to start the source | `30s` |
+
+### Background Start
+
+By default the processor starts its source during collector startup, and a source that fails to start (for example,
+a missing or malformed lookup file) fails the collector. With `background_start.enabled: true`, the processor starts
+immediately and starts the source in the background, retrying every `retry_interval` until it succeeds or the
+collector shuts down. Until the source has started, every lookup is treated as not found, so `default` values apply.
+
+```yaml
+processors:
+  lookup:
+    source:
+      type: yaml
+      path: /etc/otel/mappings.yaml
+    background_start:
+      enabled: true
+      retry_interval: 1m
+    lookups:
+      - key: log.attributes["user.id"]
+        attributes:
+          - destination: user.name
+```
+
+The option applies to every source type, including custom sources added with `WithSources`.
 
 ### Lookup Configuration
 
@@ -264,7 +290,7 @@ factories.Processors[lookupprocessor.Type] = lookupprocessor.NewFactoryWithOptio
 - **Keys are strings**: The OTTL expression result is converted to a string before calling `Lookup`.
 - **Return values**: For scalar (1:1) lookups, return any single value. For map (1:N) lookups, return `map[string]any`. Values are written to attributes via [`pcommon.Value.FromRaw`](https://pkg.go.dev/go.opentelemetry.io/collector/pdata/pcommon#Value.FromRaw). Unsupported types are stringified via `fmt.Sprintf`.
 - **Errors are non-fatal**: When `Lookup` returns an error the processor logs it at Debug level and skips the lookup. It does not fail the batch.
-- **Lifecycle**: `Start` is called once before any `Lookup`; `Shutdown` is called once after all processing stops. Both are optional (pass `nil` to `NewSource`).
+- **Lifecycle**: `Start` is called once before any `Lookup`; `Shutdown` is called once after all processing stops. Both are optional (pass `nil` to `NewSource`). With [background start](#background-start), `Start` runs in a background goroutine and is called again after each failure, so a failed `Start` must leave the source ready to retry. `Lookup` is not called until `Start` succeeds, and `Shutdown` is called even if `Start` never succeeded. The context passed to `Start` is canceled at shutdown.
 - **Config tags**: Source config structs must use `mapstructure` struct tags. The processor decodes source configuration from a raw map using mapstructure.
 
 ### Implementing a Source

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 )
@@ -37,6 +38,27 @@ type Config struct {
 	// Each rule specifies a key expression to extract the lookup value,
 	// and one or more attribute mappings for where to write the results.
 	Lookups []LookupConfig `mapstructure:"lookups"`
+
+	// BackgroundStart lets the processor start before its source has
+	// started. See BackgroundStartConfig.
+	BackgroundStart BackgroundStartConfig `mapstructure:"background_start"`
+}
+
+// BackgroundStartConfig controls starting the source in the background.
+//
+// When enabled, the processor starts without waiting for the source's Start
+// (for file sources, the first load). If the source fails to start, the
+// processor keeps running and retries every RetryInterval until it succeeds
+// or the processor shuts down. Until the source has started, every lookup is
+// treated as not found.
+type BackgroundStartConfig struct {
+	// Enabled turns on background start. Default: false, so a source that
+	// fails to start fails the collector startup.
+	Enabled bool `mapstructure:"enabled"`
+
+	// RetryInterval is how long to wait between attempts to start the source.
+	// Default: 30s.
+	RetryInterval time.Duration `mapstructure:"retry_interval"`
 }
 
 // SourceConfig captures the source type and its opaque settings.
@@ -119,6 +141,10 @@ func (cfg *Config) Validate() error {
 				return fmt.Errorf("lookups[%d].attributes[%d]: destination is required", i, j)
 			}
 		}
+	}
+
+	if cfg.BackgroundStart.Enabled && cfg.BackgroundStart.RetryInterval <= 0 {
+		return errors.New("background_start.retry_interval must be positive")
 	}
 
 	return nil
