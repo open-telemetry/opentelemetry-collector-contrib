@@ -106,3 +106,36 @@ func TestLoadConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateCalculateRuleOperation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		operation OperationType
+		wantErr   bool
+	}{
+		{name: "missing operation", operation: "", wantErr: true},
+		{name: "unknown operation", operation: "unknown", wantErr: true},
+		{name: "valid operation", operation: divide, wantErr: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := &Config{Rules: []Rule{{
+				Name:      "ratio",
+				Type:      calculate,
+				Metric1:   "metric1",
+				Metric2:   "metric2",
+				Operation: tt.operation,
+			}}}
+			if tt.wantErr {
+				require.ErrorContains(t, cfg.Validate(), fmt.Sprintf("%q must be in %q", operationFieldName, operationTypeKeys()))
+			} else {
+				require.NoError(t, cfg.Validate())
+			}
+		})
+	}
+}
