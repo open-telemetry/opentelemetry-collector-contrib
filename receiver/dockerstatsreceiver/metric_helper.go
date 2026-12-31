@@ -29,6 +29,8 @@ func calculateMemoryPercent(limit, usedNoCache uint64) float64 {
 // - cpusetCpus: if set by i.e docker run -docker run -cpuset-cpus="0,2"
 // - cpuquota:   if set by i.e docker run -cpu-quota=50000
 //
+// When both cpusetCpus and cpuquota are set, both limits apply, so the smaller one is used.
+//
 // See https://docs.docker.com/config/containers/resource_constraints/#configure-the-default-cfs-scheduler for background.
 func calculateCPULimit(hostConfig *ctypes.HostConfig) (float64, error) {
 	var cpuLimit float64
@@ -42,14 +44,21 @@ func calculateCPULimit(hostConfig *ctypes.HostConfig) (float64, error) {
 		if err != nil {
 			return cpuLimit, err
 		}
-	case hostConfig.CPUQuota > 0:
-		period := hostConfig.CPUPeriod
-		if period == 0 {
-			period = 100000 // Default CFS Period
+		if hostConfig.CPUQuota > 0 {
+			cpuLimit = min(cpuLimit, cpuQuotaLimit(hostConfig))
 		}
-		cpuLimit = float64(hostConfig.CPUQuota) / float64(period)
+	case hostConfig.CPUQuota > 0:
+		cpuLimit = cpuQuotaLimit(hostConfig)
 	}
 	return cpuLimit, nil
+}
+
+func cpuQuotaLimit(hostConfig *ctypes.HostConfig) float64 {
+	period := hostConfig.CPUPeriod
+	if period == 0 {
+		period = 100000 // Default CFS Period
+	}
+	return float64(hostConfig.CPUQuota) / float64(period)
 }
 
 // parseCPUSet helper function to decompose -cpuset-cpus value into number os cpus.

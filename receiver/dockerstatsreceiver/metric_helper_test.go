@@ -49,6 +49,40 @@ func Test_calculateCPULimit1(t *testing.T) {
 			nil,
 		},
 		{
+			"Test CPUQuota With CPUSetCpu",
+			&ctypes.HostConfig{
+				Resources: ctypes.Resources{
+					CpusetCpus: "0-3",
+					CPUQuota:   50000,
+				},
+			},
+			0.5,
+			nil,
+		},
+		{
+			"Test CPUQuota With CPUSetCpu Custom Period",
+			&ctypes.HostConfig{
+				Resources: ctypes.Resources{
+					CpusetCpus: "0-3",
+					CPUQuota:   300000,
+					CPUPeriod:  200000,
+				},
+			},
+			1.5,
+			nil,
+		},
+		{
+			"Test CPUQuota Above CPUSetCpu",
+			&ctypes.HostConfig{
+				Resources: ctypes.Resources{
+					CpusetCpus: "0-1",
+					CPUQuota:   400000,
+				},
+			},
+			2,
+			nil,
+		},
+		{
 			"Test CPUQuota Custom Period",
 			&ctypes.HostConfig{
 				Resources: ctypes.Resources{
