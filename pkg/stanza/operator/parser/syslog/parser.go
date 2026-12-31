@@ -55,6 +55,7 @@ type Parser struct {
 	enableOctetCounting          bool
 	allowSkipPriHeader           bool
 	allowRFC3339Timestamp        bool
+	compliantMsg                 bool
 	allowSecondFractions         bool
 	nonTransparentFramingTrailer *string
 	maxOctets                    int
@@ -198,19 +199,19 @@ func (p *Parser) buildParseFunc() (parseFunc, error) {
 		switch {
 		// Octet Counting Parsing RFC6587
 		case p.enableOctetCounting:
-			return newOctetCountingParseFunc(p.maxOctets), nil
+			return newOctetCountingParseFunc(p.rfc5424MachineOptions(), p.maxOctets), nil
 		// Non-Transparent-Framing Parsing RFC6587
 		case p.nonTransparentFramingTrailer != nil && *p.nonTransparentFramingTrailer == LFTrailer:
-			return newNonTransparentFramingParseFunc(nontransparent.LF), nil
+			return newNonTransparentFramingParseFunc(p.rfc5424MachineOptions(), nontransparent.LF), nil
 		case p.nonTransparentFramingTrailer != nil && *p.nonTransparentFramingTrailer == NULTrailer:
-			return newNonTransparentFramingParseFunc(nontransparent.NUL), nil
+			return newNonTransparentFramingParseFunc(p.rfc5424MachineOptions(), nontransparent.NUL), nil
 		// Raw RFC5424 parsing
 		default:
 			return func(input []byte) (sl.Message, error) {
 				if p.allowSkipPriHeader && !priRegex.Match(input) {
 					input = append([]byte("<0>"), input...)
 				}
-				return rfc5424.NewMachine().Parse(input)
+				return rfc5424.NewMachine(p.rfc5424MachineOptions()...).Parse(input)
 			}, nil
 		}
 	case None:
@@ -240,6 +241,16 @@ func (p *Parser) rfc3164MachineOptions() []sl.MachineOption {
 	}
 	if p.allowSecondFractions {
 		opts = append(opts, rfc3164.WithSecondFractions())
+	}
+	return opts
+}
+
+// rfc5424MachineOptions returns the RFC5424 machine options shared by the
+// plain and framed paths.
+func (p *Parser) rfc5424MachineOptions() []sl.MachineOption {
+	var opts []sl.MachineOption
+	if p.compliantMsg {
+		opts = append(opts, rfc5424.WithCompliantMsg())
 	}
 	return opts
 }
@@ -474,7 +485,7 @@ func postprocess(e *entry.Entry) error {
 	return cleanupTimestamp(e)
 }
 
-func newOctetCountingParseFunc(maxOctets int) parseFunc {
+func newOctetCountingParseFunc(machineOpts []sl.MachineOption, maxOctets int) parseFunc {
 	return func(input []byte) (message sl.Message, err error) {
 		listener := func(res *sl.Result) {
 			message = res.Message
@@ -484,6 +495,7 @@ func newOctetCountingParseFunc(maxOctets int) parseFunc {
 		parserOpts := []sl.ParserOption{
 			sl.WithBestEffort(),
 			sl.WithListener(listener),
+			sl.WithMachineOptions(machineOpts...),
 		}
 
 		if maxOctets > 0 {
@@ -497,14 +509,14 @@ func newOctetCountingParseFunc(maxOctets int) parseFunc {
 	}
 }
 
-func newNonTransparentFramingParseFunc(trailerType nontransparent.TrailerType) parseFunc {
+func newNonTransparentFramingParseFunc(machineOpts []sl.MachineOption, trailerType nontransparent.TrailerType) parseFunc {
 	return func(input []byte) (message sl.Message, err error) {
 		listener := func(res *sl.Result) {
 			message = res.Message
 			err = res.Error
 		}
 
-		parser := nontransparent.NewParser(sl.WithBestEffort(), nontransparent.WithTrailer(trailerType), sl.WithListener(listener))
+		parser := nontransparent.NewParser(sl.WithBestEffort(), nontransparent.WithTrailer(trailerType), sl.WithListener(listener), sl.WithMachineOptions(machineOpts...))
 		reader := bytes.NewReader(input)
 		parser.Parse(reader)
 		return message, err

@@ -473,3 +473,68 @@ func TestSyslogQuietModeProcess(t *testing.T) {
 		})
 	}
 }
+
+func TestSyslogParseRFC5424CompliantMsg(t *testing.T) {
+	// The MSG starts with a BOM, so RFC 5424 section 6.4 requires valid UTF-8 after it.
+	payload := "<34>1 2003-10-11T22:14:15.003Z host app - - - \xEF\xBB\xBFok\xff"
+	lf := syslog.LFTrailer
+
+	framings := []struct {
+		name      string
+		body      string
+		configure func(*syslog.Config)
+	}{
+		{
+			name:      "unframed",
+			body:      payload,
+			configure: func(*syslog.Config) {},
+		},
+		{
+			name: "octet counting",
+			body: fmt.Sprintf("%d %s", len(payload), payload),
+			configure: func(cfg *syslog.Config) {
+				cfg.EnableOctetCounting = true
+			},
+		},
+		{
+			name: "non-transparent framing",
+			body: payload + "\n",
+			configure: func(cfg *syslog.Config) {
+				cfg.NonTransparentFramingTrailer = &lf
+			},
+		},
+	}
+
+	for _, framing := range framings {
+		for _, compliant := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/compliant_msg=%t", framing.name, compliant), func(t *testing.T) {
+				cfg := basicConfig()
+				cfg.Protocol = syslog.RFC5424
+				cfg.CompliantMsg = compliant
+				framing.configure(cfg)
+
+				op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+				require.NoError(t, err)
+
+				fake := testutil.NewFakeOutput(t)
+				require.NoError(t, op.SetOutputs([]operator.Operator{fake}))
+
+				newEntry := entry.New()
+				newEntry.Body = framing.body
+				err = op.Process(t.Context(), newEntry)
+
+				if compliant {
+					require.ErrorContains(t, err, "expecting a free-form optional message in UTF-8")
+					return
+				}
+				require.NoError(t, err)
+				select {
+				case e := <-fake.Received:
+					require.Equal(t, "\xEF\xBB\xBFok\xff", e.Attributes["message"])
+				case <-time.After(time.Second):
+					require.FailNow(t, "Timed out waiting for entry to be processed")
+				}
+			})
+		}
+	}
+}

@@ -9,6 +9,8 @@ $defs:
         type: boolean
       allow_skip_pri_header:
         type: boolean
+      compliant_msg:
+        type: boolean
       enable_octet_counting:
         type: boolean
       location:
