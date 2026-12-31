@@ -261,6 +261,7 @@ func TestTrapReceiverQueueFullAndDrain(t *testing.T) {
 	close(release)
 	shutdownLifecycleTrap(t, r)
 	require.Equal(t, int32(2), delivered.Load(), "shutdown must drain both admitted notifications")
+	require.Zero(t, r.pendingBytes.Load(), "delivery and queue rejection must release their reservations")
 	require.Equal(t, int64(2), lifecycleTrapMetric(t, tt, "otelcol_receiver_accepted_log_records"))
 	require.Equal(t, int64(1), lifecycleTrapMetric(t, tt, "otelcol_receiver_refused_log_records"))
 }
@@ -285,6 +286,8 @@ func TestTrapReceiverShutdownDeadline(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("consumer did not receive the notification")
 	}
+	sendLifecycleTrap(t, r, lifecycleTrapWire(t, gosnmp.SNMPv2Trap))
+	require.Eventually(t, func() bool { return len(r.queue) == 1 }, 3*time.Second, time.Millisecond)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	require.ErrorIs(t, r.Shutdown(ctx), context.DeadlineExceeded)
@@ -298,6 +301,7 @@ func TestTrapReceiverShutdownDeadline(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("consumption goroutine did not terminate")
 	}
+	require.Zero(t, r.pendingBytes.Load(), "shutdown must release the active and queued reservations")
 }
 
 func newLifecycleTrapReceiver(t *testing.T, cfg *TrapsConfig, set receiver.Settings, next consumer.Logs) *trapReceiver {
