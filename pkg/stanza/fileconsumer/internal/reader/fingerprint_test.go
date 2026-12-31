@@ -4,7 +4,9 @@
 package reader
 
 import (
+	"compress/gzip"
 	"fmt"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -304,6 +306,47 @@ func (tc updateFingerprintTest) run(bufferSize int) func(*testing.T) {
 		assert.Equal(t, tc.expectOffset, r.Offset)
 		assert.Equal(t, fingerprint.New(tc.expectFingerprint), r.Fingerprint)
 	}
+}
+
+func TestGzipFingerprintMismatch(t *testing.T) {
+	t.Parallel()
+
+	temp := filetest.OpenTemp(t, t.TempDir())
+	writeMember := func(content string) {
+		t.Helper()
+		// Keep equal-length members the same size so the saved offset stays on a member boundary.
+		writer, err := gzip.NewWriterLevel(temp, gzip.NoCompression)
+		require.NoError(t, err)
+		_, err = writer.Write([]byte(content))
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+	}
+
+	writeMember("first\n")
+	f, sink := testFactory(t, withCompression("gzip"))
+	fp, err := f.NewFingerprint(temp)
+	require.NoError(t, err)
+	r, err := f.NewReader(temp, fp)
+	require.NoError(t, err)
+	defer r.Close()
+
+	r.ReadToEnd(t.Context())
+	sink.ExpectToken(t, []byte("first"))
+	startOffset, startRecordNum := r.Offset, r.RecordNum
+	require.Positive(t, startOffset)
+	require.Equal(t, int64(1), startRecordNum)
+
+	// Replace the first member and append a new one at the previous offset.
+	_, err = temp.Seek(0, io.SeekStart)
+	require.NoError(t, err)
+	writeMember("other\n")
+	writeMember("replacement\n")
+
+	r.ReadToEnd(t.Context())
+	sink.ExpectToken(t, []byte("replacement"))
+	assert.Equal(t, fp, r.Fingerprint)
+	assert.Equal(t, startOffset, r.Offset)
+	assert.Equal(t, startRecordNum, r.RecordNum)
 }
 
 // TestReadingWithLargeFingerPrintSizeAndFileLargerThanScannerBuf tests for reading of log file when:

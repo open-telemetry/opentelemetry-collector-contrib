@@ -315,6 +315,39 @@ func TestRotatedOutOfPatternMoveCreate(t *testing.T) {
 	assert.Equal(t, 2, foundLogs)
 }
 
+func TestRotatedFileWithReplacedContent(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	cfg := NewConfig()
+	cfg.Include = []string{filepath.Join(dir, "*.log")}
+	cfg.StartAt = "beginning"
+	manager, sink := testManagerKeepFilesOpen(t, cfg)
+
+	const prefix = "first\n"
+	path := filepath.Join(dir, "app.log")
+	require.NoError(t, os.WriteFile(path, []byte(prefix), 0o600))
+	manager.poll(t.Context())
+	sink.ExpectToken(t, []byte("first"))
+
+	// The retained handle now points to different content outside the include pattern.
+	require.NoError(t, os.Rename(path, path+".old"))
+	require.NoError(t, os.WriteFile(path+".old", []byte("other\nreplacement\n"), 0o600))
+	manager.poll(t.Context())
+	sink.ExpectToken(t, []byte("replacement"))
+
+	// The original fingerprint must keep its own position when the prefix reappears.
+	stored := manager.tracker.GetMetadata()
+	require.Len(t, stored, 1)
+	assert.Equal(t, []byte(prefix), stored[0].Fingerprint.Bytes())
+	assert.Equal(t, int64(len(prefix)), stored[0].Offset)
+	assert.Equal(t, int64(1), stored[0].RecordNum)
+
+	require.NoError(t, os.WriteFile(path, []byte(prefix+"next\n"), 0o600))
+	manager.poll(t.Context())
+	sink.ExpectToken(t, []byte("next"))
+}
+
 // When a file it rotated out of pattern via copy/truncate, we should
 // detect that our old handle is stale and not attempt to read from it.
 func TestRotatedOutOfPatternCopyTruncate(t *testing.T) {

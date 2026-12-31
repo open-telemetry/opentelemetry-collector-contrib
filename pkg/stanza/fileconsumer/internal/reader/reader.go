@@ -91,11 +91,13 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 		defer r.unlockFile()
 	}
 
+	// Check the fingerprint after the gzip defer has set the final offset.
+	startOffset, startRecordNum, startSkip := r.Offset, r.RecordNum, r.decompressedBytesToSkip
+	defer r.updateFingerprint(startOffset, startRecordNum, startSkip)
+
 	// completed is false when reading was interrupted by a canceled context before the end of the file.
 	completed := true
 	if r.compression == "gzip" || (r.compression == "auto" && r.FileType == gzipExtension) {
-		// createGzipReader resets decompressedBytesToSkip, so capture the state before calling it.
-		startOffset, startRecordNum, startSkip := r.Offset, r.RecordNum, r.decompressedBytesToSkip
 		currentEOF, err := r.createGzipReader()
 		if err != nil {
 			return
@@ -122,12 +124,6 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 		r.set.Logger.Error("failed to seek", zap.Error(err))
 		return
 	}
-
-	defer func() {
-		if r.needsUpdateFingerprint {
-			r.updateFingerprint()
-		}
-	}()
 
 	if r.headerReader != nil {
 		if r.readHeader(ctx) {
@@ -373,7 +369,8 @@ func (r *Reader) close() {
 // Read from the file and update the fingerprint if necessary
 func (r *Reader) Read(dst []byte) (n int, err error) {
 	n, err = r.reader.Read(dst)
-	if n == 0 || err != nil {
+	// A gzip reader can return the last bytes together with io.EOF.
+	if n == 0 || (err != nil && !errors.Is(err, io.EOF)) {
 		return n, err
 	}
 
@@ -407,7 +404,10 @@ func (m Metadata) GetFingerprint() *fingerprint.Fingerprint {
 	return m.Fingerprint
 }
 
-func (r *Reader) updateFingerprint() {
+func (r *Reader) updateFingerprint(startOffset, startRecordNum, startSkip int64) {
+	if !r.needsUpdateFingerprint {
+		return
+	}
 	r.needsUpdateFingerprint = false
 	if r.file == nil {
 		return
@@ -417,7 +417,9 @@ func (r *Reader) updateFingerprint() {
 		return
 	}
 	if r.Fingerprint.Len() > 0 && !refreshedFingerprint.StartsWith(r.Fingerprint) {
-		return // fingerprint tampered, likely due to truncation
+		// Don't checkpoint a position from the replacement content under the old fingerprint.
+		r.Offset, r.RecordNum, r.decompressedBytesToSkip = startOffset, startRecordNum, startSkip
+		return
 	}
 	r.Fingerprint = refreshedFingerprint
 }

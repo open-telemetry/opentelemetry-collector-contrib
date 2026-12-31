@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: pkg/fileconsumer
+note: Prevent log loss when a rotated file is overwritten and a later file starts with the same short fingerprint.
+issues: [54577]
+change_logs: [user]
