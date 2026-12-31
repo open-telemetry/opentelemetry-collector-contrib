@@ -395,9 +395,6 @@ linters:
         path: ^receiver/windowseventlogreceiver/
       - linters:
           - errcheck
-        path: ^receiver/zipkinreceiver/
-      - linters:
-          - errcheck
         path: ^testbed/
       - linters:
           - forbidigo
@@ -706,9 +703,6 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^processor/transformprocessor/
-      - linters:
-          - exhaustive
         path: ^receiver/datadogreceiver/
       - linters:
           - exhaustive
@@ -852,9 +846,6 @@ linters:
         path: ^processor/schemaprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/transformprocessor/
-      - linters:
-          - forcetypeassert
         path: ^receiver/activedirectoryinvreceiver/
       - linters:
           - forcetypeassert
@@ -889,9 +880,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/k8sclusterreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/k8sobjectsreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/libhoneyreceiver/
