@@ -32,6 +32,11 @@ $defs:
       poll_interval:
         type: string
         format: duration
+      publisher_cache_size:
+        description: PublisherCacheSize is the maximum number of event publishers
+          kept open for rendering. The least recently used publisher is closed when
+          the limit is reached.
+        type: integer
       query:
         x-pointer: true
         type: string

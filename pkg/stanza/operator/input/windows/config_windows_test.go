@@ -100,3 +100,17 @@ func TestBuildMaxEventsPerPollForcedZeroWhenEventDriven(t *testing.T) {
 		require.Equal(t, 42, input.maxEventsPerPollCycle)
 	})
 }
+
+func TestBuildPublisherCacheSize(t *testing.T) {
+	cfg := NewConfig()
+	cfg.Channel = "Application"
+	require.Equal(t, defaultPublisherCacheSize, cfg.PublisherCacheSize)
+
+	op, err := cfg.Build(component.TelemetrySettings{Logger: zap.NewNop()})
+	require.NoError(t, err)
+	require.Equal(t, defaultPublisherCacheSize, op.(*Input).publisherCacheSize)
+
+	cfg.PublisherCacheSize = 0
+	_, err = cfg.Build(component.TelemetrySettings{Logger: zap.NewNop()})
+	require.ErrorContains(t, err, "publisher_cache_size")
+}

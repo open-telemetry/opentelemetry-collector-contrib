@@ -107,7 +107,8 @@ type Input struct {
 	// to the Windows API layer.
 	cancelEvent           windows.Handle
 	persister             operator.Persister
-	publisherCache        publisherCache
+	publisherCache        *publisherCache
+	publisherCacheSize    int
 	cancel                context.CancelFunc
 	wg                    sync.WaitGroup
 	subscription          Subscription
@@ -140,6 +141,7 @@ func newInput(settings component.TelemetrySettings) *Input {
 				BasicOperator: basicOperator,
 			},
 		},
+		publisherCacheSize: defaultPublisherCacheSize,
 	}
 	input.startRemoteSession = input.defaultStartRemoteSession
 	return input
@@ -300,7 +302,7 @@ func (i *Input) Start(persister operator.Persister) error {
 		}
 	}
 
-	i.publisherCache = newPublisherCache()
+	i.publisherCache = newPublisherCache(i.publisherCacheSize, i.Logger())
 
 	if i.isRemote() {
 		i.subscription = NewRemoteSubscription(i.remote.Server, i.Logger())
