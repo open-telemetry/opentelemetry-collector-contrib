@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"os"
@@ -470,6 +471,7 @@ type oracleScraper struct {
 	metricsBuilderConfig   metadata.MetricsBuilderConfig
 	logsBuilderConfig      metadata.LogsBuilderConfig
 	metricCache            *lru.Cache[string, map[string]int64]
+	planCache              *lru.Cache[planCacheKey, planSnapshot]
 	topQueryCollectCfg     TopQueryCollection
 	obfuscator             *obfuscator
 	querySampleCfg         QuerySample
@@ -685,6 +687,12 @@ func (s *oracleScraper) buildQuerySampleSQL() string {
 func (s *oracleScraper) start(ctx context.Context, _ component.Host) error {
 	s.startTime = pcommon.NewTimestampFromTime(time.Now())
 	var err error
+	if s.logsBuilderConfig.Events.DbServerTopQuery.Enabled && s.topQueryCollectCfg.QueryPlanCacheTTL > 0 {
+		s.planCache, err = lru.New[planCacheKey, planSnapshot](s.topQueryCollectCfg.QueryPlanCacheSize)
+		if err != nil {
+			return fmt.Errorf("failed to create query plan cache: %w", err)
+		}
+	}
 	s.db, err = s.dbProviderFunc()
 	if err != nil {
 		return fmt.Errorf("failed to open db connection: %w", err)
@@ -2083,6 +2091,7 @@ type queryMetricCacheHit struct {
 	firstLoadTime string
 	lastLoadTime  string
 	planHashValue string
+	planCached    bool
 	service       string
 	dbNamespace   string
 }
@@ -2090,6 +2099,8 @@ type queryMetricCacheHit struct {
 func (s *oracleScraper) scrapeLogs(ctx context.Context) (plog.Logs, error) {
 	logs := plog.NewLogs()
 	var scrapeErrors []error
+	var collectedPlans []*queryMetricCacheHit
+	var topQueryCollected bool
 
 	if s.logsBuilderConfig.Events.DbServerTopQuery.Enabled {
 		currentCollectionTime := time.Now()
@@ -2097,11 +2108,13 @@ func (s *oracleScraper) scrapeLogs(ctx context.Context) (plog.Logs, error) {
 			s.logger.Debug("Skipping the collection of top queries because collection interval has not yet elapsed.")
 		} else {
 			lookbackTimeCounter := calculateLookbackSeconds(s.lastExecutionTimestamp, s.topQueryCollectCfg.CollectionInterval)
-			topNCollectionErrors := s.collectTopNMetricData(ctx, logs, currentCollectionTime, lookbackTimeCounter)
-			if topNCollectionErrors != nil {
-				scrapeErrors = append(scrapeErrors, topNCollectionErrors)
+			var err error
+			collectedPlans, err = s.collectTopNMetricData(ctx, logs, currentCollectionTime, lookbackTimeCounter)
+			if err != nil {
+				scrapeErrors = append(scrapeErrors, err)
 			}
 			s.lastExecutionTimestamp = currentCollectionTime
+			topQueryCollected = true
 		}
 	}
 
@@ -2133,21 +2146,28 @@ func (s *oracleScraper) scrapeLogs(ctx context.Context) (plog.Logs, error) {
 		}
 	}
 
-	if s.logsBuilderConfig.Events.DbServerQueryPlan.Enabled {
-		removeQueryPlanFromTopQuery(logs)
+	// The controller discards the logs on a failed scrape, even if the plan lookup succeeded.
+	if len(scrapeErrors) == 0 && len(collectedPlans) > 0 {
+		expiry := s.lastExecutionTimestamp.Add(s.topQueryCollectCfg.QueryPlanCacheTTL)
+		// Insert from lowest to highest elapsed time so tighter cache capacities keep the slowest cursors.
+		for _, hit := range slices.Backward(collectedPlans) {
+			s.planCache.Add(hit.planKey(), planSnapshot{
+				hash: hit.planHashValue, address: hit.childAddress, lastLoad: hit.lastLoadTime, expiresAt: expiry,
+			})
+		}
+	}
+
+	separatePlans := s.logsBuilderConfig.Events.DbServerQueryPlan.Enabled
+	if topQueryCollected && (separatePlans || s.planCache != nil) {
+		removeQueryPlanFromTopQuery(logs, separatePlans)
 	}
 
 	return logs, errors.Join(scrapeErrors...)
 }
 
-// removeQueryPlanFromTopQuery drops oracledb.query_plan from db.server.top_query records, so the
-// plan is carried only by db.server.query_plan. mdatagen sets every attribute declared for an event,
-// so the attribute has to be removed after the fact rather than skipped while recording. This
-// mirrors removeQueryPlanFromTopQuery in the sqlserver receiver.
-//
-// The event name must be checked: db.server.query_plan records sit in the same scope and have to
-// keep their oracledb.query_plan.
-func removeQueryPlanFromTopQuery(logs plog.Logs) {
+// mdatagen sets every declared attribute. Remove the empty placeholder on cache hits
+// and all inline plans when db.server.query_plan carries them separately.
+func removeQueryPlanFromTopQuery(logs plog.Logs, separatePlans bool) {
 	resourceLogs := logs.ResourceLogs()
 	for i := 0; i < resourceLogs.Len(); i++ {
 		scopeLogs := resourceLogs.At(i).ScopeLogs()
@@ -2155,24 +2175,27 @@ func removeQueryPlanFromTopQuery(logs plog.Logs) {
 			logRecords := scopeLogs.At(j).LogRecords()
 			for k := 0; k < logRecords.Len(); k++ {
 				if logRecord := logRecords.At(k); logRecord.EventName() == "db.server.top_query" {
-					logRecord.Attributes().Remove("oracledb.query_plan")
+					plan, _ := logRecord.Attributes().Get("oracledb.query_plan")
+					if separatePlans || plan.Str() == "" {
+						logRecord.Attributes().Remove("oracledb.query_plan")
+					}
 				}
 			}
 		}
 	}
 }
 
-func (s *oracleScraper) collectTopNMetricData(ctx context.Context, logs plog.Logs, collectionTime time.Time, lookbackTimeSeconds int) error {
+func (s *oracleScraper) collectTopNMetricData(ctx context.Context, logs plog.Logs, collectionTime time.Time, lookbackTimeSeconds int) ([]*queryMetricCacheHit, error) {
 	var errs []error
 	// get metrics and query texts from DB
 	s.oracleQueryMetricsClient = s.clientProviderFunc(s.db, s.buildTopQuerySQL(), s.logger)
 	metricRows, metricError := s.oracleQueryMetricsClient.metricRows(ctx, lookbackTimeSeconds, s.topQueryCollectCfg.MaxQuerySampleCount)
 
 	if metricError != nil {
-		return fmt.Errorf("error executing oracleQueryMetricsSQL: %w", metricError)
+		return nil, fmt.Errorf("error executing oracleQueryMetricsSQL: %w", metricError)
 	}
 	if len(metricRows) == 0 {
-		return errors.New("no data returned from oracleQueryMetricsClient")
+		return nil, errors.New("no data returned from oracleQueryMetricsClient")
 	}
 
 	metricNames := s.getTopNMetricNames()
@@ -2243,6 +2266,9 @@ func (s *oracleScraper) collectTopNMetricData(ctx context.Context, logs plog.Log
 			if !possiblePurge && hit.metrics[queryExecutionMetric] > 0 {
 				hits = append(hits, hit)
 			} else {
+				if possiblePurge && s.planCache != nil {
+					s.planCache.Remove(hit.planKey())
+				}
 				discardedHits++
 			}
 		}
@@ -2255,7 +2281,7 @@ func (s *oracleScraper) collectTopNMetricData(ctx context.Context, logs plog.Log
 
 	if len(hits) == 0 {
 		s.logger.Info("No log records for this scrape")
-		return errors.Join(errs...)
+		return nil, errors.Join(errs...)
 	}
 
 	s.logger.Debug("Cache hits", zap.Int("hit-count", len(hits)), zap.Int("discarded-hit-count", discardedHits))
@@ -2270,21 +2296,20 @@ func (s *oracleScraper) collectTopNMetricData(ctx context.Context, logs plog.Log
 	hits = hits[:maxHitsSize]
 
 	hits = s.obfuscateCacheHits(hits)
-	childAddressToPlanMap, err := s.getChildAddressToPlanMap(ctx, hits)
+	childAddressToPlanMap, err := s.getChildAddressToPlanMap(ctx, hits, collectionTime)
 	if err != nil {
 		errs = append(errs, err)
 	}
 
 	rb := s.setupResourceBuilder(s.lb.NewResourceBuilder())
 
+	var collectedPlans []*queryMetricCacheHit
 	for i := range hits {
 		hit := &hits[i]
-		planRows, hasPlan := childAddressToPlanMap[hit.childAddress]
-		planBytes, err := json.Marshal(planRows)
-		if err != nil {
-			s.logger.Error("Error marshaling plan data to JSON", zap.Error(err))
+		planString, hasPlan := s.encodeQueryPlan(hit, childAddressToPlanMap[hit.childAddress])
+		if hasPlan && s.planCache != nil && hit.cacheablePlan() {
+			collectedPlans = append(collectedPlans, hit)
 		}
-		planString := string(planBytes)
 
 		s.lb.RecordDbServerTopQueryEvent(context.Background(),
 			pcommon.NewTimestampFromTime(collectionTime),
@@ -2343,7 +2368,7 @@ func (s *oracleScraper) collectTopNMetricData(ctx context.Context, logs plog.Log
 
 	s.lb.Emit(metadata.WithLogsResource(rb.Emit())).ResourceLogs().MoveAndAppendTo(logs.ResourceLogs())
 
-	return errors.Join(errs...)
+	return collectedPlans, errors.Join(errs...)
 }
 
 // procedureIdentity includes connectionID because the same owner/name/type combination
@@ -2797,21 +2822,94 @@ func (s *oracleScraper) obfuscateCacheHits(hits []queryMetricCacheHit) []queryMe
 	return obfuscatedHits
 }
 
-func (s *oracleScraper) getChildAddressToPlanMap(ctx context.Context, hits []queryMetricCacheHit) (map[string][]metricRow, error) {
+type planCacheKey struct {
+	namespace, sqlID, childNumber string
+}
+
+// Remember one version per cursor, without retaining the plan or the SQL text.
+type planSnapshot struct {
+	hash, address, lastLoad string
+	expiresAt               time.Time
+}
+
+func (h *queryMetricCacheHit) planKey() planCacheKey {
+	return planCacheKey{h.dbNamespace, h.sqlID, h.childNumber}
+}
+
+func (h *queryMetricCacheHit) cacheablePlan() bool {
+	return h.dbNamespace != "" && h.sqlID != "" && h.childNumber != "" && h.childAddress != "" &&
+		h.lastLoadTime != "" && h.planHashValue != "" && h.planHashValue != "0"
+}
+
+func (s *oracleScraper) hasFreshPlan(hit *queryMetricCacheHit, now time.Time) bool {
+	key := hit.planKey()
+	plan, ok := s.planCache.Get(key)
+	if !ok {
+		return false
+	}
+	if plan.hash != hit.planHashValue || plan.address != hit.childAddress ||
+		plan.lastLoad != hit.lastLoadTime || !now.Before(plan.expiresAt) {
+		// Invalidate before the lookup so a failed refresh cannot revive an old plan.
+		s.planCache.Remove(key)
+		return false
+	}
+	return true
+}
+
+func (s *oracleScraper) encodeQueryPlan(hit *queryMetricCacheHit, rows []metricRow) (string, bool) {
+	if hit.planCached {
+		return "", false
+	}
+	if s.planCache != nil {
+		// An address can be reused between the two queries. Validate every row before
+		// copying out the extra identity columns so shared childAddress slices stay intact.
+		for _, row := range rows {
+			if row[sqlIDAttr] != hit.sqlID || row[childNumberAttr] != hit.childNumber || row[planHashValueAttr] != hit.planHashValue {
+				return "", false
+			}
+		}
+		if len(rows) > 0 {
+			sanitized := make([]metricRow, len(rows))
+			for i, row := range rows {
+				cloned := maps.Clone(row)
+				delete(cloned, sqlIDAttr)
+				delete(cloned, childNumberAttr)
+				delete(cloned, planHashValueAttr)
+				sanitized[i] = cloned
+			}
+			rows = sanitized
+		}
+	}
+	// Keep the existing inline JSON null for a lookup that returned no rows.
+	plan, err := json.Marshal(rows)
+	if err != nil {
+		s.logger.Error("Error marshaling plan data to JSON", zap.Error(err))
+		return "", false
+	}
+	return string(plan), len(rows) > 0
+}
+
+func (s *oracleScraper) getChildAddressToPlanMap(ctx context.Context, hits []queryMetricCacheHit, now time.Time) (map[string][]metricRow, error) {
 	childAddressToPlanMap := map[string][]metricRow{}
-	if len(hits) == 0 {
+	childAddressSlice := make([]any, 0, len(hits))
+	placeholders := make([]string, 0, len(hits))
+	for i := range hits {
+		hit := &hits[i]
+		if s.planCache != nil && s.hasFreshPlan(hit, now) {
+			hit.planCached = true
+			continue
+		}
+		childAddressSlice = append(childAddressSlice, hit.childAddress)
+		placeholders = append(placeholders, fmt.Sprintf("HEXTORAW(:%d)", len(childAddressSlice)))
+	}
+	if len(childAddressSlice) == 0 {
 		return childAddressToPlanMap, nil
 	}
-
-	var childAddressSlice []any
-	placeholders := make([]string, len(hits))
-	for i := range hits {
-		placeholders[i] = fmt.Sprintf("HEXTORAW(:%d)", i+1)
-		childAddressSlice = append(childAddressSlice, hits[i].childAddress)
+	var identityColumns string
+	if s.planCache != nil {
+		identityColumns = ", SQL_ID, CHILD_NUMBER, PLAN_HASH_VALUE"
 	}
-
-	placeholdersCombined := strings.Join(placeholders, ", ")
-	sqlQuery := fmt.Sprintf(oracleQueryPlanDataSQL, placeholdersCombined)
+	sqlQuery := fmt.Sprintf(oracleQueryPlanDataSQL, identityColumns, strings.Join(placeholders, ", "))
 
 	s.logger.Debug("Fetching execution plans")
 	s.oraclePlanDataClient = s.clientProviderFunc(s.db, sqlQuery, s.logger)

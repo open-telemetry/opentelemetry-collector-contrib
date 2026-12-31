@@ -51,6 +51,8 @@ var (
 	errEmptyUsername       = errors.New("username must be set")
 	errMaxQuerySampleCount = errors.New("`max_query_sample_count` must be between 1 and 10000")
 	errTopQueryCount       = errors.New("`top_query_count` must be between 1 and 200 and less than or equal to `max_query_sample_count`")
+	errQueryPlanCacheTTL   = errors.New("`query_plan_cache_ttl` must not be negative")
+	errQueryPlanCacheSize  = errors.New("`query_plan_cache_size` must not be negative and must be positive when query plan caching is enabled")
 
 	errInvalidAuthType         = errors.New("`auth_type` must be either 'password' or 'kerberos'")
 	errMissingKerberosBlock    = errors.New("`kerberos` block must be set when `auth_type` is 'kerberos'")
@@ -79,6 +81,10 @@ type TopQueryCollection struct {
 	TopQueryCount       uint          `mapstructure:"top_query_count"`
 	CollectionInterval  time.Duration `mapstructure:"collection_interval"`
 	AllowedCommentKeys  []string      `mapstructure:"allowed_comment_keys"`
+	// QueryPlanCacheTTL sets the interval between snapshots of an unchanged cursor. Zero disables deduplication.
+	QueryPlanCacheTTL time.Duration `mapstructure:"query_plan_cache_ttl"`
+	// QueryPlanCacheSize limits the number of cursors remembered per scraper.
+	QueryPlanCacheSize int `mapstructure:"query_plan_cache_size"`
 }
 
 type QuerySample struct {
@@ -237,6 +243,13 @@ func (c Config) Validate() error {
 	}
 	if c.TopQueryCollection.TopQueryCount < 1 || c.TopQueryCollection.TopQueryCount > 200 || c.TopQueryCollection.TopQueryCount > c.TopQueryCollection.MaxQuerySampleCount {
 		allErrs = multierr.Append(allErrs, errTopQueryCount)
+	}
+	if c.TopQueryCollection.QueryPlanCacheTTL < 0 {
+		allErrs = multierr.Append(allErrs, errQueryPlanCacheTTL)
+	}
+	if c.TopQueryCollection.QueryPlanCacheSize < 0 ||
+		(c.TopQueryCollection.QueryPlanCacheTTL > 0 && c.TopQueryCollection.QueryPlanCacheSize == 0) {
+		allErrs = multierr.Append(allErrs, errQueryPlanCacheSize)
 	}
 	if c.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled && !c.LogsBuilderConfig.Events.DbServerTopQuery.Enabled {
 		allErrs = multierr.Append(allErrs, errQueryPlanWithoutTopQuery)
