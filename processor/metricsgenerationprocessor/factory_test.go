@@ -9,7 +9,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/processor/processortest"
@@ -19,8 +21,31 @@ import (
 
 func TestType(t *testing.T) {
 	factory := NewFactory()
-	pType := factory.Type()
-	assert.Equal(t, pType, metadata.Type)
+	assert.Equal(t, "metrics_generation", factory.Type().String())
+}
+
+func TestDeprecatedTypeAlias(t *testing.T) {
+	t.Parallel()
+
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_deprecated.yaml"))
+	require.NoError(t, err)
+
+	id := component.MustNewIDWithName("metricsgeneration", "legacy")
+	require.True(t, cm.IsSet(id.String()))
+	sub, err := cm.Sub(id.String())
+	require.NoError(t, err)
+
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+	require.NoError(t, sub.Unmarshal(cfg))
+	require.NoError(t, confmap.Validate(cfg))
+
+	settings := processortest.NewNopSettings(id.Type())
+	settings.ID = id
+	mp, err := factory.CreateMetrics(t.Context(), settings, cfg, consumertest.NewNop())
+	require.NoError(t, err)
+	require.NotNil(t, mp)
+	require.NoError(t, mp.Shutdown(t.Context()))
 }
 
 func TestCreateDefaultConfig(t *testing.T) {

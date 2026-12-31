@@ -1,4 +1,4 @@
-metricsgeneration:
+metrics_generation:
   rules:
     - name: new_metric
       unit: percent
@@ -13,7 +13,7 @@ metricsgeneration:
       scale_by: 1000
       operation: multiply
 
-metricsgeneration/invalid_generation_type:
+metrics_generation/invalid_generation_type:
   rules:
     - name: new_metric
       type: invalid # invalid generation type
@@ -21,7 +21,7 @@ metricsgeneration/invalid_generation_type:
       metric2: metric2
       operation: percent
 
-metricsgeneration/invalid_operation:
+metrics_generation/invalid_operation:
   rules:
     - name: new_metric
       type: calculate
@@ -29,7 +29,7 @@ metricsgeneration/invalid_operation:
       metric2: metric2
       operation: invalid # invalid operation type
 
-metricsgeneration/missing_new_metric:
+metrics_generation/missing_new_metric:
   rules:
     # missing name
     - type: calculate
@@ -37,7 +37,7 @@ metricsgeneration/missing_new_metric:
       metric2: metric2
       operation: percent
 
-metricsgeneration/missing_operand1:
+metrics_generation/missing_operand1:
   rules:
     # missing operand1 metric
     - name: new_metric
@@ -45,7 +45,7 @@ metricsgeneration/missing_operand1:
       metric2: metric2
       operation: percent
 
-metricsgeneration/missing_operand2:
+metrics_generation/missing_operand2:
   rules:
     # missing operand2 metric
     - name: new_metric
@@ -53,7 +53,7 @@ metricsgeneration/missing_operand2:
       metric1: metric1
       operation: percent
 
-metricsgeneration/missing_scale_by:
+metrics_generation/missing_scale_by:
   rules:
     # missing scale_by
     - name: new_metric
@@ -61,7 +61,7 @@ metricsgeneration/missing_scale_by:
       metric1: metric1
       operation: multiply
 
-metricsgeneration/missing_type:
+metrics_generation/missing_type:
   rules:
     # missing generation type
     - name: new_metric
@@ -69,7 +69,7 @@ metricsgeneration/missing_type:
       metric2: metric2
       operation: percent
 
-metricsgeneration/matching_metric1:
+metrics_generation/matching_metric1:
   rules:
     - name: new_metric
       type: scale
@@ -77,7 +77,7 @@ metricsgeneration/matching_metric1:
       operation: multiply
       scale_by: 100
 
-metricsgeneration/matching_metric2:
+metrics_generation/matching_metric2:
   rules:
     - name: new_metric
       type: calculate

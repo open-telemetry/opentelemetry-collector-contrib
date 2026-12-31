@@ -225,8 +225,8 @@ components:
     - processor/logstransform
     - processor/lookup
     - processor/metric_start_time
+    - processor/metrics_generation
     - processor/metrics_transform
-    - processor/metricsgeneration
     - processor/novadetector
     - processor/oracleclouddetector
     - processor/partitioning
