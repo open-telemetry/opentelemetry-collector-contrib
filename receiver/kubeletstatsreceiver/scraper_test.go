@@ -159,6 +159,30 @@ func TestScraperWithV1K8sConventions(t *testing.T) {
 			for _, rm := range md.ResourceMetrics().All() {
 				for _, sm := range rm.ScopeMetrics().All() {
 					for _, m := range sm.Metrics().All() {
+						if m.Name() == "k8s.node.network.errors" || m.Name() == "k8s.pod.network.errors" {
+							require.Equal(t, pmetric.MetricTypeSum, m.Type(), m.Name())
+							require.Equal(t, "{error}", m.Unit(), m.Name())
+							require.True(t, m.Sum().IsMonotonic(), m.Name())
+							// EmitV1 alone keeps the legacy keys beside the semconv keys.
+							// Drop the legacy keys so both gate modes match the v1 golden file.
+							if !tt.dontEmit {
+								for _, dp := range m.Sum().DataPoints().All() {
+									attrs := dp.Attributes()
+									iface, ok := attrs.Get("interface")
+									require.True(t, ok, m.Name())
+									v1Iface, ok := attrs.Get("network.interface.name")
+									require.True(t, ok, m.Name())
+									require.Equal(t, iface.Str(), v1Iface.Str(), m.Name())
+									direction, ok := attrs.Get("direction")
+									require.True(t, ok, m.Name())
+									v1Direction, ok := attrs.Get("network.io.direction")
+									require.True(t, ok, m.Name())
+									require.Equal(t, direction.Str(), v1Direction.Str(), m.Name())
+									attrs.Remove("interface")
+									attrs.Remove("direction")
+								}
+							}
+						}
 						if _, ok := wantMetricCounts[m.Name()]; !ok {
 							continue
 						}

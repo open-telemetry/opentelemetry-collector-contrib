@@ -77,8 +77,10 @@ func TestMetricsBuilder(t *testing.T) {
 			aggMap := make(map[string]string) // contains the aggregation strategies for each metric name
 			aggMap["k8s.container.ephemeral_storage.usage"] = mb.metricK8sContainerEphemeralStorageUsage.config.AggregationStrategy
 			aggMap["k8s.node.network.errors"] = mb.metricK8sNodeNetworkErrors.config.AggregationStrategy
+			aggMap["k8s.node.network.errors@v1"] = mb.metricK8sNodeNetworkErrorsV1.config.AggregationStrategy
 			aggMap["k8s.node.network.io"] = mb.metricK8sNodeNetworkIo.config.AggregationStrategy
 			aggMap["k8s.pod.network.errors"] = mb.metricK8sPodNetworkErrors.config.AggregationStrategy
+			aggMap["k8s.pod.network.errors@v1"] = mb.metricK8sPodNetworkErrorsV1.config.AggregationStrategy
 			aggMap["k8s.pod.network.io"] = mb.metricK8sPodNetworkIo.config.AggregationStrategy
 
 			expectedWarnings := 0
@@ -113,6 +115,7 @@ func TestMetricsBuilder(t *testing.T) {
 				expectedWarnings++ // type differs
 				expectedWarnings++ // type differs
 				expectedWarnings++ // type differs
+				expectedWarnings++ // attributes differ
 				expectedWarnings++ // type differs
 				expectedWarnings++ // type differs
 				expectedWarnings++ // type differs
@@ -120,6 +123,7 @@ func TestMetricsBuilder(t *testing.T) {
 				expectedWarnings++ // type differs
 				expectedWarnings++ // type differs
 				expectedWarnings++ // type differs
+				expectedWarnings++ // attributes differ
 			}
 			if migrationGatesPinned {
 				if tt.metricsSet != testDataSetReag {
@@ -259,14 +263,10 @@ func TestMetricsBuilder(t *testing.T) {
 				allMetricsCount++
 				mb.RecordK8sNodeMemoryWorkingSetDataPoint(ts, 1)
 			}
-			defaultMetricsCount++
-			allMetricsCount++
-			mb.RecordK8sNodeNetworkErrorsDataPoint(ts, 1, "interface-val", AttributeDirectionReceive)
-			if tt.name == "reaggregate_set" {
-				mb.RecordK8sNodeNetworkErrorsDataPoint(ts, 3, "interface-val-2", AttributeDirectionTransmit)
-				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordK8sNodeNetworkErrorsDataPoint(ts+1, 3, "interface-val-2", AttributeDirectionTransmit)
-				assert.Equal(t, 2, mb.metricK8sNodeNetworkErrors.data.Sum().DataPoints().Len())
+			if tt.name != "all_set" {
+				defaultMetricsCount++
+				allMetricsCount++
+				mb.RecordK8sNodeNetworkErrorsDataPoint(ts, 1, "interface-val", AttributeDirectionReceive, "network.interface.name-val", AttributeNetworkIoDirectionReceive)
 			}
 			defaultMetricsCount++
 			allMetricsCount++
@@ -366,14 +366,10 @@ func TestMetricsBuilder(t *testing.T) {
 
 			allMetricsCount++
 			mb.RecordK8sPodMemoryRequestUtilizationDataPoint(ts, 1)
-			defaultMetricsCount++
-			allMetricsCount++
-			mb.RecordK8sPodNetworkErrorsDataPoint(ts, 1, "interface-val", AttributeDirectionReceive)
-			if tt.name == "reaggregate_set" {
-				mb.RecordK8sPodNetworkErrorsDataPoint(ts, 3, "interface-val-2", AttributeDirectionTransmit)
-				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordK8sPodNetworkErrorsDataPoint(ts+1, 3, "interface-val-2", AttributeDirectionTransmit)
-				assert.Equal(t, 2, mb.metricK8sPodNetworkErrors.data.Sum().DataPoints().Len())
+			if tt.name != "all_set" {
+				defaultMetricsCount++
+				allMetricsCount++
+				mb.RecordK8sPodNetworkErrorsDataPoint(ts, 1, "interface-val", AttributeDirectionReceive, "network.interface.name-val", AttributeNetworkIoDirectionReceive)
 			}
 			defaultMetricsCount++
 			allMetricsCount++
@@ -422,8 +418,10 @@ func TestMetricsBuilder(t *testing.T) {
 			if tt.name == "reaggregate_set" {
 				assert.Empty(t, mb.metricK8sContainerEphemeralStorageUsage.aggDataPoints)
 				assert.Empty(t, mb.metricK8sNodeNetworkErrors.aggDataPoints)
+				assert.Empty(t, mb.metricK8sNodeNetworkErrorsV1.aggDataPoints)
 				assert.Empty(t, mb.metricK8sNodeNetworkIo.aggDataPoints)
 				assert.Empty(t, mb.metricK8sPodNetworkErrors.aggDataPoints)
+				assert.Empty(t, mb.metricK8sPodNetworkErrorsV1.aggDataPoints)
 				assert.Empty(t, mb.metricK8sPodNetworkIo.aggDataPoints)
 			}
 
@@ -712,57 +710,6 @@ func TestMetricsBuilder(t *testing.T) {
 					assert.Equal(t, ts, dp.Timestamp())
 					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
 					assert.Equal(t, int64(1), dp.IntValue())
-				case "k8s.node.network.errors":
-					if tt.name != "reaggregate_set" {
-						assert.False(t, validatedMetrics["k8s.node.network.errors"], "Found a duplicate in the metrics slice: k8s.node.network.errors")
-						validatedMetrics["k8s.node.network.errors"] = true
-						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
-						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
-						assert.Equal(t, "Node network errors", mi.Description())
-						assert.Equal(t, "1", mi.Unit())
-						assert.True(t, mi.Sum().IsMonotonic())
-						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
-						dp := mi.Sum().DataPoints().At(0)
-						assert.Equal(t, start, dp.StartTimestamp())
-						assert.Equal(t, ts, dp.Timestamp())
-						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
-						assert.Equal(t, int64(1), dp.IntValue())
-						interfaceAttrVal, ok := dp.Attributes().Get("interface")
-						assert.True(t, ok)
-						assert.Equal(t, "interface-val", interfaceAttrVal.Str())
-						directionAttrVal, ok := dp.Attributes().Get("direction")
-						assert.True(t, ok)
-						assert.Equal(t, "receive", directionAttrVal.Str())
-					} else {
-						assert.False(t, validatedMetrics["k8s.node.network.errors"], "Found a duplicate in the metrics slice: k8s.node.network.errors")
-						validatedMetrics["k8s.node.network.errors"] = true
-						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
-						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
-						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
-						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
-						assert.Equal(t, "Node network errors", mi.Description())
-						assert.Equal(t, "1", mi.Unit())
-						assert.True(t, mi.Sum().IsMonotonic())
-						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
-						dp := mi.Sum().DataPoints().At(0)
-						assert.Equal(t, start, dp.StartTimestamp())
-						assert.Equal(t, ts, dp.Timestamp())
-						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
-						switch aggMap["k8s.node.network.errors"] {
-						case "sum":
-							assert.Equal(t, int64(4), dp.IntValue())
-						case "avg":
-							assert.Equal(t, int64(2), dp.IntValue())
-						case "min":
-							assert.Equal(t, int64(1), dp.IntValue())
-						case "max":
-							assert.Equal(t, int64(3), dp.IntValue())
-						}
-						_, ok := dp.Attributes().Get("interface")
-						assert.False(t, ok)
-						_, ok = dp.Attributes().Get("direction")
-						assert.False(t, ok)
-					}
 				case "k8s.node.network.io":
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["k8s.node.network.io"], "Found a duplicate in the metrics slice: k8s.node.network.io")
@@ -1042,57 +989,6 @@ func TestMetricsBuilder(t *testing.T) {
 					assert.Equal(t, ts, dp.Timestamp())
 					assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
 					assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
-				case "k8s.pod.network.errors":
-					if tt.name != "reaggregate_set" {
-						assert.False(t, validatedMetrics["k8s.pod.network.errors"], "Found a duplicate in the metrics slice: k8s.pod.network.errors")
-						validatedMetrics["k8s.pod.network.errors"] = true
-						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
-						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
-						assert.Equal(t, "Pod network errors", mi.Description())
-						assert.Equal(t, "1", mi.Unit())
-						assert.True(t, mi.Sum().IsMonotonic())
-						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
-						dp := mi.Sum().DataPoints().At(0)
-						assert.Equal(t, start, dp.StartTimestamp())
-						assert.Equal(t, ts, dp.Timestamp())
-						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
-						assert.Equal(t, int64(1), dp.IntValue())
-						interfaceAttrVal, ok := dp.Attributes().Get("interface")
-						assert.True(t, ok)
-						assert.Equal(t, "interface-val", interfaceAttrVal.Str())
-						directionAttrVal, ok := dp.Attributes().Get("direction")
-						assert.True(t, ok)
-						assert.Equal(t, "receive", directionAttrVal.Str())
-					} else {
-						assert.False(t, validatedMetrics["k8s.pod.network.errors"], "Found a duplicate in the metrics slice: k8s.pod.network.errors")
-						validatedMetrics["k8s.pod.network.errors"] = true
-						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
-						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
-						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
-						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
-						assert.Equal(t, "Pod network errors", mi.Description())
-						assert.Equal(t, "1", mi.Unit())
-						assert.True(t, mi.Sum().IsMonotonic())
-						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
-						dp := mi.Sum().DataPoints().At(0)
-						assert.Equal(t, start, dp.StartTimestamp())
-						assert.Equal(t, ts, dp.Timestamp())
-						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
-						switch aggMap["k8s.pod.network.errors"] {
-						case "sum":
-							assert.Equal(t, int64(4), dp.IntValue())
-						case "avg":
-							assert.Equal(t, int64(2), dp.IntValue())
-						case "min":
-							assert.Equal(t, int64(1), dp.IntValue())
-						case "max":
-							assert.Equal(t, int64(3), dp.IntValue())
-						}
-						_, ok := dp.Attributes().Get("interface")
-						assert.False(t, ok)
-						_, ok = dp.Attributes().Get("direction")
-						assert.False(t, ok)
-					}
 				case "k8s.pod.network.io":
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["k8s.pod.network.io"], "Found a duplicate in the metrics slice: k8s.pod.network.io")
@@ -2260,6 +2156,96 @@ func TestVersionedMetrics(t *testing.T) {
 			})
 		}
 	})
+	t.Run("k8s.node.network.errors", func(t *testing.T) {
+		tests := []struct {
+			name               string
+			disableOld         bool
+			enableNew          bool
+			expectLegacyMetric bool
+			expectNewMetric    bool
+			expectLegacyAttrs  bool
+		}{
+			{
+				name:               "legacy_only",
+				disableOld:         false,
+				enableNew:          false,
+				expectLegacyMetric: true,
+				expectNewMetric:    false,
+			},
+			{
+				name:               "dual_emission",
+				disableOld:         false,
+				enableNew:          true,
+				expectLegacyMetric: false,
+				expectNewMetric:    true,
+				expectLegacyAttrs:  true,
+			},
+
+			{
+				name:               "new_only",
+				disableOld:         true,
+				enableNew:          true,
+				expectLegacyMetric: false,
+				expectNewMetric:    true,
+				expectLegacyAttrs:  false,
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				// This subtest only makes sense for the specific gate combination it describes, so skip
+				// it when a gate's stage forbids that combination (e.g. a stable gate cannot be disabled).
+				disableOldSet := setFeatureGateForTest(t, ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate, tt.disableOld)
+				enableNewSet := setFeatureGateForTest(t, ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate, tt.enableNew)
+				if !disableOldSet || !enableNewSet {
+					t.Skip("feature gate stage does not allow this gate combination")
+				}
+
+				start := pcommon.Timestamp(1_000_000_000)
+				ts := pcommon.Timestamp(1_000_001_000)
+				settings := receivertest.NewNopSettings(receivertest.NopType)
+				mb := NewMetricsBuilder(loadMetricsBuilderConfig(t, "all_set"), settings, WithStartTime(start))
+
+				mb.RecordK8sNodeNetworkErrorsDataPoint(ts, 1, "interface-val", AttributeDirectionReceive, "network.interface.name-val", AttributeNetworkIoDirectionReceive)
+
+				metrics := mb.Emit(WithResource(pcommon.NewResource()))
+
+				// Count metrics by name and type
+				var legacyFound, newFound bool
+				for ri := 0; ri < metrics.ResourceMetrics().Len(); ri++ {
+					ms := metrics.ResourceMetrics().At(ri).ScopeMetrics().At(0).Metrics()
+					for mi := 0; mi < ms.Len(); mi++ {
+						m := ms.At(mi)
+						// Same emitted name, same type - distinguish by attributes
+						if m.Name() == "k8s.node.network.errors" {
+							dp := m.Sum().DataPoints().At(0)
+							_, hasNewAttr := dp.Attributes().Get("network.interface.name")
+							if hasNewAttr && m.Unit() == "{error}" {
+								// Has v1-specific attribute - this is the new metric
+								newFound = true
+								if tt.expectLegacyAttrs {
+									_, hasInterface := dp.Attributes().Get("interface")
+									assert.True(t, hasInterface, "expected legacy attr interface")
+									_, hasDirection := dp.Attributes().Get("direction")
+									assert.True(t, hasDirection, "expected legacy attr direction")
+								} else if tt.enableNew && tt.disableOld {
+									_, hasInterface := dp.Attributes().Get("interface")
+									assert.False(t, hasInterface, "didn't expect legacy attr interface")
+									_, hasDirection := dp.Attributes().Get("direction")
+									assert.False(t, hasDirection, "didn't expect legacy attr direction")
+								}
+							} else {
+								// No v1-specific attribute - this is the legacy metric
+								legacyFound = true
+							}
+						}
+					}
+				}
+				assert.Equal(t, tt.expectLegacyMetric, legacyFound)
+				assert.Equal(t, tt.expectNewMetric, newFound)
+			})
+		}
+	})
 	t.Run("k8s.pod.filesystem.available", func(t *testing.T) {
 		tests := []struct {
 			name               string
@@ -2762,6 +2748,96 @@ func TestVersionedMetrics(t *testing.T) {
 							}
 							if m.Type() == pmetric.MetricTypeSum {
 								newFound = true
+							}
+						}
+					}
+				}
+				assert.Equal(t, tt.expectLegacyMetric, legacyFound)
+				assert.Equal(t, tt.expectNewMetric, newFound)
+			})
+		}
+	})
+	t.Run("k8s.pod.network.errors", func(t *testing.T) {
+		tests := []struct {
+			name               string
+			disableOld         bool
+			enableNew          bool
+			expectLegacyMetric bool
+			expectNewMetric    bool
+			expectLegacyAttrs  bool
+		}{
+			{
+				name:               "legacy_only",
+				disableOld:         false,
+				enableNew:          false,
+				expectLegacyMetric: true,
+				expectNewMetric:    false,
+			},
+			{
+				name:               "dual_emission",
+				disableOld:         false,
+				enableNew:          true,
+				expectLegacyMetric: false,
+				expectNewMetric:    true,
+				expectLegacyAttrs:  true,
+			},
+
+			{
+				name:               "new_only",
+				disableOld:         true,
+				enableNew:          true,
+				expectLegacyMetric: false,
+				expectNewMetric:    true,
+				expectLegacyAttrs:  false,
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				// This subtest only makes sense for the specific gate combination it describes, so skip
+				// it when a gate's stage forbids that combination (e.g. a stable gate cannot be disabled).
+				disableOldSet := setFeatureGateForTest(t, ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate, tt.disableOld)
+				enableNewSet := setFeatureGateForTest(t, ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate, tt.enableNew)
+				if !disableOldSet || !enableNewSet {
+					t.Skip("feature gate stage does not allow this gate combination")
+				}
+
+				start := pcommon.Timestamp(1_000_000_000)
+				ts := pcommon.Timestamp(1_000_001_000)
+				settings := receivertest.NewNopSettings(receivertest.NopType)
+				mb := NewMetricsBuilder(loadMetricsBuilderConfig(t, "all_set"), settings, WithStartTime(start))
+
+				mb.RecordK8sPodNetworkErrorsDataPoint(ts, 1, "interface-val", AttributeDirectionReceive, "network.interface.name-val", AttributeNetworkIoDirectionReceive)
+
+				metrics := mb.Emit(WithResource(pcommon.NewResource()))
+
+				// Count metrics by name and type
+				var legacyFound, newFound bool
+				for ri := 0; ri < metrics.ResourceMetrics().Len(); ri++ {
+					ms := metrics.ResourceMetrics().At(ri).ScopeMetrics().At(0).Metrics()
+					for mi := 0; mi < ms.Len(); mi++ {
+						m := ms.At(mi)
+						// Same emitted name, same type - distinguish by attributes
+						if m.Name() == "k8s.pod.network.errors" {
+							dp := m.Sum().DataPoints().At(0)
+							_, hasNewAttr := dp.Attributes().Get("network.interface.name")
+							if hasNewAttr && m.Unit() == "{error}" {
+								// Has v1-specific attribute - this is the new metric
+								newFound = true
+								if tt.expectLegacyAttrs {
+									_, hasInterface := dp.Attributes().Get("interface")
+									assert.True(t, hasInterface, "expected legacy attr interface")
+									_, hasDirection := dp.Attributes().Get("direction")
+									assert.True(t, hasDirection, "expected legacy attr direction")
+								} else if tt.enableNew && tt.disableOld {
+									_, hasInterface := dp.Attributes().Get("interface")
+									assert.False(t, hasInterface, "didn't expect legacy attr interface")
+									_, hasDirection := dp.Attributes().Get("direction")
+									assert.False(t, hasDirection, "didn't expect legacy attr direction")
+								}
+							} else {
+								// No v1-specific attribute - this is the legacy metric
+								legacyFound = true
 							}
 						}
 					}

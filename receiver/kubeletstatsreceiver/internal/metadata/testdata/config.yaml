@@ -97,6 +97,9 @@ all_set:
     k8s.node.network.errors:
       enabled: true
       attributes: ["interface","direction"]
+    k8s.node.network.errors@v1:
+      enabled: true
+      attributes: ["network.interface.name","network.io.direction"]
     k8s.node.network.io:
       enabled: true
       attributes: ["interface","direction"]
@@ -167,6 +170,9 @@ all_set:
     k8s.pod.network.errors:
       enabled: true
       attributes: ["interface","direction"]
+    k8s.pod.network.errors@v1:
+      enabled: true
+      attributes: ["network.interface.name","network.io.direction"]
     k8s.pod.network.io:
       enabled: true
       attributes: ["interface","direction"]
@@ -303,6 +309,9 @@ reaggregate_set:
     k8s.node.network.errors:
       enabled: true
       attributes: []
+    k8s.node.network.errors@v1:
+      enabled: true
+      attributes: []
     k8s.node.network.io:
       enabled: true
       attributes: []
@@ -371,6 +380,9 @@ reaggregate_set:
     k8s.pod.memory_request_utilization:
       enabled: true
     k8s.pod.network.errors:
+      enabled: true
+      attributes: []
+    k8s.pod.network.errors@v1:
       enabled: true
       attributes: []
     k8s.pod.network.io:
@@ -509,6 +521,9 @@ none_set:
     k8s.node.network.errors:
       enabled: false
       attributes: ["interface","direction"]
+    k8s.node.network.errors@v1:
+      enabled: false
+      attributes: ["network.interface.name","network.io.direction"]
     k8s.node.network.io:
       enabled: false
       attributes: ["interface","direction"]
@@ -579,6 +594,9 @@ none_set:
     k8s.pod.network.errors:
       enabled: false
       attributes: ["interface","direction"]
+    k8s.pod.network.errors@v1:
+      enabled: false
+      attributes: ["network.interface.name","network.io.direction"]
     k8s.pod.network.io:
       enabled: false
       attributes: ["interface","direction"]

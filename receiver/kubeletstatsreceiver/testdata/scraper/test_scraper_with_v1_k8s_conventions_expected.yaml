@@ -106,33 +106,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Node network errors
+          - description: Node network errors.
             name: k8s.node.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Node network IO
             name: k8s.node.network.io
             sum:
@@ -276,33 +276,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -446,33 +446,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -616,33 +616,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -786,33 +786,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -956,33 +956,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1126,33 +1126,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1296,33 +1296,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1466,33 +1466,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1636,33 +1636,33 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
-          - description: Pod network errors
+          - description: Pod network errors.
             name: k8s.pod.network.errors
             sum:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: receive
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "0"
                   attributes:
-                    - key: direction
-                      value:
-                        stringValue: transmit
-                    - key: interface
+                    - key: network.interface.name
                       value:
                         stringValue: eth0
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
