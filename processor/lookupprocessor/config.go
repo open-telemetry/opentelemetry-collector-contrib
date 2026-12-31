@@ -14,11 +14,13 @@ import (
 // ContextID specifies where to apply the lookup.
 type ContextID string
 
+// Contexts a lookup result can be written to.
 const (
 	ContextRecord   ContextID = "record"
 	ContextResource ContextID = "resource"
 )
 
+// UnmarshalText implements encoding.TextUnmarshaler, accepting any letter case.
 func (c *ContextID) UnmarshalText(text []byte) error {
 	str := ContextID(strings.ToLower(string(text)))
 	switch str {
@@ -30,6 +32,7 @@ func (c *ContextID) UnmarshalText(text []byte) error {
 	}
 }
 
+// Config is the configuration for the lookup processor.
 type Config struct {
 	Source SourceConfig `mapstructure:"source"`
 
@@ -102,6 +105,7 @@ type AttributeMapping struct {
 
 var _ component.Config = (*Config)(nil)
 
+// Validate checks the processor configuration.
 func (cfg *Config) Validate() error {
 	if len(cfg.Lookups) == 0 {
 		return errors.New("at least one lookup must be configured")

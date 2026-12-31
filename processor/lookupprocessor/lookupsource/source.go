@@ -16,10 +16,13 @@ import (
 //   - If error!=nil, the lookup failed
 type LookupFunc func(ctx context.Context, key string) (any, bool, error)
 
+// TypeFunc returns a source's type name.
 type TypeFunc func() string
 
+// StartFunc starts a source.
 type StartFunc func(ctx context.Context, host component.Host) error
 
+// ShutdownFunc stops a source and releases its resources.
 type ShutdownFunc func(ctx context.Context) error
 
 // Source is the interface for lookup sources.
