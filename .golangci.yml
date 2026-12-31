@@ -263,9 +263,6 @@ linters:
         path: ^pkg/expohisto/
       - linters:
           - errcheck
-        path: ^pkg/ottl/
-      - linters:
-          - errcheck
         path: ^pkg/semconvtest/
       - linters:
           - errcheck
