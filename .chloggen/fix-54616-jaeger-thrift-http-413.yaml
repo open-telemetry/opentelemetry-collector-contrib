@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: receiver/jaeger
+note: Return HTTP 413 instead of 500 when a `thrift_http` request exceeds `max_request_body_size`.
+issues: [54616]

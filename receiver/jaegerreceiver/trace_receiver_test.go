@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/apache/thrift/lib/go/thrift"
@@ -74,6 +75,27 @@ func TestThriftHTTPBodyDecode(t *testing.T) {
 	gotBatch, hErr := jr.decodeThriftHTTPBody(r)
 	require.Nil(t, hErr, "failed to decode http body")
 	assert.Equal(t, batch, gotBatch)
+}
+
+func TestThriftHTTPBodyReadError(t *testing.T) {
+	jr := jReceiver{}
+	for _, tt := range []struct {
+		name string
+		body io.ReadCloser
+		want int
+	}{
+		{"too large", http.MaxBytesReader(nil, io.NopCloser(bytes.NewReader([]byte("ab"))), 1), http.StatusRequestEntityTooLarge},
+		{"read failure", io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF)), http.StatusInternalServerError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/api/traces", tt.body)
+			r.Header.Set("Content-Type", "application/x-thrift")
+			batch, hErr := jr.decodeThriftHTTPBody(r)
+			require.NotNil(t, hErr)
+			assert.Nil(t, batch)
+			assert.Equal(t, tt.want, hErr.statusCode)
+		})
+	}
 }
 
 // TestThriftHTTPBodyDecodeMemoryAmplification reproduces the payload from
