@@ -5,6 +5,7 @@ package splunkhecexporter // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -134,7 +135,10 @@ func createTracesExporter(
 	set exporter.Settings,
 	config component.Config,
 ) (exporter.Traces, error) {
-	cfg := config.(*Config)
+	cfg, ok := config.(*Config)
+	if !ok || cfg == nil {
+		return nil, fmt.Errorf("expected a non-nil *Config, got %T", config)
+	}
 	c := newTracesClient(set, cfg)
 
 	e, err := exporterhelper.NewTraces(
@@ -170,7 +174,10 @@ func createMetricsExporter(
 	set exporter.Settings,
 	config component.Config,
 ) (exporter.Metrics, error) {
-	cfg := config.(*Config)
+	cfg, ok := config.(*Config)
+	if !ok || cfg == nil {
+		return nil, fmt.Errorf("expected a non-nil *Config, got %T", config)
+	}
 	c := newMetricsClient(set, cfg)
 
 	e, err := exporterhelper.NewMetrics(
@@ -206,7 +213,10 @@ func createLogsExporter(
 	set exporter.Settings,
 	config component.Config,
 ) (exporter exporter.Logs, err error) {
-	cfg := config.(*Config)
+	cfg, ok := config.(*Config)
+	if !ok || cfg == nil {
+		return nil, fmt.Errorf("expected a non-nil *Config, got %T", config)
+	}
 	c := newLogsClient(set, cfg)
 
 	logsExporter, err := exporterhelper.NewLogs(
@@ -247,7 +257,10 @@ func createProfilesExporter(
 	set exporter.Settings,
 	config component.Config,
 ) (exporter xexporter.Profiles, err error) {
-	cfg := config.(*Config)
+	cfg, ok := config.(*Config)
+	if !ok || cfg == nil {
+		return nil, fmt.Errorf("expected a non-nil *Config, got %T", config)
+	}
 	c := newProfilesClient(set, cfg)
 
 	profilesExporter, err := xexporterhelper.NewProfiles(

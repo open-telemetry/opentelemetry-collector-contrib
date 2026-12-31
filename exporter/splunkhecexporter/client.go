@@ -1137,7 +1137,10 @@ var jsonBufferPool = sync.Pool{
 
 // marshalEvent marshals an event to JSON
 func marshalEvent(event *translator.Event, sizeLimit uint, writer io.Writer) (error, error) {
-	buf := jsonBufferPool.Get().(*bytes.Buffer)
+	buf, ok := jsonBufferPool.Get().(*bytes.Buffer)
+	if !ok || buf == nil {
+		buf = new(bytes.Buffer)
+	}
 	buf.Reset()
 	defer jsonBufferPool.Put(buf)
 
