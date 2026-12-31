@@ -32,6 +32,9 @@ func TestLogsBuilderAppendLogRecord(t *testing.T) {
 
 	rb := lb.NewResourceBuilder()
 	rb.SetDbSystemVersion("db.system.version-val")
+	rb.SetMongodbReplicaSetID("mongodb.replica_set.id-val")
+	rb.SetMongodbReplicaSetMemberName("mongodb.replica_set.member.name-val")
+	rb.SetMongodbReplicaSetName("mongodb.replica_set.name-val")
 	rb.SetServerAddress("server.address-val")
 	rb.SetServerPort(11)
 	rb.SetServiceInstanceID("service.instance.id-val")
@@ -141,6 +144,9 @@ func TestLogsBuilder(t *testing.T) {
 
 			rb := lb.NewResourceBuilder()
 			rb.SetDbSystemVersion("db.system.version-val")
+			rb.SetMongodbReplicaSetID("mongodb.replica_set.id-val")
+			rb.SetMongodbReplicaSetMemberName("mongodb.replica_set.member.name-val")
+			rb.SetMongodbReplicaSetName("mongodb.replica_set.name-val")
 			rb.SetServerAddress("server.address-val")
 			rb.SetServerPort(11)
 			rb.SetServiceInstanceID("service.instance.id-val")

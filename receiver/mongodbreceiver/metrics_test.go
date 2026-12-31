@@ -1042,3 +1042,63 @@ func TestRecordFlushesPerSecondMissingCheckpointCount(t *testing.T) {
 	require.Equal(t, 1, partial.Failed)
 	require.Equal(t, 0, s.mb.Emit().MetricCount())
 }
+
+func TestReportsReplicaSetMemberCount(t *testing.T) {
+	member := func(state int32, self bool) bson.D {
+		d := bson.D{bson.E{Key: replicaSetMemberStateKey, Value: state}}
+		if self {
+			d = append(d, bson.E{Key: replicaSetMemberSelfKey, Value: true})
+		}
+		return d
+	}
+	const primary, secondary, down = int32(1), int32(2), int32(8)
+
+	tests := []struct {
+		name             string
+		memberConnection bool
+		members          bson.A
+		want             bool
+	}{
+		{"not cluster discovery, on a secondary", false, bson.A{member(primary, false), member(secondary, true)}, true},
+		{"cluster member that is primary", true, bson.A{member(primary, true), member(secondary, false)}, true},
+		{"cluster member that is secondary while a primary exists", true, bson.A{member(primary, false), member(secondary, true)}, false},
+		{"cluster member while no member is primary", true, bson.A{member(down, false), member(secondary, true)}, true},
+		{"cluster member without a self entry while a primary exists", true, bson.A{member(primary, false), member(secondary, false)}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newReplicaSetScraper(t)
+			s.memberConnection = tt.memberConnection
+			require.Equal(t, tt.want, s.reportsReplicaSetMemberCount(tt.members))
+		})
+	}
+}
+
+func TestCollectReplicaSetMetricsOnSecondaryClusterMember(t *testing.T) {
+	s := newReplicaSetScraper(t)
+	s.memberConnection = true
+	status, err := loadTestFileAsMap("./testdata/replSetGetStatusSecondary.json")
+	require.NoError(t, err)
+	oplogStats, err := loadTestFileAsMap("./testdata/oplogStats.json")
+	require.NoError(t, err)
+
+	fc := &fakeClient{}
+	fc.On("OplogStats", mock.Anything).Return(oplogStats, nil)
+	fc.On("OplogBounds", mock.Anything).
+		Return(bson.Timestamp{T: oplogOldestSecond}, bson.Timestamp{T: oplogNewestSecond}, nil)
+	fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{replSetGetStatusCommand: 1}).Return(status, nil)
+	s.client = fc
+
+	errs := &scrapererror.ScrapeErrors{}
+	s.collectReplicaSetMetrics(t.Context(), pcommon.NewTimestampFromTime(time.Now()), errs)
+	require.NoError(t, errs.Combine())
+
+	// The oplog metrics describe this member's own oplog and its own state; the member count
+	// describes the whole set and is left to the primary.
+	require.ElementsMatch(t, []string{
+		"mongodb.oplog.limit",
+		"mongodb.oplog.usage",
+		"mongodb.oplog.window",
+		"mongodb.replica.status",
+	}, metricNames(s.mb.Emit()))
+}

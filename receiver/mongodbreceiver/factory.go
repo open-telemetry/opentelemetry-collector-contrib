@@ -47,6 +47,7 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		ControllerConfig: scraperhelper.NewDefaultControllerConfig(),
 		Timeout:          time.Minute,
+		ClusterDiscovery: ClusterDiscovery{RefreshInterval: time.Minute},
 		Hosts: []confignet.TCPAddrConfig{
 			{
 				Endpoint: defaultEndpoint,
@@ -76,6 +77,9 @@ func createMetricsReceiver(
 	consumer consumer.Metrics,
 ) (receiver.Metrics, error) {
 	cfg := rConf.(*Config)
+	if cfg.ClusterDiscovery.Enabled {
+		return createClusterMetricsReceiver(params, cfg, consumer)
+	}
 	ms := newMongodbScraper(params, cfg)
 
 	s, err := scraper.NewMetrics(
@@ -122,8 +126,7 @@ func createLogsReceiver(_ context.Context, params receiver.Settings, rConf compo
 	}
 
 	if cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled {
-		tqms := newMongodbScraper(params, cfg)
-		tqms.planCache = buildPlanCache(cfg, params.Logger)
+		tqms := newTopQueryScraper(params, cfg)
 		tqs, err := scraper.NewLogs(
 			tqms.scrapeTopQueryLogs,
 			scraper.WithStart(tqms.start),
@@ -147,4 +150,18 @@ func createLogsReceiver(_ context.Context, params receiver.Settings, rConf compo
 	return scraperhelper.NewLogsController(
 		&cfg.ControllerConfig, params, consumer, opts...,
 	)
+}
+
+// newTopQueryScraper returns the scraper that collects db.server.top_query events. With
+// cluster_discovery, it collects them from every member found at start, as query samples are, so a
+// secondary that serves reads reports the slow queries it ran. Each member is read within the
+// top_query_collection limits, which multiplies the explain calls and events per interval by the
+// number of members, so this is opt-in: without cluster_discovery, top queries come from the node
+// the configured connection reaches, within those limits as before.
+func newTopQueryScraper(params receiver.Settings, cfg *Config) *mongodbScraper {
+	s := newMongodbScraper(params, cfg)
+	s.planCache = buildPlanCache(cfg, params.Logger)
+	s.discoverMembers = cfg.ClusterDiscovery.Enabled
+	s.collectsTopQueries = true
+	return s
 }

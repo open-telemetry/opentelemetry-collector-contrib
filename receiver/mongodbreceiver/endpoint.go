@@ -19,22 +19,26 @@ import (
 const maxPort = 65535
 
 // serverAddressAndPort reports the network location the server gives for itself, which is what the
-// server.address and server.port resource attributes describe. Taking it from the server rather
-// than from the configured endpoint is what lets each replica set member emit its own resource.
-//
-// The value is a host with an optional port. MongoDB appends ":<port>" only when the instance does
-// not listen on the default port, so an absent port states that the instance is on
-// defaultMongoDBPort rather than leaving it unknown.
-//
-// An IPv6 literal may arrive bare or bracketed, so the port is split off with net.SplitHostPort
-// rather than by counting colons; a bare "::1" would otherwise be read as a malformed host and
-// abort the scrape before any resource is emitted.
+// server.address and server.port resource attributes describe for a node that was not found by
+// cluster_discovery (see mongodbScraper.resourceAddress). Taking it from the server rather than from
+// the configured endpoint is what lets each replica set member emit its own resource.
 func serverAddressAndPort(serverStatus bson.M) (string, int64, error) {
 	host, ok := serverStatus["host"].(string)
 	if !ok {
 		return "", 0, errors.New("host field not found in server status")
 	}
+	return parseHostPort(host)
+}
 
+// parseHostPort splits a host with an optional port, as a server reports its own location or names
+// a replica set member. MongoDB appends ":<port>" to the location a server reports only when the
+// instance does not listen on the default port, so an absent port states that the instance is on
+// defaultMongoDBPort rather than leaving it unknown.
+//
+// An IPv6 literal may arrive bare or bracketed, so the port is split off with net.SplitHostPort
+// rather than by counting colons; a bare "::1" would otherwise be read as a malformed host and
+// abort the scrape before any resource is emitted.
+func parseHostPort(host string) (string, int64, error) {
 	if address, portString, err := net.SplitHostPort(host); err == nil {
 		port, parseErr := strconv.ParseInt(portString, 10, 64)
 		if parseErr != nil {

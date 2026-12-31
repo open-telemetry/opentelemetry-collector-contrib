@@ -103,6 +103,57 @@ func (s *mongodbScraper) scrapeTopQueryLogs(ctx context.Context) (plog.Logs, err
 		}
 	}
 
+	if len(s.memberTopQueries) == 0 {
+		logs, err := s.collectTopQueries(ctx)
+		if err != nil {
+			return logs, err
+		}
+		s.lastTopQueryExecution = time.Now()
+		return logs, nil
+	}
+
+	// Each member reports the slow queries it ran itself, read over its own client. Members are
+	// read concurrently, each within its own deadline, so a member that does not answer delays only
+	// its own data. A member's failure is logged through its health, as for query samples, rather
+	// than failing the scrape for the others.
+	results := make([]plog.Logs, len(s.memberTopQueries))
+	errs := make([]error, len(s.memberTopQueries))
+	for i := range results {
+		results[i] = plog.NewLogs()
+	}
+	s.forEachMember(ctx, func(ctx context.Context, i int, _ *member) {
+		results[i], errs[i] = s.memberTopQueries[i].collectTopQueries(ctx)
+	})
+	logs := plog.NewLogs()
+	for i, m := range s.members {
+		s.recordMemberHealth(m, errs[i])
+		results[i].ResourceLogs().MoveAndAppendTo(logs.ResourceLogs())
+	}
+	s.lastTopQueryExecution = time.Now()
+	return logs, nil
+}
+
+// newMemberTopQueryScraper returns a scraper that collects top queries from member m over the
+// member's client. The client stays owned by s, which disconnects it at shutdown; the returned
+// scraper keeps its own collection window, query plan cache and logs builder. Every collection
+// first checks that the client still reaches m, as a metrics scrape of a member does.
+func (s *mongodbScraper) newMemberTopQueryScraper(m *member) *mongodbScraper {
+	ms := newMongodbScraper(s.settings, s.config)
+	ms.logger = s.logger.With(zap.String("member", m.host))
+	ms.client = m.client
+	ms.memberConnection = true
+	ms.memberID, ms.memberSet = m.host, m.set
+	if s.config.ClusterDiscovery.Enabled {
+		ms.memberName = m.host
+	}
+	ms.planCache = buildPlanCache(s.config, ms.logger)
+	return ms
+}
+
+// collectTopQueries collects the top queries of the node s.client reaches, since the end of the
+// window it last collected, and returns them under that node's resource. A scraper created for one
+// member collects nothing once its client reaches another server.
+func (s *mongodbScraper) collectTopQueries(ctx context.Context) (plog.Logs, error) {
 	now := pcommon.NewTimestampFromTime(time.Now())
 
 	serverStatus, err := s.client.ServerStatus(ctx, "admin")
@@ -110,8 +161,11 @@ func (s *mongodbScraper) scrapeTopQueryLogs(ctx context.Context) (plog.Logs, err
 		s.logger.Debug("Failed to get server status for top_query logs", zap.Error(err))
 		return plog.NewLogs(), fmt.Errorf("failed to get server status for top_query logs: %w", err)
 	}
+	if memberErr := s.checkReachesMember(serverStatus); memberErr != nil {
+		return plog.NewLogs(), memberErr
+	}
 
-	serverAddress, serverPort, err := s.resolveServerAddress(serverStatus)
+	serverAddress, serverPort, err := s.resourceAddress(serverStatus, s.memberName)
 	if err != nil {
 		s.logger.Debug("Failed to extract server address and port for top_query logs", zap.Error(err))
 		return plog.NewLogs(), fmt.Errorf("failed to extract server address and port for top_query logs: %w", err)
@@ -174,12 +228,12 @@ func (s *mongodbScraper) scrapeTopQueryLogs(ctx context.Context) (plog.Logs, err
 		s.processTopQueryEntries(ctx, allEntries, now, explainBudget)
 	}
 
+	rs := s.replicaSetIdentity(ctx, s.client, serverStatus, readsReplicaSetID(s.config.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID))
 	rb := s.lb.NewResourceBuilder()
-	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion)
+	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion, rs)
 	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
 
 	s.lastScrapeTime = serverNow
-	s.lastTopQueryExecution = time.Now()
 
 	return s.lb.Emit(), nil
 }

@@ -420,6 +420,26 @@ func TestLoadConfigSRV(t *testing.T) {
 	require.Equal(t, expected, cfg)
 }
 
+func TestLoadConfigClusterDiscovery(t *testing.T) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "cluster_discovery").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+
+	require.Equal(t, ClusterDiscovery{Enabled: true, RefreshInterval: 30 * time.Second}, cfg.ClusterDiscovery)
+	require.Equal(t, []string{"mongo1.example.com:27017", "mongo2.example.com:27017"}, cfg.hostlist())
+	// resource_attributes configures metrics and logs alike, so both carry the same identity.
+	for _, ra := range []metadata.ResourceAttributesConfig{cfg.MetricsBuilderConfig.ResourceAttributes, cfg.LogsBuilderConfig.ResourceAttributes} {
+		require.True(t, ra.MongodbReplicaSetName.Enabled)
+		require.True(t, ra.MongodbReplicaSetID.Enabled)
+		require.True(t, ra.MongodbReplicaSetMemberName.Enabled)
+		require.True(t, ra.ServiceInstanceID.Enabled, "the members are still told apart by default")
+	}
+	require.NoError(t, cfg.Validate())
+}
+
 // defaultTopQueryCollection returns a fully-populated TopQueryCollection
 // matching the factory defaults, so validation-focused unit tests can vary
 // one field at a time.
@@ -590,5 +610,122 @@ func TestClientOptionsTLSLoadError(t *testing.T) {
 			require.ErrorContains(t, err, "failed to load TLS configuration", "scheme %s, secondary %v", scheme, secondary)
 			require.Nil(t, opts)
 		}
+	}
+}
+
+func TestValidateClusterDiscoveryConfig(t *testing.T) {
+	for name, tc := range map[string]struct {
+		modify  func(*Config)
+		wantErr string
+	}{
+		"defaults": {modify: func(*Config) {}},
+		"direct_connection": {
+			modify:  func(c *Config) { c.DirectConnection = true },
+			wantErr: "cluster_discovery cannot be combined with direct_connection",
+		},
+		"no identity attributes": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServerAddress.Enabled, ra.ServerPort.Enabled, ra.ServiceInstanceID.Enabled = false, false, false
+			},
+			wantErr: "to tell the members apart",
+		},
+		"server.address without server.port": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServerPort.Enabled, ra.ServiceInstanceID.Enabled = false, false
+			},
+			wantErr: "to tell the members apart",
+		},
+		"service.instance.id alone": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServerAddress.Enabled, ra.ServerPort.Enabled = false, false
+			},
+		},
+		"server.address and server.port": {
+			modify: func(c *Config) { c.MetricsBuilderConfig.ResourceAttributes.ServiceInstanceID.Enabled = false },
+		},
+		// An override_value gives every member the same value, so their data would be merged.
+		"service.instance.id overridden, server attributes disabled": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServerAddress.Enabled, ra.ServerPort.Enabled = false, false
+				ra.ServiceInstanceID.OverrideValue = new("mongo-prod")
+			},
+			wantErr: "enabled without override_value",
+		},
+		"server.address overridden, service.instance.id disabled": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServiceInstanceID.Enabled = false
+				ra.ServerAddress.OverrideValue = new("mongo.example.com")
+			},
+			wantErr: "enabled without override_value",
+		},
+		"server.port overridden, service.instance.id disabled": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServiceInstanceID.Enabled = false
+				ra.ServerPort.OverrideValue = new(int64(27017))
+			},
+			wantErr: "enabled without override_value",
+		},
+		"service.instance.id overridden, server attributes per member": {
+			modify: func(c *Config) {
+				c.MetricsBuilderConfig.ResourceAttributes.ServiceInstanceID.OverrideValue = new("mongo-prod")
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "seed:27017"}}
+			cfg.ClusterDiscovery.Enabled = true
+			tc.modify(cfg)
+			if tc.wantErr == "" {
+				require.NoError(t, cfg.Validate())
+				return
+			}
+			require.ErrorContains(t, cfg.Validate(), tc.wantErr)
+
+			cfg.ClusterDiscovery.Enabled = false
+			require.NoError(t, cfg.Validate(), "only checked when cluster_discovery is enabled")
+		})
+	}
+}
+
+// TestDirectConnectionsReachUnixSockets covers a Unix domain socket host, URL-encoded as a
+// connection string requires: a direct connection reaches the same socket as the main client,
+// which reads its hosts from a connection string, and other hosts are taken as they are.
+func TestDirectConnectionsReachUnixSockets(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "%2Ftmp%2Fmongodb-27017.sock"}}
+	direct, err := cfg.ClientOptions(true)
+	require.NoError(t, err)
+	viaConnectionString, err := cfg.ClientOptions(false)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/tmp/mongodb-27017.sock"}, direct.Hosts)
+	require.Equal(t, viaConnectionString.Hosts, direct.Hosts)
+
+	cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "mongo1.example.com:27017"}, {Endpoint: "[::1]:27017"}, {Endpoint: "bad%zz:27017"}}
+	direct, err = cfg.ClientOptions(true)
+	require.NoError(t, err)
+	require.Equal(t, []string{"mongo1.example.com:27017", "[::1]:27017", "bad%zz:27017"}, direct.Hosts,
+		"other hosts, and a host that does not decode, are kept as configured")
+}
+
+// TestIsUnixSocket covers how a configured host is recognized as a Unix domain socket: as the
+// driver does, once the host is decoded, by an address that ends in "sock".
+func TestIsUnixSocket(t *testing.T) {
+	for host, want := range map[string]bool{
+		"%2Ftmp%2Fmongodb-27017.sock": true,
+		"/tmp/mongodb-27017.sock":     true,
+		"%2Ftmp%2Fmongodb.so%63k":     true, // ends in "sock" only once decoded
+		"mongo1.example.com:27017":    false,
+		"sock.example.com:27017":      false,
+		"[::1]:27017":                 false,
+		"bad%zz:27017":                false, // does not decode, kept as configured
+	} {
+		require.Equal(t, want, isUnixSocket(host), host)
 	}
 }

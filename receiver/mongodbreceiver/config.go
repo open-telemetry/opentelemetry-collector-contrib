@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -41,6 +42,16 @@ type Config struct {
 	ReplicaSet              string                    `mapstructure:"replica_set,omitempty"`
 	Timeout                 time.Duration             `mapstructure:"timeout"`
 	DirectConnection        bool                      `mapstructure:"direct_connection"`
+	// ClusterDiscovery, when enabled, discovers the replica set members through the configured
+	// hosts and scrapes every member over its own direct connection.
+	ClusterDiscovery ClusterDiscovery `mapstructure:"cluster_discovery"`
+}
+
+// ClusterDiscovery configures per-member monitoring of a replica set.
+type ClusterDiscovery struct {
+	Enabled bool `mapstructure:"enabled"`
+	// RefreshInterval is how often the member list is read again.
+	RefreshInterval time.Duration `mapstructure:"refresh_interval"`
 }
 
 type QuerySampleCollection struct {
@@ -114,6 +125,28 @@ func (c *Config) Validate() error {
 			err = multierr.Append(err, errors.New("top_query_collection.query_plan_cache_ttl must be greater than 0"))
 		}
 	}
+	if c.ClusterDiscovery.Enabled {
+		if c.ClusterDiscovery.RefreshInterval <= 0 {
+			err = multierr.Append(err, errors.New("cluster_discovery.refresh_interval must be greater than 0"))
+		}
+		// direct_connection reaches the configured host only, while discovery
+		// scrapes every member it finds: together, each of several receivers set
+		// up per member would scrape the whole set.
+		if c.DirectConnection {
+			err = multierr.Append(err, errors.New("cluster_discovery cannot be combined with direct_connection"))
+		}
+		// The members' data can only be told apart by these resource attributes.
+		// server.address alone is not enough: two members can share a host. An override_value
+		// gives every member the same value, so an overridden attribute tells nothing apart.
+		ra := c.MetricsBuilderConfig.ResourceAttributes
+		instanceID := ra.ServiceInstanceID.Enabled && ra.ServiceInstanceID.OverrideValue == nil
+		addressAndPort := ra.ServerAddress.Enabled && ra.ServerAddress.OverrideValue == nil &&
+			ra.ServerPort.Enabled && ra.ServerPort.OverrideValue == nil
+		if !instanceID && !addressAndPort {
+			err = multierr.Append(err, errors.New("cluster_discovery needs the service.instance.id resource attribute, "+
+				"or server.address and server.port, enabled without override_value, to tell the members apart"))
+		}
+	}
 
 	return err
 }
@@ -139,7 +172,7 @@ func (c *Config) ClientOptions(secondary bool) (*options.ClientOptions, error) {
 	if secondary {
 		// For secondary nodes, create a direct connection
 		clientOptions := options.Client().
-			SetHosts(c.hostlist()).
+			SetHosts(c.directHostlist()).
 			SetDirect(true).
 			SetReadPreference(readpref.SecondaryPreferred())
 
@@ -238,4 +271,29 @@ func (c *Config) hostlist() []string {
 		hosts = append(hosts, ep.Endpoint)
 	}
 	return hosts
+}
+
+// directHostlist returns the configured hosts as the driver reads them from a connection string,
+// the way the main client gets them. A Unix domain socket is configured URL-encoded, such as
+// %2Ftmp%2Fmongodb-27017.sock, as a connection string requires, but a direct connection takes
+// hosts as they are, so each host is decoded here as the driver decodes it. A host that does not
+// decode is kept as configured.
+func (c *Config) directHostlist() []string {
+	hosts := c.hostlist()
+	for i, host := range hosts {
+		if decoded, err := url.QueryUnescape(host); err == nil {
+			hosts[i] = decoded
+		}
+	}
+	return hosts
+}
+
+// isUnixSocket reports whether a configured host is a Unix domain socket, as the driver decides it
+// once the host is decoded (see directHostlist): its address ends in "sock". Such a host names a
+// path on the collector's machine rather than a network location.
+func isUnixSocket(host string) bool {
+	if decoded, err := url.QueryUnescape(host); err == nil {
+		host = decoded
+	}
+	return strings.HasSuffix(host, "sock")
 }

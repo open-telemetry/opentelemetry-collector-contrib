@@ -8,20 +8,31 @@ package mongodbreceiver
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/netip"
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	mongooptions "go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confignet"
+	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/scraperinttest"
@@ -191,4 +202,130 @@ func topQueryIntegrationTest(t *testing.T, mongoVersion string) {
 		}
 		assert.True(tt, found, "expected a top_query event for testdb.orders")
 	}, 30*time.Second, 500*time.Millisecond)
+}
+
+// TestIntegrationReplicaSetIdentity scrapes a one-member replica set both through
+// cluster_discovery and with a receiver set up by hand for the member, and checks that the two
+// report the same replica set identity, which is what groups the members of a replica set. The
+// member is initiated under localhost and the port the test reaches it on, so the discovery seed,
+// which connects to the members by their names in the replica set, reaches it too.
+func TestIntegrationReplicaSetIdentity(t *testing.T) {
+	port := startReplicaSetMember(t)
+
+	member := "localhost:" + port
+	discovered := scrapeReplicaSetIdentity(t, member, func(cfg *Config) {
+		cfg.ClusterDiscovery = ClusterDiscovery{Enabled: true, RefreshInterval: time.Second}
+	})
+	manual := scrapeReplicaSetIdentity(t, member, func(cfg *Config) { cfg.DirectConnection = true })
+
+	for name, attrs := range map[string]map[string]any{"cluster_discovery": discovered, "direct_connection": manual} {
+		assert.Equal(t, "rs0", attrs["mongodb.replica_set.name"], name)
+		assert.Regexp(t, "^[0-9a-f]{24}$", attrs["mongodb.replica_set.id"], name)
+		assert.Equal(t, member, attrs["mongodb.replica_set.member.name"], name)
+	}
+	assert.Equal(t, discovered["mongodb.replica_set.id"], manual["mongodb.replica_set.id"])
+
+	// cluster_discovery reports the member under its name in the replica set, the address the
+	// collector reaches it at: here a loopback name, so the collector host's name. A receiver with
+	// direct_connection reports the location the member gives for itself, the container's host
+	// name, so the two have different service.instance.id values.
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
+	wantPort, err := strconv.ParseInt(port, 10, 64)
+	require.NoError(t, err)
+	assert.Equal(t, hostname, discovered["server.address"])
+	assert.Equal(t, wantPort, discovered["server.port"])
+	assert.Equal(t, generateInstanceID(hostname, wantPort), discovered["service.instance.id"])
+	assert.Equal(t, wantPort, manual["server.port"])
+	assert.NotEqual(t, discovered["service.instance.id"], manual["service.instance.id"])
+}
+
+// startReplicaSetMember starts a one-member replica set rs0 whose member is named localhost and the
+// host port it is reached on, and returns that port. The host port must match the member's name,
+// so it is picked up front and bound explicitly; it is picked again if another process took it in
+// the meantime.
+func startReplicaSetMember(t *testing.T) string {
+	t.Helper()
+	for attempt := 1; ; attempt++ {
+		port := freePort(t)
+		c, err := testcontainers.GenericContainer(t.Context(), testcontainers.GenericContainerRequest{
+			ContainerRequest: testcontainers.ContainerRequest{
+				Image:        "mongo:7.0@sha256:b6421fd6d1c5ded6377b397d8983e2f82e2100dc5123332dcfda2065a472be5b",
+				Cmd:          []string{"--replSet", "rs0", "--bind_ip_all", "--port", port},
+				ExposedPorts: []string{port + "/tcp"},
+				HostConfigModifier: func(hc *container.HostConfig) {
+					hc.PortBindings = network.PortMap{
+						network.MustParsePort(port + "/tcp"): {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: port}},
+					}
+				},
+				WaitingFor: wait.ForLog("Waiting for connections").WithStartupTimeout(time.Minute),
+				LifecycleHooks: []testcontainers.ContainerLifecycleHooks{{
+					// Retried until mongod accepts connections, then waits for the member to be primary.
+					PostStarts: []testcontainers.ContainerHook{scraperinttest.RunScript([]string{
+						"bash", "-c", fmt.Sprintf(
+							`for i in $(seq 60); do mongosh --port %[1]s --quiet --eval '`+
+								`rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:%[1]s"}]}); `+
+								`while (!db.hello().isWritablePrimary) { sleep(200) }' && exit 0; sleep 1; done; exit 1`, port,
+						),
+					})},
+				}},
+			},
+			Started: true,
+		})
+		testcontainers.CleanupContainer(t, c)
+		if err != nil && attempt < 3 && (strings.Contains(err.Error(), "port is already allocated") ||
+			strings.Contains(err.Error(), "address already in use")) {
+			continue
+		}
+		require.NoError(t, err)
+		return port
+	}
+}
+
+// scrapeReplicaSetIdentity runs a metrics receiver against the replica set member at endpoint and
+// returns the resource attributes of the first scrape that carries the replica set ID.
+func scrapeReplicaSetIdentity(t *testing.T, endpoint string, configure func(*Config)) map[string]any {
+	t.Helper()
+	cfg := createDefaultConfig().(*Config)
+	cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: endpoint}}
+	cfg.ClientConfig.Insecure = true
+	cfg.ControllerConfig.CollectionInterval = time.Second
+	cfg.Timeout = 5 * time.Second
+	for _, ra := range []*metadata.ResourceAttributesConfig{&cfg.MetricsBuilderConfig.ResourceAttributes, &cfg.LogsBuilderConfig.ResourceAttributes} {
+		ra.MongodbReplicaSetName.Enabled = true
+		ra.MongodbReplicaSetID.Enabled = true
+		ra.MongodbReplicaSetMemberName.Enabled = true
+	}
+	configure(cfg)
+	require.NoError(t, cfg.Validate())
+
+	sink := new(consumertest.MetricsSink)
+	r, err := NewFactory().CreateMetrics(t.Context(), receivertest.NewNopSettings(metadata.Type), cfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { assert.NoError(t, r.Shutdown(t.Context())) }()
+
+	var attrs map[string]any
+	require.Eventually(t, func() bool {
+		for _, md := range sink.AllMetrics() {
+			for i := 0; i < md.ResourceMetrics().Len(); i++ {
+				a := md.ResourceMetrics().At(i).Resource().Attributes().AsRaw()
+				if _, ok := a["mongodb.replica_set.id"]; ok {
+					attrs = a
+					return true
+				}
+			}
+		}
+		return false
+	}, time.Minute, 500*time.Millisecond, "no scrape reported the replica set ID")
+	return attrs
+}
+
+// freePort returns a TCP port that was free when it was picked.
+func freePort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer l.Close()
+	return strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 }

@@ -12,9 +12,13 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbreceiver/internal/metadata"
 )
@@ -485,7 +489,7 @@ func TestProcessTopQueryEntries_EmitsTopQueryEvent(t *testing.T) {
 	s.processTopQueryEntries(t.Context(), entries, now, defaultMaxExplainEachInterval)
 
 	rb := s.lb.NewResourceBuilder()
-	setResourceAttributes(rb, "localhost", 27017, nil)
+	setResourceAttributes(rb, "localhost", 27017, nil, replicaSetIdentity{})
 	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
 
 	logs := s.lb.Emit()
@@ -541,7 +545,7 @@ func TestProcessTopQueryEntries_EmitsCommentAndTruncated(t *testing.T) {
 	s.processTopQueryEntries(t.Context(), entries, pcommon.NewTimestampFromTime(time.Now()), defaultMaxExplainEachInterval)
 
 	rb := s.lb.NewResourceBuilder()
-	setResourceAttributes(rb, "localhost", 27017, nil)
+	setResourceAttributes(rb, "localhost", 27017, nil, replicaSetIdentity{})
 	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
 
 	logs := s.lb.Emit()
@@ -577,7 +581,7 @@ func TestProcessTopQueryEntries_EmitsCursorAndOriginatingCommand(t *testing.T) {
 	s.processTopQueryEntries(t.Context(), entries, pcommon.NewTimestampFromTime(time.Now()), defaultMaxExplainEachInterval)
 
 	rb := s.lb.NewResourceBuilder()
-	setResourceAttributes(rb, "localhost", 27017, nil)
+	setResourceAttributes(rb, "localhost", 27017, nil, replicaSetIdentity{})
 	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
 
 	logs := s.lb.Emit()
@@ -743,6 +747,239 @@ func TestScrapeTopQueryLogsResourceAttributes(t *testing.T) {
 	require.Empty(t, svcNS.Str())
 }
 
+// --- top queries from every member ---
+
+// memberTopQueryClient returns a client for the member at host, with the profiler off and one slow
+// query on appdb in its log, read at serverNow.
+func memberTopQueryClient(host string, serverNow time.Time, millis int) *fakeClient {
+	return memberTopQueryClientReporting(host, host, serverNow, millis)
+}
+
+// memberTopQueryClientReporting returns a client for member me of replica set rs0, or for a server
+// outside any replica set when me is empty, that reports host as its own location, with one slow
+// query of the given duration in its log.
+func memberTopQueryClientReporting(me, host string, serverNow time.Time, millis int) *fakeClient {
+	fc := &fakeClient{}
+	status := bson.M{
+		"host":      host,
+		"localTime": bson.DateTime(serverNow.UnixMilli()),
+	}
+	if me != "" {
+		status["repl"] = bson.M{"setName": "rs0", "me": me}
+	}
+	fc.On("ServerStatus", mock.Anything, "admin").Return(status, nil)
+	fc.On("ListDatabaseNames", mock.Anything, bson.M{}, mock.Anything).Return([]string{"appdb"}, nil)
+	fc.On("RunCommand", mock.Anything, "appdb", bson.M{"profile": -1}).Return(bson.M{"was": int32(0)}, nil)
+	line, _ := json.Marshal(map[string]any{
+		"t":   map[string]any{"$date": serverNow.Add(-3 * time.Second).Format(time.RFC3339Nano)},
+		"msg": "Slow query",
+		"attr": map[string]any{
+			"ns":             "appdb.orders",
+			"type":           "command",
+			"durationMillis": float64(millis),
+			"command":        map[string]any{"find": "orders"},
+		},
+	})
+	fc.On("GetLog", mock.Anything).Return(bson.A{string(line)}, nil)
+	return fc
+}
+
+func newTopQueryTestConfig() *Config {
+	cfg := createDefaultConfig().(*Config)
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+	cfg.TopQueryCollection.MaxExplainEachInterval = 0
+	return cfg
+}
+
+// logRecordsByServerAddress returns the server.address of each resource in logs, with its number of
+// log records.
+func logRecordsByServerAddress(t *testing.T, logs plog.Logs) map[string]int {
+	t.Helper()
+	got := make(map[string]int, logs.ResourceLogs().Len())
+	for i := 0; i < logs.ResourceLogs().Len(); i++ {
+		rl := logs.ResourceLogs().At(i)
+		addr, ok := rl.Resource().Attributes().Get("server.address")
+		require.True(t, ok, "server.address resource attribute missing")
+		events := 0
+		for j := 0; j < rl.ScopeLogs().Len(); j++ {
+			events += rl.ScopeLogs().At(j).LogRecords().Len()
+		}
+		got[addr.Str()] += events
+	}
+	return got
+}
+
+// serviceInstanceIDs returns the distinct service.instance.id values of the resources in logs.
+func serviceInstanceIDs(t *testing.T, logs plog.Logs) map[string]struct{} {
+	t.Helper()
+	ids := make(map[string]struct{}, logs.ResourceLogs().Len())
+	for i := 0; i < logs.ResourceLogs().Len(); i++ {
+		id, ok := logs.ResourceLogs().At(i).Resource().Attributes().Get("service.instance.id")
+		require.True(t, ok, "service.instance.id resource attribute missing")
+		ids[id.Str()] = struct{}{}
+	}
+	return ids
+}
+
+func TestTopQueriesFromEveryMember(t *testing.T) {
+	serverNow := time.Now().UTC()
+	main := &fakeClient{}
+	main.On("RunCommand", mock.Anything, "admin", bson.M{"hello": 1}).
+		Return(bson.M{"setName": "rs0", "me": "a:27017", "hosts": bson.A{"a:27017", "b:27017", "c:27017"}}, nil)
+	members := map[string]*fakeClient{
+		"a:27017": memberTopQueryClient("a:27017", serverNow, 300),
+		"b:27017": memberTopQueryClient("b:27017", serverNow, 200),
+		"c:27017": memberTopQueryClient("c:27017", serverNow, 100),
+	}
+	setNewClient(t, func(cfg *Config, secondary bool) (client, error) {
+		if !secondary {
+			return main, nil
+		}
+		return members[cfg.Hosts[0].Endpoint], nil
+	})
+
+	cfg := newTopQueryTestConfig()
+	cfg.ClusterDiscovery.Enabled = true
+	s := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	require.NoError(t, s.start(t.Context(), componenttest.NewNopHost()))
+	require.Len(t, s.memberTopQueries, 3)
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+
+	// Each member reports the slow query it ran, under its own resource, whatever its role.
+	require.Equal(t, map[string]int{"a": 1, "b": 1, "c": 1}, logRecordsByServerAddress(t, logs))
+	// The main client, which follows the primary, would report the primary a second time.
+	main.AssertNotCalled(t, "ServerStatus", mock.Anything, mock.Anything)
+	main.AssertNotCalled(t, "GetLog", mock.Anything)
+	// Each member keeps its own collection window.
+	for _, ms := range s.memberTopQueries {
+		require.False(t, ms.lastScrapeTime.IsZero())
+	}
+	require.False(t, s.lastTopQueryExecution.IsZero())
+}
+
+func TestTopQueriesFromOtherMembersWhenOneFails(t *testing.T) {
+	core, observed := observer.New(zap.WarnLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	s := newMongodbScraper(settings, newTopQueryTestConfig())
+	s.collectsTopQueries = true
+
+	serverNow := time.Now().UTC()
+	down := &fakeClient{}
+	down.On("ServerStatus", mock.Anything, "admin").Return(bson.M(nil), errors.New("connection refused"))
+	for _, m := range []*member{
+		{host: "a:27017", client: memberTopQueryClient("a:27017", serverNow, 300)},
+		{host: "b:27017", client: down},
+	} {
+		s.members = append(s.members, m)
+		s.memberTopQueries = append(s.memberTopQueries, s.newMemberTopQueryScraper(m))
+	}
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err, "a member that fails must not fail the scrape for the others")
+	require.Equal(t, map[string]int{"a": 1}, logRecordsByServerAddress(t, logs))
+
+	warnings := observed.FilterMessage("failed to collect from replica set member, its data is missing until it recovers").All()
+	require.Len(t, warnings, 1)
+	require.Equal(t, "b:27017", warnings[0].ContextMap()["host"])
+}
+
+// TestTopQueriesComeFromTheConfiguredHostWithoutClusterDiscovery covers a top query configuration
+// without cluster_discovery, as every configuration before it was: top queries come only from the
+// node the configured connection reaches, and no member is connected to, so its explain calls,
+// events and load on the secondaries are what they were.
+func TestTopQueriesComeFromTheConfiguredHostWithoutClusterDiscovery(t *testing.T) {
+	serverNow := time.Now().UTC()
+	main := memberTopQueryClient("main:27017", serverNow, 300)
+	main.On("RunCommand", mock.Anything, "admin", bson.M{"hello": 1}).
+		Return(bson.M{"setName": "rs0", "me": "a:27017", "hosts": bson.A{"a:27017", "b:27017", "c:27017"}}, nil)
+	setNewClient(t, func(_ *Config, secondary bool) (client, error) {
+		require.False(t, secondary, "no member is connected to")
+		return main, nil
+	})
+
+	s := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), newTopQueryTestConfig())
+	require.NoError(t, s.start(t.Context(), componenttest.NewNopHost()))
+	require.Empty(t, s.members)
+	require.Empty(t, s.memberTopQueries)
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"main": 1}, logRecordsByServerAddress(t, logs))
+	main.AssertNotCalled(t, "RunCommand", mock.Anything, "admin", bson.M{"hello": 1})
+}
+
+// TestTopQueriesRecordNothingFromAnotherMember covers a member whose client reaches another member
+// after start, for example once its name or address is given to that member: nothing more is read
+// from that server, so its slow queries are not reported twice, and the member's failure is logged.
+func TestTopQueriesRecordNothingFromAnotherMember(t *testing.T) {
+	core, observed := observer.New(zap.WarnLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	cfg := newTopQueryTestConfig()
+	cfg.ClusterDiscovery.Enabled = true
+	s := newTopQueryScraper(settings, cfg)
+
+	serverNow := time.Now().UTC()
+	moved := memberTopQueryClient("c:27017", serverNow, 200)
+	for _, m := range []*member{
+		{host: "a:27017", set: "rs0", client: memberTopQueryClient("a:27017", serverNow, 300)},
+		{host: "b:27017", set: "rs0", client: moved},
+	} {
+		s.members = append(s.members, m)
+		s.memberTopQueries = append(s.memberTopQueries, s.newMemberTopQueryScraper(m))
+	}
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"a": 1}, logRecordsByServerAddress(t, logs))
+	moved.AssertNotCalled(t, "ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything)
+	moved.AssertNotCalled(t, "GetLog", mock.Anything)
+
+	warnings := observed.FilterMessage("failed to collect from replica set member, its data is missing until it recovers").All()
+	require.Len(t, warnings, 1)
+	require.Equal(t, "b:27017", warnings[0].ContextMap()["host"])
+	require.Contains(t, warnings[0].ContextMap()["error"], `now reaches member "c:27017" of replica set "rs0"`)
+}
+
+// TestTopQueriesNameMembersThatReportTheSameHost covers members started with the same host name, as
+// containers can be, so that they report the same location for themselves: with cluster_discovery,
+// each member's top queries are reported under its name in the replica set, apart from the others'.
+func TestTopQueriesNameMembersThatReportTheSameHost(t *testing.T) {
+	cfg := newTopQueryTestConfig()
+	cfg.ClusterDiscovery.Enabled = true
+	s := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	serverNow := time.Now().UTC()
+	for _, name := range []string{"mongo1:27017", "mongo2:27017"} {
+		m := &member{host: name, set: "rs0", client: memberTopQueryClientReporting(name, "mongo:27017", serverNow, 300)}
+		s.members = append(s.members, m)
+		s.memberTopQueries = append(s.memberTopQueries, s.newMemberTopQueryScraper(m))
+	}
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"mongo1": 1, "mongo2": 1}, logRecordsByServerAddress(t, logs))
+	require.Len(t, serviceInstanceIDs(t, logs), 2, "each member has its own service.instance.id")
+}
+
+// TestTopQueriesFromTheOnlyConfiguredServerUseItsEndpoint covers top queries read over the main
+// client from the only configured server, a mongos router outside any replica set: with
+// cluster_discovery, they are reported under its configured endpoint, as its metrics are, rather than
+// under the location it reports for itself.
+func TestTopQueriesFromTheOnlyConfiguredServerUseItsEndpoint(t *testing.T) {
+	cfg := newTopQueryTestConfig()
+	cfg.ClusterDiscovery.Enabled = true
+	cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "mongos1.example.com:27017"}}
+	s := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	s.client = memberTopQueryClientReporting("", "shared-host:27017", time.Now().UTC(), 300)
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"mongos1.example.com": 1}, logRecordsByServerAddress(t, logs))
+}
+
 // --- keysOf helper ---
 
 func keysOf(d bson.D) []string {
@@ -751,4 +988,39 @@ func keysOf(d bson.D) []string {
 		out = append(out, e.Key)
 	}
 	return out
+}
+
+// TestTopQueriesDoNotReadTheIDUnderOverride covers an override_value for mongodb.replica_set.id
+// on top queries: it replaces whatever would be read, so replSetGetConfig is not sent.
+func TestTopQueriesDoNotReadTheIDUnderOverride(t *testing.T) {
+	fc := &fakeClient{}
+	serverNow := time.Now().UTC()
+	fc.On("ServerStatus", mock.Anything, "admin").Return(bson.M{
+		"host":      "mongo-host:27017",
+		"localTime": bson.DateTime(serverNow.UnixMilli()),
+		"repl":      bson.M{"setName": "rs0", "me": "mongo-host:27017"},
+	}, nil)
+	fc.On("ListDatabaseNames", mock.Anything, bson.M{}, mock.Anything).Return([]string{"appdb"}, nil)
+	fc.On("RunCommand", mock.Anything, "appdb", bson.M{"profile": -1}).Return(bson.M{"was": int32(0)}, nil)
+	logEntry, _ := json.Marshal(map[string]any{
+		"t":    map[string]any{"$date": serverNow.Add(-3 * time.Second).Format(time.RFC3339Nano)},
+		"msg":  "Slow query",
+		"attr": map[string]any{"ns": "appdb.col", "type": "command", "durationMillis": float64(300), "command": map[string]any{"find": "col"}},
+	})
+	fc.On("GetLog", mock.Anything).Return(bson.A{string(logEntry)}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+	cfg.TopQueryCollection.MaxExplainEachInterval = 0
+	cfg.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.Enabled = true
+	cfg.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.OverrideValue = new("fixed-id")
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	s.client = fc
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, logs.ResourceLogs().Len())
+	id, _ := logs.ResourceLogs().At(0).Resource().Attributes().Get("mongodb.replica_set.id")
+	require.Equal(t, "fixed-id", id.Str())
+	fc.AssertNotCalled(t, "RunCommand", mock.Anything, adminDatabase, bson.M{"replSetGetConfig": 1})
 }
