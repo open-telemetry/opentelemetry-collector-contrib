@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/go-logfmt/logfmt v0.6.1
-	github.com/grafana/faro/pkg/go v0.0.0-20261103171555-9657d2ceff41
+	github.com/grafana/faro/pkg/go v0.0.0-20261214174807-f707fa810502
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/stretchr/testify v1.12.1
