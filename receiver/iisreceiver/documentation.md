@@ -128,7 +128,7 @@ Total number of requests rejected.
 
 ### iis.thread.active
 
-Current number of active threads.
+Current number of active threads of IIS worker processes.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
