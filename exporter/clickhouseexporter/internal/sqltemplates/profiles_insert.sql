@@ -22,7 +22,7 @@ INSERT INTO %q.%q (
     PeriodType,
     PeriodUnit,
     TraceId,
-    SpanId
+    SpanId%s
 ) VALUES (
     ?,
     ?,
@@ -47,5 +47,5 @@ INSERT INTO %q.%q (
     ?,
     ?,
     ?,
-    ?
+    ?%s
 )

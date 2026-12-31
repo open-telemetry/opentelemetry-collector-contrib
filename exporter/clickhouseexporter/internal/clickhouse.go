@@ -77,29 +77,54 @@ func createDatabaseDDL(database, clusterStr, engineStr string) string {
 	return fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %q %s %s", database, clusterStr, engineStr)
 }
 
-// GetTableColumns returns the column names on a table for schema detection
+// GetTableColumns returns the column names on a table for schema detection.
 func GetTableColumns(ctx context.Context, db driver.Conn, database, table string) ([]string, error) {
+	columns, err := GetTableColumnMetadata(ctx, db, database, table)
+	if err != nil {
+		return nil, err
+	}
+
+	names := make([]string, len(columns))
+	for i, column := range columns {
+		names[i] = column.Name
+	}
+	return names, nil
+}
+
+// TableColumn holds the fields from DESC TABLE used for schema detection.
+type TableColumn struct {
+	Name        string
+	Type        string
+	DefaultType string
+}
+
+// GetTableColumnMetadata returns the columns in table order.
+func GetTableColumnMetadata(ctx context.Context, db driver.Conn, database, table string) ([]TableColumn, error) {
 	descTable := fmt.Sprintf("DESC TABLE %q.%q", database, table)
 	rows, err := db.Query(ctx, descTable)
 	if err != nil {
 		return nil, fmt.Errorf("get table columns: %w", err)
 	}
 
-	var columnNames []string
+	var columns []TableColumn
 	for rows.Next() {
-		var columnName, skip string
-		scanErr := rows.Scan(&columnName, &skip, &skip, &skip, &skip, &skip, &skip)
+		var column TableColumn
+		var skip string
+		scanErr := rows.Scan(&column.Name, &column.Type, &column.DefaultType, &skip, &skip, &skip, &skip)
 		if scanErr != nil {
+			_ = rows.Close()
 			return nil, fmt.Errorf("scan table column: %w", scanErr)
 		}
 
-		columnNames = append(columnNames, columnName)
+		columns = append(columns, column)
 	}
 
-	err = rows.Close()
-	if err != nil {
+	if err := rows.Close(); err != nil {
 		return nil, fmt.Errorf("get table columns rows close: %w", err)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("get table columns: %w", err)
+	}
 
-	return columnNames, nil
+	return columns, nil
 }

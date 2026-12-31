@@ -73,6 +73,7 @@ func verifyExportProfiles(t *testing.T, exporter *profilesExporter) {
 		FunctionNames      []string          `ch:"FunctionNames"`
 		FileNames          []string          `ch:"FileNames"`
 		LineNumbers        []int32           `ch:"LineNumbers"`
+		ColumnNumbers      []int64           `ch:"ColumnNumbers"`
 		MappingFileNames   []string          `ch:"MappingFileNames"`
 		Values             []int64           `ch:"Values"`
 		TimestampsUnixNano []uint64          `ch:"TimestampsUnixNano"`
@@ -104,6 +105,7 @@ func verifyExportProfiles(t *testing.T, exporter *profilesExporter) {
 		FunctionNames:      []string{"foo", "bar", "main"},
 		FileNames:          []string{"foo.go", "bar.go", "main.go"},
 		LineNumbers:        []int32{42, 10, 99},
+		ColumnNumbers:      []int64{0, 7, 23},
 		MappingFileNames:   []string{"libc.so", "libc.so", "libc.so"},
 		Values:             []int64{1500000},
 		TimestampsUnixNano: []uint64{uint64(telemetryTimestamp.UnixNano())},
