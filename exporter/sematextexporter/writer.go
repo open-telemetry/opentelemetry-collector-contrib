@@ -6,8 +6,8 @@ package sematextexporter // import "github.com/open-telemetry/opentelemetry-coll
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,6 +21,8 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/consumer/consumererror"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 var _ otel2influx.InfluxWriter = (*sematextHTTPWriter)(nil)
@@ -183,13 +185,13 @@ func (b *sematextHTTPWriterBatch) WriteBatch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		return err
+	body, readErr := boundedio.ReadAll(res.Body, defaultMaxResponseBodySize)
+	closeErr := res.Body.Close()
+	// Keep the bounded preview and classify the response by its HTTP status.
+	if errors.Is(readErr, boundedio.ErrTooLarge) {
+		readErr = nil
 	}
-
-	err = res.Body.Close()
-	if err != nil {
+	if err := errors.Join(readErr, closeErr); err != nil {
 		return err
 	}
 
