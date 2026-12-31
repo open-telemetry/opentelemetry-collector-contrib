@@ -196,6 +196,32 @@ func TestFetchMetadataRejectsOversizedBody(t *testing.T) {
 	require.ErrorContains(t, err, "exceeds maximum allowed size")
 }
 
+func TestFetchMetadataAtSizeLimit(t *testing.T) {
+	prefix, suffix := `{"DockerId":"`, `"}`
+	body := prefix + strings.Repeat("a", maxContainerMetadataResponseBytes-len(prefix)-len(suffix)) + suffix
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(srv.URL))
+	md, err := c.fetchMetadata(t.Context(), srv.URL)
+	require.NoError(t, err)
+	require.Len(t, md.DockerID, maxContainerMetadataResponseBytes-len(prefix)-len(suffix))
+}
+
+func TestFetchMetadataNon200TruncatesBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(strings.Repeat("x", maxMetadataErrorBodyBytes+100)))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(srv.URL))
+	_, err := c.fetchMetadata(t.Context(), srv.URL)
+	require.EqualError(t, err, "container metadata endpoint returned status 500: "+strings.Repeat("x", maxMetadataErrorBodyBytes))
+}
+
 func TestSyncMetadataRejectsDockerIDMismatch(t *testing.T) {
 	srv := newMetadataServer(t)
 	const otherContainerID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

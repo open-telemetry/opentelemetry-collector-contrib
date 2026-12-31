@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: exporter/kafka
+
+note: Upgrade franz-go to v1.22.5 to fix metadata retention for topics that fail to load.
+
+issues: [54900]
+
+subtext:
+
+change_logs: [user]

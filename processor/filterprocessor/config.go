@@ -253,7 +253,7 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 		rawVal := conf.Get(fieldName)
 		values, ok := rawVal.([]any)
 		if !ok {
-			return fmt.Errorf("invalid %s type, expected: array, got: %t", fieldName, rawVal)
+			return fmt.Errorf("invalid %s type, expected: array, got: %T", fieldName, rawVal)
 		}
 		if len(values) == 0 {
 			continue

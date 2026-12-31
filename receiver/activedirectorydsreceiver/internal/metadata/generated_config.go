@@ -43,7 +43,7 @@ func (ms *ActiveDirectoryDsBindRateMetricConfig) Validate() error {
 		switch val {
 		case ActiveDirectoryDsBindRateMetricAttributeKeyBindType:
 		default:
-			return fmt.Errorf("metric active_directory.ds.bind.rate doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "active_directory.ds.bind.rate", val, "type")
 		}
 	}
 
@@ -211,7 +211,7 @@ func (ms *ActiveDirectoryDsOperationRateMetricConfig) Validate() error {
 		switch val {
 		case ActiveDirectoryDsOperationRateMetricAttributeKeyOperationType:
 		default:
-			return fmt.Errorf("metric active_directory.ds.operation.rate doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "active_directory.ds.operation.rate", val, "type")
 		}
 	}
 
@@ -260,7 +260,7 @@ func (ms *ActiveDirectoryDsReplicationNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case ActiveDirectoryDsReplicationNetworkIoMetricAttributeKeyDirection, ActiveDirectoryDsReplicationNetworkIoMetricAttributeKeyNetworkDataType:
 		default:
-			return fmt.Errorf("metric active_directory.ds.replication.network.io doesn't have an attribute %v, valid attributes: [direction, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "active_directory.ds.replication.network.io", val, "direction, type")
 		}
 	}
 
@@ -308,7 +308,7 @@ func (ms *ActiveDirectoryDsReplicationObjectRateMetricConfig) Validate() error {
 		switch val {
 		case ActiveDirectoryDsReplicationObjectRateMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric active_directory.ds.replication.object.rate doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "active_directory.ds.replication.object.rate", val, "direction")
 		}
 	}
 
@@ -376,7 +376,7 @@ func (ms *ActiveDirectoryDsReplicationPropertyRateMetricConfig) Validate() error
 		switch val {
 		case ActiveDirectoryDsReplicationPropertyRateMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric active_directory.ds.replication.property.rate doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "active_directory.ds.replication.property.rate", val, "direction")
 		}
 	}
 
@@ -444,7 +444,7 @@ func (ms *ActiveDirectoryDsReplicationSyncRequestCountMetricConfig) Validate() e
 		switch val {
 		case ActiveDirectoryDsReplicationSyncRequestCountMetricAttributeKeySyncResult:
 		default:
-			return fmt.Errorf("metric active_directory.ds.replication.sync.request.count doesn't have an attribute %v, valid attributes: [result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "active_directory.ds.replication.sync.request.count", val, "result")
 		}
 	}
 
@@ -493,7 +493,7 @@ func (ms *ActiveDirectoryDsReplicationValueRateMetricConfig) Validate() error {
 		switch val {
 		case ActiveDirectoryDsReplicationValueRateMetricAttributeKeyDirection, ActiveDirectoryDsReplicationValueRateMetricAttributeKeyValueType:
 		default:
-			return fmt.Errorf("metric active_directory.ds.replication.value.rate doesn't have an attribute %v, valid attributes: [direction, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "active_directory.ds.replication.value.rate", val, "direction, type")
 		}
 	}
 
@@ -561,7 +561,7 @@ func (ms *ActiveDirectoryDsSuboperationRateMetricConfig) Validate() error {
 		switch val {
 		case ActiveDirectoryDsSuboperationRateMetricAttributeKeySuboperationType:
 		default:
-			return fmt.Errorf("metric active_directory.ds.suboperation.rate doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "active_directory.ds.suboperation.rate", val, "type")
 		}
 	}
 

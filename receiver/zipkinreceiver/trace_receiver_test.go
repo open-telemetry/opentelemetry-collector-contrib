@@ -10,11 +10,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jaegertracing/jaeger-idl/thrift-gen/zipkincore"
@@ -275,6 +277,75 @@ func TestReceiverInvalidContentType(t *testing.T) {
 
 	require.Equal(t, 400, req.Code)
 	require.Equal(t, "invalid character 'i' looking for beginning of object key string\n", req.Body.String())
+}
+
+func TestReceiverBodyReadError(t *testing.T) {
+	body, err := os.ReadFile(zipkinV2Single)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		code int
+	}{
+		{"read error", io.ErrUnexpectedEOF, http.StatusBadRequest},
+		{"body limit exceeded", &http.MaxBytesError{Limit: int64(len(body))}, http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &consumertest.TracesSink{}
+			zr, err := newReceiver(&Config{}, sink, receivertest.NewNopSettings(metadata.Type))
+			require.NoError(t, err)
+
+			r := httptest.NewRequest(http.MethodPost, "/api/v2/spans", io.MultiReader(bytes.NewReader(body), iotest.ErrReader(tc.err)))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			zr.ServeHTTP(w, r)
+
+			assert.Equal(t, tc.code, w.Code)
+			assert.Empty(t, sink.AllTraces())
+		})
+	}
+
+	t.Run("max bytes reader", func(t *testing.T) {
+		sink := &consumertest.TracesSink{}
+		zr, err := newReceiver(&Config{}, sink, receivertest.NewNopSettings(metadata.Type))
+		require.NoError(t, err)
+
+		r := httptest.NewRequest(http.MethodPost, "/api/v2/spans", bytes.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.Body = http.MaxBytesReader(w, r.Body, 10)
+		zr.ServeHTTP(w, r)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+		assert.Empty(t, sink.AllTraces())
+	})
+}
+
+func TestServerRejectsGzipChecksumError(t *testing.T) {
+	body, err := os.ReadFile(zipkinV2Single)
+	require.NoError(t, err)
+	compressed, err := compressGzip(body)
+	require.NoError(t, err)
+	// Corrupt the CRC32 in the gzip trailer while leaving the JSON intact.
+	compressed.Bytes()[compressed.Len()-8] ^= 1
+
+	sink := &consumertest.TracesSink{}
+	cfg := &Config{ServerConfig: confighttp.NewDefaultServerConfig()}
+	settings := receivertest.NewNopSettings(metadata.Type)
+	zr, err := newReceiver(cfg, sink, settings)
+	require.NoError(t, err)
+	server, err := cfg.ServerConfig.ToServer(t.Context(), nil, settings.TelemetrySettings, zr)
+	require.NoError(t, err)
+
+	r := httptest.NewRequest(http.MethodPost, "/api/v2/spans", compressed)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Content-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	server.Handler.ServeHTTP(w, r)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Empty(t, sink.AllTraces())
 }
 
 func TestReceiverConsumerError(t *testing.T) {

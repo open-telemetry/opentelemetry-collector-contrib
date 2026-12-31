@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/tinybirdexporter/internal/metadata"
 )
@@ -545,6 +548,56 @@ func TestExportMetrics(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExportMetricsSkipsUnencodableDataPoints(t *testing.T) {
+	var gotBodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "name=metrics_gauge", r.URL.RawQuery)
+		gotBody, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		gotBodies = append(gotBodies, string(gotBody))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	config := Config{
+		ClientConfig: confighttp.NewDefaultClientConfig(),
+		Token:        "test-token",
+		Metrics: metricSignalConfigs{
+			MetricsGauge: SignalConfig{Datasource: "metrics_gauge"},
+		},
+	}
+	config.ClientConfig.Endpoint = server.URL
+
+	// JSON cannot represent NaN and ±Inf. Such a data point must not prevent the
+	// export of the data points that are in the same request.
+	metrics := pmetric.NewMetrics()
+	sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+	for name, value := range map[string]float64{
+		"nan.gauge":          math.NaN(),
+		"positive_inf.gauge": math.Inf(1),
+		"negative_inf.gauge": math.Inf(-1),
+		"valid.gauge":        1024.5,
+	} {
+		metric := sm.Metrics().AppendEmpty()
+		metric.SetName(name)
+		metric.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(value)
+	}
+
+	core, logs := observer.New(zap.WarnLevel)
+	set := exportertest.NewNopSettings(metadata.Type)
+	set.Logger = zap.New(core)
+	exp := newExporter(&config, set)
+	require.NoError(t, exp.start(t.Context(), componenttest.NewNopHost()))
+
+	require.NoError(t, exp.pushMetrics(t.Context(), metrics))
+	require.Equal(t, 1, logs.Len())
+	assert.Contains(t, logs.All()[0].ContextMap()["error"], "skipped 3 data points")
+	require.Len(t, gotBodies, 1)
+	assert.Equal(t, 1, strings.Count(gotBodies[0], "\n"))
+	assert.Contains(t, gotBodies[0], `"metric_name":"valid.gauge"`)
+	assert.Contains(t, gotBodies[0], `"value":1024.5`)
 }
 
 func TestExportLogs(t *testing.T) {

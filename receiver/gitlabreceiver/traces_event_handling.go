@@ -114,7 +114,11 @@ func (gtr *gitlabTracesReceiver) processJobSpans(r ptrace.ResourceSpans, p *glPi
 		}
 
 		if glJob.event.FinishedAt != "" {
-			parentSpanID, err := newStageSpanID(p.ObjectAttributes.ID, glJob.event.Stage, stages[glJob.event.Stage].StartedAt)
+			stage, ok := stages[glJob.event.Stage]
+			if !ok {
+				return fmt.Errorf("stage %q not found for job %d", glJob.event.Stage, glJob.event.ID)
+			}
+			parentSpanID, err := newStageSpanID(p.ObjectAttributes.ID, glJob.event.Stage, stage.StartedAt)
 			if err != nil {
 				return err
 			}

@@ -93,11 +93,11 @@ func (e *tinybirdExporter) pushMetrics(ctx context.Context, md pmetric.Metrics) 
 	histogramEncoder := internal.NewChunkedEncoder(e.maxRequestBodySize)
 	exponentialHistogramEncoder := internal.NewChunkedEncoder(e.maxRequestBodySize)
 
-	err := internal.ConvertMetrics(md, sumEncoder, gaugeEncoder, histogramEncoder, exponentialHistogramEncoder)
-	if err != nil {
-		return consumererror.NewPermanent(err)
+	if err := internal.ConvertMetrics(md, sumEncoder, gaugeEncoder, histogramEncoder, exponentialHistogramEncoder); err != nil {
+		e.logger.Warn("Failed to encode data points, exporting the remaining ones", zap.Error(err))
 	}
 
+	var err error
 	err = errors.Join(err, e.exportBuffers(ctx, e.config.Metrics.MetricsSum.Datasource, sumEncoder.Buffers()))
 	err = errors.Join(err, e.exportBuffers(ctx, e.config.Metrics.MetricsGauge.Datasource, gaugeEncoder.Buffers()))
 	err = errors.Join(err, e.exportBuffers(ctx, e.config.Metrics.MetricsHistogram.Datasource, histogramEncoder.Buffers()))

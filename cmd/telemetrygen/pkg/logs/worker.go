@@ -5,7 +5,6 @@ package logs
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -35,8 +34,8 @@ type worker struct {
 	wg             *sync.WaitGroup       // notify when done
 	logger         *zap.Logger           // logger
 	index          int                   // worker index
-	traceID        string                // traceID string
-	spanID         string                // spanID string
+	traceID        trace.TraceID         // traceID to set on every log, if any
+	spanID         trace.SpanID          // spanID to set on every log, if any
 	batch          bool                  // whether to batch logs
 	batchBuffer    []sdklog.Record       // buffer for batching logs
 	bufferMutex    sync.Mutex            // mutex for thread-safe access to buffer
@@ -58,20 +57,6 @@ func (w *worker) simulateLogs(res *resource.Resource, exporter sdklog.Exporter, 
 	}
 
 	for w.running.Load() {
-		var tid trace.TraceID
-		var sid trace.SpanID
-
-		if w.spanID != "" {
-			// we checked this for errors in the Validate function
-			b, _ := hex.DecodeString(w.spanID)
-			sid = trace.SpanID(b)
-		}
-		if w.traceID != "" {
-			// we checked this for errors in the Validate function
-			b, _ := hex.DecodeString(w.traceID)
-			tid = trace.TraceID(b)
-		}
-
 		attrs := []attribute.KeyValue{attribute.String("app", "server")}
 		attrs = append(attrs, telemetryAttributes...)
 
@@ -88,8 +73,8 @@ func (w *worker) simulateLogs(res *resource.Resource, exporter sdklog.Exporter, 
 			SeverityText: w.severityText,
 			Body:         attribute.StringValue(w.body),
 			Attributes:   attrs,
-			TraceID:      tid,
-			SpanID:       sid,
+			TraceID:      w.traceID,
+			SpanID:       w.spanID,
 			Resource:     res,
 		}
 
