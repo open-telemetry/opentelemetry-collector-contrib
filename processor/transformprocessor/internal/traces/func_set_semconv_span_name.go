@@ -119,6 +119,7 @@ func deriveSemconvSpanName(semconvVersion *semver.Version, span ptrace.Span) str
 		if spanName != "" {
 			return spanName
 		}
+	case ptrace.SpanKindUnspecified, ptrace.SpanKindInternal:
 	}
 	// If no semantic convention defines the span name, default to the original span name
 	return span.Name()

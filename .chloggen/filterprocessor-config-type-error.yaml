@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: processor/filter
+
+note: Fix the error message returned when a `*_conditions` option is not a list, so that it shows the received type.
+
+issues: [55144]
+
+subtext:
+
+change_logs: [user]
