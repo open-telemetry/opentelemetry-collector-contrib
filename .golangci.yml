@@ -864,9 +864,6 @@ linters:
         path: ^receiver/datadogreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/faroreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/fluentforwardreceiver/
       - linters:
           - forcetypeassert
