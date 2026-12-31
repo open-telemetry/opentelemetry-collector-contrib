@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -65,11 +64,10 @@ func (kp *kubernetesprocessor) initKubeClient(set component.TelemetrySettings, k
 	return nil
 }
 
-func (kp *kubernetesprocessor) Start(_ context.Context, host component.Host) error {
+func (kp *kubernetesprocessor) Start(context.Context, component.Host) error {
 	if metadata.ProcessorK8sattributesDontEmitV0K8sConventionsFeatureGate.IsEnabled() && !metadata.ProcessorK8sattributesEmitV1K8sConventionsFeatureGate.IsEnabled() {
 		err := errors.New("processor.k8sattributes.DontEmitV0K8sConventions cannot be enabled without enabling processor.k8sattributes.EmitV1K8sConventions")
 		kp.logger.Error("Invalid feature gate combination", zap.Error(err))
-		componentstatus.ReportStatus(host, componentstatus.NewFatalErrorEvent(err))
 		return err
 	}
 
@@ -78,7 +76,6 @@ func (kp *kubernetesprocessor) Start(_ context.Context, host component.Host) err
 	for _, opt := range allOptions {
 		if err := opt(kp); err != nil {
 			kp.logger.Error("Could not apply option", zap.Error(err))
-			componentstatus.ReportStatus(host, componentstatus.NewFatalErrorEvent(err))
 			return err
 		}
 	}
@@ -125,16 +122,11 @@ func (kp *kubernetesprocessor) Start(_ context.Context, host component.Host) err
 		err := kp.initKubeClient(kp.telemetrySettings, kubeClientProvider)
 		if err != nil {
 			kp.logger.Error("Could not initialize kube client", zap.Error(err))
-			componentstatus.ReportStatus(host, componentstatus.NewFatalErrorEvent(err))
 			return err
 		}
 	}
 	if !kp.passthroughMode {
-		err := kp.kc.Start()
-		if err != nil {
-			componentstatus.ReportStatus(host, componentstatus.NewFatalErrorEvent(err))
-			return err
-		}
+		return kp.kc.Start()
 	}
 	return nil
 }
