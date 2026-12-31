@@ -163,6 +163,19 @@ func TestSerializeLog(t *testing.T) {
 			},
 		},
 		{
+			name: "sub-millisecond timestamps with leading zeros",
+			logCustomizer: func(_ pcommon.Resource, _ pcommon.InstrumentationScope, record plog.LogRecord) {
+				record.SetTimestamp(1797241464164000005)
+				record.SetObservedTimestamp(1797241464164003840)
+			},
+			expected: map[string]any{
+				"@timestamp":         "1797241464164.000005",
+				"observed_timestamp": "1797241464164.003840",
+				"resource":           map[string]any{},
+				"scope":              map[string]any{},
+			},
+		},
+		{
 			name: "timestamp",
 			logCustomizer: func(_ pcommon.Resource, _ pcommon.InstrumentationScope, record plog.LogRecord) {
 				record.SetTimestamp(1721314113467654123)
