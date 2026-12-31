@@ -33,7 +33,7 @@ func newTimeoutTestScraper(t *testing.T, cfg *Config) (*postgreSQLScraper, sqlmo
 	// Disable cache expiration: its permanent cleanup goroutine cannot outlive
 	// a synctest bubble, and cache expiration is unrelated to scrape timeouts.
 	s, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg,
-		mockSimpleClientFactory{db: db}, newCache(1), newTTLCache[string](1, 0))
+		mockSimpleClientFactory{db: db}, mustNewCache(t, 1), newTTLCache[string](1, 0))
 	require.NoError(t, err)
 	return s, mock
 }

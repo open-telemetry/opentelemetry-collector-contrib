@@ -181,7 +181,7 @@ func TestTopQueryCounterHistory(t *testing.T) {
 			newScraper := func() *postgreSQLScraper {
 				scraper, err := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg, mockSimpleClientFactory{db: db})
 				require.NoError(t, err)
-				scraper.cache = newCache(tt.cacheSize)
+				scraper.cache = mustNewCache(t, tt.cacheSize)
 				return scraper
 			}
 			scraper := newScraper()
