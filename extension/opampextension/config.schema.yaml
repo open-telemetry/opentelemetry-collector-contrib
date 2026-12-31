@@ -133,6 +133,11 @@ properties:
       if you trust the OpAMP server with the full contents of your configuration files.
       It is disabled by default for this reason.'
     type: boolean
+  reports_recoverable_errors_as_healthy:
+    description: 'ReportsRecoverableErrorsAsHealthy reports the Collector as healthy
+      when its aggregate status is StatusRecoverableError. Pipeline and component
+      health and error details are preserved. (default: false)'
+    type: boolean
   server:
     x-pointer: true
     $ref: op_amp_server

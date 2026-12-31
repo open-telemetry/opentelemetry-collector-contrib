@@ -663,6 +663,134 @@ func generateTestAvailableComponents() *protobufs.AvailableComponents {
 	}
 }
 
+func TestHealthReportingStatusAndStartTime(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		enabled bool
+	}{
+		{"default", false},
+		{"recoverable errors as healthy", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := createDefaultConfig().(*Config)
+				cfg.ReportsRecoverableErrorsAsHealthy = tt.enabled
+				var health *protobufs.ComponentHealth
+				client := &mockOpAMPClient{
+					setHealthFunc: func(h *protobufs.ComponentHealth) error {
+						health = h
+						return nil
+					},
+				}
+				o := newTestOpampAgent(cfg, extensiontest.NewNopSettings(extensiontest.NopType), client, nil)
+				o.initHealthReporting()
+				defer func() { assert.NoError(t, o.Shutdown(t.Context())) }()
+				require.NoError(t, o.Ready())
+
+				receiver := testhelpers.NewPipelineMetadata(pipeline.SignalMetrics).ReceiverID
+				check := func(event *componentstatus.Event, wantHealthy bool, wantStart uint64) {
+					t.Helper()
+					o.Changed(receiver, event)
+					synctest.Wait()
+					require.Equal(t, event.Status().String(), health.Status)
+					assert.Equal(t, wantHealthy, health.Healthy)
+					assert.Equal(t, wantStart, health.StartTimeUnixNano)
+					assert.Equal(t, uint64(event.Timestamp().UnixNano()), health.StatusTimeUnixNano)
+					time.Sleep(time.Second)
+				}
+
+				check(componentstatus.NewEvent(componentstatus.StatusStarting), false, 0)
+				check(componentstatus.NewRecoverableErrorEvent(errors.New("initial failure")), tt.enabled, 0)
+				ok := componentstatus.NewEvent(componentstatus.StatusOK)
+				check(ok, true, uint64(ok.Timestamp().UnixNano()))
+				check(componentstatus.NewRecoverableErrorEvent(errors.New("connection refused")), tt.enabled, 0)
+				check(componentstatus.NewRecoverableErrorEvent(errors.New("timeout")), tt.enabled, 0)
+				recovered := componentstatus.NewEvent(componentstatus.StatusOK)
+				check(recovered, true, uint64(recovered.Timestamp().UnixNano()))
+				check(componentstatus.NewPermanentErrorEvent(assert.AnError), false, 0)
+				check(componentstatus.NewFatalErrorEvent(assert.AnError), false, 0)
+				check(componentstatus.NewEvent(componentstatus.StatusStopping), false, 0)
+				check(componentstatus.NewEvent(componentstatus.StatusStopped), false, 0)
+			})
+		})
+	}
+}
+
+func TestHealthReportingRecoverableErrorsAsHealthy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cfg.ReportsRecoverableErrorsAsHealthy = true
+		var received []*protobufs.ComponentHealth
+		client := &mockOpAMPClient{
+			setHealthFunc: func(health *protobufs.ComponentHealth) error {
+				received = append(received, health)
+				return nil
+			},
+		}
+		o := newTestOpampAgent(cfg, extensiontest.NewNopSettings(extensiontest.NopType), client, nil)
+		o.initHealthReporting()
+		defer func() { assert.NoError(t, o.Shutdown(t.Context())) }()
+		require.NoError(t, o.Ready())
+
+		metrics := testhelpers.NewPipelineMetadata(pipeline.SignalMetrics)
+		send := func(id *componentstatus.InstanceID, event *componentstatus.Event) *protobufs.ComponentHealth {
+			o.Changed(id, event)
+			synctest.Wait()
+			return received[len(received)-1]
+		}
+		send(metrics.ExporterID, componentstatus.NewEvent(componentstatus.StatusOK))
+		send(metrics.ReceiverID, componentstatus.NewEvent(componentstatus.StatusOK))
+
+		attrs := pcommon.NewMap()
+		attrs.PutStr("source", "database")
+		recoverableError := func(msg string) *componentstatus.Event {
+			return componentstatus.NewEvent(
+				componentstatus.StatusRecoverableError,
+				componentstatus.WithError(errors.New(msg)),
+				componentstatus.WithAttributes(attrs),
+			)
+		}
+		failure := recoverableError("connection refused")
+		health := send(metrics.ReceiverID, failure)
+		require.True(t, health.Healthy)
+		pipelineHealth := health.ComponentHealthMap["pipeline:"+metrics.PipelineID.String()]
+		require.NotNil(t, pipelineHealth)
+		assert.False(t, pipelineHealth.Healthy)
+		receiver := pipelineHealth.ComponentHealthMap["receiver:"+metrics.ReceiverID.ComponentID().String()]
+		require.NotNil(t, receiver)
+		assert.False(t, receiver.Healthy)
+		for _, h := range []*protobufs.ComponentHealth{health, pipelineHealth, receiver} {
+			assert.Equal(t, "StatusRecoverableError", h.Status)
+			assert.Equal(t, "connection refused", h.LastError)
+			assert.Equal(t, uint64(failure.Timestamp().UnixNano()), h.StatusTimeUnixNano)
+			require.Len(t, h.Attributes, 1)
+			assert.Equal(t, "source", h.Attributes[0].Key)
+			assert.Equal(t, "database", h.Attributes[0].Value.GetStringValue())
+		}
+
+		// Error changes and recovery must reach the server even when Healthy stays true.
+		health = send(metrics.ReceiverID, recoverableError("timeout"))
+		assert.True(t, health.Healthy)
+		assert.Equal(t, "timeout", health.LastError)
+		count := len(received)
+		time.Sleep(time.Second)
+		send(metrics.ReceiverID, recoverableError("timeout"))
+		assert.Len(t, received, count)
+		health = send(metrics.ReceiverID, componentstatus.NewEvent(componentstatus.StatusOK))
+		assert.True(t, health.Healthy)
+		assert.Equal(t, "StatusOK", health.Status)
+		assert.Empty(t, health.LastError)
+
+		send(metrics.ReceiverID, failure)
+		health = send(metrics.ExporterID, componentstatus.NewPermanentErrorEvent(assert.AnError))
+		assert.False(t, health.Healthy)
+		assert.Equal(t, "StatusPermanentError", health.Status)
+		health = send(metrics.ExporterID, componentstatus.NewFatalErrorEvent(assert.AnError))
+		assert.False(t, health.Healthy)
+		assert.Equal(t, "StatusFatalError", health.Status)
+	})
+}
+
 func TestHealthReportingReceiveUpdateFromAggregator(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	set := extensiontest.NewNopSettings(extensiontest.NopType)
@@ -1480,7 +1608,7 @@ func (m *mockStatusEvent) Attributes() pcommon.Map {
 	return *m.attributes
 }
 
-func newTestOpampAgent(cfg *Config, set extension.Settings, mockOpampClient *mockOpAMPClient, sa *mockStatusAggregator) *opampAgent {
+func newTestOpampAgent(cfg *Config, set extension.Settings, mockOpampClient *mockOpAMPClient, sa statusAggregator) *opampAgent {
 	uid := uuid.New()
 	o := &opampAgent{
 		cfg:                      cfg,

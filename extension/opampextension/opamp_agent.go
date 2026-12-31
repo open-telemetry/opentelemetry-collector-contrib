@@ -546,6 +546,11 @@ func (o *opampAgent) setHealth(ch *protobufs.ComponentHealth) {
 		} else {
 			ch.StartTimeUnixNano = o.startTimeUnixNano
 		}
+		// Apply the reporting policy after computing the start time so an error
+		// timestamp is never used as the Collector's start time.
+		if o.cfg.ReportsRecoverableErrorsAsHealthy && ch.Status == componentstatus.StatusRecoverableError.String() {
+			ch.Healthy = true
+		}
 		if err := o.opampClient.SetHealth(ch); err != nil {
 			o.logger.Error("Could not report health to OpAMP server", zap.Error(err))
 		}

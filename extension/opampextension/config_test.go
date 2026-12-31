@@ -23,6 +23,23 @@ func TestUnmarshalDefaultConfig(t *testing.T) {
 	cfg := factory.CreateDefaultConfig()
 	assert.NoError(t, confmap.New().Unmarshal(cfg))
 	assert.Equal(t, factory.CreateDefaultConfig(), cfg)
+	assert.False(t, cfg.(*Config).ReportsRecoverableErrorsAsHealthy)
+}
+
+func TestUnmarshalReportsRecoverableErrorsAsHealthy(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		cfg := createDefaultConfig().(*Config)
+		cm := confmap.NewFromStringMap(map[string]any{
+			"reports_recoverable_errors_as_healthy": enabled,
+			"capabilities":                          map[string]any{"reports_health": false},
+		})
+		require.NoError(t, cm.Unmarshal(cfg))
+		assert.Equal(t, enabled, cfg.ReportsRecoverableErrorsAsHealthy)
+		assert.False(t, cfg.Capabilities.ReportsHealth)
+	}
+
+	cm := confmap.NewFromStringMap(map[string]any{"reports_recoverable_errors_as_healthy": "invalid"})
+	assert.Error(t, cm.Unmarshal(createDefaultConfig()))
 }
 
 func TestUnmarshalConfig(t *testing.T) {
