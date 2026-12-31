@@ -58,7 +58,8 @@ func MockServer(t *testing.T, useTLS bool) *httptest.Server {
 		}
 		w.WriteHeader(http.StatusOK)
 		w.Header().Set("Content-Type", "text/xml")
-		_, _ = w.Write(body)
+		_, err = w.Write(body)
+		assert.NoError(t, err)
 	})
 
 	if useTLS {

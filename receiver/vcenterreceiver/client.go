@@ -145,13 +145,19 @@ func (vc *vcenterClient) Disconnect(ctx context.Context) error {
 	return nil
 }
 
+func (vc *vcenterClient) destroyContainerView(ctx context.Context, v *view.ContainerView) {
+	if err := v.Destroy(ctx); err != nil {
+		vc.logger.Debug("Failed to destroy vSphere container view", zap.Error(err))
+	}
+}
+
 // Datacenters returns the Datacenters of the vSphere SDK
 func (vc *vcenterClient) Datacenters(ctx context.Context) ([]mo.Datacenter, error) {
 	v, err := vc.vm.CreateContainerView(ctx, vc.vimDriver.ServiceContent.RootFolder, []string{"Datacenter"}, true)
 	if err != nil {
 		return nil, fmt.Errorf("unable to retrieve Datacenters: %w", err)
 	}
-	defer func() { _ = v.Destroy(ctx) }()
+	defer vc.destroyContainerView(ctx, v)
 
 	var datacenters []mo.Datacenter
 	err = v.Retrieve(ctx, []string{"Datacenter"}, []string{
@@ -170,7 +176,7 @@ func (vc *vcenterClient) Datastores(ctx context.Context, containerMoRef vt.Manag
 	if err != nil {
 		return nil, fmt.Errorf("unable to retrieve Datastores: %w", err)
 	}
-	defer func() { _ = v.Destroy(ctx) }()
+	defer vc.destroyContainerView(ctx, v)
 
 	var datastores []mo.Datastore
 	err = v.Retrieve(ctx, []string{"Datastore"}, []string{
@@ -193,7 +199,7 @@ func (vc *vcenterClient) ComputeResources(ctx context.Context, containerMoRef vt
 	if err != nil {
 		return nil, fmt.Errorf("unable to retrieve ComputeResources (& ClusterComputeResources): %w", err)
 	}
-	defer func() { _ = v.Destroy(ctx) }()
+	defer vc.destroyContainerView(ctx, v)
 
 	var computes []mo.ComputeResource
 	err = v.Retrieve(ctx, []string{"ComputeResource"}, []string{
@@ -216,7 +222,7 @@ func (vc *vcenterClient) HostSystems(ctx context.Context, containerMoRef vt.Mana
 	if err != nil {
 		return nil, fmt.Errorf("unable to retrieve HostSystems: %w", err)
 	}
-	defer func() { _ = v.Destroy(ctx) }()
+	defer vc.destroyContainerView(ctx, v)
 
 	var hosts []mo.HostSystem
 	err = v.Retrieve(ctx, []string{"HostSystem"}, []string{
@@ -248,7 +254,7 @@ func (vc *vcenterClient) ResourcePools(ctx context.Context, containerMoRef vt.Ma
 	if err != nil {
 		return nil, fmt.Errorf("unable to retrieve ResourcePools (&VirtualApps): %w", err)
 	}
-	defer func() { _ = v.Destroy(ctx) }()
+	defer vc.destroyContainerView(ctx, v)
 
 	var rps []mo.ResourcePool
 	err = v.Retrieve(ctx, []string{"ResourcePool"}, []string{
@@ -270,7 +276,7 @@ func (vc *vcenterClient) VMs(ctx context.Context, containerMoRef vt.ManagedObjec
 	if err != nil {
 		return nil, fmt.Errorf("unable to retrieve VMs: %w", err)
 	}
-	defer func() { _ = v.Destroy(ctx) }()
+	defer vc.destroyContainerView(ctx, v)
 
 	var vms []mo.VirtualMachine
 	err = v.Retrieve(ctx, []string{"VirtualMachine"}, []string{

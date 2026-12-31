@@ -383,9 +383,6 @@ linters:
         path: ^receiver/sqlserverreceiver/
       - linters:
           - errcheck
-        path: ^receiver/vcenterreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/webhookeventreceiver/
       - linters:
           - errcheck
