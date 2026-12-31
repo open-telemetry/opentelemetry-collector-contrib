@@ -275,9 +275,6 @@ linters:
         path: ^pkg/stanza/
       - linters:
           - errcheck
-        path: ^pkg/translator/azurelogs/
-      - linters:
-          - errcheck
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
