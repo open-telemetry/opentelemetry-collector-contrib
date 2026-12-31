@@ -204,7 +204,7 @@ targeting it will have different variables available.
 | id              | ID of source endpoint                   | String                        |
 | name            | container port name                     | String                        |
 | port            | port number                             | Integer                       |
-| protocol        | The transport protocol ("TCP" or "UDP") | String                        |
+| transport       | The transport protocol ("TCP" or "UDP") | String                        |
 | pod.name        | name of the owning pod                  | String                        |
 | pod.namespace   | namespace of the pod                    | String                        |
 | pod.uid         | unique id of the pod                    | String                        |

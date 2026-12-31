@@ -25,7 +25,7 @@ func evalConfigExpression(expression string, env observer.EndpointEnv) (any, err
 	if err != nil {
 		return nil, err
 	}
-	return expr.Run(program, env)
+	return expr.Run(program, normalizeExprEnv(env))
 }
 
 func joinHostPort(params ...any) (any, error) {

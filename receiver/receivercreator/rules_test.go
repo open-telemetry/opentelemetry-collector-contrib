@@ -118,3 +118,162 @@ func TestRuleDoesNotExposeTemplateFunctions(t *testing.T) {
 	_, err = rule.eval(env)
 	require.Error(t, err)
 }
+
+func TestRuleEvalTransport(t *testing.T) {
+	endpoints := []struct {
+		name     string
+		typeExpr string
+		tcp      observer.Endpoint
+		udp      observer.Endpoint
+		empty    observer.Endpoint
+	}{
+		{
+			name:     "port",
+			typeExpr: `type == "port"`,
+			tcp:      portEndpoint,
+			udp: observer.Endpoint{
+				ID:     "port-udp",
+				Target: "localhost:1234",
+				Details: &observer.Port{
+					Name:      "http",
+					Pod:       pod,
+					Port:      1234,
+					Transport: observer.ProtocolUDP,
+				},
+			},
+			empty: observer.Endpoint{
+				ID:     "port-empty",
+				Target: "localhost:1234",
+				Details: &observer.Port{
+					Name: "http",
+					Pod:  pod,
+					Port: 1234,
+				},
+			},
+		},
+		{
+			name:     "hostport",
+			typeExpr: `type == "hostport"`,
+			tcp:      hostportEndpoint,
+			udp: observer.Endpoint{
+				ID:     "hostport-udp",
+				Target: "localhost:1234",
+				Details: &observer.HostPort{
+					ProcessName: "splunk",
+					Command:     "./splunk",
+					Port:        1234,
+					Transport:   observer.ProtocolUDP,
+				},
+			},
+			empty: observer.Endpoint{
+				ID:     "hostport-empty",
+				Target: "localhost:1234",
+				Details: &observer.HostPort{
+					ProcessName: "splunk",
+					Command:     "./splunk",
+					Port:        1234,
+				},
+			},
+		},
+		{
+			name:     "container",
+			typeExpr: `type == "container"`,
+			tcp:      containerEndpoint,
+			udp: observer.Endpoint{
+				ID:     "container-udp",
+				Target: "localhost:1234",
+				Details: &observer.Container{
+					Name:      "otel-agent",
+					Image:     "otelcol",
+					Port:      8080,
+					Transport: observer.ProtocolUDP,
+				},
+			},
+			empty: observer.Endpoint{
+				ID:     "container-empty",
+				Target: "localhost:1234",
+				Details: &observer.Container{
+					Name:  "otel-agent",
+					Image: "otelcol",
+					Port:  8080,
+				},
+			},
+		},
+	}
+
+	cases := []struct {
+		name    string
+		expr    string
+		wantTCP bool
+		wantUDP bool
+	}{
+		{"eq TCP", `transport == "TCP"`, true, false},
+		{"string eq TCP", `string(transport) == "TCP"`, true, false},
+		{"neq UDP", `transport != "UDP"`, true, false},
+		{"in TCP", `transport in ["TCP"]`, true, false},
+		{"in TCP or UDP", `transport in ["TCP", "UDP"]`, true, true},
+		{"matches TCP", `transport matches "^TCP$"`, true, false},
+		{"typeOf string", `typeOf(transport) == "string"`, true, true},
+	}
+
+	for _, ep := range endpoints {
+		for _, tc := range cases {
+			t.Run(ep.name+"/"+tc.name, func(t *testing.T) {
+				r, err := newRule(ep.typeExpr + " && " + tc.expr)
+				require.NoError(t, err)
+
+				tcpEnv, err := ep.tcp.Env()
+				require.NoError(t, err)
+				gotTCP, err := r.eval(tcpEnv)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantTCP, gotTCP)
+				// Ensure caller env is not mutated.
+				assert.Equal(t, observer.ProtocolTCP, tcpEnv["transport"])
+
+				udpEnv, err := ep.udp.Env()
+				require.NoError(t, err)
+				gotUDP, err := r.eval(udpEnv)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantUDP, gotUDP)
+			})
+		}
+
+		t.Run(ep.name+"/empty transport", func(t *testing.T) {
+			r, err := newRule(ep.typeExpr + ` && transport == ""`)
+			require.NoError(t, err)
+
+			emptyEnv, err := ep.empty.Env()
+			require.NoError(t, err)
+			got, err := r.eval(emptyEnv)
+			require.NoError(t, err)
+			assert.True(t, got)
+		})
+	}
+}
+
+func TestNormalizeExprEnv(t *testing.T) {
+	assert.Nil(t, normalizeExprEnv(nil))
+
+	plain := observer.EndpointEnv{"transport": "TCP", "name": "http"}
+	assert.Equal(t, plain, normalizeExprEnv(plain))
+
+	nestedEndpointEnv := observer.EndpointEnv{"transport": observer.ProtocolUDP}
+	nestedMap := map[string]any{"transport": observer.ProtocolTCP}
+	raw := observer.EndpointEnv{
+		"transport": observer.ProtocolTCP,
+		"nestedEnv": nestedEndpointEnv,
+		"nestedMap": nestedMap,
+	}
+
+	got := normalizeExprEnv(raw)
+	assert.Equal(t, observer.EndpointEnv{
+		"transport": "TCP",
+		"nestedEnv": observer.EndpointEnv{"transport": "UDP"},
+		"nestedMap": map[string]any{"transport": "TCP"},
+	}, got)
+
+	// Input maps must not be mutated.
+	assert.Equal(t, observer.ProtocolTCP, raw["transport"])
+	assert.Equal(t, observer.ProtocolUDP, nestedEndpointEnv["transport"])
+	assert.Equal(t, observer.ProtocolTCP, nestedMap["transport"])
+}
