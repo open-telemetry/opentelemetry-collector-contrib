@@ -3,8 +3,8 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/receiver/huawei
 go 1.26.0
 
 require (
-	github.com/cenkalti/backoff/v7 v7.0.3
-	github.com/huaweicloud/huaweicloud-sdk-go-v3 v0.1.228
+	github.com/cenkalti/backoff/v7 v7.1.5
+	github.com/huaweicloud/huaweicloud-sdk-go-v3 v0.1.229
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/stretchr/testify v1.12.1
