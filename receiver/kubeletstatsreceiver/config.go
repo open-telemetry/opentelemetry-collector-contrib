@@ -51,6 +51,11 @@ type Config struct {
 	//         fieldPath: spec.nodeName
 	//
 	// Then set this value to ${env:K8S_NODE_NAME} in the configuration.
+	//
+	// Deprecated: NodeName is deprecated because it is only used by the deprecated
+	// *.node.utilization metrics (k8s.container.cpu.node.utilization,
+	// k8s.pod.cpu.node.utilization, k8s.container.memory.node.utilization,
+	// k8s.pod.memory.node.utilization) and will be removed together with them.
 	NodeName string `mapstructure:"node"`
 
 	// MetricsBuilderConfig allows customizing scraped metrics/attributes representation.

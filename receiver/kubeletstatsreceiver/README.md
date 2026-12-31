@@ -352,6 +352,19 @@ receivers:
 > as appropriate. These alternatives use allocatable capacity and do not
 > produce an equivalent node-capacity-based utilization value.
 
+### Deprecated `node` option
+
+The `node` option is deprecated because it is only used to look up the node
+capacity for the deprecated `*.node.utilization` metrics
+(`k8s.container.cpu.node.utilization`, `k8s.pod.cpu.node.utilization`,
+`k8s.container.memory.node.utilization`, and
+`k8s.pod.memory.node.utilization`). It remains functional until those metrics
+are removed. The receiver logs a warning at startup when `node` is set.
+
+If you only set `node` for the deprecated `*.node.utilization` metrics, stop
+enabling those metrics and remove `node` from the configuration.
+
+This deprecation does not apply to `collect_all_network_interfaces.node`.
 
 ## Configuration Options Reference
 
@@ -371,7 +384,7 @@ The Kubelet Stats Receiver supports the following configuration options. Options
 | `key_file` | Path to the client TLS private key. | Empty |
  | `k8s_api_config.kube_api_qps` | Maximum queries per second for the optional Kubernetes metadata API client; does not throttle kubelet scraping. | Client-go default: `5` |
  | `k8s_api_config.kube_api_burst` | Maximum burst of requests for the optional Kubernetes metadata API client; does not throttle kubelet scraping. | Client-go default: `10` |
-| `node` | Node name used to limit node discovery. Required for certain deprecated node-utilization metrics. | Empty |
+| `node` | Deprecated. Node name used to limit node discovery. Required for certain deprecated node-utilization metrics. See [Deprecated `node` option](#deprecated-node-option). | Empty |
 | `metric_groups` | Metric groups to collect: `container`, `pod`, `node`, and `volume`. | `container`, `pod`, `node` |
 | `extra_metadata_labels` | Additional metadata to retrieve from the kubelet `/pods` endpoint. | Empty |
 | `k8s_api_config` | Configures the optional Kubernetes API client for additional metadata lookups. | Not configured |
