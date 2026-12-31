@@ -102,6 +102,9 @@ func (c *Config) Validate() error {
 		if name == "" {
 			return errors.New("datapoints: metric name missing")
 		}
+		if _, exists := c.Metrics[name]; exists {
+			return fmt.Errorf("metric name %q is defined in both metrics and datapoints", name)
+		}
 		if _, err := filterottl.NewBoolExprForDataPointWithPathContextNames(info.Conditions, filterottl.StandardDataPointFuncs(), ottl.PropagateError, component.TelemetrySettings{Logger: zap.NewNop()}); err != nil {
 			return fmt.Errorf("datapoints condition: metric %q: %w", name, err)
 		}
