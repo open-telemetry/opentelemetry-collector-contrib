@@ -207,3 +207,47 @@ func TestPipeHasDataAtStartup(t *testing.T) {
 		}
 	}
 }
+
+// TestPipeNopEncodingRespectsMaxLogSize verifies that with nop encoding the
+// data is cut into entries of max_log_size bytes.
+func TestPipeNopEncodingRespectsMaxLogSize(t *testing.T) {
+	fake := testutil.NewFakeOutput(t)
+
+	conf := NewConfig()
+	conf.Path = filename(t)
+	conf.Permissions = 0o666
+	conf.Encoding = "nop"
+	conf.MaxLogSize = 8
+	conf.OutputIDs = []string{fake.ID()}
+
+	set := componenttest.NewNopTelemetrySettings()
+	op, err := conf.Build(set)
+	require.NoError(t, err)
+	ops := []operator.Operator{op, fake}
+
+	p, err := pipeline.NewDirectedPipeline(ops)
+	require.NoError(t, err)
+
+	require.NoError(t, p.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, p.Stop())
+	}()
+
+	pipe, err := os.OpenFile(conf.Path, os.O_WRONLY, 0)
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, pipe.Close())
+	}()
+
+	_, err = pipe.WriteString("aaaaaaaabbbbbbbb")
+	require.NoError(t, err)
+
+	for _, expected := range []string{"aaaaaaaa", "bbbbbbbb"} {
+		select {
+		case e := <-fake.Received:
+			require.Equal(t, expected, e.Body)
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for entry")
+		}
+	}
+}
