@@ -92,14 +92,22 @@ description: Config defines configuration for OpenSearch exporter.
 type: object
 properties:
   bulk_action:
-    description: BulkAction configures the action for ingesting data. Only `create`
-      and `index` are allowed here. If not specified, the default value `create` will
-      be used.
+    description: 'BulkAction configures the action for ingesting data. Supported values:
+      `create`, `index`, `update`, `upsert`. `update` sends a partial document update
+      ({"doc": <document>}). `upsert` sends an update-or-insert ({"doc": <document>,
+      "doc_as_upsert": true}). Both `update` and `upsert` require `document_id_attribute`
+      to be set. If not specified, the default value `create` will be used.'
     type: string
   dataset:
     description: The Observability indices would follow the recommended for immutable
       data stream ingestion pattern using the data_stream concepts. See https://opensearch.org/docs/latest/dashboards/im-dashboards/datastream/
       Index pattern will follow the next naming template ss4o_{type}-{dataset}-{namespace}
+    type: string
+  document_id_attribute:
+    description: DocumentIDAttribute is the name of the attribute whose value is used
+      as the OpenSearch document _id. When set, the exporter reads this attribute
+      from each record and passes it as the document ID in the bulk request. Required
+      when bulk_action is `update` or `upsert`.
     type: string
   http:
     $ref: go.opentelemetry.io/collector/config/confighttp.client_config

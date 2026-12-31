@@ -63,9 +63,19 @@ type Config struct {
 	MetricsIndexFallback   string `mapstructure:"metrics_index_fallback"`
 	MetricsIndexTimeFormat string `mapstructure:"metrics_index_time_format"`
 
-	// BulkAction configures the action for ingesting data. Only `create` and `index` are allowed here.
+	// BulkAction configures the action for ingesting data.
+	// Supported values: `create`, `index`, `update`, `upsert`.
+	// `update` sends a partial document update ({"doc": <document>}).
+	// `upsert` sends an update-or-insert ({"doc": <document>, "doc_as_upsert": true}).
+	// Both `update` and `upsert` require `document_id_attribute` to be set.
 	// If not specified, the default value `create` will be used.
 	BulkAction string `mapstructure:"bulk_action"`
+
+	// DocumentIDAttribute is the name of the attribute whose value is used as the
+	// OpenSearch document _id. When set, the exporter reads this attribute from each
+	// record and passes it as the document ID in the bulk request. Required when
+	// bulk_action is `update` or `upsert`.
+	DocumentIDAttribute string `mapstructure:"document_id_attribute"`
 
 	// Pipeline is the optional ID of an ingest pipeline to apply when indexing documents.
 	// https://opensearch.org/docs/latest/ingest-pipelines/
@@ -76,7 +86,8 @@ var (
 	errConfigNoEndpoint               = errors.New("endpoint must be specified")
 	errDatasetNoValue                 = errors.New("dataset must be specified")
 	errNamespaceNoValue               = errors.New("namespace must be specified")
-	errBulkActionInvalid              = errors.New("bulk_action can either be `create` or `index`")
+	errBulkActionInvalid              = errors.New("bulk_action must be one of `create`, `index`, `update`, or `upsert`")
+	errUpdateRequiresDocumentID       = errors.New("bulk_action `update` or `upsert` requires document_id_attribute to be set")
 	errMappingModeInvalid             = errors.New("mapping.mode is invalid")
 	errLogsIndexTimeFormatInvalid     = errors.New("logs_index_time_format contains unsupported or invalid tokens")
 	errTracesIndexTimeFormatInvalid   = errors.New("traces_index_time_format contains unsupported or invalid tokens")
@@ -270,8 +281,13 @@ func (cfg *Config) Validate() error {
 		}
 	}
 
-	if cfg.BulkAction != "create" && cfg.BulkAction != "index" {
-		return errBulkActionInvalid
+	validBulkActions := map[string]bool{"create": true, "index": true, "update": true, "upsert": true}
+	if !validBulkActions[cfg.BulkAction] {
+		multiErr = append(multiErr, errBulkActionInvalid)
+	}
+
+	if (cfg.BulkAction == "update" || cfg.BulkAction == "upsert") && cfg.DocumentIDAttribute == "" {
+		multiErr = append(multiErr, errUpdateRequiresDocumentID)
 	}
 
 	if _, ok := mappingModes[cfg.MappingsSettings.Mode]; !ok {

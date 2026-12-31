@@ -71,7 +71,7 @@ func TestNewTraceBulkIndexerWithPipeline(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tbi := newTraceBulkIndexer("create", nil, tt.pipeline)
+			tbi := newTraceBulkIndexer("create", nil, tt.pipeline, "")
 			if tbi.pipeline != tt.pipeline {
 				t.Errorf("expected pipeline %q, got %q", tt.pipeline, tbi.pipeline)
 			}
@@ -86,7 +86,7 @@ func TestTraceNewBulkIndexerItem(t *testing.T) {
 	tbi := &traceBulkIndexer{bulkAction: "create"}
 	payload := []byte(`{"test": "data"}`)
 	indexName := "test-index"
-	item := tbi.newBulkIndexerItem(payload, indexName)
+	item := tbi.newBulkIndexerItem(payload, indexName, "")
 
 	if item.Action != "create" {
 		t.Errorf("expected action 'create', got %s", item.Action)

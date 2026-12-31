@@ -290,6 +290,43 @@ func TestLoadConfig(t *testing.T) {
 				return assert.ErrorContains(t, err, errOTelV1DatasetNamespaceUnused.Error())
 			},
 		},
+		{
+			id: component.NewIDWithName(metadata.Type, "upsert"),
+			expected: withDefaultConfig(func(config *Config) {
+				config.ClientConfig.Endpoint = sampleEndpoint
+				config.BulkAction = "upsert"
+				config.DocumentIDAttribute = "my.document.id"
+			}),
+			configValidateAssert: assert.NoError,
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "update"),
+			expected: withDefaultConfig(func(config *Config) {
+				config.ClientConfig.Endpoint = sampleEndpoint
+				config.BulkAction = "update"
+				config.DocumentIDAttribute = "my.document.id"
+			}),
+			configValidateAssert: assert.NoError,
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "update_without_document_id"),
+			expected: withDefaultConfig(func(config *Config) {
+				config.ClientConfig.Endpoint = sampleEndpoint
+				config.BulkAction = "update"
+			}),
+			configValidateAssert: func(t assert.TestingT, err error, _ ...any) bool {
+				return assert.ErrorContains(t, err, errUpdateRequiresDocumentID.Error())
+			},
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "document_id_with_create"),
+			expected: withDefaultConfig(func(config *Config) {
+				config.ClientConfig.Endpoint = sampleEndpoint
+				config.BulkAction = "create"
+				config.DocumentIDAttribute = "my.document.id"
+			}),
+			configValidateAssert: assert.NoError,
+		},
 	}
 
 	for _, tt := range tests {

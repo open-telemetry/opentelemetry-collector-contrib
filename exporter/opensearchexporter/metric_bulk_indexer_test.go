@@ -113,7 +113,7 @@ func TestNewMetricBulkIndexerWithPipeline(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mbi := newMetricBulkIndexer("create", nil, tt.pipeline)
+			mbi := newMetricBulkIndexer("create", nil, tt.pipeline, "")
 			if mbi.pipeline != tt.pipeline {
 				t.Errorf("expected pipeline %q, got %q", tt.pipeline, mbi.pipeline)
 			}
@@ -128,7 +128,7 @@ func TestMetricNewBulkIndexerItem(t *testing.T) {
 	mbi := &metricBulkIndexer{bulkAction: "index"}
 	payload := []byte(`{"test": "data"}`)
 	indexName := "test-index"
-	item := mbi.newBulkIndexerItem(payload, indexName)
+	item := mbi.newBulkIndexerItem(payload, indexName, "")
 
 	if item.Action != "index" {
 		t.Errorf("expected action 'index', got %s", item.Action)
