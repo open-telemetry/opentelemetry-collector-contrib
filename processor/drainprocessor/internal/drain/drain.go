@@ -105,7 +105,7 @@ func (d *Drain) Match(line string) (templateStr string, ok bool) {
 // ClusterCount returns the number of clusters currently tracked in the tree.
 // Must be called with the caller's mutex held if concurrent access is possible.
 func (d *Drain) ClusterCount() int {
-	return len(d.inner.GetClusters())
+	return d.inner.IdToCluster.Len()
 }
 
 // Snapshot serializes the current tree state to JSON.

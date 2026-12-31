@@ -84,17 +84,17 @@ func convertInto(ent *entry.Entry, dest plog.LogRecord) {
 		upsertToAttributeVal(ent.Body, dest.Body())
 	}
 
-	if ent.TraceID != nil {
+	if len(ent.TraceID) == 16 {
 		var buffer [16]byte
 		copy(buffer[0:16], ent.TraceID)
 		dest.SetTraceID(buffer)
 	}
-	if ent.SpanID != nil {
+	if len(ent.SpanID) == 8 {
 		var buffer [8]byte
 		copy(buffer[0:8], ent.SpanID)
 		dest.SetSpanID(buffer)
 	}
-	if len(ent.TraceFlags) > 0 {
+	if len(ent.TraceFlags) == 1 {
 		// The 8 least significant bits are the trace flags as defined in W3C Trace
 		// Context specification. Don't override the 24 reserved bits.
 		flags := uint32(ent.TraceFlags[0])

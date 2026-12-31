@@ -5,6 +5,7 @@ package common // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"context"
+	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -275,8 +276,7 @@ func parseResourceContextStatements[R any](
 		return *new(R), errGlobalBoolExpr
 	}
 	rStatements := ottlresource.NewStatementSequence(parsedStatements, pc.Settings(), ottlresource.WithStatementSequenceErrorMode(errorMode))
-	result := baseContext(resourceStatements{rStatements, globalExpr})
-	return result.(R), nil
+	return toConsumer[R](resourceStatements{rStatements, globalExpr})
 }
 
 func parseScopeContextStatements[R any](
@@ -301,8 +301,15 @@ func parseScopeContextStatements[R any](
 		return *new(R), errGlobalBoolExpr
 	}
 	sStatements := ottlscope.NewStatementSequence(parsedStatements, pc.Settings(), ottlscope.WithStatementSequenceErrorMode(errorMode))
-	result := baseContext(scopeStatements{sStatements, globalExpr})
-	return result.(R), nil
+	return toConsumer[R](scopeStatements{sStatements, globalExpr})
+}
+
+func toConsumer[R any](statements baseContext) (R, error) {
+	consumer, ok := statements.(R)
+	if !ok {
+		return consumer, fmt.Errorf("unexpected type %T for %s statements", statements, statements.Context())
+	}
+	return consumer, nil
 }
 
 func parseGlobalExpr[K, O any](

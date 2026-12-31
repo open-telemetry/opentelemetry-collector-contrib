@@ -46,6 +46,10 @@ func AggregateOnAttributeValue(aggregationType aggregateutil.AggregationType, at
 	return func(_ context.Context, tCtx *ottlmetric.TransformContext) (any, error) {
 		metric := tCtx.GetMetric()
 
+		if metric.Type() == pmetric.MetricTypeSummary {
+			return nil, errors.New("aggregate_on_attribute_value does not support aggregating Summary metrics")
+		}
+
 		aggregateutil.RangeDataPointAttributes(metric, func(attrs pcommon.Map) bool {
 			val, ok := attrs.Get(attribute)
 			if !ok {
