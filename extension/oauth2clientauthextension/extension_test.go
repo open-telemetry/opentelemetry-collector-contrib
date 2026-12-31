@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -468,6 +469,58 @@ func TestFailContactingOAuth(t *testing.T) {
 	_, err = client.Do(req)
 	assert.ErrorIs(t, err, errFailedToGetSecurityToken)
 	assert.ErrorContains(t, err, serverURL.String())
+}
+
+type closeTrackingBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *closeTrackingBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestRoundTripperClosesBodyOnTokenError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	oauth2Authenticator, err := newClientAuthenticator(&Config{
+		ClientID:     "dummy",
+		ClientSecret: "ABC",
+		TokenURL:     server.URL,
+	}, zap.NewNop())
+	require.NoError(t, err)
+
+	rt, err := oauth2Authenticator.RoundTripper(&testRoundTripper{})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name string
+		body *closeTrackingBody
+	}{
+		{name: "with body", body: &closeTrackingBody{Reader: strings.NewReader("payload")}},
+		{name: "nil body"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://example.com/", http.NoBody)
+			require.NoError(t, err)
+			if tt.body != nil {
+				req.Body = tt.body
+			} else {
+				req.Body = nil
+			}
+
+			_, err = rt.RoundTrip(req)
+			assert.ErrorIs(t, err, errFailedToGetSecurityToken)
+			if tt.body != nil {
+				assert.True(t, tt.body.closed, "request body must be closed when fetching the token fails")
+			}
+		})
+	}
 }
 
 func TestHTTPClientTokenReuse(t *testing.T) {
