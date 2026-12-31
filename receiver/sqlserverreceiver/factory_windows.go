@@ -29,6 +29,11 @@ func createMetricsReceiver(
 	if !ok {
 		return nil, errConfigNotSQLServer
 	}
+	if cfg.ClusterDiscovery.Enabled {
+		// Replica discovery is only wired for the direct connection scrapers; on Windows the
+		// receiver also scrapes local performance counters, which belong to one host only.
+		return nil, errors.New("`cluster_discovery` is not supported when the receiver runs on Windows")
+	}
 	sqlServerScraper := newSQLServerPCScraper(params, cfg)
 
 	scraper, err := scraper.NewMetrics(sqlServerScraper.scrape,

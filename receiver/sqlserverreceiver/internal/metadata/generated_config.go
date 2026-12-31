@@ -4,6 +4,7 @@ package metadata
 
 import (
 	"fmt"
+	"slices"
 
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -188,6 +189,110 @@ func (ms *SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricConfig) Val
 		default:
 			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.availability_group.database_replica.secondary_lag", val, "sqlserver.availability_group.name, sqlserver.replica.name")
 		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKey specifies the key of an attribute for the sqlserver.availability_group.replica.connected metric.
+type SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKey string
+
+const (
+	SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverAvailabilityGroupName SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKey = "sqlserver.availability_group.name"
+	SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverAvailabilityGroupID   SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKey = "sqlserver.availability_group.id"
+	SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverReplicaName           SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKey = "sqlserver.replica.name"
+)
+
+// SqlserverAvailabilityGroupReplicaConnectedMetricConfig provides config for the sqlserver.availability_group.replica.connected metric.
+type SqlserverAvailabilityGroupReplicaConnectedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                                         `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *SqlserverAvailabilityGroupReplicaConnectedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *SqlserverAvailabilityGroupReplicaConnectedMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverAvailabilityGroupName, SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverAvailabilityGroupID, SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverReplicaName:
+		default:
+			return fmt.Errorf("metric sqlserver.availability_group.replica.connected doesn't have an attribute %v, valid attributes: [sqlserver.availability_group.name, sqlserver.availability_group.id, sqlserver.replica.name]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// SqlserverAvailabilityGroupReplicaRoleMetricAttributeKey specifies the key of an attribute for the sqlserver.availability_group.replica.role metric.
+type SqlserverAvailabilityGroupReplicaRoleMetricAttributeKey string
+
+const (
+	SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupName        SqlserverAvailabilityGroupReplicaRoleMetricAttributeKey = "sqlserver.availability_group.name"
+	SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupID          SqlserverAvailabilityGroupReplicaRoleMetricAttributeKey = "sqlserver.availability_group.id"
+	SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverReplicaName                  SqlserverAvailabilityGroupReplicaRoleMetricAttributeKey = "sqlserver.replica.name"
+	SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupReplicaRole SqlserverAvailabilityGroupReplicaRoleMetricAttributeKey = "sqlserver.availability_group.replica.role"
+)
+
+// SqlserverAvailabilityGroupReplicaRoleMetricConfig provides config for the sqlserver.availability_group.replica.role metric.
+type SqlserverAvailabilityGroupReplicaRoleMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                                    `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []SqlserverAvailabilityGroupReplicaRoleMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *SqlserverAvailabilityGroupReplicaRoleMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *SqlserverAvailabilityGroupReplicaRoleMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupName, SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupID, SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverReplicaName, SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupReplicaRole:
+		default:
+			return fmt.Errorf("metric sqlserver.availability_group.replica.role doesn't have an attribute %v, valid attributes: [sqlserver.availability_group.name, sqlserver.availability_group.id, sqlserver.replica.name, sqlserver.availability_group.replica.role]", val)
+		}
+	}
+	if !slices.Contains(ms.EnabledAttributes, SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupReplicaRole) {
+		return fmt.Errorf("sqlserver.availability_group.replica.role is a required attribute for sqlserver.availability_group.replica.role metric and must be included")
 	}
 
 	switch ms.AggregationStrategy {
@@ -3275,6 +3380,8 @@ type MetricsConfig struct {
 	SqlserverAvailabilityGroupDatabaseReplicaQueueRate    SqlserverAvailabilityGroupDatabaseReplicaQueueRateMetricConfig    `mapstructure:"sqlserver.availability_group.database_replica.queue.rate"`
 	SqlserverAvailabilityGroupDatabaseReplicaQueueSize    SqlserverAvailabilityGroupDatabaseReplicaQueueSizeMetricConfig    `mapstructure:"sqlserver.availability_group.database_replica.queue.size"`
 	SqlserverAvailabilityGroupDatabaseReplicaSecondaryLag SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricConfig `mapstructure:"sqlserver.availability_group.database_replica.secondary_lag"`
+	SqlserverAvailabilityGroupReplicaConnected            SqlserverAvailabilityGroupReplicaConnectedMetricConfig            `mapstructure:"sqlserver.availability_group.replica.connected"`
+	SqlserverAvailabilityGroupReplicaRole                 SqlserverAvailabilityGroupReplicaRoleMetricConfig                 `mapstructure:"sqlserver.availability_group.replica.role"`
 	SqlserverBatchRequestRate                             SqlserverBatchRequestRateMetricConfig                             `mapstructure:"sqlserver.batch.request.rate"`
 	SqlserverBatchSQLCompilationRate                      SqlserverBatchSQLCompilationRateMetricConfig                      `mapstructure:"sqlserver.batch.sql_compilation.rate"`
 	SqlserverBatchSQLRecompilationRate                    SqlserverBatchSQLRecompilationRateMetricConfig                    `mapstructure:"sqlserver.batch.sql_recompilation.rate"`
@@ -3402,6 +3509,16 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategyAvg,
 			EnabledAttributes:   []SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricAttributeKey{SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricAttributeKeySqlserverAvailabilityGroupName, SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricAttributeKeySqlserverReplicaName},
+		},
+		SqlserverAvailabilityGroupReplicaConnected: SqlserverAvailabilityGroupReplicaConnectedMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKey{SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverAvailabilityGroupName, SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverAvailabilityGroupID, SqlserverAvailabilityGroupReplicaConnectedMetricAttributeKeySqlserverReplicaName},
+		},
+		SqlserverAvailabilityGroupReplicaRole: SqlserverAvailabilityGroupReplicaRoleMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []SqlserverAvailabilityGroupReplicaRoleMetricAttributeKey{SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupName, SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupID, SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverReplicaName, SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupReplicaRole},
 		},
 		SqlserverBatchRequestRate: SqlserverBatchRequestRateMetricConfig{
 			Enabled: true,

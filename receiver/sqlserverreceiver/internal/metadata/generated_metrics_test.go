@@ -70,6 +70,8 @@ func TestMetricsBuilder(t *testing.T) {
 			aggMap["sqlserver.availability_group.database_replica.queue.rate"] = mb.metricSqlserverAvailabilityGroupDatabaseReplicaQueueRate.config.AggregationStrategy
 			aggMap["sqlserver.availability_group.database_replica.queue.size"] = mb.metricSqlserverAvailabilityGroupDatabaseReplicaQueueSize.config.AggregationStrategy
 			aggMap["sqlserver.availability_group.database_replica.secondary_lag"] = mb.metricSqlserverAvailabilityGroupDatabaseReplicaSecondaryLag.config.AggregationStrategy
+			aggMap["sqlserver.availability_group.replica.connected"] = mb.metricSqlserverAvailabilityGroupReplicaConnected.config.AggregationStrategy
+			aggMap["sqlserver.availability_group.replica.role"] = mb.metricSqlserverAvailabilityGroupReplicaRole.config.AggregationStrategy
 			aggMap["sqlserver.cursor.count"] = mb.metricSqlserverCursorCount.config.AggregationStrategy
 			aggMap["sqlserver.database.count"] = mb.metricSqlserverDatabaseCount.config.AggregationStrategy
 			aggMap["sqlserver.database.file.size"] = mb.metricSqlserverDatabaseFileSize.config.AggregationStrategy
@@ -145,6 +147,24 @@ func TestMetricsBuilder(t *testing.T) {
 				// a different timestamp is a different key: must not merge with the above.
 				mb.RecordSqlserverAvailabilityGroupDatabaseReplicaSecondaryLagDataPoint(ts+1, 3, "sqlserver.availability_group.name-val-2", "sqlserver.replica.name-val-2")
 				assert.Equal(t, 2, mb.metricSqlserverAvailabilityGroupDatabaseReplicaSecondaryLag.data.Gauge().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordSqlserverAvailabilityGroupReplicaConnectedDataPoint(ts, 1, "sqlserver.availability_group.name-val", "sqlserver.availability_group.id-val", "sqlserver.replica.name-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordSqlserverAvailabilityGroupReplicaConnectedDataPoint(ts, 3, "sqlserver.availability_group.name-val-2", "sqlserver.availability_group.id-val-2", "sqlserver.replica.name-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordSqlserverAvailabilityGroupReplicaConnectedDataPoint(ts+1, 3, "sqlserver.availability_group.name-val-2", "sqlserver.availability_group.id-val-2", "sqlserver.replica.name-val-2")
+				assert.Equal(t, 2, mb.metricSqlserverAvailabilityGroupReplicaConnected.data.Gauge().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(ts, 1, "sqlserver.availability_group.name-val", "sqlserver.availability_group.id-val", "sqlserver.replica.name-val", AttributeSqlserverAvailabilityGroupReplicaRolePrimary)
+			if tt.name == "reaggregate_set" {
+				mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(ts, 3, "sqlserver.availability_group.name-val-2", "sqlserver.availability_group.id-val-2", "sqlserver.replica.name-val-2", AttributeSqlserverAvailabilityGroupReplicaRolePrimary)
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(ts+1, 3, "sqlserver.availability_group.name-val-2", "sqlserver.availability_group.id-val-2", "sqlserver.replica.name-val-2", AttributeSqlserverAvailabilityGroupReplicaRolePrimary)
+				assert.Equal(t, 2, mb.metricSqlserverAvailabilityGroupReplicaRole.data.Gauge().DataPoints().Len())
 			}
 			defaultMetricsCount++
 			allMetricsCount++
@@ -684,6 +704,8 @@ func TestMetricsBuilder(t *testing.T) {
 				assert.Empty(t, mb.metricSqlserverAvailabilityGroupDatabaseReplicaQueueRate.aggDataPoints)
 				assert.Empty(t, mb.metricSqlserverAvailabilityGroupDatabaseReplicaQueueSize.aggDataPoints)
 				assert.Empty(t, mb.metricSqlserverAvailabilityGroupDatabaseReplicaSecondaryLag.aggDataPoints)
+				assert.Empty(t, mb.metricSqlserverAvailabilityGroupReplicaConnected.aggDataPoints)
+				assert.Empty(t, mb.metricSqlserverAvailabilityGroupReplicaRole.aggDataPoints)
 				assert.Empty(t, mb.metricSqlserverCursorCount.aggDataPoints)
 				assert.Empty(t, mb.metricSqlserverDatabaseCount.aggDataPoints)
 				assert.Empty(t, mb.metricSqlserverDatabaseFileSize.aggDataPoints)
@@ -923,6 +945,115 @@ func TestMetricsBuilder(t *testing.T) {
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("sqlserver.replica.name")
 						assert.False(t, ok)
+					}
+				case "sqlserver.availability_group.replica.connected":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["sqlserver.availability_group.replica.connected"], "Found a duplicate in the metrics slice: sqlserver.availability_group.replica.connected")
+						validatedMetrics["sqlserver.availability_group.replica.connected"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, "Whether the local availability replica is connected to the primary (1) or not (0).", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						sqlserverAvailabilityGroupNameAttrVal, ok := dp.Attributes().Get("sqlserver.availability_group.name")
+						assert.True(t, ok)
+						assert.Equal(t, "sqlserver.availability_group.name-val", sqlserverAvailabilityGroupNameAttrVal.Str())
+						sqlserverAvailabilityGroupIDAttrVal, ok := dp.Attributes().Get("sqlserver.availability_group.id")
+						assert.True(t, ok)
+						assert.Equal(t, "sqlserver.availability_group.id-val", sqlserverAvailabilityGroupIDAttrVal.Str())
+						sqlserverReplicaNameAttrVal, ok := dp.Attributes().Get("sqlserver.replica.name")
+						assert.True(t, ok)
+						assert.Equal(t, "sqlserver.replica.name-val", sqlserverReplicaNameAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["sqlserver.availability_group.replica.connected"], "Found a duplicate in the metrics slice: sqlserver.availability_group.replica.connected")
+						validatedMetrics["sqlserver.availability_group.replica.connected"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "Whether the local availability replica is connected to the primary (1) or not (0).", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["sqlserver.availability_group.replica.connected"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("sqlserver.availability_group.name")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("sqlserver.availability_group.id")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("sqlserver.replica.name")
+						assert.False(t, ok)
+					}
+				case "sqlserver.availability_group.replica.role":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["sqlserver.availability_group.replica.role"], "Found a duplicate in the metrics slice: sqlserver.availability_group.replica.role")
+						validatedMetrics["sqlserver.availability_group.replica.role"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, "The current role of the local availability replica. The value is 1 for the current role and 0 otherwise.", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						sqlserverAvailabilityGroupNameAttrVal, ok := dp.Attributes().Get("sqlserver.availability_group.name")
+						assert.True(t, ok)
+						assert.Equal(t, "sqlserver.availability_group.name-val", sqlserverAvailabilityGroupNameAttrVal.Str())
+						sqlserverAvailabilityGroupIDAttrVal, ok := dp.Attributes().Get("sqlserver.availability_group.id")
+						assert.True(t, ok)
+						assert.Equal(t, "sqlserver.availability_group.id-val", sqlserverAvailabilityGroupIDAttrVal.Str())
+						sqlserverReplicaNameAttrVal, ok := dp.Attributes().Get("sqlserver.replica.name")
+						assert.True(t, ok)
+						assert.Equal(t, "sqlserver.replica.name-val", sqlserverReplicaNameAttrVal.Str())
+						sqlserverAvailabilityGroupReplicaRoleAttrVal, ok := dp.Attributes().Get("sqlserver.availability_group.replica.role")
+						assert.True(t, ok)
+						assert.Equal(t, "primary", sqlserverAvailabilityGroupReplicaRoleAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["sqlserver.availability_group.replica.role"], "Found a duplicate in the metrics slice: sqlserver.availability_group.replica.role")
+						validatedMetrics["sqlserver.availability_group.replica.role"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The current role of the local availability replica. The value is 1 for the current role and 0 otherwise.", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["sqlserver.availability_group.replica.role"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("sqlserver.availability_group.name")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("sqlserver.availability_group.id")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("sqlserver.replica.name")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("sqlserver.availability_group.replica.role")
+						assert.True(t, ok)
 					}
 				case "sqlserver.batch.request.rate":
 					assert.False(t, validatedMetrics["sqlserver.batch.request.rate"], "Found a duplicate in the metrics slice: sqlserver.batch.request.rate")

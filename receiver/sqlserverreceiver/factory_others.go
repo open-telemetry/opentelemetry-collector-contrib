@@ -17,7 +17,7 @@ import (
 
 // createMetricsReceiver creates a metrics receiver based on provided config.
 func createMetricsReceiver(
-	_ context.Context,
+	ctx context.Context,
 	params receiver.Settings,
 	receiverCfg component.Config,
 	metricsConsumer consumer.Metrics,
@@ -27,6 +27,20 @@ func createMetricsReceiver(
 		return nil, errConfigNotSQLServer
 	}
 
+	if cfg.ClusterDiscovery.Enabled {
+		return createClusterMetricsReceiver(params, cfg, metricsConsumer)
+	}
+
+	return createDirectMetricsReceiver(ctx, params, cfg, metricsConsumer)
+}
+
+// createDirectMetricsReceiver creates a metrics receiver for one SQL Server instance.
+func createDirectMetricsReceiver(
+	_ context.Context,
+	params receiver.Settings,
+	cfg *Config,
+	metricsConsumer consumer.Metrics,
+) (receiver.Metrics, error) {
 	opts, provider, err := setupScrapers(params, cfg)
 	if err != nil {
 		return nil, err

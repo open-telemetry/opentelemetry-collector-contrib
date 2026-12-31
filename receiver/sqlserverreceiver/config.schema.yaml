@@ -1,4 +1,29 @@
 $defs:
+  cluster_discovery:
+    description: ClusterDiscovery configures discovery of Always On availability group
+      replicas from one seed (a listener or any replica). Each discovered replica
+      is monitored over its own direct connection.
+    type: object
+    properties:
+      address_overrides:
+        description: AddressOverrides maps a replica server name to the host[:port]
+          to connect to.
+        type: object
+        additionalProperties:
+          type: string
+      enabled:
+        description: Enabled turns on replica discovery. The configured server becomes
+          the seed.
+        type: boolean
+      refresh_interval:
+        description: RefreshInterval is how often the replica list is read again.
+        type: string
+        format: duration
+      sql_port:
+        description: SQLPort is the SQL port of the replicas. endpoint_url carries
+          the mirroring port, not the SQL port. Defaults to the seed's port.
+        type: integer
+        x-customType: uint
   connection_pool:
     description: ConnectionPool configures the shared database connection pool used
       by all scrapers of the receiver. Any field left unset falls back to a default
@@ -75,6 +100,8 @@ $defs:
 description: Config defines configuration for a sqlserver receiver.
 type: object
 properties:
+  cluster_discovery:
+    $ref: cluster_discovery
   computer_name:
     type: string
   connection_pool:
