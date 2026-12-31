@@ -73,6 +73,7 @@ var (
 	lastRecvOwnTelemetryConfigFile = "last_recv_own_telemetry_config.dat"
 
 	errNonMatchingInstanceUID = errors.New("received collector instance UID does not match expected UID set by the supervisor")
+	errConfigStateNotSet      = errors.New("agent config state is not set")
 )
 
 const (
@@ -127,7 +128,7 @@ type Supervisor struct {
 	// This ensures that configuration write through the OnConnect callback
 	configWriteMu sync.Mutex
 
-	agentDescription    *atomic.Value
+	agentDescription    atomic.Pointer[protobufs.AgentDescription]
 	availableComponents *atomic.Value
 
 	// Supervisor's persistent state
@@ -146,7 +147,7 @@ type Supervisor struct {
 	agentConfigOwnTelemetrySection *atomic.Value
 
 	// Internal config state for agent use. See the [configState] struct for more details.
-	cfgState *atomic.Value
+	cfgState atomic.Pointer[configState]
 
 	// Final effective config of the Collector, as reported by the agent.
 	// Stores the full *protobufs.EffectiveConfig so all named config files
@@ -239,9 +240,7 @@ func NewSupervisor(ctx context.Context, logger *zap.Logger, cfg config.Superviso
 		hasNewConfig:                   make(chan struct{}, 1),
 		hasRestartCommand:              make(chan struct{}, 1),
 		agentConfigOwnTelemetrySection: &atomic.Value{},
-		cfgState:                       &atomic.Value{},
 		effectiveConfig:                &atomic.Value{},
-		agentDescription:               &atomic.Value{},
 		availableComponents:            &atomic.Value{},
 		doneChan:                       make(chan struct{}),
 		customMessageToServer:          make(chan *protobufs.CustomMessage, maxBufferedCustomMessages),
@@ -573,8 +572,7 @@ func (s *Supervisor) getBootstrapInfo() (err error) {
 			}
 
 			// agent description must be defined
-			_, ok := s.agentDescription.Load().(*protobufs.AgentDescription)
-			if !ok {
+			if s.agentDescription.Load() == nil {
 				return response
 			}
 
@@ -771,7 +769,7 @@ func (s *Supervisor) startOpAMPClient() error {
 		settings.HeaderFunc = headerFunc
 	}
 
-	ad := s.agentDescription.Load().(*protobufs.AgentDescription)
+	ad := s.agentDescription.Load()
 	if err := s.opampClient.SetAgentDescription(ad); err != nil {
 		return err
 	}
@@ -824,13 +822,7 @@ func (s *Supervisor) startHealthCheckServer() error {
 			return
 		}
 
-		cfg, ok := s.cfgState.Load().(*configState)
-		if !ok {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte("config state is nil"))
-			return
-		}
-		if cfg == nil {
+		if s.cfgState.Load() == nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("config state is nil"))
 			return
@@ -923,7 +915,7 @@ func (s *Supervisor) handleAgentOpAMPMessage(conn serverTypes.Connection, messag
 	s.telemetrySettings.Logger.Debug("Received OpAMP message from the agent")
 	if message.AgentDescription != nil {
 		s.setAgentDescription(message.AgentDescription)
-		ad := s.agentDescription.Load().(*protobufs.AgentDescription)
+		ad := s.agentDescription.Load()
 		if err := s.opampClient.SetAgentDescription(ad); err != nil {
 			span.SetStatus(codes.Error, fmt.Sprintf("Could not update agent description: %s", err.Error()))
 			s.telemetrySettings.Logger.Error("The OpAMP client failed to update the agent description", zap.Error(err))
@@ -1314,11 +1306,11 @@ func (s *Supervisor) composeOwnTelemetryConfig() []byte {
 func (s *Supervisor) composeExtraTelemetryConfig() []byte {
 	var cfg bytes.Buffer
 	resourceAttrs := map[string]string{}
-	ad := s.agentDescription.Load().(*protobufs.AgentDescription)
-	for _, attr := range ad.IdentifyingAttributes {
+	ad := s.agentDescription.Load()
+	for _, attr := range ad.GetIdentifyingAttributes() {
 		resourceAttrs[attr.Key] = attr.Value.GetStringValue()
 	}
-	for _, attr := range ad.NonIdentifyingAttributes {
+	for _, attr := range ad.GetNonIdentifyingAttributes() {
 		resourceAttrs[attr.Key] = attr.Value.GetStringValue()
 	}
 	if s.config.Agent.Description.IncludeSupervisorInstanceID {
@@ -1699,7 +1691,7 @@ func (s *Supervisor) composeWithLastWorkingRemoteConfig() (bool, error) {
 		return false, nil
 	}
 	if rollbackRemoteConfig != nil {
-		rollbackRemoteConfig = proto.Clone(rollbackRemoteConfig).(*protobufs.AgentRemoteConfig)
+		rollbackRemoteConfig = proto.CloneOf(rollbackRemoteConfig)
 	}
 
 	if _, err := s.composeMergedConfig(rollbackRemoteConfig); err != nil {
@@ -1946,12 +1938,7 @@ func (s *Supervisor) composeMergedConfig(incomingConfig *protobufs.AgentRemoteCo
 
 	configChanged = false
 
-	oldConfigStateInterface := s.cfgState.Load()
-	var oldConfigState *configState
-	if oldConfigStateInterface != nil {
-		oldConfigState = oldConfigStateInterface.(*configState)
-	}
-
+	oldConfigState := s.cfgState.Load()
 	if oldConfigState == nil || !oldConfigState.equal(newConfigState) {
 		s.telemetrySettings.Logger.Debug("Merged config changed.")
 
@@ -2016,7 +2003,7 @@ func (s *Supervisor) composeFallbackConfig() (configChanged bool, err error) {
 	configChanged = false
 
 	oldConfigState := s.cfgState.Swap(newConfigState)
-	if oldConfigState == nil || !oldConfigState.(*configState).equal(newConfigState) {
+	if oldConfigState == nil || !oldConfigState.equal(newConfigState) {
 		s.telemetrySettings.Logger.Debug("Merged config changed (using fallback).")
 		configChanged = true
 	}
@@ -2085,7 +2072,11 @@ func (s *Supervisor) handleRestartCommand() error {
 }
 
 func (s *Supervisor) startAgent() (agentStartStatus, error) {
-	if s.cfgState.Load().(*configState).configMapIsEmpty {
+	cfgState := s.cfgState.Load()
+	if cfgState == nil {
+		return "", errConfigStateNotSet
+	}
+	if cfgState.configMapIsEmpty {
 		// Don't start the agent if there is no config to run
 		s.telemetrySettings.Logger.Info("No config present, not starting agent.")
 		// need to manually trigger updating effective config
@@ -2331,12 +2322,17 @@ func (s *Supervisor) waitForAgentReady() error {
 // report the agent will be consiered healthy and ready, even though it might
 // be running on old configuration.
 func (s *Supervisor) hupReloadAgent() error {
+	cfgState := s.cfgState.Load()
+	if cfgState == nil {
+		return errConfigStateNotSet
+	}
+
 	s.agentRestarting.Store(true)
 	defer s.agentRestarting.Store(false)
 	defer s.resetAgentReady()
 
 	// If we have an empty config, the agent should be stopped.
-	if s.cfgState.Load().(*configState).configMapIsEmpty {
+	if cfgState.configMapIsEmpty {
 		s.stopAgentApplyConfig()
 		return nil
 	}
@@ -2373,7 +2369,10 @@ func (s *Supervisor) reloadAgentConfig() error {
 }
 
 func (s *Supervisor) writeAgentConfig() error {
-	cfgState := s.cfgState.Load().(*configState)
+	cfgState := s.cfgState.Load()
+	if cfgState == nil {
+		return errConfigStateNotSet
+	}
 	if err := os.WriteFile(s.agentConfigFilePath(), []byte(cfgState.mergedConfig), 0o600); err != nil {
 		return err
 	}
@@ -2381,10 +2380,7 @@ func (s *Supervisor) writeAgentConfig() error {
 }
 
 func (s *Supervisor) hasAgentConfigState() bool {
-	cfgState, ok := s.cfgState.Load().(*configState)
-	if !ok {
-		return false
-	}
+	cfgState := s.cfgState.Load()
 	return cfgState != nil && cfgState.mergedConfig != ""
 }
 
@@ -2556,7 +2552,7 @@ func (s *Supervisor) saveLastWorkingRemoteConfig(config *protobufs.AgentRemoteCo
 		return nil
 	}
 
-	clonedConfig := proto.Clone(config).(*protobufs.AgentRemoteConfig)
+	clonedConfig := proto.CloneOf(config)
 	cfg, err := proto.Marshal(clonedConfig)
 	if err != nil {
 		return err
@@ -2679,7 +2675,7 @@ func (s *Supervisor) setHealthLocked(componentHealth *protobufs.ComponentHealth)
 		return fmt.Errorf("failed to set health to OpAMP server: %w", err)
 	}
 	// Cloned because the caller retains ownership of the message it passed.
-	s.lastReportedHealth = proto.Clone(componentHealth).(*protobufs.ComponentHealth)
+	s.lastReportedHealth = proto.CloneOf(componentHealth)
 	return nil
 }
 
@@ -2768,7 +2764,7 @@ func (s *Supervisor) processRemoteConfigMessage(ctx context.Context, msg *protob
 
 	// Clone the message to avoid race conditions when the protobuf is being unmarshaled
 	// while another goroutine reads from it
-	clonedMsg := proto.Clone(msg).(*protobufs.AgentRemoteConfig)
+	clonedMsg := proto.CloneOf(msg)
 	s.remoteConfig.Store(clonedMsg)
 	s.telemetrySettings.Logger.Debug("Received remote config from server", zap.String("hash", fmt.Sprintf("%x", msg.ConfigHash)))
 
@@ -2823,9 +2819,9 @@ func (s *Supervisor) processAgentIdentificationMessage(msg *protobufs.AgentIdent
 		s.telemetrySettings.Logger.Error("Failed to persist new instance ID, instance ID will revert on restart.", zap.String("new_id", newInstanceID.String()), zap.Error(err))
 	}
 
-	err = s.opampClient.SetAgentDescription(s.agentDescription.Load().(*protobufs.AgentDescription))
+	err = s.opampClient.SetAgentDescription(s.agentDescription.Load())
 	if err != nil {
-		s.telemetrySettings.Logger.Error("Failed to send agent description to OpAMP server")
+		s.telemetrySettings.Logger.Error("Failed to send agent description to OpAMP server", zap.Error(err))
 	}
 
 	// Need to recalculate the Agent config so that the new agent identification is included in it.
@@ -2877,14 +2873,19 @@ func (*Supervisor) findRandomPort() (int, error) {
 		return 0, err
 	}
 
-	port := l.Addr().(*net.TCPAddr).Port
+	addr := l.Addr()
 
 	err = l.Close()
 	if err != nil {
 		return 0, err
 	}
 
-	return port, nil
+	tcpAddr, ok := addr.(*net.TCPAddr)
+	if !ok {
+		return 0, fmt.Errorf("unexpected listener address type %T", addr)
+	}
+
+	return tcpAddr.Port, nil
 }
 
 func (s *Supervisor) getTracer() trace.Tracer {

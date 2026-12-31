@@ -717,9 +717,6 @@ linters:
       # Existing violations; remove entries as fixed.
       - linters:
           - forcetypeassert
-        path: ^cmd/opampsupervisor/
-      - linters:
-          - forcetypeassert
         path: ^connector/failoverconnector/
       - linters:
           - forcetypeassert
