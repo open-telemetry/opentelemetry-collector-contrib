@@ -77,12 +77,19 @@ func (prwe *prwExporter) handleRequestsV2(ctx context.Context, input chan *write
 			return errs
 		}
 
+		var samples requestSamples
+		if prwe.sampleAgeLimit > 0 {
+			samples = samplesV2(request)
+			if prwe.dropExpired(ctx, samples) {
+				continue
+			}
+		}
 		reqBuf, errMarshal := prwe.encodeRequest(ctx, request)
 		if errMarshal != nil {
 			return multierr.Append(errs, errMarshal)
 		}
 
-		if errExecute := prwe.execute(ctx, reqBuf); errExecute != nil {
+		if errExecute := prwe.execute(ctx, reqBuf, samples); errExecute != nil {
 			errs = multierr.Append(errs, errExecute)
 		}
 	}

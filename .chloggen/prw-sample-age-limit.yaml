@@ -1,0 +1,5 @@
+change_type: enhancement
+component: exporter/prometheus_remote_write
+note: Add an optional `sample_age_limit` to skip expired remote write requests during export, retries, and WAL replay.
+issues: [54540]
+change_logs: [user]

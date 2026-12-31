@@ -1551,7 +1551,7 @@ func TestRetries(t *testing.T) {
 				return
 			}
 
-			err = exporter.execute(tt.ctx, reqBuf)
+			err = exporter.execute(tt.ctx, reqBuf, requestSamples{})
 			tt.assertError(t, err)
 			tt.assertErrorType(t, err)
 			assert.Equal(t, tt.expectedAttempts, totalAttempts)
@@ -1658,7 +1658,7 @@ func benchmarkExecute(b *testing.B, numSample int) {
 			require.NoError(b, errMarshal)
 			return
 		}
-		if err = exporter.execute(ctx, reqBuf); err != nil {
+		if err = exporter.execute(ctx, reqBuf, requestSamples{}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -1722,7 +1722,7 @@ func TestIncludeMetadataKeys(t *testing.T) {
 	emptyBuf, err := (&buffer{}).MarshalAndEncode(&prompb.WriteRequest{})
 	require.NoError(t, err)
 
-	require.NoError(t, prwe.execute(ctx, emptyBuf))
+	require.NoError(t, prwe.execute(ctx, emptyBuf, requestSamples{}))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -1772,7 +1772,7 @@ func TestIncludeMetadataKeysAbsentWhenNotConfigured(t *testing.T) {
 	emptyBuf, err := (&buffer{}).MarshalAndEncode(&prompb.WriteRequest{})
 	require.NoError(t, err)
 
-	require.NoError(t, prwe.execute(ctx, emptyBuf))
+	require.NoError(t, prwe.execute(ctx, emptyBuf, requestSamples{}))
 
 	mu.Lock()
 	defer mu.Unlock()

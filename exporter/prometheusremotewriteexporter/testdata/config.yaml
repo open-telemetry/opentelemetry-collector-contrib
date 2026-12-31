@@ -2,6 +2,7 @@ prometheus_remote_write:
 
 prometheus_remote_write/2:
   namespace: "test-space"
+  sample_age_limit: 1h
   max_batch_request_parallelism: 10
   retry_on_failure:
     enabled: true
@@ -107,6 +108,10 @@ prometheus_remote_write/wal_segment_cache_size:
   wal:
     directory: "./wal"
     segment_cache_size: 10
+
+prometheus_remote_write/negative_sample_age_limit:
+  endpoint: "localhost:8888"
+  sample_age_limit: -1s
 
 prometheus_remote_write/negative_wal_segment_cache_size:
   endpoint: "localhost:8888"

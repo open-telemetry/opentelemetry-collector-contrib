@@ -26,6 +26,8 @@ type TelemetryBuilder struct {
 	mu                                                sync.Mutex
 	registrations                                     []metric.Registration
 	ExporterPrometheusremotewriteConsumers            metric.Int64UpDownCounter
+	ExporterPrometheusremotewriteExpiredBatches       metric.Int64Counter
+	ExporterPrometheusremotewriteExpiredSamples       metric.Int64Counter
 	ExporterPrometheusremotewriteFailedTranslations   metric.Int64Counter
 	ExporterPrometheusremotewriteSentBatches          metric.Int64Counter
 	ExporterPrometheusremotewriteTranslatedTimeSeries metric.Int64Counter
@@ -78,6 +80,18 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		"otelcol_exporter_prometheusremotewrite_consumers",
 		metric.WithDescription("Number of configured workers to use to fan out the outgoing requests [Development]"),
 		metric.WithUnit("{consumer}"),
+	)
+	errs = errors.Join(errs, err)
+	builder.ExporterPrometheusremotewriteExpiredBatches, err = builder.meter.Int64Counter(
+		"otelcol_exporter_prometheusremotewrite_expired_batches",
+		metric.WithDescription("Number of remote write requests dropped because all samples and native histograms exceeded sample_age_limit. [Development]"),
+		metric.WithUnit("{batch}"),
+	)
+	errs = errors.Join(errs, err)
+	builder.ExporterPrometheusremotewriteExpiredSamples, err = builder.meter.Int64Counter(
+		"otelcol_exporter_prometheusremotewrite_expired_samples",
+		metric.WithDescription("Number of samples and native histograms dropped in expired remote write requests. [Development]"),
+		metric.WithUnit("{sample}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ExporterPrometheusremotewriteFailedTranslations, err = builder.meter.Int64Counter(

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/textproto"
 	"slices"
+	"time"
 
 	remoteapi "github.com/prometheus/client_golang/exp/api/remote"
 	"go.opentelemetry.io/collector/component"
@@ -33,6 +34,10 @@ type Config struct {
 	// QueueConfig allows users to fine tune the queues
 	// that handle outgoing requests.
 	RemoteWriteQueue RemoteWriteQueue `mapstructure:"remote_write_queue"`
+
+	// SampleAgeLimit drops write requests whose newest sample or native histogram
+	// is older than this duration. Zero disables expiration.
+	SampleAgeLimit time.Duration `mapstructure:"sample_age_limit"`
 
 	// ExternalLabels defines a map of label keys and values that are allowed to start with reserved prefix "__"
 	ExternalLabels map[string]string `mapstructure:"external_labels"`
@@ -244,6 +249,10 @@ func (cfg *Config) Validate() error {
 
 	if cfg.RemoteWriteQueue.NumConsumers < 0 {
 		return errors.New("remote write consumer number can't be negative")
+	}
+
+	if cfg.SampleAgeLimit < 0 {
+		return errors.New("sample_age_limit can't be negative")
 	}
 
 	if cfg.WAL.HasValue() && cfg.WAL.Get().SegmentCacheSize < 0 {
