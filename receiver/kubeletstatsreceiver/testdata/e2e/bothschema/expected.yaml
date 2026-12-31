@@ -1,6 +1,9 @@
 version: 1
 signal: metrics
 # With EmitV1K8sConventions enabled, the v1 sums take precedence for the migrated memory and filesystem metrics.
+# Only the migrated memory metrics and the pod and container
+# {cpu,memory} {limit,request} utilization metrics are asserted; the rest of
+# the metric set is covered by the all-groups case.
 resources/include:
     - attributes/include:
         k8s.namespace.name: default
@@ -45,6 +48,49 @@ resources/include:
               unit: By
               temporality: cumulative
               monotonic: false
+            - name: k8s.container.cpu_limit_utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.container.cpu_request_utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.container.memory_limit_utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+                  double_value/lte: 1
+            - name: k8s.container.memory_request_utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.container.cpu.limit.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.container.cpu.request.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.container.memory.limit.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.container.memory.request.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+    # Pod resource. The test pod sets CPU and memory requests and limits, so the
+    # pod utilization metrics are emitted.
     - attributes:
         k8s.namespace.name: default
         k8s.pod.name: kubeletstats-e2e-workload
@@ -88,6 +134,47 @@ resources/include:
               unit: By
               temporality: cumulative
               monotonic: false
+            - name: k8s.pod.cpu_limit_utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.pod.cpu_request_utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.pod.memory_limit_utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+                  double_value/lte: 1
+            - name: k8s.pod.memory_request_utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.pod.cpu.limit.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.pod.cpu.request.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.pod.memory.limit.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.pod.memory.request.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
     - attributes:
         k8s.node.name/exists: true
       scopes/include:

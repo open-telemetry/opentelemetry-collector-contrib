@@ -64,6 +64,10 @@ var semconvV1CompliantMetrics = map[kubelet.MetricGroup][]string{
 		"container.memory.rss",
 		"container.memory.usage",
 		"container.memory.working_set",
+		"k8s.container.cpu.limit.utilization",
+		"k8s.container.cpu.request.utilization",
+		"k8s.container.memory.limit.utilization",
+		"k8s.container.memory.request.utilization",
 	},
 	kubelet.NodeMetricGroup: {
 		"k8s.node.filesystem.available",
@@ -75,10 +79,14 @@ var semconvV1CompliantMetrics = map[kubelet.MetricGroup][]string{
 		"k8s.node.memory.working_set",
 	},
 	kubelet.PodMetricGroup: {
+		"k8s.pod.cpu.limit.utilization",
+		"k8s.pod.cpu.request.utilization",
 		"k8s.pod.filesystem.available",
 		"k8s.pod.filesystem.capacity",
 		"k8s.pod.filesystem.usage",
 		"k8s.pod.memory.available",
+		"k8s.pod.memory.limit.utilization",
+		"k8s.pod.memory.request.utilization",
 		"k8s.pod.memory.rss",
 		"k8s.pod.memory.usage",
 		"k8s.pod.memory.working_set",
@@ -106,7 +114,7 @@ func testSemconvCompliance(t *testing.T, compliant map[kubelet.MetricGroup][]str
 	for group, expected := range compliant {
 		t.Run(string(group), func(t *testing.T) {
 			// The node inode metrics are disabled by default.
-			metricsConfig := metadata.NewDefaultMetricsBuilderConfig()
+			metricsConfig := semconvMetricsBuilderConfig()
 			metricsConfig.Metrics.K8sNodeFilesystemInodeCount.Enabled = true
 			metricsConfig.Metrics.K8sNodeFilesystemInodeFree.Enabled = true
 
@@ -135,6 +143,23 @@ func testSemconvCompliance(t *testing.T, compliant map[kubelet.MetricGroup][]str
 			semconvtest.TestMetrics(t, md, semconvtest.WithRegistry(semconvRegistry))
 		})
 	}
+}
+
+// semconvMetricsBuilderConfig returns the default metrics config with the
+// optional {cpu,memory} {limit,request} utilization metrics enabled. With the
+// receiver.kubelet_stats.EmitV1K8sConventions feature gate, enabling the
+// legacy metrics also enables their semconv counterparts.
+func semconvMetricsBuilderConfig() metadata.MetricsBuilderConfig {
+	cfg := metadata.NewDefaultMetricsBuilderConfig()
+	cfg.Metrics.K8sContainerCPULimitUtilization.Enabled = true
+	cfg.Metrics.K8sContainerCPURequestUtilization.Enabled = true
+	cfg.Metrics.K8sContainerMemoryLimitUtilization.Enabled = true
+	cfg.Metrics.K8sContainerMemoryRequestUtilization.Enabled = true
+	cfg.Metrics.K8sPodCPULimitUtilization.Enabled = true
+	cfg.Metrics.K8sPodCPURequestUtilization.Enabled = true
+	cfg.Metrics.K8sPodMemoryLimitUtilization.Enabled = true
+	cfg.Metrics.K8sPodMemoryRequestUtilization.Enabled = true
+	return cfg
 }
 
 // keepSemconvCompliantMetrics drops every metric that is not listed in
