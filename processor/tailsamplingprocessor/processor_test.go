@@ -2347,3 +2347,60 @@ func (*nonTailStorageExtension) Start(context.Context, component.Host) error {
 func (*nonTailStorageExtension) Shutdown(context.Context) error {
 	return nil
 }
+
+// Without a decision cache a decided trace stays in memory, so it has to be
+// evicted once a new trace needs the space.
+func TestBlockOnOverflowWithoutDecisionCache(t *testing.T) {
+	for _, decision := range []samplingpolicy.Decision{samplingpolicy.Sampled, samplingpolicy.NotSampled} {
+		t.Run(decision.String(), func(t *testing.T) {
+			const numTraces = 5
+			controller := newTestTSPController()
+			nextConsumer := new(consumertest.TracesSink)
+			evaluator := &mockPolicyEvaluator{}
+			evaluator.SetDecision(decision)
+			cfg := Config{
+				SamplingStrategy: samplingStrategyTraceComplete,
+				DecisionWait:     defaultTestDecisionWait,
+				NumTraces:        2,
+				BlockOnOverflow:  true,
+				Options: []Option{
+					withPolicies([]*policy{{name: "mock-policy", evaluator: evaluator, attribute: metric.WithAttributes(attribute.String("policy", "mock-policy"))}}),
+					withTestController(controller),
+				},
+			}
+			p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), nextConsumer, cfg)
+			require.NoError(t, err)
+			require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				for i := range uint64(numTraces) {
+					assert.NoError(t, p.ConsumeTraces(t.Context(), simpleTracesWithID(uInt64ToTraceID(i+1))))
+				}
+				assert.NoError(t, p.Shutdown(t.Context()))
+			}()
+
+			// Keep ticking until everything is ingested and shut down.
+			timeout := time.After(10 * time.Second)
+			for running := true; running; {
+				tick := make(chan struct{}, 1)
+				select {
+				case controller.tickChan <- tick:
+				case <-done:
+					running = false
+				case <-timeout:
+					t.Fatal("processor is stuck waiting for space")
+				}
+			}
+
+			// Every trace gets its own decision, none is evicted before that.
+			assert.Equal(t, numTraces, evaluator.EvaluationCount())
+			if decision == samplingpolicy.Sampled {
+				assert.Equal(t, numTraces, nextConsumer.SpanCount())
+			} else {
+				assert.Zero(t, nextConsumer.SpanCount())
+			}
+		})
+	}
+}

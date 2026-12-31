@@ -635,6 +635,12 @@ func (tsp *tailSamplingSpanProcessor) waitForSpace(tickChan <-chan time.Time) {
 		// Ticks are not guaranteed to drop data, since they may process an
 		// empty batch. We loop until we have space for a new trace.
 		for uint64(len(tsp.idToTrace)) >= tsp.cfg.NumTraces {
+			// The queue only holds decided traces here, so evicting one
+			// doesn't lose any spans.
+			if front := tsp.deleteTraceQueue.Front(); front != nil {
+				tsp.evictTrace(front)
+				continue
+			}
 			// Recursively iter with a nil workChan to wait for space.
 			tsp.iter(tickChan, nil)
 		}
@@ -647,6 +653,11 @@ func (tsp *tailSamplingSpanProcessor) waitForSpace(tickChan <-chan time.Time) {
 		tsp.logger.Error("deleteTraceQueue is empty, but we're waiting for space. This is a bug!")
 		return
 	}
+	tsp.evictTrace(front)
+}
+
+// evictTrace drops the trace that the given deleteTraceQueue element refers to.
+func (tsp *tailSamplingSpanProcessor) evictTrace(front *list.Element) {
 	if traceID, ok := front.Value.(pcommon.TraceID); !ok || !tsp.dropTrace(traceID, time.Now()) {
 		// Somehow the trace was already removed from idToTrace, but not the
 		// queue. Drop the element to avoid an infinite loop.
@@ -1415,6 +1426,8 @@ func (tsp *tailSamplingSpanProcessor) releaseSampledTrace(ctx context.Context, i
 	_, ok := tsp.sampledIDCache.Get(id)
 	if ok {
 		tsp.dropTrace(id, time.Now())
+	} else {
+		tsp.allowEviction(id, td)
 	}
 }
 
@@ -1428,6 +1441,17 @@ func (tsp *tailSamplingSpanProcessor) releaseNotSampledTrace(id pcommon.TraceID,
 	_, ok := tsp.nonSampledIDCache.Get(id)
 	if ok {
 		tsp.dropTrace(id, time.Now())
+	} else {
+		tsp.allowEviction(id, td)
+	}
+}
+
+// allowEviction queues a decided trace that isn't in a decision cache, so that
+// waitForSpace can remove it when block_on_overflow is enabled. Without
+// block_on_overflow every trace is already queued when it arrives.
+func (tsp *tailSamplingSpanProcessor) allowEviction(id pcommon.TraceID, td *TraceData) {
+	if tsp.blockOnOverflow && td.deleteElement == nil {
+		td.deleteElement = tsp.deleteTraceQueue.PushBack(id)
 	}
 }
 
