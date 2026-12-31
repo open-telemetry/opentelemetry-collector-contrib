@@ -68,6 +68,7 @@ func TestLoadConfig(t *testing.T) {
 				}(),
 				ClientConfig: func() confighttp.ClientConfig {
 					client := confighttp.NewDefaultClientConfig()
+					client.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 					client.Headers = configopaque.MapList{
 						{Name: "another", Value: "somevalue"},
 						{Name: "can you have a . here?", Value: "F0000000-0000-0000-0000-000000000000"},
