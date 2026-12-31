@@ -88,7 +88,7 @@ translation_rules:
   mapping:
     system.cpu.logical.count: sf_temp.cpu.num_processors
 
-# compute memory.total
+# Compute the denominator for memory.utilization.
 - action: copy_metrics
   mapping:
     system.memory.usage: sf_temp.memory.total
@@ -208,16 +208,10 @@ translation_rules:
 
 # Translations to derive disk I/O metrics.
 
-## Calculate extra system.disk.operations.total and system.disk.io.total metrics summing up read/write ops/IO across all devices.
+## Calculate system.disk.io.total by summing read/write I/O across all devices.
 - action: copy_metrics
   mapping:
-    system.disk.operations: sf_temp.system.disk.operations.total
     system.disk.io: sf_temp.system.disk.io.total
-- action: aggregate_metric
-  metric_name: sf_temp.system.disk.operations.total
-  aggregation_method: sum
-  without_dimensions:
-    - device
 - action: aggregate_metric
   metric_name: sf_temp.system.disk.io.total
   aggregation_method: sum
@@ -225,22 +219,6 @@ translation_rules:
     - device
 
 # Translations to derive Network I/O metrics.
-
-## Calculate extra network I/O metrics system.network.packets.total and system.network.io.total.
-- action: copy_metrics
-  mapping:
-    system.network.packets: sf_temp.system.network.packets.total
-    system.network.io: sf_temp.system.network.io.total
-- action: aggregate_metric
-  metric_name: sf_temp.system.network.packets.total
-  aggregation_method: sum
-  without_dimensions:
-  - device
-- action: aggregate_metric
-  metric_name: sf_temp.system.network.io.total
-  aggregation_method: sum
-  without_dimensions:
-  - device
 
 ## Calculate extra network.total metric.
 - action: copy_metrics
@@ -301,21 +279,6 @@ translation_rules:
     vmpage_io.memory.in: 4096
     vmpage_io.memory.out: 4096
 
-# process metric
-- action: copy_metrics
-  mapping:
-    process.cpu.time: sf_temp.process.cpu.time
-  dimension_key: state
-  dimension_values:
-    user: true
-    system: true
-
-- action: aggregate_metric
-  metric_name: sf_temp.process.cpu.time
-  aggregation_method: sum
-  without_dimensions:
-  - state
-
 - action: rename_metrics
   mapping:
     sf_temp.container_cpu_utilization: container_cpu_utilization
@@ -331,14 +294,9 @@ translation_rules:
     sf_temp.cpu.wait: cpu.wait
     sf_temp.disk.summary_utilization: disk.summary_utilization
     sf_temp.disk.utilization: disk.utilization
-    sf_temp.memory.total: memory.total
     sf_temp.memory.utilization: memory.utilization
     sf_temp.network.total: network.total
     sf_temp.system.disk.io.total: system.disk.io.total
-    sf_temp.system.disk.operations.total: system.disk.operations.total
-    sf_temp.system.network.io.total: system.network.io.total
-    sf_temp.system.network.packets.total: system.network.packets.total
-    sf_temp.process.cpu.time: process.cpu_time_seconds
 
 # remove redundant metrics
 - action: drop_metrics
@@ -347,6 +305,7 @@ translation_rules:
     sf_temp.df_complex.used_total: true
     sf_temp.disk.summary_total: true
     sf_temp.disk.total: true
+    sf_temp.memory.total: true
     sf_temp.memory.used: true
     sf_temp.system.cpu.delta: true
     sf_temp.system.cpu.total: true

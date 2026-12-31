@@ -26,7 +26,7 @@ The following configuration options are required:
 
 - `access_token` (no default): The access token is the [authentication token
   provided by Splunk Observability
-  Cloud](https://help.splunk.com/en/splunk-observability-cloud/administer/authentication-and-security/authentication-tokens/manage-usage-with-access-tokens).
+  Cloud](https://help.splunk.com/en/splunk-observability-cloud/administer/authentication-and-security/authentication-tokens/org-access-tokens).
   The access token can be obtained from the web app.
 - Either `realm` or both `api_url` and `ingest_url`. Both `api_url` and
   `ingest_url` take precedence over `realm`.
@@ -197,14 +197,9 @@ The default rules will create the following aggregated metrics from the [`hostme
 * cpu.wait
 * disk.summary_utilization
 * disk.utilization
-* memory.total (deprecated, excluded by default)
 * memory.utilization
 * network.total
-* process.cpu_time_seconds (deprecated, excluded by default)
 * system.disk.io.total
-* system.disk.operations.total (deprecated, excluded by default)
-* system.network.io.total (deprecated, excluded by default)
-* system.network.packets.total (deprecated, excluded by default)
 * vmpage_io.memory.in
 * vmpage_io.memory.out
 * vmpage_io.swap.in
