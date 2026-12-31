@@ -817,27 +817,7 @@ func (s *Supervisor) startHealthCheckServer() error {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
-		if s.persistentState == nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte("persistent state is nil"))
-			return
-		}
-
-		cfg, ok := s.cfgState.Load().(*configState)
-		if !ok {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte("config state is nil"))
-			return
-		}
-		if cfg == nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte("config state is nil"))
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
-	})
+	mux.HandleFunc("/health", s.handleHealthCheck)
 
 	healthCheckServerPort := s.config.HealthCheck.Port()
 	server, err := s.config.HealthCheck.ServerConfig.ToServer(
@@ -864,6 +844,28 @@ func (s *Supervisor) startHealthCheckServer() error {
 	})
 
 	return nil
+}
+
+func (s *Supervisor) handleHealthCheck(w http.ResponseWriter, _ *http.Request) {
+	writeUnavailable := func(body string) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		if _, err := w.Write([]byte(body)); err != nil {
+			s.telemetrySettings.Logger.Debug("Failed to write health check response", zap.Error(err))
+		}
+	}
+
+	if s.persistentState == nil {
+		writeUnavailable("persistent state is nil")
+		return
+	}
+
+	cfg, ok := s.cfgState.Load().(*configState)
+	if !ok || cfg == nil {
+		writeUnavailable("config state is nil")
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
 }
 
 type nopHost struct{}
@@ -2077,9 +2079,6 @@ func (s *Supervisor) handleRestartCommand() error {
 		s.resetPassthroughLogBuffer()
 		err = s.commander.Start(s.runCtx)
 	}
-	if err != nil {
-		s.telemetrySettings.Logger.Error("Could not restart agent process", zap.Error(err))
-	}
 	s.resetAgentReady()
 	return err
 }
@@ -2191,8 +2190,9 @@ func (s *Supervisor) runAgentProcess() {
 				}
 			}
 		case <-s.hasRestartCommand:
-			// Failures are logged by handleRestartCommand.
-			_ = s.handleRestartCommand()
+			if err := s.handleRestartCommand(); err != nil {
+				s.telemetrySettings.Logger.Error("Could not restart agent process", zap.Error(err))
+			}
 
 		case <-s.commander.Exited():
 			// an exit seen while the agent is being restarted or reloaded (see hupReloadAgent)

@@ -44,7 +44,7 @@ func resolverSettings(uris []string) confmap.ResolverSettings {
 	}
 }
 
-func providerFactories() []confmap.ProviderFactory {
+var providerFactories = func() []confmap.ProviderFactory {
 	return []confmap.ProviderFactory{
 		fileprovider.NewFactory(),
 		envprovider.NewFactory(),
@@ -57,13 +57,16 @@ func ResolveURI(uri string) (*confmap.Conf, error) {
 }
 
 // ResolveURIs resolves a list of config URIs into a single merged Conf.
-func ResolveURIs(uris []string) (*confmap.Conf, error) {
+func ResolveURIs(uris []string) (conf *confmap.Conf, err error) {
 	resolver, err := confmap.NewResolver(resolverSettings(uris))
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
-		_ = resolver.Shutdown(context.Background())
+		if shutdownErr := resolver.Shutdown(context.Background()); shutdownErr != nil {
+			err = errors.Join(err, shutdownErr)
+			conf = nil
+		}
 	}()
 
 	return resolver.Resolve(context.Background())
@@ -88,7 +91,7 @@ func retrieveURIForProvider(uri string) (string, string) {
 }
 
 // RetrieveURIAsConf retrieves a URI as a confmap.Conf without resolving embedded ${...} values.
-func RetrieveURIAsConf(uri string, logger *zap.Logger) (*confmap.Conf, error) {
+func RetrieveURIAsConf(uri string, logger *zap.Logger) (conf *confmap.Conf, err error) {
 	retrieveURI, scheme := retrieveURIForProvider(uri)
 	if logger == nil {
 		logger = zap.NewNop()
@@ -106,7 +109,10 @@ func RetrieveURIAsConf(uri string, logger *zap.Logger) (*confmap.Conf, error) {
 	}
 	defer func() {
 		for _, p := range providers {
-			_ = p.Shutdown(context.Background())
+			if shutdownErr := p.Shutdown(context.Background()); shutdownErr != nil {
+				err = errors.Join(err, shutdownErr)
+				conf = nil
+			}
 		}
 	}()
 
@@ -166,7 +172,9 @@ func MergeConf(base, incoming *confmap.Conf) error {
 	incomingClearsResourceAttributes := shouldClearResourceAttributes(incoming)
 
 	if incomingClearsResourceAttributes {
-		clearResourceAttributes(base)
+		if err := clearResourceAttributes(base); err != nil {
+			return err
+		}
 	}
 
 	if err := base.Merge(incoming); err != nil {
@@ -175,11 +183,15 @@ func MergeConf(base, incoming *confmap.Conf) error {
 	base.Delete("service::telemetry::resource::" + ClearResourceAttributesKey)
 
 	if len(baseExtensions) > 0 || len(incomingExtensions) > 0 {
-		setExtensions(base, deduplicateExtensions(baseExtensions, incomingExtensions))
+		if err := setExtensions(base, deduplicateExtensions(baseExtensions, incomingExtensions)); err != nil {
+			return err
+		}
 	}
 
 	if !incomingClearsResourceAttributes && len(baseResourceAttributes) > 0 && len(incomingResourceAttributes) > 0 {
-		setResourceAttributes(base, mergeResourceAttributes(baseResourceAttributes, incomingResourceAttributes))
+		if err := setResourceAttributes(base, mergeResourceAttributes(baseResourceAttributes, incomingResourceAttributes)); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -199,13 +211,13 @@ func getExtensions(conf *confmap.Conf) []any {
 	return result
 }
 
-func setExtensions(conf *confmap.Conf, extensions []any) {
+func setExtensions(conf *confmap.Conf, extensions []any) error {
 	overlay := confmap.NewFromStringMap(map[string]any{
 		"service": map[string]any{
 			"extensions": extensions,
 		},
 	})
-	_ = conf.Merge(overlay)
+	return conf.Merge(overlay)
 }
 
 func deduplicateExtensions(base, incoming []any) []any {
@@ -243,7 +255,7 @@ func shouldClearResourceAttributes(conf *confmap.Conf) bool {
 	return ok && shouldClear
 }
 
-func clearResourceAttributes(conf *confmap.Conf) {
+func clearResourceAttributes(conf *confmap.Conf) error {
 	schemaURL := conf.Get("service::telemetry::resource::schema_url")
 	detectors := conf.Get("service::telemetry::resource::detectors")
 
@@ -257,10 +269,10 @@ func clearResourceAttributes(conf *confmap.Conf) {
 		resource["detectors"] = detectors
 	}
 	if len(resource) == 0 {
-		return
+		return nil
 	}
 
-	_ = conf.Merge(confmap.NewFromStringMap(map[string]any{
+	return conf.Merge(confmap.NewFromStringMap(map[string]any{
 		"service": map[string]any{
 			"telemetry": map[string]any{
 				"resource": resource,
@@ -269,7 +281,7 @@ func clearResourceAttributes(conf *confmap.Conf) {
 	}))
 }
 
-func setResourceAttributes(conf *confmap.Conf, attrs []any) {
+func setResourceAttributes(conf *confmap.Conf, attrs []any) error {
 	overlay := confmap.NewFromStringMap(map[string]any{
 		"service": map[string]any{
 			"telemetry": map[string]any{
@@ -279,7 +291,7 @@ func setResourceAttributes(conf *confmap.Conf, attrs []any) {
 			},
 		},
 	})
-	_ = conf.Merge(overlay)
+	return conf.Merge(overlay)
 }
 
 func mergeResourceAttributes(base, incoming []any) []any {

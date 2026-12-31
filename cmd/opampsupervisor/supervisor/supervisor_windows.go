@@ -7,6 +7,7 @@ package supervisor
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 
@@ -42,6 +43,7 @@ func (ws *windowsService) Execute(args []string, requests <-chan svc.ChangeReque
 
 	changes <- svc.Status{State: svc.StartPending}
 	if err = ws.start(elog); err != nil {
+		//nolint:errcheck // Event Log is the last-resort sink; its failure must not replace the Win32 exit code returned to SCM.
 		_ = elog.Error(3, fmt.Sprintf("failed to start service: %v", err))
 		return false, uint32(windows.ERROR_EXCEPTION_IN_SERVICE)
 	}
@@ -59,6 +61,7 @@ func (ws *windowsService) Execute(args []string, requests <-chan svc.ChangeReque
 			return false, 0
 
 		default:
+			//nolint:errcheck // Event Log is the last-resort sink; its failure must not replace the Win32 exit code returned to SCM.
 			_ = elog.Error(3, fmt.Sprintf("unexpected service control request #%d", req.Cmd))
 			return false, uint32(windows.ERROR_INVALID_SERVICE_CONTROL)
 		}
@@ -72,7 +75,10 @@ func (ws *windowsService) start(elog *eventlog.Log) error {
 	featuregate.GlobalRegistry().RegisterFlags(flag.CommandLine)
 	flag.Parse()
 
-	logger, _ := zap.NewDevelopment(zap.WrapCore(withWindowsCore(elog)))
+	logger, err := zap.NewDevelopment(zap.WrapCore(withWindowsCore(elog)))
+	if err != nil {
+		return fmt.Errorf("create logger: %w", err)
+	}
 
 	cfg, err := config.Load(*configFlag)
 	if err != nil {
@@ -104,9 +110,15 @@ func openEventLog(serviceName string) (*eventlog.Log, error) {
 // Logger wrappings
 var _ zapcore.Core = (*windowsEventLogCore)(nil)
 
+type windowsEventLogWriter interface {
+	Info(uint32, string) error
+	Warning(uint32, string) error
+	Error(uint32, string) error
+}
+
 type windowsEventLogCore struct {
 	core    zapcore.Core
-	elog    *eventlog.Log
+	elog    windowsEventLogWriter
 	encoder zapcore.Encoder
 }
 
@@ -136,7 +148,9 @@ func (w windowsEventLogCore) Check(ent zapcore.Entry, ce *zapcore.CheckedEntry) 
 func (w windowsEventLogCore) Write(ent zapcore.Entry, fields []zapcore.Field) error {
 	buf, err := w.encoder.EncodeEntry(ent, fields)
 	if err != nil {
-		_ = w.elog.Warning(2, fmt.Sprintf("failed encoding log entry %v\r\n", err))
+		if warnErr := w.elog.Warning(2, fmt.Sprintf("failed encoding log entry %v\r\n", err)); warnErr != nil {
+			return errors.Join(err, warnErr)
+		}
 		return err
 	}
 	msg := buf.String()
@@ -162,7 +176,7 @@ func (w windowsEventLogCore) Sync() error {
 }
 
 // TODO: If supervisor logging becomes configurable, update this function to respect that config
-func withWindowsCore(elog *eventlog.Log) func(zapcore.Core) zapcore.Core {
+func withWindowsCore(elog windowsEventLogWriter) func(zapcore.Core) zapcore.Core {
 	return func(core zapcore.Core) zapcore.Core {
 		// Use the Windows Event Log
 		encoderConfig := zap.NewProductionEncoderConfig()

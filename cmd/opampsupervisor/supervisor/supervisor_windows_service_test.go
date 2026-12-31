@@ -39,7 +39,9 @@ const (
 func TestSupervisorAsService(t *testing.T) {
 	scm, err := mgr.Connect()
 	require.NoError(t, err)
-	defer scm.Disconnect()
+	defer func() {
+		require.NoError(t, scm.Disconnect())
+	}()
 
 	service, err := scm.OpenService(supervisorServiceName)
 	require.NoError(t, err)

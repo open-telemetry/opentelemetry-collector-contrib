@@ -4,6 +4,8 @@
 package config
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -118,6 +120,100 @@ func TestRetrieveURIAsConf_FileNotFound(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
+func TestResolveURIs_PropagatesShutdownError(t *testing.T) {
+	shutdownErr := errors.New("resolver shutdown failed")
+	useFakeProvider(t, &fakeProvider{
+		scheme:      "env",
+		shutdownErr: shutdownErr,
+	})
+
+	conf, err := ResolveURIs([]string{"env:config"})
+
+	require.ErrorIs(t, err, shutdownErr)
+	require.Nil(t, conf)
+}
+
+func TestResolveURIs_JoinsResolveAndShutdownErrors(t *testing.T) {
+	resolveErr := errors.New("resolve failed")
+	shutdownErr := errors.New("resolver shutdown failed")
+	useFakeProvider(t, &fakeProvider{
+		scheme:      "env",
+		retrieveErr: resolveErr,
+		shutdownErr: shutdownErr,
+	})
+
+	conf, err := ResolveURIs([]string{"env:config"})
+
+	require.ErrorIs(t, err, resolveErr)
+	require.ErrorIs(t, err, shutdownErr)
+	require.Nil(t, conf)
+}
+
+func TestRetrieveURIAsConf_PropagatesShutdownError(t *testing.T) {
+	shutdownErr := errors.New("provider shutdown failed")
+	useFakeProvider(t, &fakeProvider{
+		scheme:      "test",
+		shutdownErr: shutdownErr,
+	})
+
+	conf, err := RetrieveURIAsConf("test:config", nil)
+
+	require.ErrorIs(t, err, shutdownErr)
+	require.Nil(t, conf)
+}
+
+func TestRetrieveURIAsConf_JoinsNotFoundAndShutdownErrors(t *testing.T) {
+	shutdownErr := errors.New("provider shutdown failed")
+	useFakeProvider(t, &fakeProvider{
+		scheme:      "test",
+		retrieveErr: os.ErrNotExist,
+		shutdownErr: shutdownErr,
+	})
+
+	conf, err := RetrieveURIAsConf("test:config", nil)
+
+	require.ErrorIs(t, err, ErrConfigFileNotFound)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.ErrorIs(t, err, shutdownErr)
+	require.Nil(t, conf)
+}
+
+type fakeProvider struct {
+	scheme      string
+	retrieveErr error
+	shutdownErr error
+}
+
+func (p *fakeProvider) Retrieve(context.Context, string, confmap.WatcherFunc) (*confmap.Retrieved, error) {
+	if p.retrieveErr != nil {
+		return nil, p.retrieveErr
+	}
+	return confmap.NewRetrievedFromYAML([]byte("key: value"))
+}
+
+func (p *fakeProvider) Scheme() string {
+	return p.scheme
+}
+
+func (p *fakeProvider) Shutdown(context.Context) error {
+	return p.shutdownErr
+}
+
+func useFakeProvider(t *testing.T, provider confmap.Provider) {
+	t.Helper()
+	originalProviderFactories := providerFactories
+	t.Cleanup(func() {
+		providerFactories = originalProviderFactories
+	})
+	providerFactories = func() []confmap.ProviderFactory {
+		return []confmap.ProviderFactory{
+			confmap.NewProviderFactory(func(confmap.ProviderSettings) confmap.Provider {
+				return provider
+			}),
+		}
+	}
+}
+
 func TestResolveURIs_ExpandsEnvByDefaultScheme(t *testing.T) {
 	const envVar = "OTELCOLCONTRIB_OPAMPSUPERVISOR_TEST_ENDPOINT"
 	const envValue = "ws://localhost/v1/opamp"
@@ -159,6 +255,44 @@ func TestMergeConf_PreservesServiceExtensions(t *testing.T) {
 
 	require.NoError(t, MergeConf(base, incoming))
 	require.Equal(t, []any{"health_check", "opamp", "pprof"}, base.Get("service::extensions"))
+}
+
+func TestMergeConf_ClearsResourceAttributesAndPreservesMetadata(t *testing.T) {
+	schemaURL := "https://opentelemetry.io/schemas/1.38.0"
+	detectors := map[string]any{
+		"attributes": map[string]any{
+			"included": []any{"host"},
+		},
+	}
+	base := confmap.NewFromStringMap(map[string]any{
+		"service": map[string]any{
+			"telemetry": map[string]any{
+				"resource": map[string]any{
+					"schema_url": schemaURL,
+					"detectors":  detectors,
+					"attributes": []any{
+						map[string]any{"name": "service.name", "value": "base"},
+					},
+				},
+			},
+		},
+	})
+	incoming := confmap.NewFromStringMap(map[string]any{
+		"service": map[string]any{
+			"telemetry": map[string]any{
+				"resource": map[string]any{
+					ClearResourceAttributesKey: true,
+				},
+			},
+		},
+	})
+
+	require.NoError(t, MergeConf(base, incoming))
+
+	require.Equal(t, schemaURL, base.Get("service::telemetry::resource::schema_url"))
+	require.Equal(t, detectors, base.Get("service::telemetry::resource::detectors"))
+	require.Nil(t, base.Get("service::telemetry::resource::attributes"))
+	require.False(t, base.IsSet("service::telemetry::resource::"+ClearResourceAttributesKey))
 }
 
 func TestNewConfFromYAML_Empty(t *testing.T) {

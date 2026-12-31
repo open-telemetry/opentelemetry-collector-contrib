@@ -8,6 +8,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -31,10 +32,13 @@ func run() error {
 			// ignore this error and only return other errors
 			return fmt.Errorf("alloc console: %w", err)
 		}
+	} else {
+		defer func() {
+			if err := freeConsole(); err != nil {
+				log.Printf("failed to free console: %v", err)
+			}
+		}()
 	}
-	defer func() {
-		_ = freeConsole()
-	}()
 
 	// No need to supply service name when startup is invoked through
 	// the Service Control Manager directly.
