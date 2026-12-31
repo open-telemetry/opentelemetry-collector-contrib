@@ -198,53 +198,47 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 		return nil
 	}
 
-	type key struct {
-		topic       string
-		reason      string
-		recordBytes int
-		permanent   bool
-		tooLarge    bool
+	type failure struct {
+		topic  string
+		reason string
 	}
-	type group struct {
-		err   error
-		count int
+	counts := make(map[failure]int)
+	for _, r := range result {
+		if r.Err != nil {
+			counts[failure{topic: r.Record.Topic, reason: r.Err.Error()}]++
+		}
 	}
-	indices := make(map[key]int)
-	var groups []group
+
+	var errs []error
 	for _, r := range result {
 		if r.Err == nil {
 			continue
 		}
+		k := failure{topic: r.Record.Topic, reason: r.Err.Error()}
+		count := counts[k]
+		if count == 0 {
+			continue
+		}
+		delete(counts, k)
+
 		var kafkaErr *kerr.Error
 		permanent := errors.As(r.Err, &kafkaErr) && !kafkaErr.Retriable
 		tooLarge := errors.Is(r.Err, kerr.MessageTooLarge)
-		k := key{topic: r.Record.Topic, reason: r.Err.Error(), permanent: permanent, tooLarge: tooLarge}
-		if tooLarge {
-			k.recordBytes = recordUserSize(r.Record)
-		}
-		if i, ok := indices[k]; ok {
-			groups[i].count++
-			continue
+		suffix := ""
+		if count > 1 {
+			suffix = fmt.Sprintf(" (%d records)", count)
 		}
 		var err error
 		if tooLarge {
-			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic,
-				&MessageTooLargeError{RecordBytes: k.recordBytes, MaxMessageBytes: p.maxMessageBytes, Err: r.Err})
+			err = fmt.Errorf("error exporting to topic %q: %w%s", r.Record.Topic,
+				&MessageTooLargeError{RecordBytes: recordUserSize(r.Record), MaxMessageBytes: p.maxMessageBytes, Err: r.Err}, suffix)
 		} else {
-			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic, r.Err)
+			err = fmt.Errorf("error exporting to topic %q: %w%s", r.Record.Topic, r.Err, suffix)
 		}
 		if permanent {
 			err = consumererror.NewPermanent(err)
 		}
-		indices[k] = len(groups)
-		groups = append(groups, group{err: err, count: 1})
-	}
-	var errs []error
-	for _, group := range groups {
-		if group.count > 1 {
-			group.err = fmt.Errorf("%w (%d records)", group.err, group.count)
-		}
-		errs = append(errs, group.err)
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
