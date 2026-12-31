@@ -308,7 +308,12 @@ func (ap *AttrProc) Process(ctx context.Context, logger *zap.Logger, attrs pcomm
 		// and could impact performance.
 		switch action.Action {
 		case DELETE:
-			attrs.Remove(action.Key)
+			// Remove every entry with this key, not only the first:
+			// duplicated keys are deliverable on the wire and export
+			// (AsRaw, last-wins) would otherwise keep a later copy.
+			attrs.RemoveIf(func(k string, _ pcommon.Value) bool {
+				return k == action.Key
+			})
 
 			if action.Regex != nil {
 				attrs.RemoveIf(func(k string, _ pcommon.Value) bool {
@@ -329,25 +334,45 @@ func (ap *AttrProc) Process(ctx context.Context, logger *zap.Logger, attrs pcomm
 			if !found {
 				continue
 			}
-			val, found := attrs.Get(action.Key)
+			// Update every entry with this key, not only the first:
+			// a later duplicate would otherwise keep (and export) the
+			// old value.
+			found = false
+			for k, val := range attrs.All() {
+				if k == action.Key {
+					found = true
+					av.CopyTo(val)
+				}
+			}
 			if !found {
 				continue
 			}
-			av.CopyTo(val)
 		case UPSERT:
 			av, found := getSourceAttributeValue(ctx, *action, attrs)
 			if !found {
 				continue
 			}
-			val, found := attrs.Get(action.Key)
-			if found {
-				av.CopyTo(val)
-			} else {
+			// Upsert every entry with this key, not only the first:
+			// overwriting only the first leaves a later duplicate as
+			// the value export (AsRaw, last-wins) keeps, which defeats
+			// e.g. tenant stamping from the authenticator context.
+			found = false
+			for k, val := range attrs.All() {
+				if k == action.Key {
+					found = true
+					av.CopyTo(val)
+				}
+			}
+			if !found {
 				av.CopyTo(attrs.PutEmpty(action.Key))
 			}
 		case HASH:
-			if value, exists := attrs.Get(action.Key); exists {
-				sha2Hasher(value)
+			// Hash every entry with this key, not only the first:
+			// a later duplicate would otherwise export in plaintext.
+			for k, val := range attrs.All() {
+				if k == action.Key {
+					sha2Hasher(val)
+				}
 			}
 
 			if action.Regex != nil {
