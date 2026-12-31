@@ -327,7 +327,10 @@ func buildEndpoint(endpoint string, useSecurePort bool, logger *zap.Logger) (str
 }
 
 func defaultTransport() *http.Transport {
-	return http.DefaultTransport.(*http.Transport).Clone()
+	if t, ok := http.DefaultTransport.(*http.Transport); ok && t != nil {
+		return t.Clone()
+	}
+	return &http.Transport{Proxy: http.ProxyFromEnvironment}
 }
 
 // doNotFollowRedirects is the redirect policy of every client built in this
