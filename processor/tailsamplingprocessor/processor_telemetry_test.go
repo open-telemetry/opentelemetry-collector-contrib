@@ -25,6 +25,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/cache"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/pkg/samplingpolicy"
 )
 
 func TestMetricsAfterOneEvaluation(t *testing.T) {
@@ -1158,6 +1159,49 @@ func TestProcessorTailSamplingSamplingPolicyEvaluationError(t *testing.T) {
 
 	got := s.getMetric(m.Name, md)
 	metricdatatest.AssertEqual(t, m, got, metricdatatest.IgnoreTimestamp())
+}
+
+func TestProcessorTailSamplingPolicyReturningPendingDecision(t *testing.T) {
+	s := setupTestTelemetry()
+	controller := newTestTSPController()
+
+	cfg := Config{
+		SamplingStrategy: samplingStrategyTraceComplete,
+		DecisionWait:     1,
+		NumTraces:        100,
+		PolicyCfgs: []PolicyCfg{
+			{
+				sharedPolicyCfg: sharedPolicyCfg{
+					Name: "pending",
+					Type: AlwaysSample,
+				},
+			},
+		},
+		Options: []Option{
+			withTestController(controller),
+		},
+	}
+	cs := &consumertest.TracesSink{}
+	proc, err := newTracesProcessor(t.Context(), s.newSettings(), cs, cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, proc.Shutdown(t.Context()))
+	})
+
+	require.NoError(t, proc.Start(t.Context(), componenttest.NewNopHost()))
+	tsp := proc.(*shardedProcessor).shards[0]
+	tsp.policies[0].evaluator = &batchSizeTrackingEvaluator{
+		decisions: []samplingpolicy.Decision{samplingpolicy.Pending},
+	}
+	require.NoError(t, proc.ConsumeTraces(t.Context(), simpleTraces()))
+
+	controller.waitForTick() // the first tick always gets an empty batch
+	controller.waitForTick()
+
+	var md metricdata.ResourceMetrics
+	require.NoError(t, s.reader.Collect(t.Context(), &md))
+	assert.Empty(t, s.getMetric("otelcol_processor_tail_sampling_count_traces_sampled", md).Name)
+	assert.NotEmpty(t, s.getMetric("otelcol_processor_tail_sampling_global_count_traces_sampled", md).Name)
 }
 
 func TestProcessorTailSamplingEarlyReleasesFromCacheDecision(t *testing.T) {
