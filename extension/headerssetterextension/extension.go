@@ -252,9 +252,13 @@ func (h *headersPerRPC) GetRequestMetadata(
 
 	// Now apply our headers on top
 	for _, header := range h.headers {
-		value, err := header.source.Get(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to determine the source: %w", err)
+		var value string
+		if header.source != nil {
+			var err error
+			value, err = header.source.Get(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to determine the source: %w", err)
+			}
 		}
 		header.action.ApplyOnMetadata(metadata, value)
 	}
@@ -285,9 +289,13 @@ func (h *headersRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		req2.Header = make(http.Header)
 	}
 	for _, header := range h.headers {
-		value, err := header.source.Get(req.Context())
-		if err != nil {
-			return nil, fmt.Errorf("failed to determine the source: %w", err)
+		var value string
+		if header.source != nil {
+			var err error
+			value, err = header.source.Get(req.Context())
+			if err != nil {
+				return nil, fmt.Errorf("failed to determine the source: %w", err)
+			}
 		}
 		header.action.ApplyOnHeaders(req2.Header, value)
 	}
