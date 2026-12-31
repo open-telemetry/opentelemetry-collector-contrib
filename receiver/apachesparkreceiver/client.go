@@ -7,13 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 
 	"go.opentelemetry.io/collector/component"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/apachesparkreceiver/internal/models"
 )
 
@@ -32,6 +32,11 @@ type client interface {
 }
 
 var _ client = (*apacheSparkClient)(nil)
+
+// maxResponseSize bounds a Spark REST API reply. The largest reply is the stage list:
+// Spark keeps 1000 stages by default (spark.ui.retainedStages) at about 3.5 KB each,
+// so about 3.5 MB. 64 MiB leaves room for much higher retention settings.
+const maxResponseSize = 64 << 20
 
 type apacheSparkClient struct {
 	client *http.Client
@@ -78,7 +83,7 @@ func (c *apacheSparkClient) Get(path string) ([]byte, error) {
 		return nil, fmt.Errorf("request GET %s failed - %q", req.URL.String(), resp.Status)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body %w", err)
 	}
