@@ -10,7 +10,7 @@ OpenTelemetry community members, issue authors, and anyone else who would like t
 
 #### Triagers
 
-Contributors with [triager](/#Contributing) permissions can help move
+Contributors with [triager](README.md#contributing) permissions can help move
 issues along by adding missing component labels, which help organize issues and trigger automations to notify code owners. They can
 also use their familiarity with the Collector and its components to investigate issues themselves. Alternatively, they may point issue
 authors to another resource or someone else who may know more.
@@ -26,7 +26,7 @@ is fit to be added to a component. Code owners will be notified by repository au
 
 Code owners may not have triager permissions on the repository,
 so they can help triage through investigation and by participating in discussions. They can also help organize issues by
-[adding labels via comments](/CONTRIBUTING.md#adding-labels-via-comments).
+[adding labels via comments](CONTRIBUTING.md#adding-labels-via-comments).
 
 #### Community Members
 
@@ -120,7 +120,7 @@ triaged and is ready for work. If someone who is assigned to an issue is no long
 | `good first issue`   | Implementing this issue would not require specialized or in-depth knowledge about the component and is ideal for a new or first-time contributor to take.                                                      |
 | `help wanted`        | The code owners for this component do not expect to have time to work on it soon, and would welcome help from contributors.                                                                                    |
 | `discussion needed`  | This issue needs more input from the maintainers or community before work can be started.                                                                                                                      |
-| `needs triage`       | This label is added automatically, and can be removed when a triager or code owner deems that an issue is either ready for work or should not need any work. See also the [triaging process](#triage-process). |
+| `needs triage`       | This label is added automatically, and can be removed when a triager or code owner deems that an issue is either ready for work or should not need any work. See also the [triaging process](#triage-process). It is also added to new issues opened without an issue form that have none of `priority:*`, `discussion needed`, `waiting for author`, `help wanted` or `good first issue`, unless the author is a member of `@open-telemetry/collector-contrib-triagers`, `@open-telemetry/collector-contrib-approvers` or `@open-telemetry/collector-contrib-maintainers`, or a code owner of a component selected in the issue form. |
 | `waiting for author` | Can be applied when input is required from the author before the issue can move any further.                                                                                                                   |
 | `priority:p0`        | A critical security vulnerability or Collector panic using a default or common configuration unrelated to a specific component.                                                                                |
 | `priority:p1`        | An urgent issue that should be worked on quickly, before most other issues.                                                                                                                                    |
