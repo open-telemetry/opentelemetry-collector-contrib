@@ -4,6 +4,7 @@
 package supervisor
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"text/template"
 	"time"
 
@@ -806,6 +808,71 @@ func TestReadFileTailDropsPartialLine(t *testing.T) {
 	data, err := readFileTail(logPath, 8)
 	require.NoError(t, err)
 	require.Equal(t, "second\n", string(data))
+}
+
+func TestReadFileTailSizeBoundaries(t *testing.T) {
+	tests := []struct {
+		name     string
+		contents string
+		maxBytes int64
+		want     string
+	}{
+		{
+			name:     "below limit",
+			contents: "first\nsecond\n",
+			maxBytes: 100,
+			want:     "first\nsecond\n",
+		},
+		{
+			name:     "at limit",
+			contents: "12345678",
+			maxBytes: 8,
+			want:     "12345678",
+		},
+		{
+			name:     "exceeds limit without newline",
+			contents: "0123456789",
+			maxBytes: 8,
+			want:     "23456789",
+		},
+		{
+			name:     "non-positive limit",
+			contents: "ignored",
+			maxBytes: 0,
+			want:     "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logPath := filepath.Join(t.TempDir(), "agent.log")
+			require.NoError(t, os.WriteFile(logPath, []byte(tt.contents), 0o600))
+
+			got, err := readFileTail(logPath, tt.maxBytes)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
+func TestReadTailRetainsBoundedPrefixOnConcurrentGrowth(t *testing.T) {
+	got, err := readTail(bytes.NewReader([]byte("partial\n0123456789tail")), 1, 10)
+	require.NoError(t, err)
+	assert.Equal(t, "01", string(got))
+	assert.LessOrEqual(t, len(got), 10)
+}
+
+func TestReadTailPropagatesIOError(t *testing.T) {
+	errRead := errors.New("read failed")
+	got, err := readTail(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(errRead)), 0, 10)
+	require.ErrorIs(t, err, errRead)
+	assert.Nil(t, got)
+}
+
+func TestReadTailIgnoresTooLargeError(t *testing.T) {
+	got, err := readTail(strings.NewReader(strings.Repeat("a", 11)), 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, strings.Repeat("a", 10), string(got))
 }
 
 func TestCollectorCrashLogSnippetPassthroughLogs(t *testing.T) {

@@ -400,10 +400,6 @@ linters:
       # Existing violations; remove entries as fixed.
       - linters:
           - forbidigo
-        path: ^cmd/opampsupervisor/
-        text: (NewReader|NewScanner|ReadAll|ReadString)
-      - linters:
-          - forbidigo
         path: ^exporter/alertmanagerexporter/
         text: (ReadAll)
       - linters:

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 func (s *Supervisor) agentLogFilePath() string {
@@ -123,8 +125,16 @@ func readFileTail(path string, maxBytes int64) ([]byte, error) {
 		return nil, seekErr
 	}
 
-	data, err := io.ReadAll(f)
-	if err != nil {
+	return readTail(f, start, maxBytes)
+}
+
+func readTail(r io.Reader, start, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return []byte{}, nil
+	}
+
+	data, err := boundedio.ReadAll(r, maxBytes)
+	if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 		return nil, err
 	}
 

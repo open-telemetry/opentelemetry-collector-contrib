@@ -4,7 +4,6 @@
 package supervisor
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -474,21 +473,20 @@ func (s *Supervisor) getFeatureGates() error {
 	if err != nil {
 		return err
 	}
-	scanner := bufio.NewScanner(bytes.NewBuffer(stdout))
 
 	// First line only contains headers, discard it.
-	_ = scanner.Scan()
-	for scanner.Scan() {
-		line := scanner.Text()
-		before, _, _ := strings.Cut(line, " ")
-		flag := before
-
-		if flag == AllowNoPipelinesFeatureGate {
+	firstLine := true
+	for line := range bytes.Lines(stdout) {
+		if firstLine {
+			firstLine = false
+			continue
+		}
+		line = bytes.TrimSuffix(line, []byte{'\n'})
+		line = bytes.TrimSuffix(line, []byte{'\r'})
+		flag, _, _ := bytes.Cut(line, []byte(" "))
+		if bytes.Equal(flag, []byte(AllowNoPipelinesFeatureGate)) {
 			s.featureGates[AllowNoPipelinesFeatureGate] = struct{}{}
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		fmt.Fprintln(os.Stderr, "reading standard input:", err)
 	}
 
 	return nil
