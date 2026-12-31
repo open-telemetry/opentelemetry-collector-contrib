@@ -15,7 +15,7 @@ var (
 
 const (
 	ProfilesStability = component.StabilityLevelDevelopment
-	TracesStability   = component.StabilityLevelAlpha
-	MetricsStability  = component.StabilityLevelAlpha
-	LogsStability     = component.StabilityLevelAlpha
+	TracesStability   = component.StabilityLevelStable
+	MetricsStability  = component.StabilityLevelStable
+	LogsStability     = component.StabilityLevelStable
 )

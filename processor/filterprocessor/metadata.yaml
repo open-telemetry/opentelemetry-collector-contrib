@@ -6,7 +6,7 @@ description: The Filter Processor allows dropping spans, span events, metrics, d
 status:
   class: processor
   stability:
-    alpha: [traces, metrics, logs]
+    stable: [traces, metrics, logs]
     development: [profiles]
   distributions: [core, contrib, k8s]
   warnings: [Orphaned Telemetry, Other]
@@ -44,7 +44,7 @@ telemetry:
       sum:
         value_type: int
         monotonic: true
-      stability: development
+      stability: stable
     processor_filter_logs.filtered:
       enabled: true
       description: Number of logs dropped by the filter processor
@@ -53,7 +53,7 @@ telemetry:
       sum:
         value_type: int
         monotonic: true
-      stability: development
+      stability: stable
     processor_filter_profiles.filtered:
       enabled: true
       description: Number of profiles dropped by the filter processor
@@ -71,4 +71,4 @@ telemetry:
       sum:
         value_type: int
         monotonic: true
-      stability: development
+      stability: stable
