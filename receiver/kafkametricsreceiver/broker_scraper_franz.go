@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -81,7 +82,8 @@ func (s *brokerScraperFranz) scrape(ctx context.Context) (pmetric.Metrics, error
 	res, err := adm.DescribeBrokerConfigs(ctx, brokerIDs...)
 	if err != nil {
 		s.settings.Logger.Warn("franz-go: DescribeBrokerConfigs failed", zap.Error(err))
-		scrapeErrs.AddPartial(len(brokerIDs), fmt.Errorf("DescribeBrokerConfigs: %w", err))
+		// Preserve the request error while counting failed brokers below.
+		scrapeErrs.AddPartial(0, fmt.Errorf("DescribeBrokerConfigs: %w", err))
 	}
 
 	// Iterate the result and record the metric for each broker entry we can parse.
@@ -89,9 +91,9 @@ func (s *brokerScraperFranz) scrape(ctx context.Context) (pmetric.Metrics, error
 		bidStr := strconv.Itoa(int(bid))
 
 		// Look up this broker's config set by resource name (broker id as string).
-		cfg, _ := res.On(bidStr, nil) // fn can be nil to just return the entry
-		if cfg.Err != nil {
-			scrapeErrs.AddPartial(1, fmt.Errorf("broker %s: %w", bidStr, cfg.Err))
+		cfg, configErr := res.On(bidStr, func(rc *kadm.ResourceConfig) error { return rc.Err })
+		if configErr != nil {
+			scrapeErrs.AddPartial(1, fmt.Errorf("broker %s: %w", bidStr, configErr))
 			continue
 		}
 

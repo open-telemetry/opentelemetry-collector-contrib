@@ -5,11 +5,14 @@ package kafkametricsreceiver
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
@@ -240,6 +243,86 @@ func TestBrokerScraperFranz_ScrapePartialError_UnparseableRetention(t *testing.T
 	}
 	require.True(t, sawBrokers)
 	require.False(t, sawRetention, "log retention metric should be skipped on parse failure")
+}
+
+func TestBrokerScraperFranz_ScrapeMissingConfig(t *testing.T) {
+	cluster, clientCfg := kafkatest.NewCluster(t, kfake.SeedTopics(1, "meta-topic"), kfake.NumBrokers(1))
+	cluster.ControlKey(kmsg.NewPtrDescribeConfigsRequest().Key(), func(req kmsg.Request) (kmsg.Response, error, bool) {
+		return req.ResponseKind(), nil, true
+	})
+	cfg := Config{
+		ClientConfig:         clientCfg,
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+	cfg.MetricsBuilderConfig.Metrics.KafkaBrokerLogRetentionPeriod.Enabled = true
+
+	s, err := createBrokerScraperFranz(t.Context(), cfg, receivertest.NewNopSettings(metadata.Type), nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.Shutdown(t.Context())) })
+
+	md, err := s.ScrapeMetrics(t.Context())
+	var partial scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partial)
+	require.ErrorContains(t, err, kerr.UnknownTopicOrPartition.Error())
+	require.Equal(t, 1, partial.Failed)
+	metrics := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	require.Equal(t, 1, metrics.Len())
+	require.Equal(t, "kafka.brokers", metrics.At(0).Name())
+}
+
+func TestBrokerScraperFranz_ScrapePartialConfigResponse(t *testing.T) {
+	cluster, clientCfg := kafkatest.NewCluster(t, kfake.NumBrokers(3), kfake.BrokerConfigs(map[string]string{
+		logRetentionHours: "168",
+	}))
+	cluster.ControlKey(kmsg.NewPtrDescribeConfigsRequest().Key(), func(req kmsg.Request) (kmsg.Response, error, bool) {
+		cluster.KeepControl()
+		node := cluster.CurrentNode()
+		if node == 0 {
+			return nil, nil, false
+		}
+
+		// Broker 1 returns a resource error. Broker 2 fails the describe request.
+		code := kerr.InvalidRequest.Code
+		if node == 2 {
+			code = kerr.ClusterAuthorizationFailed.Code
+		}
+		resp := kmsg.NewPtrDescribeConfigsResponse()
+		resp.SetVersion(req.GetVersion())
+		resp.Resources = []kmsg.DescribeConfigsResponseResource{{
+			ResourceType: kmsg.ConfigResourceTypeBroker,
+			ResourceName: strconv.Itoa(int(node)),
+			ErrorCode:    code,
+		}}
+		return resp, nil, true
+	})
+
+	cfg := Config{
+		ClientConfig:         clientCfg,
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+	cfg.MetricsBuilderConfig.Metrics.KafkaBrokerLogRetentionPeriod.Enabled = true
+	s, err := createBrokerScraperFranz(t.Context(), cfg, receivertest.NewNopSettings(metadata.Type), nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.Shutdown(t.Context())) })
+
+	md, err := s.ScrapeMetrics(t.Context())
+	var partial scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partial)
+	require.ErrorContains(t, err, "DescribeBrokerConfigs")
+	require.ErrorContains(t, err, "broker 1: "+kerr.InvalidRequest.Error())
+	require.Equal(t, 2, partial.Failed)
+
+	metrics := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	require.Equal(t, 2, metrics.Len())
+	for _, metric := range metrics.All() {
+		if metric.Name() == "kafka.broker.log_retention_period" {
+			require.Equal(t, 1, metric.Gauge().DataPoints().Len())
+			return
+		}
+	}
+	t.Fatal("retention metric from the successful broker was not emitted")
 }
 
 func TestBrokerScraperFranz_ScrapeUnreachable(t *testing.T) {
