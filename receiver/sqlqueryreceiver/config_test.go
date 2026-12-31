@@ -384,9 +384,12 @@ func TestConfigValidateDBAuth(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		mutate  func(*Config)
-		wantErr string
+		name   string
+		mutate func(*Config)
+		// wantErr is checked with errors.Is; wantErrMsg is for errors that
+		// come from sqlquery.Config.Validate rather than this receiver.
+		wantErr    error
+		wantErrMsg string
 	}{
 		{name: "postgres accepts db_auth"},
 		{
@@ -394,28 +397,74 @@ func TestConfigValidateDBAuth(t *testing.T) {
 			mutate: func(cfg *Config) {
 				cfg.Config.Driver = sqlquery.DriverMySQL
 			},
-			wantErr: "'db_auth' is currently supported only with the 'postgres' driver",
+			wantErr: errDBAuthUnsupportedDriver,
 		},
 		{
 			name: "datasource cannot be combined with db_auth",
 			mutate: func(cfg *Config) {
 				cfg.Config.DataSource = "host=pg.example"
 			},
-			wantErr: "'host' cannot be set when 'datasource' is specified",
+			wantErrMsg: "'host' cannot be set when 'datasource' is specified",
 		},
 		{
 			name: "static password cannot be combined with db_auth",
 			mutate: func(cfg *Config) {
 				cfg.Config.Password = "secret"
 			},
-			wantErr: "set either 'db_auth' or 'password', not both",
+			wantErr: errDBAuthWithPassword,
 		},
 		{
 			name: "username required for db_auth",
 			mutate: func(cfg *Config) {
 				cfg.Config.Username = ""
 			},
-			wantErr: "'username' must be set when 'db_auth' is configured",
+			wantErr: errDBAuthPostgresUsername,
+		},
+		{
+			name: "sqlserver accepts db_auth without username",
+			mutate: func(cfg *Config) {
+				cfg.Config.Driver = sqlquery.DriverSQLServer
+				cfg.Config.Host = "example.database.windows.net"
+				cfg.Config.Port = 1433
+				cfg.Config.Username = ""
+			},
+		},
+		{
+			name: "azuresql accepts db_auth",
+			mutate: func(cfg *Config) {
+				cfg.Config.Driver = sqlquery.DriverAzureSQL
+				cfg.Config.Host = "example.database.windows.net"
+				cfg.Config.Port = 1433
+			},
+		},
+		{
+			name: "azuresql rejects fedauth with db_auth",
+			mutate: func(cfg *Config) {
+				cfg.Config.Driver = sqlquery.DriverAzureSQL
+				cfg.Config.Host = "example.database.windows.net"
+				cfg.Config.Port = 1433
+				cfg.Config.AdditionalParams = map[string]any{"fedauth": "ActiveDirectoryManagedIdentity"}
+			},
+			wantErr: errDBAuthWithFedAuth,
+		},
+		{
+			name: "sqlserver rejects fedauth in any letter case",
+			mutate: func(cfg *Config) {
+				cfg.Config.Driver = sqlquery.DriverSQLServer
+				cfg.Config.Host = "example.database.windows.net"
+				cfg.Config.Port = 1433
+				cfg.Config.AdditionalParams = map[string]any{"FedAuth": "ActiveDirectoryDefault"}
+			},
+			wantErr: errDBAuthWithFedAuth,
+		},
+		{
+			name: "sqlserver accepts other additional_params with db_auth",
+			mutate: func(cfg *Config) {
+				cfg.Config.Driver = sqlquery.DriverSQLServer
+				cfg.Config.Host = "example.database.windows.net"
+				cfg.Config.Port = 1433
+				cfg.Config.AdditionalParams = map[string]any{"encrypt": "true"}
+			},
 		},
 	}
 
@@ -426,8 +475,12 @@ func TestConfigValidateDBAuth(t *testing.T) {
 				tt.mutate(cfg)
 			}
 			err := confmap.Validate(cfg)
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			if tt.wantErrMsg != "" {
+				require.ErrorContains(t, err, tt.wantErrMsg)
 				return
 			}
 			require.NoError(t, err)

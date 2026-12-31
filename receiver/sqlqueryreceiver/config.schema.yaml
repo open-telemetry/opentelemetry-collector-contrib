@@ -2,8 +2,8 @@ type: object
 properties:
   db_auth:
     description: DBAuth references an extension that supplies database credentials
-      when opening PostgreSQL connections. It cannot be combined with a datasource
-      string or a static password.
+      when opening Azure SQL, PostgreSQL or SQL Server connections. It cannot be combined
+      with a datasource string or a static password.
     $ref: /config/configdbauth.id
   max_open_conn:
     description: The maximum number of open connections to the sql server. <= 0 means

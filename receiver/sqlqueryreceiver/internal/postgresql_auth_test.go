@@ -78,3 +78,16 @@ func TestPostgresDataSourceReturnsProviderErrors(t *testing.T) {
 	}, func() dbauth.Provider { return provider })
 	require.ErrorContains(t, err, "token acquisition failed")
 }
+
+func TestPostgresDataSourceUnusableProvider(t *testing.T) {
+	cfg := sqlquery.Config{
+		Driver: sqlquery.DriverPostgres, Host: "localhost", Port: 5432,
+		Database: "metrics", Username: "collector",
+	}
+	_, err := postgresDataSource(t.Context(), cfg, func() dbauth.Provider { return nil })
+	require.ErrorIs(t, err, errProviderNotAvailable)
+
+	_, err = postgresDataSource(t.Context(), cfg, func() dbauth.Provider { return &staticCredentialProvider{} })
+	require.ErrorIs(t, err, errNilCredential)
+	require.ErrorContains(t, err, "failed to resolve PostgreSQL credential")
+}
