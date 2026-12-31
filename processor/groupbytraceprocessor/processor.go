@@ -143,7 +143,46 @@ func (sp *groupByTraceProcessor) Shutdown(ctx context.Context) error {
 		return errs
 	}
 
-	return sp.st.shutdown()
+	err := sp.flushTraces(ctx)
+	return multierr.Append(err, sp.st.shutdown())
+}
+
+// flushTraces releases the traces still buffered at shutdown and waits for the
+// releases already in flight. It gives up once ctx is done.
+func (sp *groupByTraceProcessor) flushTraces(ctx context.Context) error {
+	var errs error
+	ids := sp.st.traceIDs()
+	for i, id := range ids {
+		if ctx.Err() != nil {
+			return multierr.Append(errs, fmt.Errorf("dropped %d buffered traces at shutdown: %w", len(ids)-i, ctx.Err()))
+		}
+
+		rss, err := sp.st.delete(id)
+		if err != nil {
+			errs = multierr.Append(errs, fmt.Errorf("couldn't delete trace %q from the storage: %w", id, err))
+			continue
+		}
+
+		// Copy, as a pending markAsReleased may still be reading the stored spans.
+		td := ptrace.NewTraces()
+		for _, rs := range rss {
+			rs.CopyTo(td.ResourceSpans().AppendEmpty())
+		}
+		sp.releaseSubtrace(ctx, td)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		sp.releases.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		return errs
+	case <-ctx.Done():
+		return multierr.Append(errs, fmt.Errorf("gave up waiting for traces being released: %w", ctx.Err()))
+	}
 }
 
 func (sp *groupByTraceProcessor) onTraceReceived(trace tracesWithID, worker *eventMachineWorker) error {
@@ -311,11 +350,11 @@ func (sp *groupByTraceProcessor) onTraceReleased(rss []ptrace.ResourceSpans) err
 	sp.telemetryBuilder.ProcessorGroupbytraceTracesReleased.Add(context.Background(), 1)
 
 	// Do async consuming not to block event worker
-	go func() {
+	sp.releases.Go(func() {
 		if err := sp.nextConsumer.ConsumeTraces(context.Background(), trace); err != nil {
 			sp.logger.Error("consume failed", zap.Error(err))
 		}
-	}()
+	})
 	return nil
 }
 

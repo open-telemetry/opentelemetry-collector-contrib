@@ -63,6 +63,8 @@ The `emit_strategy` (default=`"trace"`) property controls the span-emission gran
 | `"trace"` (default) | Buffer all spans for a trace and release them together after `wait_duration`. |
 | `"service"` | Buffer the spans a trace passed through each service and release them separately after `wait_duration`, one batch per call to a service. |
 
+Under both strategies, spans still buffered at shutdown are flushed to the next consumer.
+
 ## Subtrace Emit
 
 When `emit_strategy: service` is set, the processor groups spans at service granularity rather than trace granularity: the spans a trace passed through one service are buffered together and released after `wait_duration`, independently of the rest of the trace.

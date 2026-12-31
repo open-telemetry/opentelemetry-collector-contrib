@@ -5,6 +5,8 @@ package groupbytraceprocessor // import "github.com/open-telemetry/opentelemetry
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -76,6 +78,12 @@ func (st *memoryStorage) delete(traceID pcommon.TraceID) ([]ptrace.ResourceSpans
 
 	defer delete(st.content, traceID)
 	return st.content[traceID], nil
+}
+
+func (st *memoryStorage) traceIDs() []pcommon.TraceID {
+	st.RLock()
+	defer st.RUnlock()
+	return slices.Collect(maps.Keys(st.content))
 }
 
 func (st *memoryStorage) start() error {
