@@ -23,7 +23,7 @@ telemetry:
       enabled: true
       description: Count of logs that were sampled or not
       stability: development
-      unit: "1"
+      unit: "{log}"
       sum:
         value_type: int
         monotonic: true
@@ -31,7 +31,7 @@ telemetry:
       enabled: true
       description: Count of spans that were sampled or not
       stability: development
-      unit: "1"
+      unit: "{span}"
       sum:
         value_type: int
         monotonic: true
@@ -42,7 +42,7 @@ telemetry:
         since: 0.161.0
         note: "Use processor_probabilistic_sampler_count_spans_processed_total instead"
       stability: deprecated
-      unit: "1"
+      unit: "{span}"
       sum:
         value_type: int
         monotonic: true
