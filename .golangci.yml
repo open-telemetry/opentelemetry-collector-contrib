@@ -419,10 +419,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/faroexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/honeycombmarkerexporter/
         text: (ReadAll)
       - linters:

@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/grafana/faro/pkg/go v0.0.0-20261103171555-9657d2ceff41
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/faro v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261218190251-85ffb9cdea48
@@ -110,3 +111,5 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => ../../pkg/golden
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/faro => ../../pkg/translator/faro
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/common => ../../internal/common

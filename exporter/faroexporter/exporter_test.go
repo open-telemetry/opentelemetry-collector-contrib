@@ -8,10 +8,13 @@ import (
 	"compress/zlib"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	faro "github.com/grafana/faro/pkg/go"
@@ -245,6 +248,67 @@ func TestExportContextCanceled(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to make an HTTP request: Post \""+server.URL+"\": context canceled")
+}
+
+func TestExportErrorBodySizeLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		size     int
+		wantSize int
+	}{
+		{name: "at limit", size: maxErrorBodySize, wantSize: maxErrorBodySize},
+		{name: "over limit", size: maxErrorBodySize + 100, wantSize: maxErrorBodySize},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "15")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(strings.Repeat("a", tt.size)))
+			}))
+			defer server.Close()
+
+			cfg := createDefaultConfig().(*Config)
+			cfg.ClientConfig.Endpoint = server.URL
+
+			exp, err := newExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+			require.NoError(t, err)
+			require.NoError(t, exp.start(t.Context(), componenttest.NewNopHost()))
+
+			err = exp.ConsumeTraces(t.Context(), createTestTraces())
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "Throttle")
+			assert.Contains(t, err.Error(), "15s")
+			assert.Contains(t, err.Error(), "Message="+strings.Repeat("a", tt.wantSize))
+			assert.NotContains(t, err.Error(), "Message="+strings.Repeat("a", tt.wantSize+1))
+		})
+	}
+
+	t.Run("read error", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cfg.ClientConfig.Endpoint = "http://example.invalid"
+
+		exp, err := newExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+		require.NoError(t, err)
+		exp.client = &http.Client{
+			Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusBadRequest,
+					Body:       io.NopCloser(iotest.ErrReader(errors.New("read failed"))),
+				}, nil
+			}),
+		}
+
+		err = exp.ConsumeTraces(t.Context(), createTestTraces())
+		require.Error(t, err)
+		assert.True(t, consumererror.IsPermanent(err))
+		assert.Contains(t, err.Error(), "Message=unknown response")
+	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 func createTestTraces() ptrace.Traces {
