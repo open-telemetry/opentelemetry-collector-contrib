@@ -2906,10 +2906,10 @@ func TestSupervisorStopsAgentProcessWithEmptyConfigMap(t *testing.T) {
 		}
 	}, 3*time.Second, 250*time.Millisecond)
 
-	// Verify we have a healthy status (if it was ran with the empty config it would be healthy)
+	// Verify that the intentional stop reports a healthy StatusStopped with a timestamp.
 	require.Eventually(t, func() bool {
 		health, ok := healthReport.Load().(*protobufs.ComponentHealth)
-		return ok && health.Healthy
+		return ok && health.Healthy && health.Status == "StatusStopped" && health.StatusTimeUnixNano != 0
 	}, 3*time.Second, 250*time.Millisecond)
 
 	// Verify the status is set to APPLIED (if it was ran with the empty config it would be APPLIED)

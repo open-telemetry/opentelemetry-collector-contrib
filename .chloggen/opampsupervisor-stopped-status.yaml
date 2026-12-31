@@ -1,0 +1,4 @@
+change_type: enhancement
+component: cmd/opampsupervisor
+note: Report `StatusStopped` in OpAMP health when an empty remote configuration stops the Collector.
+issues: [54883]

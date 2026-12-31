@@ -150,6 +150,10 @@ of the effective config map. The expanded configuration stays under the empty ke
 Raw configuration can expose secrets written directly in configuration files.
 Enable this option only if you trust the OpAMP server with those contents.
 
+When an empty remote config map intentionally stops the Collector, the Supervisor reports
+OpAMP health with `status: StatusStopped` and `healthy: true`. It reports the empty configuration
+as `APPLIED`.
+
 ## Collector crash log snippets
 
 The Supervisor can include the tail of the Collector's logs in health and remote config failure messages when the Collector process exits unexpectedly. This is disabled by default because Collector logs may contain sensitive data. To enable it, set `agent::collector_crash_log_snippet_kib` to the maximum number of log KiB to include. A value of `0` disables the feature. `4` is a reasonable starting point. The maximum value is `1024` (1 MiB).
