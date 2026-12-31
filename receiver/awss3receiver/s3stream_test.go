@@ -134,11 +134,13 @@ func TestS3StreamAcknowledgement(t *testing.T) {
 				}
 				if mode == "time" {
 					reader := &s3TimeBasedReader{
-						logger:                  zap.NewNop(),
-						singleObjectClient:      client,
-						s3Bucket:                "bucket",
-						tagObjectAfterIngestion: true,
-						S3PartitionTimeLocation: time.UTC,
+						logger:             zap.NewNop(),
+						singleObjectClient: client,
+						partitionCfg: partitionConfig{
+							bucket:                  "bucket",
+							partitionTimeLocation:   time.UTC,
+							tagObjectAfterIngestion: true,
+						},
 						listObjectsClient: mockListObjectsAPI(func(*s3.ListObjectsV2Input) ListObjectsV2Pager {
 							return &mockListObjectsV2Pager{Pages: []*s3.ListObjectsV2Output{{
 								Contents: []s3types.Object{{Key: aws.String(tt.key)}},

@@ -17,19 +17,12 @@ import (
 type s3TimeBasedReader struct {
 	logger *zap.Logger
 
-	listObjectsClient              ListObjectsAPI
-	singleObjectClient             SingleObjectAPI
-	s3Bucket                       string
-	s3Prefix                       string
-	s3PartitionFormat              string
-	S3PartitionTimeLocation        *time.Location
-	filePrefix                     string
-	filePrefixIncludeTelemetryType bool
-	startTime                      time.Time
-	endTime                        time.Time
-	notifier                       statusNotifier
-	tagObjectAfterIngestion        bool
-	skipIngestingTaggedObjects     bool
+	listObjectsClient  ListObjectsAPI
+	singleObjectClient SingleObjectAPI
+	partitionCfg       partitionConfig
+	startTime          time.Time
+	endTime            time.Time
+	notifier           statusNotifier
 }
 
 func newS3TimeBasedReader(ctx context.Context, notifier statusNotifier, logger *zap.Logger, cfg *Config) (*s3TimeBasedReader, error) {
@@ -46,37 +39,25 @@ func newS3TimeBasedReader(ctx context.Context, notifier statusNotifier, logger *
 		return nil, err
 	}
 
-	var s3PartitionTimeLocation *time.Location
-	if cfg.S3Downloader.S3PartitionTimezone != "" {
-		s3PartitionTimeLocation, err = time.LoadLocation(cfg.S3Downloader.S3PartitionTimezone)
-		if err != nil {
-			return nil, fmt.Errorf("invalid S3 partition timezone: %w", err)
-		}
-	} else {
-		s3PartitionTimeLocation = time.Local
+	partitionCfg, err := newPartitionConfig(cfg.S3Downloader)
+	if err != nil {
+		return nil, err
 	}
 
 	return &s3TimeBasedReader{
-		logger:                         logger,
-		listObjectsClient:              listObjectsClient,
-		singleObjectClient:             singleObjectClient,
-		s3Bucket:                       cfg.S3Downloader.S3Bucket,
-		s3Prefix:                       cfg.S3Downloader.S3Prefix,
-		filePrefix:                     cfg.S3Downloader.FilePrefix,
-		filePrefixIncludeTelemetryType: cfg.S3Downloader.FilePrefixIncludeTelemetryType,
-		s3PartitionFormat:              cfg.S3Downloader.S3PartitionFormat,
-		S3PartitionTimeLocation:        s3PartitionTimeLocation,
-		startTime:                      startTime,
-		endTime:                        endTime,
-		notifier:                       notifier,
-		tagObjectAfterIngestion:        cfg.S3Downloader.TagObjectAfterIngestion,
-		skipIngestingTaggedObjects:     cfg.S3Downloader.SkipIngestingTaggedObjects,
+		logger:             logger,
+		listObjectsClient:  listObjectsClient,
+		singleObjectClient: singleObjectClient,
+		partitionCfg:       partitionCfg,
+		startTime:          startTime,
+		endTime:            endTime,
+		notifier:           notifier,
 	}, nil
 }
 
 // readAll implements the s3Reader interface
 func (s3Reader *s3TimeBasedReader) readAll(ctx context.Context, telemetryType string, dataCallback s3ObjectCallback) error {
-	timeStep, err := determineTimestep(s3Reader.s3PartitionFormat)
+	timeStep, err := determineTimestep(s3Reader.partitionCfg.partitionFormat)
 	if err != nil {
 		return err
 	}
@@ -129,60 +110,120 @@ func (s3Reader *s3TimeBasedReader) readAll(ctx context.Context, telemetryType st
 	return nil
 }
 
-func (s3Reader *s3TimeBasedReader) readTelemetryForTime(ctx context.Context, t time.Time, telemetryType string, dataCallback s3ObjectCallback) error {
-	params := &s3.ListObjectsV2Input{
-		Bucket: &s3Reader.s3Bucket,
+type partitionConfig struct {
+	bucket                         string
+	prefix                         string
+	partitionFormat                string
+	partitionTimeLocation          *time.Location
+	filePrefix                     string
+	filePrefixIncludeTelemetryType bool
+	skipIngestingTaggedObjects     bool
+	tagObjectAfterIngestion        bool
+}
+
+func newPartitionConfig(cfg S3DownloaderConfig) (partitionConfig, error) {
+	var s3PartitionTimeLocation *time.Location
+	var err error
+	if cfg.S3PartitionTimezone != "" {
+		s3PartitionTimeLocation, err = time.LoadLocation(cfg.S3PartitionTimezone)
+		if err != nil {
+			return partitionConfig{}, fmt.Errorf("invalid S3 partition timezone: %w", err)
+		}
+	} else {
+		s3PartitionTimeLocation = time.Local
 	}
-	prefix := s3Reader.getObjectPrefixForTime(t, telemetryType)
+
+	return partitionConfig{
+		bucket:                         cfg.S3Bucket,
+		prefix:                         cfg.S3Prefix,
+		partitionFormat:                cfg.S3PartitionFormat,
+		partitionTimeLocation:          s3PartitionTimeLocation,
+		filePrefix:                     cfg.FilePrefix,
+		filePrefixIncludeTelemetryType: cfg.FilePrefixIncludeTelemetryType,
+		skipIngestingTaggedObjects:     cfg.SkipIngestingTaggedObjects,
+		tagObjectAfterIngestion:        cfg.TagObjectAfterIngestion,
+	}, nil
+}
+
+func readTelemetryForPartition(
+	ctx context.Context,
+	logger *zap.Logger,
+	listObjectsClient ListObjectsAPI,
+	singleObjectClient SingleObjectAPI,
+	cfg partitionConfig,
+	t time.Time,
+	telemetryType string,
+	dataCallback s3ObjectCallback,
+) error {
+	params := &s3.ListObjectsV2Input{
+		Bucket: &cfg.bucket,
+	}
+	prefix := buildObjectPrefixForTime(cfg, t, telemetryType)
 	params.Prefix = &prefix
-	s3Reader.logger.Debug("Finding telemetry with prefix", zap.String("prefix", prefix))
-	p := s3Reader.listObjectsClient.NewListObjectsV2Paginator(params)
+	logger.Debug("Finding telemetry with prefix", zap.String("prefix", prefix))
+	p := listObjectsClient.NewListObjectsV2Paginator(params)
 
 	firstPage := true
 	for p.HasMorePages() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
 		page, err := p.NextPage(ctx)
 		if err != nil {
 			return err
 		}
 		if firstPage && len(page.Contents) == 0 {
-			s3Reader.logger.Info("No telemetry found for time", zap.String("prefix", prefix), zap.Time("time", t))
+			logger.Info("No telemetry found for time", zap.String("prefix", prefix), zap.Time("time", t))
 		} else {
 			for _, obj := range page.Contents {
-				if s3Reader.skipIngestingTaggedObjects {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				default:
+				}
+
+				if obj.Key == nil {
+					continue
+				}
+
+				if cfg.skipIngestingTaggedObjects {
 					var hasTag bool
-					hasTag, err = hasIngestedTag(ctx, s3Reader.singleObjectClient, s3Reader.s3Bucket, *obj.Key)
+					hasTag, err = hasIngestedTag(ctx, singleObjectClient, cfg.bucket, *obj.Key)
 					if err != nil {
-						s3Reader.logger.Error("Failed to check object tags",
+						logger.Error("Failed to check object tags",
 							zap.String("key", *obj.Key),
 							zap.Error(err))
 						return err
 					} else if hasTag {
-						s3Reader.logger.Info("Skipping already ingested object",
+						logger.Info("Skipping already ingested object",
 							zap.String("key", *obj.Key))
 						continue
 					}
 				}
 
-				data, err := retrieveS3Object(ctx, s3Reader.singleObjectClient, s3Reader.s3Bucket, *obj.Key)
+				data, err := retrieveS3Object(ctx, singleObjectClient, cfg.bucket, *obj.Key)
 				if err != nil {
 					return err
 				}
 
-				s3Reader.logger.Debug("Retrieved telemetry", zap.String("key", *obj.Key))
+				logger.Debug("Retrieved telemetry", zap.String("key", *obj.Key))
 				if callbackErr := processS3Object(ctx, *obj.Key, data, dataCallback); callbackErr != nil {
 					return callbackErr
 				}
 
-				if s3Reader.tagObjectAfterIngestion {
-					if err = tagS3Object(ctx, s3Reader.singleObjectClient, s3Reader.s3Bucket, *obj.Key); err != nil {
-						s3Reader.logger.Warn("Failed to tag S3 object",
-							zap.String("bucket", s3Reader.s3Bucket),
+				if cfg.tagObjectAfterIngestion {
+					if err = tagS3Object(ctx, singleObjectClient, cfg.bucket, *obj.Key); err != nil {
+						logger.Warn("Failed to tag S3 object",
+							zap.String("bucket", cfg.bucket),
 							zap.String("key", *obj.Key),
 							zap.Error(err))
 						// Don't return error as the object was processed successfully
 					} else {
-						s3Reader.logger.Debug("Tagged S3 object",
-							zap.String("bucket", s3Reader.s3Bucket),
+						logger.Debug("Tagged S3 object",
+							zap.String("bucket", cfg.bucket),
 							zap.String("key", *obj.Key))
 					}
 				}
@@ -193,27 +234,44 @@ func (s3Reader *s3TimeBasedReader) readTelemetryForTime(ctx context.Context, t t
 	return nil
 }
 
+func (s3Reader *s3TimeBasedReader) readTelemetryForTime(ctx context.Context, t time.Time, telemetryType string, dataCallback s3ObjectCallback) error {
+	return readTelemetryForPartition(
+		ctx,
+		s3Reader.logger,
+		s3Reader.listObjectsClient,
+		s3Reader.singleObjectClient,
+		s3Reader.partitionCfg,
+		t,
+		telemetryType,
+		dataCallback,
+	)
+}
+
 func (s3Reader *s3TimeBasedReader) getObjectPrefixForTime(t time.Time, telemetryType string) string {
-	timeKey := getTimeKey(s3Reader.s3PartitionFormat, t, s3Reader.S3PartitionTimeLocation)
+	return buildObjectPrefixForTime(s3Reader.partitionCfg, t, telemetryType)
+}
+
+func buildObjectPrefixForTime(cfg partitionConfig, t time.Time, telemetryType string) string {
+	timeKey := getTimeKey(cfg.partitionFormat, t, cfg.partitionTimeLocation)
 	var telemetryTypeSuffix string
-	if s3Reader.filePrefixIncludeTelemetryType {
+	if cfg.filePrefixIncludeTelemetryType {
 		telemetryTypeSuffix = fmt.Sprintf("%s_", telemetryType)
 	}
 	// Retrieve the configured S3 prefix (may be empty, "/", "//", "logs/", etc.)
-	prefix := s3Reader.s3Prefix
+	prefix := cfg.prefix
 
 	// Case 1: No prefix provided → use only timeKey + filePrefix
 	if prefix == "" {
-		return fmt.Sprintf("%s/%s%s", timeKey, s3Reader.filePrefix, telemetryTypeSuffix)
+		return fmt.Sprintf("%s/%s%s", timeKey, cfg.filePrefix, telemetryTypeSuffix)
 	}
 	// Case 2: Prefix contains only slashes (e.g., "/", "//", "///")
 	// Keep the exact number of slashes and directly append timeKey without adding an extra "/"
 	if strings.Trim(prefix, "/") == "" {
-		return fmt.Sprintf("%s%s/%s%s", prefix, timeKey, s3Reader.filePrefix, telemetryTypeSuffix)
+		return fmt.Sprintf("%s%s/%s%s", prefix, timeKey, cfg.filePrefix, telemetryTypeSuffix)
 	}
 	// Case 3: Normal prefix (e.g., "logs", "logs/", "/logs/", "//raw//")
 	// Always add a "/" between prefix and timeKey to build a valid S3 path
-	return fmt.Sprintf("%s/%s/%s%s", prefix, timeKey, s3Reader.filePrefix, telemetryTypeSuffix)
+	return fmt.Sprintf("%s/%s/%s%s", prefix, timeKey, cfg.filePrefix, telemetryTypeSuffix)
 }
 
 func (s3Reader *s3TimeBasedReader) sendStatus(ctx context.Context, status statusNotification) {
@@ -223,6 +281,9 @@ func (s3Reader *s3TimeBasedReader) sendStatus(ctx context.Context, status status
 }
 
 func getTimeKey(partitionFormat string, t time.Time, location *time.Location) string {
+	if location == nil {
+		location = time.Local
+	}
 	return timefmt.Format(t.In(location), partitionFormat)
 }
 
