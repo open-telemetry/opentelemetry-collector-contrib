@@ -8,6 +8,9 @@ package semconvtest_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -367,4 +370,45 @@ func TestWeaverMetricsWithSchemaURL(t *testing.T) {
 	require.True(t, rec.failed, "expected TestMetrics to mark the test as failed")
 	resourceAttrViolation := findViolationByAttributeName(violations, "invalid.resource.attribute")
 	require.NotNil(t, resourceAttrViolation, "expected violation for invalid.resource.attribute")
+}
+
+func TestDoRequestResponseBodyLimit(t *testing.T) {
+	tests := []struct {
+		name        string
+		bodySize    int
+		wantErr     bool
+		wantBodyLen int
+	}{
+		{
+			name:        "at limit",
+			bodySize:    semconvtest.MaxWeaverResponseBodySizeForTest,
+			wantBodyLen: semconvtest.MaxWeaverResponseBodySizeForTest,
+		},
+		{
+			name:     "over limit",
+			bodySize: semconvtest.MaxWeaverResponseBodySizeForTest + 1,
+			wantErr:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if _, err := io.WriteString(w, strings.Repeat("x", tt.bodySize)); err != nil {
+					t.Errorf("failed to write response body: %v", err)
+				}
+			}))
+			defer server.Close()
+
+			body, err := semconvtest.DoRequestForTest(t.Context(), http.MethodGet, server.URL)
+			if tt.wantErr {
+				require.ErrorContains(t, err, fmt.Sprintf("response body exceeds %d bytes", semconvtest.MaxWeaverResponseBodySizeForTest))
+				require.Nil(t, body)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, body, tt.wantBodyLen)
+		})
+	}
 }
