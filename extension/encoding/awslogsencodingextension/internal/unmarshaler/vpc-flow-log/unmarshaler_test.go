@@ -559,3 +559,28 @@ func TestHandleAddresses(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalLogs_CloudWatchMixedDefaultFormats(t *testing.T) {
+	t.Parallel()
+
+	const vpc, tgw = "valid_vpc_flow_cw", "valid_tgw_flow_cw"
+	for name, order := range map[string][]string{
+		"VPC then TGW": {vpc, tgw},
+		"TGW then VPC": {tgw, vpc},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// One unmarshaler must detect the default format for every payload.
+			u, err := NewVPCFlowLogUnmarshaler(Config{FileFormat: constants.FileFormatPlainText}, component.BuildInfo{}, zap.NewNop(), false)
+			require.NoError(t, err)
+
+			for _, file := range order {
+				logs, err := u.UnmarshalAWSLogs(readLogFile(t, "testdata", file+".json"))
+				require.NoError(t, err)
+
+				expected, err := golden.ReadLogs(filepath.Join("testdata", file+"_expected.yaml"))
+				require.NoError(t, err)
+				require.NoError(t, plogtest.CompareLogs(expected, logs))
+			}
+		})
+	}
+}
