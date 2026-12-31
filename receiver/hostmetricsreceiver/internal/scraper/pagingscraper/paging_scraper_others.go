@@ -8,6 +8,8 @@ package pagingscraper // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"context"
 	"fmt"
+	"os"
+	"runtime"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/host"
@@ -109,6 +111,9 @@ func (s *pagingScraper) recordPagingUtilizationDataPoints(now pcommon.Timestamp,
 
 func (s *pagingScraper) scrapePagingMetrics(ctx context.Context) error {
 	now := pcommon.NewTimestampFromTime(time.Now())
+	// Without this key, gopsutil multiplies the Linux fault counts by 4096 and returns 4 times the PgIn and PgOut bytes.
+	// gopsutil will make this the default and remove the key: https://github.com/shirou/gopsutil/pull/2188
+	ctx = context.WithValue(ctx, mem.WillBeDeletedOptInLinuxSwapVmstatUnits, true) //nolint:staticcheck // SA1029: gopsutil defines the key as a string
 	swap, err := s.swapMemory(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to read swap info: %w", err)
@@ -120,10 +125,15 @@ func (s *pagingScraper) scrapePagingMetrics(ctx context.Context) error {
 }
 
 func (s *pagingScraper) recordPagingOperationsDataPoints(now pcommon.Timestamp, swap *mem.SwapMemoryStat) {
-	s.mb.RecordSystemPagingOperationsDataPoint(now, int64(swap.Sin), metadata.AttributeDirectionPageIn, metadata.AttributeTypeMajor)
-	s.mb.RecordSystemPagingOperationsDataPoint(now, int64(swap.Sout), metadata.AttributeDirectionPageOut, metadata.AttributeTypeMajor)
-	s.mb.RecordSystemPagingOperationsDataPoint(now, int64(swap.PgIn), metadata.AttributeDirectionPageIn, metadata.AttributeTypeMinor)
-	s.mb.RecordSystemPagingOperationsDataPoint(now, int64(swap.PgOut), metadata.AttributeDirectionPageOut, metadata.AttributeTypeMinor)
+	// An operation is one page moved. gopsutil returns bytes on Linux, and pages on AIX with cgo. Elsewhere it leaves these fields at 0.
+	unitsPerPage := uint64(1)
+	if runtime.GOOS == "linux" {
+		unitsPerPage = uint64(os.Getpagesize())
+	}
+	s.mb.RecordSystemPagingOperationsDataPoint(now, int64(swap.Sin/unitsPerPage), metadata.AttributeDirectionPageIn, metadata.AttributeTypeMajor)
+	s.mb.RecordSystemPagingOperationsDataPoint(now, int64(swap.Sout/unitsPerPage), metadata.AttributeDirectionPageOut, metadata.AttributeTypeMajor)
+	s.mb.RecordSystemPagingOperationsDataPoint(now, int64(swap.PgIn/unitsPerPage), metadata.AttributeDirectionPageIn, metadata.AttributeTypeMinor)
+	s.mb.RecordSystemPagingOperationsDataPoint(now, int64(swap.PgOut/unitsPerPage), metadata.AttributeDirectionPageOut, metadata.AttributeTypeMinor)
 }
 
 func (s *pagingScraper) recordPageFaultsDataPoints(now pcommon.Timestamp, swap *mem.SwapMemoryStat) {
