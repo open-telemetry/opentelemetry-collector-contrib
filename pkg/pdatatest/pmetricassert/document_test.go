@@ -402,6 +402,17 @@ resources:
 	}
 }
 
+func TestReadDocument_DuplicateScopeKeyThroughAlias(t *testing.T) {
+	_, err := readDocument(writeAssertionYAML(t, `version: 1
+signal: metrics
+resources:
+  - scopes:
+      - &key version: "1.0"
+        *key : "2.0"
+`))
+	require.ErrorContains(t, err, "field version already set")
+}
+
 func TestAssertMetrics_UnknownKeyIsNotIgnored(t *testing.T) {
 	path := writeAssertionYAML(t, `version: 1
 signal: metrics
