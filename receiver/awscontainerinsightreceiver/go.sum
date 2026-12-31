@@ -123,8 +123,8 @@ github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
 github.com/golang/snappy v1.0.0 h1:Oy607GVXHs7RtbggtPBnr2RmDArIsAefDwvrdWvRhGs=
 github.com/golang/snappy v1.0.0/go.mod h1:/XxbfmMg8lxefKM7IXC3fBNl/7bRcc72aCRzEWrmP2Q=
-github.com/google/cadvisor v0.61.1 h1:Me4mywP1SZ1TUDZmrkNdArnLlA/0b+52SdmP/egMFCw=
-github.com/google/cadvisor v0.61.1/go.mod h1:bKA938AAbtwKn/QNM5msuxUOu0ifnRv1YQ0hkdb0yjk=
+github.com/google/cadvisor v0.62.0 h1:7R4CYNWhGVjMHY4kAJLQFfLALhTCSr3xtYNpARkqKSk=
+github.com/google/cadvisor v0.62.0/go.mod h1:ZTqrTmo+bSrAwaytNHh87ZGJrE2Ge82X/cEPK+sdZD8=
 github.com/google/cadvisor/lib v0.62.0 h1:LbgsV8vBOpw399oj4Uo54m+ycVQnS0j/LsD3cRGGi/M=
 github.com/google/cadvisor/lib v0.62.0/go.mod h1:SotoG9i4wQfh02KjCi6vZpTzAMTzFsqls/E8a3A9b3A=
 github.com/google/gnostic-models v0.7.0 h1:qwTtogB15McXDaNqTZdzPJRHvaVJlAl+HVQnLmJEJxo=
