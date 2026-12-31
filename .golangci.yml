@@ -233,9 +233,6 @@ linters:
         path: ^exporter/signalfxexporter/
       - linters:
           - errcheck
-        path: ^exporter/splunkhecexporter/
-      - linters:
-          - errcheck
         path: ^extension/ackextension/
       - linters:
           - errcheck
