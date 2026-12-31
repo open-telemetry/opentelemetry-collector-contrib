@@ -1,0 +1,9 @@
+type: azurekeyvault
+
+status:
+  class: provider
+  stability:
+    development: [provider]
+  distributions: []
+  codeowners:
+    active: [gdivya-nr]

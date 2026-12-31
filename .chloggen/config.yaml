@@ -253,6 +253,7 @@ components:
     - processor/verify
     - processor/vultrdetector
     - provider/aes
+    - provider/azurekeyvault
     - provider/googlesecretmanager
     - provider/s3
     - provider/secretsmanager

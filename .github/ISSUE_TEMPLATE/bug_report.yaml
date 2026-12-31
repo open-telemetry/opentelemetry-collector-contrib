@@ -27,6 +27,7 @@ body:
       - config/configdbauth
       - config/xconfigunit
       - confmap/provider/aesprovider
+      - confmap/provider/azurekeyvaultprovider
       - confmap/provider/googlesecretmanagerprovider
       - confmap/provider/s3provider
       - confmap/provider/secretsmanagerprovider
