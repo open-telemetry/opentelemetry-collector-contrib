@@ -137,18 +137,33 @@ func createTracesExporter(
 	cfg := config.(*Config)
 	c := newTracesClient(set, cfg)
 
-	e, err := exporterhelper.NewTraces(
-		ctx,
-		set,
-		cfg,
-		c.pushTraceData,
-		// explicitly disable since we rely on http.Client timeout logic.
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
-		exporterhelper.WithRetry(cfg.BackOffConfig),
-		exporterhelper.WithQueue(hecQueueSettings(cfg.QueueSettings)),
-		exporterhelper.WithStart(c.start),
-		exporterhelper.WithShutdown(c.stop),
-	)
+	var e exporter.Traces
+	var err error
+	if metadata.ExporterSplunkhecUseRequestTypeFeatureGate.IsEnabled() {
+		e, err = xexporterhelper.NewTracesRequest(
+			ctx,
+			set,
+			newTracesRequestConverter(c),
+			newHECRequestPusher(c),
+			exporterhelper.WithRetry(cfg.BackOffConfig),
+			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.QueueBatchSettings{}),
+			exporterhelper.WithStart(c.start),
+			exporterhelper.WithShutdown(c.stop),
+		)
+	} else {
+		e, err = exporterhelper.NewTraces(
+			ctx,
+			set,
+			cfg,
+			c.pushTraceData,
+			// explicitly disable since we rely on http.Client timeout logic.
+			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
+			exporterhelper.WithRetry(cfg.BackOffConfig),
+			exporterhelper.WithQueue(hecQueueSettings(cfg.QueueSettings)),
+			exporterhelper.WithStart(c.start),
+			exporterhelper.WithShutdown(c.stop),
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -173,18 +188,33 @@ func createMetricsExporter(
 	cfg := config.(*Config)
 	c := newMetricsClient(set, cfg)
 
-	e, err := exporterhelper.NewMetrics(
-		ctx,
-		set,
-		cfg,
-		c.pushMetricsData,
-		// explicitly disable since we rely on http.Client timeout logic.
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
-		exporterhelper.WithRetry(cfg.BackOffConfig),
-		exporterhelper.WithQueue(hecQueueSettings(cfg.QueueSettings)),
-		exporterhelper.WithStart(c.start),
-		exporterhelper.WithShutdown(c.stop),
-	)
+	var e exporter.Metrics
+	var err error
+	if metadata.ExporterSplunkhecUseRequestTypeFeatureGate.IsEnabled() {
+		e, err = xexporterhelper.NewMetricsRequest(
+			ctx,
+			set,
+			newMetricsRequestConverter(c),
+			newHECRequestPusher(c),
+			exporterhelper.WithRetry(cfg.BackOffConfig),
+			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.NewMetricsQueueBatchSettings()),
+			exporterhelper.WithStart(c.start),
+			exporterhelper.WithShutdown(c.stop),
+		)
+	} else {
+		e, err = exporterhelper.NewMetrics(
+			ctx,
+			set,
+			cfg,
+			c.pushMetricsData,
+			// explicitly disable since we rely on http.Client timeout logic.
+			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
+			exporterhelper.WithRetry(cfg.BackOffConfig),
+			exporterhelper.WithQueue(hecQueueSettings(cfg.QueueSettings)),
+			exporterhelper.WithStart(c.start),
+			exporterhelper.WithShutdown(c.stop),
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -205,22 +235,36 @@ func createLogsExporter(
 	ctx context.Context,
 	set exporter.Settings,
 	config component.Config,
-) (exporter exporter.Logs, err error) {
+) (out exporter.Logs, err error) {
 	cfg := config.(*Config)
 	c := newLogsClient(set, cfg)
 
-	logsExporter, err := exporterhelper.NewLogs(
-		ctx,
-		set,
-		cfg,
-		c.pushLogData,
-		// explicitly disable since we rely on http.Client timeout logic.
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
-		exporterhelper.WithRetry(cfg.BackOffConfig),
-		exporterhelper.WithQueue(hecQueueSettings(cfg.QueueSettings)),
-		exporterhelper.WithStart(c.start),
-		exporterhelper.WithShutdown(c.stop),
-	)
+	var logsExporter exporter.Logs
+	if metadata.ExporterSplunkhecUseRequestTypeFeatureGate.IsEnabled() {
+		logsExporter, err = xexporterhelper.NewLogsRequest(
+			ctx,
+			set,
+			newLogsRequestConverter(c),
+			newHECRequestPusher(c),
+			exporterhelper.WithRetry(cfg.BackOffConfig),
+			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.NewLogsQueueBatchSettings()),
+			exporterhelper.WithStart(c.start),
+			exporterhelper.WithShutdown(c.stop),
+		)
+	} else {
+		logsExporter, err = exporterhelper.NewLogs(
+			ctx,
+			set,
+			cfg,
+			c.pushLogData,
+			// explicitly disable since we rely on http.Client timeout logic.
+			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
+			exporterhelper.WithRetry(cfg.BackOffConfig),
+			exporterhelper.WithQueue(hecQueueSettings(cfg.QueueSettings)),
+			exporterhelper.WithStart(c.start),
+			exporterhelper.WithShutdown(c.stop),
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -250,18 +294,33 @@ func createProfilesExporter(
 	cfg := config.(*Config)
 	c := newProfilesClient(set, cfg)
 
-	profilesExporter, err := xexporterhelper.NewProfiles(
-		ctx,
-		set,
-		cfg,
-		c.pushProfilesData,
-		// explicitly disable since we rely on http.Client timeout logic.
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
-		exporterhelper.WithRetry(cfg.BackOffConfig),
-		exporterhelper.WithQueue(hecQueueSettings(cfg.QueueSettings)),
-		exporterhelper.WithStart(c.start),
-		exporterhelper.WithShutdown(c.stop),
-	)
+	var profilesExporter xexporter.Profiles
+	if metadata.ExporterSplunkhecUseRequestTypeFeatureGate.IsEnabled() {
+		profilesExporter, err = xexporterhelper.NewProfilesRequest(
+			ctx,
+			set,
+			newProfilesRequestConverter(c),
+			newHECRequestPusher(c),
+			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
+			exporterhelper.WithRetry(cfg.BackOffConfig),
+			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.NewTracesQueueBatchSettings()),
+			exporterhelper.WithStart(c.start),
+			exporterhelper.WithShutdown(c.stop),
+		)
+	} else {
+		profilesExporter, err = xexporterhelper.NewProfiles(
+			ctx,
+			set,
+			cfg,
+			c.pushProfilesData,
+			// explicitly disable since we rely on http.Client timeout logic.
+			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
+			exporterhelper.WithRetry(cfg.BackOffConfig),
+			exporterhelper.WithQueue(hecQueueSettings(cfg.QueueSettings)),
+			exporterhelper.WithStart(c.start),
+			exporterhelper.WithShutdown(c.stop),
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
