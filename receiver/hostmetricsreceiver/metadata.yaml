@@ -21,6 +21,11 @@ feature_gates:
     stage: beta
     from_version: "v0.98.0"
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/28849
+  - id: receiver.host_metrics.UseFixedLinuxPagingUnits
+    description: When enabled, on Linux system.paging.faults reports the number of page faults instead of that number multiplied by 4096, and the minor system.paging.operations data points are 4 times smaller.
+    stage: alpha
+    from_version: "v0.167.0"
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/0
   - id: receiver.hostmetrics.DontEmitV0SystemConventions
     description: When enabled, all scrapers stop emitting legacy semantic convention metrics, superseding per-scraper gates.
     stage: alpha

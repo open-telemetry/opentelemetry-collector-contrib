@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/scraper"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
 
+	hostmetricsmetadata "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/internal/metadata"
 )
 
@@ -109,6 +110,10 @@ func (s *pagingScraper) recordPagingUtilizationDataPoints(now pcommon.Timestamp,
 
 func (s *pagingScraper) scrapePagingMetrics(ctx context.Context) error {
 	now := pcommon.NewTimestampFromTime(time.Now())
+	if hostmetricsmetadata.ReceiverHostMetricsUseFixedLinuxPagingUnitsFeatureGate.IsEnabled() {
+		// Opt in to gopsutil's fixed Linux vmstat units until they become its default: https://github.com/shirou/gopsutil/pull/2188
+		ctx = context.WithValue(ctx, mem.WillBeDeletedOptInLinuxSwapVmstatUnits, true) //nolint:staticcheck // SA1029
+	}
 	swap, err := s.swapMemory(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to read swap info: %w", err)

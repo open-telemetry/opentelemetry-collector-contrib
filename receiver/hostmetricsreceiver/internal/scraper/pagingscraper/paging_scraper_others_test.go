@@ -8,17 +8,52 @@ package pagingscraper
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.opentelemetry.io/collector/scraper/scrapertest"
 
+	hostmetricsmetadata "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/internal/metadata"
 )
+
+func TestScrape_FixedLinuxPagingUnitsFeatureGate(t *testing.T) {
+	gate := hostmetricsmetadata.ReceiverHostMetricsUseFixedLinuxPagingUnitsFeatureGate
+
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			prev := gate.IsEnabled()
+			require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), enabled))
+			t.Cleanup(func() {
+				require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), prev))
+			})
+
+			var optIn any
+			scraper := newPagingScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type), &Config{})
+			scraper.getPageFileStats = func() ([]*pageFileStats, error) { return nil, nil }
+			scraper.swapMemory = func(ctx context.Context) (*mem.SwapMemoryStat, error) {
+				optIn = ctx.Value(mem.WillBeDeletedOptInLinuxSwapVmstatUnits)
+				return &mem.SwapMemoryStat{}, nil
+			}
+			require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
+
+			_, err := scraper.scrape(t.Context())
+			require.NoError(t, err)
+
+			if enabled {
+				assert.Equal(t, true, optIn)
+			} else {
+				assert.Nil(t, optIn)
+			}
+		})
+	}
+}
 
 func TestScrape_Errors(t *testing.T) {
 	type testCase struct {
