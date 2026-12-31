@@ -24,11 +24,13 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configauth"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -136,7 +138,7 @@ func Test_splunkhecReceiver_handleReq(t *testing.T) {
 			assertResponse: func(t *testing.T, resp *http.Response, body any) {
 				status := resp.StatusCode
 				assert.Equal(t, http.StatusBadRequest, status)
-				assert.Equal(t, "Only \"POST\" method is supported", body)
+				assert.Equal(t, map[string]any{"text": `Only "POST" method is supported`, "code": float64(6)}, body)
 			},
 		},
 		{
@@ -376,7 +378,7 @@ func Test_splunkhecReceiver_handleReq(t *testing.T) {
 			assertResponse: func(t *testing.T, resp *http.Response, body any) {
 				status := resp.StatusCode
 				assert.Equal(t, http.StatusUnsupportedMediaType, status)
-				assert.Equal(t, `"Content-Encoding" must be "gzip" or empty`, body)
+				assert.Equal(t, map[string]any{"text": `"Content-Encoding" must be "gzip" or empty`, "code": float64(6)}, body)
 			},
 		},
 		{
@@ -542,7 +544,7 @@ func Test_splunkhecReceiver_handleReq(t *testing.T) {
 			assertResponse: func(t *testing.T, resp *http.Response, body any) {
 				status := resp.StatusCode
 				assert.Equal(t, http.StatusBadRequest, status)
-				assert.Equal(t, `Error on gzip body`, body)
+				assert.Equal(t, map[string]any{"text": `Error on gzip body`, "code": float64(6)}, body)
 			},
 		},
 	}
@@ -748,14 +750,14 @@ func Test_writeDeadlineExtendedThroughRealServerChain(t *testing.T) {
 		"expected the write deadline to be extended on the real connection through ResponseController.Unwrap")
 }
 
-func Test_consumer_err(t *testing.T) {
+func Test_consumer_err_permanent(t *testing.T) {
 	currentTime := float64(time.Now().UnixNano()) / 1e6
 	splunkMsg := buildSplunkHecMsg(currentTime, 5)
 	config := createDefaultConfig().(*Config)
 	config.ServerConfig.NetAddr.Endpoint = "localhost:0" // Actually not creating the endpoint
 	rcv, err := newReceiver(receivertest.NewNopSettings(metadata.Type), *config)
 	assert.NoError(t, err)
-	rcv.logsConsumer = consumertest.NewErr(errors.New("bad consumer"))
+	rcv.logsConsumer = consumertest.NewErr(consumererror.NewPermanent(errors.New("poison batch")))
 
 	w := httptest.NewRecorder()
 	msgBytes, err := json.Marshal(splunkMsg)
@@ -768,14 +770,14 @@ func Test_consumer_err(t *testing.T) {
 	respBytes, err := io.ReadAll(resp.Body)
 	assert.NoError(t, err)
 
-	var bodyStr string
-	assert.NoError(t, json.Unmarshal(respBytes, &bodyStr))
+	var body map[string]any
+	assert.NoError(t, json.Unmarshal(respBytes, &body))
 
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
-	assert.Equal(t, "Internal Server Error", bodyStr)
+	assert.Equal(t, map[string]any{"text": "Internal server error", "code": float64(8)}, body)
 }
 
-func Test_consumer_err_metrics(t *testing.T) {
+func Test_consumer_err_metrics_permanent(t *testing.T) {
 	currentTime := float64(time.Now().UnixNano()) / 1e6
 	splunkMsg := buildSplunkHecMetricsMsg("metric", currentTime, 13, 2)
 	assert.True(t, splunkMsg.IsMetric())
@@ -783,7 +785,7 @@ func Test_consumer_err_metrics(t *testing.T) {
 	config.ServerConfig.NetAddr.Endpoint = "localhost:0" // Actually not creating the endpoint\
 	rcv, err := newReceiver(receivertest.NewNopSettings(metadata.Type), *config)
 	assert.NoError(t, err)
-	rcv.metricsConsumer = consumertest.NewErr(errors.New("bad consumer"))
+	rcv.metricsConsumer = consumertest.NewErr(consumererror.NewPermanent(errors.New("poison batch")))
 
 	w := httptest.NewRecorder()
 	msgBytes, err := json.Marshal(splunkMsg)
@@ -796,11 +798,66 @@ func Test_consumer_err_metrics(t *testing.T) {
 	respBytes, err := io.ReadAll(resp.Body)
 	assert.NoError(t, err)
 
-	var bodyStr string
-	assert.NoError(t, json.Unmarshal(respBytes, &bodyStr))
+	var body map[string]any
+	assert.NoError(t, json.Unmarshal(respBytes, &body))
 
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
-	assert.Equal(t, "Internal Server Error", bodyStr)
+	assert.Equal(t, map[string]any{"text": "Internal server error", "code": float64(8)}, body)
+}
+
+func Test_handleReq_unsupportedMetricEvent(t *testing.T) {
+	currentTime := float64(time.Now().UnixNano()) / 1e6
+	splunkMsg := buildSplunkHecMetricsMsg("metric", currentTime, 13, 2)
+	assert.True(t, splunkMsg.IsMetric())
+	config := createDefaultConfig().(*Config)
+	config.ServerConfig.NetAddr.Endpoint = "localhost:0" // Actually not creating the endpoint
+	rcv, err := newReceiver(receivertest.NewNopSettings(metadata.Type), *config)
+	assert.NoError(t, err)
+	// No metrics consumer wired, so a metric event is unsupported.
+
+	w := httptest.NewRecorder()
+	msgBytes, err := json.Marshal(splunkMsg)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "http://localhost", bytes.NewReader(msgBytes))
+	rcv.handleReq(w, req)
+
+	resp := w.Result()
+	defer resp.Body.Close()
+	respBytes, err := io.ReadAll(resp.Body)
+	assert.NoError(t, err)
+
+	var body map[string]any
+	assert.NoError(t, json.Unmarshal(respBytes, &body))
+
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Equal(t, map[string]any{"text": "Unsupported metric event", "code": float64(6)}, body)
+}
+
+func Test_handleReq_unsupportedLogEvent(t *testing.T) {
+	currentTime := float64(time.Now().UnixNano()) / 1e6
+	splunkMsg := buildSplunkHecMsg(currentTime, 5)
+	config := createDefaultConfig().(*Config)
+	config.ServerConfig.NetAddr.Endpoint = "localhost:0" // Actually not creating the endpoint
+	rcv, err := newReceiver(receivertest.NewNopSettings(metadata.Type), *config)
+	assert.NoError(t, err)
+	// No logs consumer wired, so a log event is unsupported.
+
+	w := httptest.NewRecorder()
+	msgBytes, err := json.Marshal(splunkMsg)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "http://localhost", bytes.NewReader(msgBytes))
+	rcv.handleReq(w, req)
+
+	resp := w.Result()
+	defer resp.Body.Close()
+	respBytes, err := io.ReadAll(resp.Body)
+	assert.NoError(t, err)
+
+	var body map[string]any
+	assert.NoError(t, json.Unmarshal(respBytes, &body))
+
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Equal(t, map[string]any{"text": "Unsupported log event", "code": float64(6)}, body)
 }
 
 func Test_splunkhecReceiver_TLS(t *testing.T) {
@@ -1327,7 +1384,7 @@ func Test_splunkhecReceiver_handleRawReq(t *testing.T) {
 			assertResponse: func(t *testing.T, resp *http.Response, body any) {
 				status := resp.StatusCode
 				assert.Equal(t, http.StatusBadRequest, status)
-				assert.Equal(t, `Only "POST" method is supported`, body)
+				assert.Equal(t, map[string]any{"text": `Only "POST" method is supported`, "code": float64(6)}, body)
 			},
 		},
 		{
@@ -1352,7 +1409,7 @@ func Test_splunkhecReceiver_handleRawReq(t *testing.T) {
 			assertResponse: func(t *testing.T, resp *http.Response, body any) {
 				status := resp.StatusCode
 				assert.Equal(t, http.StatusUnsupportedMediaType, status)
-				assert.Equal(t, `"Content-Encoding" must be "gzip" or empty`, body)
+				assert.Equal(t, map[string]any{"text": `"Content-Encoding" must be "gzip" or empty`, "code": float64(6)}, body)
 			},
 		},
 		{
@@ -1424,7 +1481,7 @@ func Test_splunkhecReceiver_handleRawReq(t *testing.T) {
 			assertResponse: func(t *testing.T, resp *http.Response, body any) {
 				status := resp.StatusCode
 				assert.Equal(t, http.StatusBadRequest, status)
-				assert.Equal(t, `Error on gzip body`, body)
+				assert.Equal(t, map[string]any{"text": `Error on gzip body`, "code": float64(6)}, body)
 			},
 		},
 		{
@@ -1465,6 +1522,22 @@ func Test_splunkhecReceiver_handleRawReq(t *testing.T) {
 				status := resp.StatusCode
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, map[string]any{"code": float64(6), "text": "Invalid data format"}, body)
+			},
+		},
+		{
+			name: "oversized_line",
+			req:  httptest.NewRequest(http.MethodPost, "http://localhost/foo", strings.NewReader("before\n"+strings.Repeat("x", maxRawLineSize+1)+"\nafter\n")),
+			assertResponse: func(t *testing.T, resp *http.Response, body any) {
+				assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
+				assert.Equal(t, map[string]any{"text": "Raw line is too large", "code": float64(6)}, body)
+			},
+		},
+		{
+			name: "body_read_error",
+			req:  httptest.NewRequest(http.MethodPost, "http://localhost/foo", &failingReader{data: []byte("first\n"), err: errors.New("boom")}),
+			assertResponse: func(t *testing.T, resp *http.Response, body any) {
+				assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+				assert.Equal(t, map[string]any{"text": "Internal server error", "code": float64(8)}, body)
 			},
 		},
 	}
@@ -1579,7 +1652,7 @@ func Test_splunkhecReceiver_handleAck(t *testing.T) {
 			assertResponse: func(t *testing.T, resp *http.Response, body any) {
 				status := resp.StatusCode
 				assert.Equal(t, http.StatusBadRequest, status)
-				assert.Equal(t, "Only \"POST\" method is supported", body)
+				assert.Equal(t, map[string]any{"text": `Only "POST" method is supported`, "code": float64(6)}, body)
 			},
 		},
 		{
@@ -2506,4 +2579,123 @@ func (*nopHost) GetExtensions() map[component.ID]component.Component {
 
 func (nh *nopHost) Report(event *componentstatus.Event) {
 	nh.reportFunc(event)
+}
+
+// tokenAuthExtension accepts a single Authorization header value, like the bearertokenauth extension.
+type tokenAuthExtension struct {
+	component.StartFunc
+	component.ShutdownFunc
+	authorization string
+}
+
+func (e *tokenAuthExtension) Authenticate(ctx context.Context, sources map[string][]string) (context.Context, error) {
+	if values := sources["Authorization"]; len(values) == 0 || values[0] != e.authorization {
+		return ctx, errors.New("not authorized")
+	}
+	return ctx, nil
+}
+
+func Test_splunkhecReceiver_authFailureResponse(t *testing.T) {
+	const validAuthorization = "Splunk 5f1a3c52-7a0e-4b43-9d0c-2f4f3f5b8a11"
+
+	tests := []struct {
+		name            string
+		authorization   string
+		contentEncoding string
+		wantStatus      int
+		wantContentType string
+		wantBody        string
+	}{
+		{
+			name:            "no_authorization_header",
+			wantStatus:      http.StatusUnauthorized,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Token is required","code":2}`,
+		},
+		{
+			name:            "splunk_scheme_without_token",
+			authorization:   "Splunk",
+			wantStatus:      http.StatusUnauthorized,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Invalid authorization","code":3}`,
+		},
+		{
+			name:            "splunk_scheme_with_blank_token",
+			authorization:   "Splunk  ",
+			wantStatus:      http.StatusUnauthorized,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Invalid authorization","code":3}`,
+		},
+		{
+			name:            "other_scheme",
+			authorization:   "Bearer 5f1a3c52-7a0e-4b43-9d0c-2f4f3f5b8a11",
+			wantStatus:      http.StatusUnauthorized,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Invalid authorization","code":3}`,
+		},
+		{
+			name:            "wrong_token",
+			authorization:   "Splunk 00000000-0000-0000-0000-000000000000",
+			wantStatus:      http.StatusForbidden,
+			wantContentType: "application/json",
+			wantBody:        `{"text":"Invalid token","code":4}`,
+		},
+		{
+			name:            "valid_token",
+			authorization:   validAuthorization,
+			wantStatus:      http.StatusOK,
+			wantContentType: "application/json",
+			wantBody:        responseOK,
+		},
+		{
+			// confighttp reports decompression errors through the same error handler.
+			name:            "valid_token_unsupported_encoding",
+			authorization:   validAuthorization,
+			contentEncoding: "unknown",
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "text/plain; charset=utf-8",
+			wantBody:        "unsupported Content-Encoding: unknown\n",
+		},
+	}
+
+	authID := component.MustNewID("tokenauth")
+	config := createDefaultConfig().(*Config)
+	config.ServerConfig.NetAddr.Endpoint = "localhost:0"
+	config.ServerConfig.Auth = configoptional.Some(confighttp.AuthConfig{
+		Config: configauth.Config{AuthenticatorID: authID},
+	})
+	rcv, err := newReceiver(receivertest.NewNopSettings(metadata.Type), *config)
+	require.NoError(t, err)
+	rcv.logsConsumer = new(consumertest.LogsSink)
+	host := mockHost{extensions: map[component.ID]component.Component{
+		authID: &tokenAuthExtension{authorization: validAuthorization},
+	}}
+	require.NoError(t, rcv.Start(t.Context(), host))
+	defer func() {
+		assert.NoError(t, rcv.Shutdown(t.Context()))
+	}()
+
+	for _, path := range []string{"/services/collector/event", config.RawPath} {
+		for _, tt := range tests {
+			t.Run(path+"/"+tt.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, "http://localhost"+path, strings.NewReader(`{"event":"hello"}`))
+				if tt.authorization != "" {
+					req.Header.Set("Authorization", tt.authorization)
+				}
+				if tt.contentEncoding != "" {
+					req.Header.Set(httpContentEncodingHeader, tt.contentEncoding)
+				}
+				w := httptest.NewRecorder()
+				rcv.server.Handler.ServeHTTP(w, req)
+
+				assert.Equal(t, tt.wantStatus, w.Code)
+				assert.Equal(t, tt.wantContentType, w.Header().Get(httpContentTypeHeader))
+				if tt.wantContentType == "application/json" {
+					assert.JSONEq(t, tt.wantBody, w.Body.String())
+				} else {
+					assert.Equal(t, tt.wantBody, w.Body.String())
+				}
+			})
+		}
+	}
 }

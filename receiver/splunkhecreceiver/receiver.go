@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver"
@@ -26,29 +27,36 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/ackextension"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
 	translator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/splunk"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/splunkhecreceiver/internal/metadata"
 )
 
+// Splunk HEC response bodies; "code" is a Splunk HEC status code.
+// https://docs.splunk.com/Documentation/Splunk/latest/Data/TroubleshootHTTPEventCollector
 const (
 	ackResponse                       = `{"acks": %s}`
 	responseOK                        = `{"text": "Success", "code": 0}`
 	responseOKWithAckID               = `{"text": "Success", "code": 0, "ackId": %d}`
 	responseHecHealthy                = `{"text": "HEC is healthy", "code": 17}`
-	responseInvalidMethodPostOnly     = `"Only \"POST\" method is supported"`
-	responseInvalidEncoding           = `"\"Content-Encoding\" must be \"gzip\" or empty"`
+	responseInvalidMethodPostOnly     = `{"text":"Only \"POST\" method is supported","code":6}`
+	responseInvalidEncoding           = `{"text":"\"Content-Encoding\" must be \"gzip\" or empty","code":6}`
 	responseInvalidDataFormat         = `{"text":"Invalid data format","code":6}`
 	responseErrEventRequired          = `{"text":"Event field is required","code":12}`
 	responseErrEventBlank             = `{"text":"Event field cannot be blank","code":13}`
-	responseErrGzipReader             = `"Error on gzip body"`
-	responseErrUnmarshalBody          = `"Failed to unmarshal message body"`
-	responseErrInternalServerError    = `"Internal Server Error"`
-	responseErrUnsupportedMetricEvent = `"Unsupported metric event"`
-	responseErrUnsupportedLogEvent    = `"Unsupported log event"`
+	responseErrGzipReader             = `{"text":"Error on gzip body","code":6}`
+	responseErrRawLineTooLarge        = `{"text":"Raw line is too large","code":6}`
+	responseErrUnmarshalBody          = `{"text":"Failed to unmarshal message body","code":6}`
+	responseErrInternalServerError    = `{"text":"Internal server error","code":8}`
+	responseErrUnsupportedMetricEvent = `{"text":"Unsupported metric event","code":6}`
+	responseErrUnsupportedLogEvent    = `{"text":"Unsupported log event","code":6}`
 	responseErrHandlingIndexedFields  = `{"text":"Error in handling indexed fields","code":15,"invalid-event-number":%d}`
 	responseErrDataChannelMissing     = `{"text": "Data channel is missing","code":10}`
 	responseErrInvalidDataChannel     = `{"text": "Invalid data channel", "code": 11}`
+	responseErrMissingAuth            = `{"text":"Token is required","code":2}`
+	responseErrInvalidAuth            = `{"text":"Invalid authorization","code":3}`
+	responseErrRejectedAuth           = `{"text":"Invalid token","code":4}`
 	responseNoData                    = `{"text":"No data","code":5}`
 	// Centralizing some HTTP and related string constants.
 	gzipEncoding              = "gzip"
@@ -71,10 +79,14 @@ var (
 	invalidFormatRespBody         = []byte(responseInvalidDataFormat)
 	invalidMethodRespBodyPostOnly = []byte(responseInvalidMethodPostOnly)
 	errGzipReaderRespBody         = []byte(responseErrGzipReader)
+	errRawLineTooLargeRespBody    = []byte(responseErrRawLineTooLarge)
 	errUnmarshalBodyRespBody      = []byte(responseErrUnmarshalBody)
 	errInternalServerError        = []byte(responseErrInternalServerError)
 	errUnsupportedMetricEvent     = []byte(responseErrUnsupportedMetricEvent)
 	errUnsupportedLogEvent        = []byte(responseErrUnsupportedLogEvent)
+	errMissingAuthRespBody        = []byte(responseErrMissingAuth)
+	errInvalidAuthRespBody        = []byte(responseErrInvalidAuth)
+	errRejectedAuthRespBody       = []byte(responseErrRejectedAuth)
 	noDataRespBody                = []byte(responseNoData)
 )
 
@@ -157,7 +169,13 @@ func (r *splunkReceiver) Start(ctx context.Context, host component.Host) error {
 		return fmt.Errorf("failed to bind to address %s: %w", r.config.ServerConfig.NetAddr.Endpoint, err)
 	}
 
-	r.server, err = r.config.ServerConfig.ToServer(ctx, host.GetExtensions(), r.settings.TelemetrySettings, mx)
+	r.server, err = r.config.ServerConfig.ToServer(
+		ctx,
+		host.GetExtensions(),
+		r.settings.TelemetrySettings,
+		mx,
+		confighttp.WithErrorHandler(r.handleServerError),
+	)
 	if err != nil {
 		return err
 	}
@@ -304,6 +322,11 @@ func (r *splunkReceiver) handleRawReq(resp http.ResponseWriter, req *http.Reques
 	}
 
 	ld, slLen, err := splunkHecRawToLogData(r.progressReader(resp, bodyReader), query, resourceCustomizer, r.config, timestamp)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		// A retry of the same line can never succeed, so don't return a retryable 5xx.
+		r.failRequest(resp, http.StatusRequestEntityTooLarge, errRawLineTooLargeRespBody, err)
+		return
+	}
 	if err != nil {
 		r.failRequest(resp, http.StatusInternalServerError, errInternalServerError, err)
 		return
@@ -594,16 +617,40 @@ func (r *splunkReceiver) createResourceCustomizer(req *http.Request) func(resour
 	return nil
 }
 
+// handleServerError answers requests that confighttp rejects before they reach a handler.
+// A failed authentication gets the response Splunk gives for the same Authorization header.
+func (r *splunkReceiver) handleServerError(resp http.ResponseWriter, req *http.Request, errorMsg string, statusCode int) {
+	if statusCode != http.StatusUnauthorized {
+		// Decompression errors come here too. Keep confighttp's default response for them.
+		http.Error(resp, errorMsg, statusCode)
+		return
+	}
+
+	err := errors.New(errorMsg)
+	authorization := req.Header.Get("Authorization")
+	token, isSplunkScheme := strings.CutPrefix(authorization, splunk.HECTokenHeader+" ")
+	switch {
+	case authorization == "":
+		r.failRequest(resp, http.StatusUnauthorized, errMissingAuthRespBody, err)
+	case !isSplunkScheme || strings.TrimSpace(token) == "":
+		r.failRequest(resp, http.StatusUnauthorized, errInvalidAuthRespBody, err)
+	default:
+		r.failRequest(resp, http.StatusForbidden, errRejectedAuthRespBody, err)
+	}
+}
+
 func (r *splunkReceiver) failRequest(
 	resp http.ResponseWriter,
 	httpStatusCode int,
 	jsonResponse []byte,
 	err error,
 ) {
+	if len(jsonResponse) > 0 {
+		// Content-Type must be set before WriteHeader; headers added afterward are ignored.
+		resp.Header().Add("Content-Type", "application/json")
+	}
 	resp.WriteHeader(httpStatusCode)
 	if len(jsonResponse) > 0 {
-		// The response needs to be written as a JSON string.
-		resp.Header().Add("Content-Type", "application/json")
 		_, writeErr := resp.Write(jsonResponse)
 		if writeErr != nil {
 			r.settings.Logger.Warn("Error writing HTTP response message", zap.Error(writeErr))
