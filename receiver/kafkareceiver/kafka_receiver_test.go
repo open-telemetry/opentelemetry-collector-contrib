@@ -492,6 +492,8 @@ func TestReceiver_InternalTelemetry(t *testing.T) {
 				attribute.Int64("partition", 0),
 			),
 		}}, metricdatatest.IgnoreTimestamp())
+		_, err = tel.GetMetric("otelcol_kafka_receiver_marked_offset")
+		require.Error(t, err, "marked_offset must not be reported without independent partition processing")
 
 		// Shut down and check that the partition close metric is updated.
 		err = r.Shutdown(t.Context())

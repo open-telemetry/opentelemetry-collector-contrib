@@ -35,6 +35,7 @@ type TelemetryBuilder struct {
 	KafkaReceiverBytesUncompressed           metric.Int64Counter
 	KafkaReceiverCurrentOffset               metric.Int64ObservableGauge
 	KafkaReceiverLatency                     metric.Int64Histogram
+	KafkaReceiverMarkedOffset                metric.Int64ObservableGauge
 	KafkaReceiverMessages                    metric.Int64Counter
 	KafkaReceiverOffsetLag                   metric.Int64ObservableGauge
 	KafkaReceiverPartitionClose              metric.Int64Counter
@@ -70,6 +71,21 @@ func (builder *TelemetryBuilder) RegisterKafkaReceiverCurrentOffsetCallback(cb m
 		cb(ctx, &observerInt64{inst: builder.KafkaReceiverCurrentOffset, obs: o})
 		return nil
 	}, builder.KafkaReceiverCurrentOffset)
+	if err != nil {
+		return err
+	}
+	builder.mu.Lock()
+	defer builder.mu.Unlock()
+	builder.registrations = append(builder.registrations, reg)
+	return nil
+}
+
+// RegisterKafkaReceiverMarkedOffsetCallback sets callback for observable KafkaReceiverMarkedOffset metric.
+func (builder *TelemetryBuilder) RegisterKafkaReceiverMarkedOffsetCallback(cb metric.Int64Callback) error {
+	reg, err := builder.meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		cb(ctx, &observerInt64{inst: builder.KafkaReceiverMarkedOffset, obs: o})
+		return nil
+	}, builder.KafkaReceiverMarkedOffset)
 	if err != nil {
 		return err
 	}
@@ -184,6 +200,12 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		"otelcol_kafka_receiver_latency",
 		metric.WithDescription("The time it took in ms to receive a batch of messages. [Deprecated]"),
 		metric.WithUnit("ms"),
+	)
+	errs = errors.Join(errs, err)
+	builder.KafkaReceiverMarkedOffset, err = builder.meter.Int64ObservableGauge(
+		"otelcol_kafka_receiver_marked_offset",
+		metric.WithDescription("Highest contiguous message offset marked ready to commit [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverMessages, err = builder.meter.Int64Counter(

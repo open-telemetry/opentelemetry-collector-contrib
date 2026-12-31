@@ -64,6 +64,15 @@ type pc struct {
 	// currentOffsetReportable flag to track when an active partition has a reportable current offset
 	currentOffsetReportable atomic.Bool
 
+	// markedOffset holds the highest contiguous record offset marked ready to commit,
+	// seeded to one less than the first fetched record's offset before the first mark.
+	markedOffset atomic.Int64
+	// markedOffsetSeeded ensures markedOffset is seeded at most once per assignment
+	// before concurrent processing can call markCommitRecords.
+	markedOffsetSeeded atomic.Bool
+	// markedOffsetReportable flag to track when an active partition has a reportable marked offset
+	markedOffsetReportable atomic.Bool
+
 	// mu prevents cancellation from racing a new wg.Add.
 	mu sync.RWMutex
 	// wg tracks the number of in-flight message processing goroutines for this
@@ -227,6 +236,12 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 	var fatalRecord *kgo.Record
 	fatalIsPermanent := false
 	var lastProcessed *kgo.Record
+	if len(p.Records) > 0 && pc.ctx.Err() == nil && pc.markedOffsetSeeded.CompareAndSwap(false, true) {
+		// Seed before concurrent calls start so a fast markCommitRecords cannot
+		// be overwritten backwards. The gauge stays unreported until marking or
+		// batch dispatch below.
+		pc.markedOffset.Store(p.Records[0].Offset - 1)
+	}
 	concurrent := c.maxInFlight() > 1
 	if concurrent {
 		fatalRecord, fatalIsPermanent = c.processRecordsConcurrent(pc, p)
@@ -262,6 +277,11 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 				break
 			}
 			lastProcessed = msg
+		}
+		if c.config.MessageMarking.After && lastProcessed != nil {
+			// Mark the latest accepted record before terminal pause handling clears
+			// markedOffsetReportable.
+			c.markCommitRecords(pc, p.Topic, p.Partition, lastProcessed)
 		}
 	}
 
@@ -310,10 +330,11 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 				// unmarked record.
 				c.client.PauseFetchPartitions(map[string][]int32{p.Topic: {p.Partition}})
 
-				// Stop reporting lag and current offset because this partition
-				// cannot resume without reassignment.
+				// Stop reporting lag, current offset, and marked offset because this
+				// partition cannot resume without reassignment.
 				pc.offsetLagReportable.Store(false)
 				pc.currentOffsetReportable.Store(false)
+				pc.markedOffsetReportable.Store(false)
 				terminallyPaused = true
 				pc.paused.Store(true)
 			}
@@ -341,6 +362,9 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 		// Every loop iteration stores the record offset before any break, so
 		// currentOffset is set before the flag becomes observable.
 		pc.currentOffsetReportable.Store(true)
+		if pc.markedOffsetSeeded.Load() {
+			pc.markedOffsetReportable.Store(true)
+		}
 	}
 
 	if lastProcessed == nil {
@@ -355,19 +379,13 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 		pc.offsetLag.Store((p.HighWatermark - 1) - lastProcessed.Offset)
 		pc.offsetLagReportable.Store(true)
 	}
-
-	if c.config.MessageMarking.After && !concurrent {
-		// Mark the latest accepted record after processing. This also covers
-		// every earlier record in the batch. The concurrent path marks as it goes.
-		c.markCommitRecords(pc, p.Topic, p.Partition, lastProcessed)
-	}
 	return result
 }
 
-// markCommitRecords marks records for later commit. Independent mode also
+// markCommitRecords marks record for later commit. Independent mode also
 // checks assignment ownership so a timed-out worker cannot mark after a
 // replacement starts. Marks are keyed by topic-partition.
-func (c *franzConsumer) markCommitRecords(pc *pc, topic string, partition int32, records ...*kgo.Record) {
+func (c *franzConsumer) markCommitRecords(pc *pc, topic string, partition int32, record *kgo.Record) {
 	if c.config.PartitionProcessing.Independent {
 		c.mu.RLock()
 		defer c.mu.RUnlock()
@@ -375,7 +393,9 @@ func (c *franzConsumer) markCommitRecords(pc *pc, topic string, partition int32,
 			return
 		}
 	}
-	c.client.MarkCommitRecords(records...)
+	c.client.MarkCommitRecords(record)
+	pc.markedOffset.Store(record.Offset)
+	pc.markedOffsetReportable.Store(true)
 }
 
 // maxInFlight returns how many handleMessage calls one partition worker may run

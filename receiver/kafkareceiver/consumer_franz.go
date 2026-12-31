@@ -120,9 +120,9 @@ func newFranzKafkaConsumer(
 		brokerReadOpts:   make(map[brokerReadKey]metric.MeasurementOption),
 	}
 
-	// otelcol_kafka_receiver_offset_lag and otelcol_kafka_receiver_current_offset are
-	// observable gauges which require callbacks to report their values once every
-	// metric collection cycle.
+	// otelcol_kafka_receiver_offset_lag, otelcol_kafka_receiver_current_offset,
+	// and otelcol_kafka_receiver_marked_offset are observable gauges which
+	// require callbacks to report their values once every metric collection cycle.
 	if err := telemetryBuilder.RegisterKafkaReceiverOffsetLagCallback(consumer.observeOffsetLag); err != nil {
 		telemetryBuilder.Shutdown()
 		return nil, err
@@ -130,6 +130,12 @@ func newFranzKafkaConsumer(
 	if err := telemetryBuilder.RegisterKafkaReceiverCurrentOffsetCallback(consumer.observeCurrentOffset); err != nil {
 		telemetryBuilder.Shutdown()
 		return nil, err
+	}
+	if config.PartitionProcessing.Independent {
+		if err := telemetryBuilder.RegisterKafkaReceiverMarkedOffsetCallback(consumer.observeMarkedOffset); err != nil {
+			telemetryBuilder.Shutdown()
+			return nil, err
+		}
 	}
 	if err := telemetryBuilder.RegisterKafkaReceiverPartitionPausedCallback(consumer.observePartitionPaused); err != nil {
 		telemetryBuilder.Shutdown()
@@ -184,6 +190,22 @@ func (c *franzConsumer) observeCurrentOffset(_ context.Context, observer metric.
 		// or if a partition has been terminally paused
 		if pc.currentOffsetReportable.Load() {
 			observer.Observe(pc.currentOffset.Load(), metric.WithAttributeSet(pc.attrs))
+		}
+	}
+	return nil
+}
+
+// observeMarkedOffset reports the highest contiguous marked offset for all current partition assignments.
+func (c *franzConsumer) observeMarkedOffset(_ context.Context, observer metric.Int64Observer) error {
+	assignmentsSnapshot := c.assignmentsSnapshot.Load()
+	if assignmentsSnapshot == nil {
+		return nil
+	}
+	for _, pc := range *assignmentsSnapshot {
+		// Avoid reporting when the assignment has not yet started a batch
+		// or if a partition has been terminally paused.
+		if pc.markedOffsetReportable.Load() {
+			observer.Observe(pc.markedOffset.Load(), metric.WithAttributeSet(pc.attrs))
 		}
 	}
 	return nil
