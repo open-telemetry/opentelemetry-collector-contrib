@@ -251,6 +251,64 @@ func TestValidateHMACKey(t *testing.T) {
 	}
 }
 
+func TestValidateRedactGroups(t *testing.T) {
+	t.Parallel()
+
+	rejected := []string{
+		`(?:(?P<redact>\w),)+`,
+		`(?P<redact>\w)*`,
+		`(?P<redact>\w){1,3}`,
+		`(?:a(?P<redact>b))+`,
+		`(?P<redact>\w){1,}`,
+		`(?:a|(?P<redact>b))+`,
+		`(?P<redact>(?:(?P<redact>\w),)+)`,
+	}
+	for _, pattern := range rejected {
+		t.Run("rejected/"+pattern, func(t *testing.T) {
+			t.Parallel()
+			err := (&Config{BlockedValues: []string{pattern}}).Validate()
+			require.ErrorContains(t, err, "blocked_values[0]")
+			require.ErrorContains(t, err, "repetition")
+		})
+	}
+
+	accepted := []string{
+		`(?P<redact>\w)?`,
+		`(?P<redact>(?:\w,)+)`,
+		`(?<redact>x)`,
+		`(?P<redact>a)(?P<redact>b)`,
+		`(?:(?P<other>\w),)+`,
+		`(\d{4}-){3}\d{4}`,
+	}
+	for _, pattern := range accepted {
+		t.Run("accepted/"+pattern, func(t *testing.T) {
+			t.Parallel()
+			require.NoError(t, (&Config{BlockedValues: []string{pattern}}).Validate())
+		})
+	}
+
+	t.Run("invalid regex", func(t *testing.T) {
+		t.Parallel()
+		err := (&Config{BlockedValues: []string{`(`}}).Validate()
+		require.ErrorContains(t, err, "blocked_values[0]")
+		require.ErrorContains(t, err, "invalid regular expression")
+	})
+
+	t.Run("reports the failing index", func(t *testing.T) {
+		t.Parallel()
+		err := (&Config{BlockedValues: []string{"plain", `(?P<redact>a)+`}}).Validate()
+		require.ErrorContains(t, err, "blocked_values[1]")
+		require.ErrorContains(t, err, "repetition")
+	})
+
+	t.Run("newRedaction rejects repeated redact groups", func(t *testing.T) {
+		t.Parallel()
+		_, err := newRedaction(t.Context(), &Config{BlockedValues: []string{`(?:(?P<redact>\w),)+`}}, newTestTelemetrySettings(t))
+		require.ErrorContains(t, err, "failed to process block list")
+		require.ErrorContains(t, err, "repetition")
+	})
+}
+
 func TestValidateHashFunctionFIPS(t *testing.T) {
 	tests := []struct {
 		name          string

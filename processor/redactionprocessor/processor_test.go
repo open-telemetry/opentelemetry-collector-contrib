@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/fips140"
 	"crypto/sha3"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"runtime"
@@ -3750,4 +3751,206 @@ func TestSkipConditionsDoNotLogTelemetry(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotContains(t, logged.String(), "super-secret-value")
+}
+
+func newRedactGroupProcessor(t *testing.T, cfg *Config) *redaction {
+	t.Helper()
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
+	require.NoError(t, err)
+	return processor
+}
+
+func maskWithBlockedValue(t *testing.T, cfg *Config, input string) string {
+	t.Helper()
+	processor := newRedactGroupProcessor(t, cfg)
+	require.Len(t, processor.blockRegexList, 1)
+	return processor.maskBlockedValue(input, processor.blockRegexList[0])
+}
+
+func sha3Hex(input string) string {
+	sum := sha3.Sum256([]byte(input))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestMaskBlockedValueRedactGroup(t *testing.T) {
+	t.Parallel()
+
+	const passwordPattern = `[?&](?i:password)=(?P<redact>[^&#\s]*)`
+	tests := []struct {
+		name, pattern, input, expected string
+	}{
+		{"issue row 1", passwordPattern, "https://a.example.com/feed?password=s3cr3t&x=1", "https://a.example.com/feed?password=****&x=1"},
+		{"case kept many matches", passwordPattern, "https://a.example.com/feed?password=a&PassWord=b", "https://a.example.com/feed?password=****&PassWord=****"},
+		{"short syntax", `pw=(?<redact>\w+)`, "pw=abc", "pw=****"},
+		{"two groups", `user=(?P<redact>\w+)&pass=(?P<redact>\w+)`, "x?user=bob&pass=pw1&z", "x?user=****&pass=****&z"},
+		{"nested groups", `(?P<redact>a(?P<redact>b)c)`, "xabcx", "x****x"},
+		{"partial participation", `user=(?P<redact>\w+)(?:&pass=(?P<redact>\w+))?`, "user=bob", "user=****"},
+		{"fallback alternation", `pw=(?P<redact>\w+)|\d{4}-\d{4}`, "1234-5678 pw=abc", "**** pw=****"},
+		{"fallback optional absent", `id(?:=(?P<redact>\w+))?`, "id;", "****;"},
+		{"empty group", `password=(?P<redact>[^&]*)`, "a?password=&b", "a?password=****&b"},
+		{"adjacent matches", `(?P<redact>\d{2})`, "1234", "********"},
+		{"lock other named groups", `ZXlK(?:(?P<alg>aGJHY2lPaU)|(?P<apu>aGNIVWlPaU))[A-Za-z0-9]+`, "ZXlKaGJHY2lPaUpJVXpJMU5pSjk", "****"},
+		{"case sensitive Redact", `(?P<Redact>\w+)`, "secret", "****"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := maskWithBlockedValue(t, &Config{BlockedValues: []string{tt.pattern}}, tt.input)
+			assert.Equal(t, tt.expected, got)
+		})
+	}
+}
+
+func TestRedactGroupHashing(t *testing.T) {
+	t.Parallel()
+
+	got := maskWithBlockedValue(t, &Config{
+		BlockedValues: []string{`[?&](?i:password)=(?P<redact>[^&#\s]*)`},
+		HashFunction:  SHA3,
+	}, "https://a.example.com/feed?password=s3cr3t&x=1")
+	assert.Equal(t, "https://a.example.com/feed?password="+sha3Hex("s3cr3t")+"&x=1", got)
+}
+
+func TestRedactGroupAcrossSignals(t *testing.T) {
+	t.Parallel()
+
+	processor := newRedactGroupProcessor(t, &Config{
+		AllowAllKeys:  true,
+		BlockedValues: []string{`[?&](?i:password)=(?P<redact>[^&#\s]*)`},
+	})
+	const input = "https://a.example.com/feed?password=s3cr3t&x=1"
+	const want = "https://a.example.com/feed?password=****&x=1"
+
+	t.Run("traces", func(t *testing.T) {
+		inBatch := ptrace.NewTraces()
+		rs := inBatch.ResourceSpans().AppendEmpty()
+		rs.Resource().Attributes().PutStr("resource.url", input)
+		ss := rs.ScopeSpans().AppendEmpty()
+		ss.Scope().Attributes().PutStr("scope.url", input)
+		span := ss.Spans().AppendEmpty()
+		span.Attributes().PutStr("span.url", input)
+		event := span.Events().AppendEmpty()
+		event.Attributes().PutStr("event.url", input)
+
+		out, err := processor.processTraces(t.Context(), inBatch)
+		require.NoError(t, err)
+		outRS := out.ResourceSpans().At(0)
+		outSS := outRS.ScopeSpans().At(0)
+		outSpan := outSS.Spans().At(0)
+		assert.Equal(t, want, outRS.Resource().Attributes().AsRaw()["resource.url"])
+		assert.Equal(t, want, outSS.Scope().Attributes().AsRaw()["scope.url"])
+		assert.Equal(t, want, outSpan.Attributes().AsRaw()["span.url"])
+		assert.Equal(t, want, outSpan.Events().At(0).Attributes().AsRaw()["event.url"])
+	})
+
+	t.Run("log body", func(t *testing.T) {
+		logs := plog.NewLogs()
+		record := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+		record.Body().SetStr(input)
+		out, err := processor.processLogs(t.Context(), logs)
+		require.NoError(t, err)
+		assert.Equal(t, want, out.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Str())
+	})
+}
+
+func TestRedactGroupAllTypesSummaryAndPrecedence(t *testing.T) {
+	t.Parallel()
+
+	t.Run("redact all types masks group of int string form", func(t *testing.T) {
+		t.Parallel()
+		processor := newRedactGroupProcessor(t, &Config{
+			AllowAllKeys:   true,
+			RedactAllTypes: true,
+			BlockedValues:  []string{`1(?P<redact>2)3`},
+		})
+		attrs := pcommon.NewMap()
+		attrs.PutInt("code", 123)
+		processor.processAttrs(t.Context(), attrs)
+		value, found := attrs.Get("code")
+		require.True(t, found)
+		assert.Equal(t, "1****3", value.Str())
+	})
+
+	t.Run("allowed values take precedence", func(t *testing.T) {
+		t.Parallel()
+		processor := newRedactGroupProcessor(t, &Config{
+			AllowAllKeys:  true,
+			BlockedValues: []string{`[?&](?i:password)=(?P<redact>[^&#\s]*)`},
+			AllowedValues: []string{`password=s3cr3t`},
+		})
+		attrs := pcommon.NewMap()
+		attrs.PutStr("url", "https://a.example.com/feed?password=s3cr3t&x=1")
+		processor.processAttrs(t.Context(), attrs)
+		url, found := attrs.Get("url")
+		require.True(t, found)
+		assert.Equal(t, "https://a.example.com/feed?password=s3cr3t&x=1", url.Str())
+	})
+
+	t.Run("later pattern can match kept context", func(t *testing.T) {
+		t.Parallel()
+		processor := newRedactGroupProcessor(t, &Config{
+			AllowAllKeys: true,
+			BlockedValues: []string{
+				`user=(?P<redact>\w+)`,
+				`user=\*\*\*\*&id=\d+`,
+			},
+		})
+		attrs := pcommon.NewMap()
+		attrs.PutStr("login", "user=bob&id=1")
+		processor.processAttrs(t.Context(), attrs)
+		login, found := attrs.Get("login")
+		require.True(t, found)
+		assert.Equal(t, "****", login.Str())
+	})
+
+	t.Run("blocked key patterns ignore redact group name", func(t *testing.T) {
+		t.Parallel()
+		processor := newRedactGroupProcessor(t, &Config{
+			AllowAllKeys:       true,
+			BlockedKeyPatterns: []string{`(?P<redact>secret)`},
+		})
+		attrs := pcommon.NewMap()
+		attrs.PutStr("secret", "keep-prefix-s3cr3t")
+		processor.processAttrs(t.Context(), attrs)
+		secret, found := attrs.Get("secret")
+		require.True(t, found)
+		assert.Equal(t, "****", secret.Str())
+	})
+
+	t.Run("summary and reentry with masking string", func(t *testing.T) {
+		t.Parallel()
+		processor := newRedactGroupProcessor(t, &Config{
+			AllowAllKeys:  true,
+			BlockedValues: []string{`[?&](?i:password)=(?P<redact>[^&#\s]*)`},
+			Summary:       debug,
+		})
+		attrs := pcommon.NewMap()
+		attrs.PutStr("url", "https://a.example.com/feed?password=s3cr3t&x=1")
+		processor.processAttrs(t.Context(), attrs)
+		processor.processAttrs(t.Context(), attrs)
+
+		url, found := attrs.Get("url")
+		require.True(t, found)
+		assert.Equal(t, "https://a.example.com/feed?password=****&x=1", url.Str())
+		count, found := attrs.Get(redactionMaskedCount)
+		require.True(t, found)
+		assert.Equal(t, int64(1), count.Int())
+		keys, found := attrs.Get(redactionMaskedKeys)
+		require.True(t, found)
+		assert.Equal(t, "url", keys.Str())
+
+		logs := plog.NewLogs()
+		record := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+		record.Body().SetStr("https://a.example.com/feed?password=s3cr3t&x=1")
+		_, err := processor.processLogs(t.Context(), logs)
+		require.NoError(t, err)
+		out := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+		assert.Equal(t, "https://a.example.com/feed?password=****&x=1", out.Body().Str())
+		bodyKeys, found := out.Attributes().Get(redactionBodyMaskedKeys)
+		require.True(t, found)
+		assert.Equal(t, "body", bodyKeys.Str())
+		bodyCount, found := out.Attributes().Get(redactionBodyMaskedCount)
+		require.True(t, found)
+		assert.Equal(t, int64(1), bodyCount.Int())
+	})
 }
