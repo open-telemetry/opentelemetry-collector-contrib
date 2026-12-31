@@ -287,6 +287,31 @@ func TestRecordMetricsContainerCollectionConfig(t *testing.T) {
 	}
 }
 
+func TestReasonToInt(t *testing.T) {
+	tests := []struct {
+		name   string
+		reason string
+		want   int32
+	}{
+		{name: "Evicted", reason: "Evicted", want: 1},
+		{name: "NodeAffinity", reason: "NodeAffinity", want: 2},
+		{name: "NodeLost", reason: "NodeLost", want: 3},
+		{name: "Shutdown", reason: "Shutdown", want: 4},
+		{name: "UnexpectedAdmissionError", reason: "UnexpectedAdmissionError", want: 5},
+		{name: "OutOfcpu", reason: "OutOfcpu", want: 7},
+		{name: "OutOfmemory", reason: "OutOfmemory", want: 8},
+		{name: "empty reason is unknown", reason: "", want: 6},
+		{name: "unrecognized reason is unknown", reason: "SomethingElse", want: 6},
+		{name: "matching is case sensitive", reason: "OutOfCPU", want: 6},
+		{name: "other insufficient resource is unknown", reason: "OutOfephemeral-storage", want: 6},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, reasonToInt(tt.reason))
+		})
+	}
+}
+
 func TestPhaseToInt(t *testing.T) {
 	tests := []struct {
 		name  string
