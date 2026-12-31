@@ -189,6 +189,8 @@ func makeAws(attributes map[string]pcommon.Value, resource pcommon.Resource, log
 			}
 		case pcommon.ValueTypeStr:
 			tableName = value.Str()
+		default:
+			// Other types can't hold table names.
 		}
 	}
 

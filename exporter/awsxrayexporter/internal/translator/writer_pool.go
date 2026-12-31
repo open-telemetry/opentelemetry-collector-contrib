@@ -20,23 +20,22 @@ type writer struct {
 
 type writerPool struct {
 	pool *sync.Pool
+	size int
 }
 
 func newWriterPool(size int) *writerPool {
 	pool := &sync.Pool{
-		New: func() any {
-			var (
-				buffer  = bytes.NewBuffer(make([]byte, 0, size))
-				encoder = json.NewEncoder(buffer)
-			)
-
-			return &writer{
-				buffer:  buffer,
-				encoder: encoder,
-			}
-		},
+		New: func() any { return newWriter(size) },
 	}
-	return &writerPool{pool: pool}
+	return &writerPool{pool: pool, size: size}
+}
+
+func newWriter(size int) *writer {
+	buffer := bytes.NewBuffer(make([]byte, 0, size))
+	return &writer{
+		buffer:  buffer,
+		encoder: json.NewEncoder(buffer),
+	}
 }
 
 func (w *writer) Reset() {
@@ -52,7 +51,10 @@ func (w *writer) String() string {
 }
 
 func (writerPool *writerPool) borrow() *writer {
-	return writerPool.pool.Get().(*writer)
+	if w, ok := writerPool.pool.Get().(*writer); ok {
+		return w
+	}
+	return newWriter(writerPool.size)
 }
 
 func (writerPool *writerPool) release(w *writer) {
