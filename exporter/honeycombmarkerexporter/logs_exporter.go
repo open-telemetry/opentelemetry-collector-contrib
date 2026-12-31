@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"runtime"
 	"strings"
@@ -20,6 +19,7 @@ import (
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/pdata/plog"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottllog"
@@ -160,7 +160,7 @@ func (e *honeycombLogsExporter) sendMarker(ctx context.Context, m marker, logRec
 	}()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusBadRequest {
-		b, err := io.ReadAll(resp.Body)
+		b, err := boundedio.ReadAll(resp.Body, defaultMaxResponseBodySize)
 		if err != nil {
 			return fmt.Errorf("marker creation failed with %s and unable to read response body: %w", resp.Status, err)
 		}
