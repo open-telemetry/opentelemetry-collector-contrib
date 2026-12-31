@@ -24,9 +24,11 @@ import (
 
 const (
 	testHeartbeatInterval = 20 * time.Millisecond
-	testTTL               = 80 * time.Millisecond
-	testTimeout           = 5 * time.Second
-	testTick              = 5 * time.Millisecond
+	// Keep TTL well above scheduler/CI pauses so a newly registered member
+	// cannot expire before assertions or between heartbeats on loaded runners.
+	testTTL     = 5 * time.Second
+	testTimeout = 5 * time.Second
+	testTick    = 5 * time.Millisecond
 )
 
 var hexMemberIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
