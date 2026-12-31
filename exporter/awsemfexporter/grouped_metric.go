@@ -173,7 +173,7 @@ func addKubernetesWrapper(labels map[string]string) {
 		filledInObj.PodOwners = nil
 	}
 
-	jsonBytes, _ := json.Marshal(filledInObj)
+	jsonBytes, _ := json.Marshal(filledInObj) //nolint:errcheck // only string fields, so it can't fail
 	labels["kubernetes"] = string(jsonBytes)
 }
 
