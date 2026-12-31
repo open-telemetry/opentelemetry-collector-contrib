@@ -8,11 +8,13 @@ import (
 	"errors"
 	"maps"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/host"
+	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -165,6 +167,13 @@ func assertIncludesExpectedMetrics(t *testing.T, got pmetric.Metrics) {
 	expectedMetrics = append(expectedMetrics, systemSpecificMetrics[runtime.GOOS]...)
 	if nfsscraper.CanScrapeAll() {
 		expectedMetrics = append(expectedMetrics, systemSpecificMetricsNFS[runtime.GOOS]...)
+	}
+
+	// The paging scraper does not emit usage on a host without swap space, which is common on macOS.
+	if swap, err := mem.SwapMemory(); err == nil && swap.Total == 0 {
+		expectedMetrics = slices.DeleteFunc(slices.Clone(expectedMetrics), func(name string) bool {
+			return name == "system.paging.usage"
+		})
 	}
 
 	assert.Len(t, returnedMetrics, len(expectedMetrics))

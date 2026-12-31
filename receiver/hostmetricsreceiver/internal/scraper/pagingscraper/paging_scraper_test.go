@@ -6,6 +6,7 @@ package pagingscraper
 import (
 	"context"
 	"errors"
+	"math"
 	"runtime"
 	"testing"
 
@@ -77,7 +78,14 @@ func TestScrape(t *testing.T) {
 			require.NoError(t, err)
 			metrics := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
 
-			expectedMetrics := 4
+			pageFiles, err := getPageFileStats()
+			require.NoError(t, err)
+			// Usage and utilization are not emitted on a host without swap space or a paging file.
+			hasPageFile := len(pageFiles) > 0
+			expectedMetrics := 2
+			if hasPageFile {
+				expectedMetrics = 4
+			}
 			assert.Equal(t, expectedMetrics, md.MetricCount())
 
 			var pagingUsageMetricIdx, pagingUtilizationMetricIdx, pagingOperationsMetricIdx, pagingFaultsMetricIdx int
@@ -104,15 +112,15 @@ func TestScrape(t *testing.T) {
 			assertPagingOperationsMetricValid(t, []pmetric.Metric{metrics.At(pagingOperationsMetricIdx)},
 				test.expectedStartTime, false)
 
-			internal.AssertSameTimeStampForMetrics(t, metrics, pagingUsageMetricIdx, pagingUsageMetricIdx+2)
-
-			assertPagingUsageMetricValid(t, metrics.At(pagingUsageMetricIdx))
+			if hasPageFile {
+				internal.AssertSameTimeStampForMetrics(t, metrics, pagingUsageMetricIdx, pagingUsageMetricIdx+2)
+				assertPagingUsageMetricValid(t, metrics.At(pagingUsageMetricIdx))
+				assertPagingUtilizationMetricValid(t, metrics.At(pagingUtilizationMetricIdx))
+			}
 			if runtime.GOOS != "windows" {
 				// On Windows, page faults do not have the same timestamp as paging operations
 				internal.AssertSameTimeStampForMetrics(t, metrics, pagingFaultsMetricIdx, pagingFaultsMetricIdx+2)
 			}
-
-			assertPagingUtilizationMetricValid(t, metrics.At(pagingUtilizationMetricIdx))
 		})
 	}
 }
@@ -125,28 +133,16 @@ func assertPagingUsageMetricValid(t *testing.T, hostPagingUsageMetric pmetric.Me
 	expected.SetEmptySum()
 	internal.AssertDescriptorEqual(t, expected, hostPagingUsageMetric)
 
-	// it's valid for a system to have no swap space  / paging file, so if no data points were returned, do no validation
-	if hostPagingUsageMetric.Sum().DataPoints().Len() == 0 {
-		return
+	// Expect a used and a free datapoint per device.
+	require.GreaterOrEqual(t, hostPagingUsageMetric.Sum().DataPoints().Len(), 2)
+	for _, dp := range hostPagingUsageMetric.Sum().DataPoints().All() {
+		state, _ := dp.Attributes().Get("state")
+		assert.NotEqual(t, metadata.AttributeStateCached.String(), state.Str())
 	}
-
-	// Expect used and free datapoints, and cached on platforms that support it.
-	expectedDataPoints := 3
-	// Windows, Linux, and AIX do not return a cached datapoint.
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "aix" {
-		expectedDataPoints = 2
-	}
-
-	assert.GreaterOrEqual(t, hostPagingUsageMetric.Sum().DataPoints().Len(), expectedDataPoints)
 	internal.AssertSumMetricHasAttributeValue(t, hostPagingUsageMetric, 0, "state",
 		pcommon.NewValueStr(metadata.AttributeStateUsed.String()))
 	internal.AssertSumMetricHasAttributeValue(t, hostPagingUsageMetric, 1, "state",
 		pcommon.NewValueStr(metadata.AttributeStateFree.String()))
-	// Windows, Linux, and AIX do not support the cached state label.
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "aix" {
-		internal.AssertSumMetricHasAttributeValue(t, hostPagingUsageMetric, 2, "state",
-			pcommon.NewValueStr(metadata.AttributeStateCached.String()))
-	}
 
 	// on Windows and Linux, also expect the page file device name label
 	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
@@ -163,28 +159,17 @@ func assertPagingUtilizationMetricValid(t *testing.T, hostPagingUtilizationMetri
 	expected.SetEmptyGauge()
 	internal.AssertDescriptorEqual(t, expected, hostPagingUtilizationMetric)
 
-	// it's valid for a system to have no swap space  / paging file, so if no data points were returned, do no validation
-	if hostPagingUtilizationMetric.Gauge().DataPoints().Len() == 0 {
-		return
+	// Expect a used and a free datapoint per device.
+	require.GreaterOrEqual(t, hostPagingUtilizationMetric.Gauge().DataPoints().Len(), 2)
+	for _, dp := range hostPagingUtilizationMetric.Gauge().DataPoints().All() {
+		state, _ := dp.Attributes().Get("state")
+		assert.NotEqual(t, metadata.AttributeStateCached.String(), state.Str())
+		assert.False(t, math.IsNaN(dp.DoubleValue()))
 	}
-
-	// Expect used and free datapoints, and cached on platforms that support it.
-	expectedDataPoints := 3
-	// Windows, Linux, and AIX do not return a cached datapoint.
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "aix" {
-		expectedDataPoints = 2
-	}
-
-	assert.GreaterOrEqual(t, hostPagingUtilizationMetric.Gauge().DataPoints().Len(), expectedDataPoints)
 	internal.AssertGaugeMetricHasAttributeValue(t, hostPagingUtilizationMetric, 0, "state",
 		pcommon.NewValueStr(metadata.AttributeStateUsed.String()))
 	internal.AssertGaugeMetricHasAttributeValue(t, hostPagingUtilizationMetric, 1, "state",
 		pcommon.NewValueStr(metadata.AttributeStateFree.String()))
-	// Windows, Linux, and AIX do not support the cached state label.
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "aix" {
-		internal.AssertGaugeMetricHasAttributeValue(t, hostPagingUtilizationMetric, 2, "state",
-			pcommon.NewValueStr(metadata.AttributeStateCached.String()))
-	}
 
 	// on Windows and Linux, also expect the page file device name label
 	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
