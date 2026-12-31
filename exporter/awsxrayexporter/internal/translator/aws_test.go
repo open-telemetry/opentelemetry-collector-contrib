@@ -621,3 +621,28 @@ func TestLogGroupsFromConfig(t *testing.T) {
 	assert.Contains(t, awsData.CWLogs, cwl1)
 	assert.Contains(t, awsData.CWLogs, cwl2)
 }
+
+func TestIsSQSMessaging(t *testing.T) {
+	tests := map[string]struct {
+		attributes map[string]any
+		want       bool
+	}{
+		"system_name_aws_sqs":          {map[string]any{"messaging.system.name": "aws.sqs"}, true},
+		"legacy_system_aws_sqs":        {map[string]any{"messaging.system": "aws_sqs"}, true},
+		"legacy_system_dotted_value":   {map[string]any{"messaging.system": "aws.sqs"}, true},
+		"legacy_system_amazon_sqs":     {map[string]any{"messaging.system": "AmazonSQS"}, true},
+		"system_name_other_system":     {map[string]any{"messaging.system.name": "kafka"}, false},
+		"legacy_system_other_system":   {map[string]any{"messaging.system": "kafka"}, false},
+		"system_name_wins_over_legacy": {map[string]any{"messaging.system.name": "kafka", "messaging.system": "aws_sqs"}, false},
+		"no_messaging_system":          {map[string]any{"messaging.destination": "q"}, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			attributes := make(map[string]pcommon.Value, len(tt.attributes))
+			for k, v := range tt.attributes {
+				attributes[k] = pcommon.NewValueStr(v.(string))
+			}
+			assert.Equal(t, tt.want, isSQSMessaging(attributes))
+		})
+	}
+}

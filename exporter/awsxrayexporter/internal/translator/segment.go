@@ -19,7 +19,7 @@ import (
 	awsP "github.com/aws/aws-sdk-go-v2/aws"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventions "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	xraymetadata "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awsxrayexporter/internal/metadata"
 	awsxray "github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray"
@@ -46,6 +46,12 @@ const (
 	remoteTarget       = "remoteTarget"
 	awsSpanKind        = "aws.span.kind"
 	k8sRemoteNamespace = "K8s.RemoteNamespace"
+)
+
+// Attributes removed from semconv v1.45 that are still emitted by instrumentation.
+const (
+	endUserID       = "enduser.id"
+	servicePeerName = "service.peer.name"
 )
 
 // reInvalidSpanCharacters defines the invalid letters in a span name as per
@@ -400,7 +406,7 @@ func MakeSegment(span ptrace.Span, resource pcommon.Resource, indexedAttrs []str
 	// User-provided peer names take priority after X-Ray-specific service names.
 	if name == "" {
 		if xraymetadata.ExporterAwsxrayEmitV1RPCConventionsFeatureGate.IsEnabled() {
-			if peerService, ok := attributes.Get(string(conventions.ServicePeerNameKey)); ok {
+			if peerService, ok := attributes.Get(servicePeerName); ok {
 				name = peerService.Str()
 			}
 		}
@@ -696,10 +702,10 @@ func makeXRayAttributes(attributes map[string]pcommon.Value, resource pcommon.Re
 		metadata    = map[string]map[string]any{}
 		user        string
 	)
-	userid, ok := attributes[string(conventions.EnduserIDKey)]
+	userid, ok := attributes[endUserID]
 	if ok {
 		user = userid.Str()
-		delete(attributes, string(conventions.EnduserIDKey))
+		delete(attributes, endUserID)
 	}
 
 	if len(attributes) == 0 && (!storeResource || resource.Attributes().Len() == 0) {

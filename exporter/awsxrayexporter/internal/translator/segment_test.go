@@ -163,6 +163,18 @@ func TestServerSpanWithInternalServerError(t *testing.T) {
 	assert.True(t, *segment.Fault)
 }
 
+func TestEnduserIDMapsToSegmentUser(t *testing.T) {
+	attributes := map[string]any{"enduser.id": "go.tester@example.com", "http.method": http.MethodGet}
+	span := constructServerSpan(newSegmentID(), "/api/locations", ptrace.StatusCodeOk, "", attributes)
+
+	// indexAllAttrs makes any attribute left over after the user mapping show up as an annotation.
+	segment, err := MakeSegment(span, constructDefaultResource(), nil, true, nil, false)
+	require.NoError(t, err)
+
+	assert.Equal(t, "go.tester@example.com", deref(segment.User))
+	assert.NotContains(t, segmentDocument(t, segment), "enduser")
+}
+
 func TestServerSpanWithThrottle(t *testing.T) {
 	spanName := "/api/locations"
 	parentSpanID := newSegmentID()
