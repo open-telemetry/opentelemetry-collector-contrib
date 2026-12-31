@@ -29,7 +29,7 @@ type Responder struct {
 	nextAckID atomic.Uint64
 
 	// The last error that occurred while sending responses.
-	lastError atomic.Value
+	lastError atomic.Pointer[error]
 
 	// Channel to receive bad data information from. Data written to this channel
 	// will be sent as a response to the client.
@@ -79,11 +79,10 @@ func (r *Responder) ScheduleBadDataResponse(badData BadData) {
 // LastError returns the last error that occurred while sending responses or
 // nil if there never was an error.
 func (r *Responder) LastError() error {
-	err := r.lastError.Load()
-	if err == nil {
-		return nil
+	if err := r.lastError.Load(); err != nil {
+		return *err
 	}
-	return err.(error)
+	return nil
 }
 
 // Stop begins stopping the Responder.
@@ -112,7 +111,7 @@ func (r *Responder) Run() {
 			r.composeBadDataResponse(badDataResponse, badData)
 			if err := r.stream.SendDataResponse(badDataResponse); err != nil {
 				r.logger.Error("Error acking STEF gRPC connection", zap.Error(err))
-				r.lastError.Store(err)
+				r.lastError.Store(&err)
 			} else {
 				lastAckedID.Store(badDataResponse.AckRecordId)
 			}
@@ -127,7 +126,7 @@ func (r *Responder) Run() {
 					// This is not a regular disconnection case, as in the client closed the connection.
 					if !ok || st.Code() != codes.Canceled {
 						r.logger.Error("Error acking STEF gRPC connection", zap.Error(err))
-						r.lastError.Store(err)
+						r.lastError.Store(&err)
 					}
 				}
 			}

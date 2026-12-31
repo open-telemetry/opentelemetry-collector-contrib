@@ -4,6 +4,9 @@
 package internal
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"testing"
 	"time"
 
@@ -85,4 +88,38 @@ func TestResponderComposeBadDataResponseBatch(t *testing.T) {
 	assert.Equal(t, uint64(8), response.BadDataRecordIdRanges[0].ToId)
 	assert.Equal(t, uint64(12), response.BadDataRecordIdRanges[1].FromId)
 	assert.Equal(t, uint64(20), response.BadDataRecordIdRanges[1].ToId)
+}
+
+// errorStream fails each send with the next error from errs.
+type errorStream struct {
+	errs []error
+	next int
+}
+
+func (s *errorStream) SendDataResponse(*stef_proto.STEFDataResponse) error {
+	err := s.errs[s.next]
+	s.next++
+	return err
+}
+
+func TestResponderLastErrorOfDifferentTypes(t *testing.T) {
+	first := errors.New("first")
+	second := fmt.Errorf("second: %w", io.EOF)
+	resp := NewResponder(zap.NewNop(), &errorStream{errs: []error{first, second}}, time.Hour)
+	require.NoError(t, resp.LastError())
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		resp.Run()
+	}()
+	defer func() {
+		resp.Stop()
+		<-done
+	}()
+
+	resp.ScheduleBadDataResponse(BadData{FromID: 1, ToID: 1})
+	require.Eventually(t, func() bool { return errors.Is(resp.LastError(), first) }, 5*time.Second, time.Millisecond)
+	resp.ScheduleBadDataResponse(BadData{FromID: 2, ToID: 2})
+	require.Eventually(t, func() bool { return errors.Is(resp.LastError(), second) }, 5*time.Second, time.Millisecond)
 }
