@@ -143,6 +143,8 @@ All attributes are also mapped to custom properties if they are booleans or stri
 
 All links are mapped to property `_MS.links` with JSON array string.
 
+Custom property values are truncated to 8192 bytes (the Go SDK measures this limit in bytes, not characters). The GenAI content attributes `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.tool.definitions`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` and `gen_ai.evaluation.explanation` are truncated to 256 KiB instead, matching the Azure Monitor SDK exporters. This applies to span, span event and log record properties. Each batch is held in memory while it is serialized and is bounded only by `maxbatchsize`, so consider lowering it for GenAI workloads. Azure documents a [1.25 MB maximum telemetry item size](https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/service-limits#application-insights), and a span carrying several content attributes near the 256 KiB cap can go over it.
+
 #### Span Events
 
 Span events are optionally saved to the Application Insights `traces` table.
