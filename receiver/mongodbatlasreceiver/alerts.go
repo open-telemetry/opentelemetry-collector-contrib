@@ -4,7 +4,6 @@
 package mongodbatlasreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbatlasreceiver"
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha1" // #nosec G505 -- SHA1 is the algorithm mongodbatlas uses, it must be used to calculate the HMAC signature
@@ -414,8 +413,7 @@ func (a *alertsReceiver) convertAlerts(now pcommon.Timestamp, alerts []*mongodba
 }
 
 func verifyHMACSignature(secret string, payload []byte, signatureHeader string) error {
-	b64Decoder := base64.NewDecoder(base64.StdEncoding, bytes.NewBufferString(signatureHeader))
-	payloadSig, err := io.ReadAll(b64Decoder)
+	payloadSig, err := base64.StdEncoding.DecodeString(signatureHeader)
 	if err != nil {
 		return err
 	}
