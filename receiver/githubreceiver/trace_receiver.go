@@ -199,5 +199,5 @@ func (*githubTracesReceiver) handleHealthCheck(w http.ResponseWriter, _ *http.Re
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
-	_, _ = w.Write([]byte(healthyResponse))
+	_, _ = w.Write([]byte(healthyResponse)) //nolint:errcheck // the status is already sent, nothing to do on error
 }

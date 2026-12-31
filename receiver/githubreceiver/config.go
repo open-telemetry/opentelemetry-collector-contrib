@@ -76,7 +76,7 @@ func (cfg *Config) Validate() error {
 		errs = multierr.Append(errs, errRequireOneScraper)
 	}
 
-	maxReadWriteTimeout, _ := time.ParseDuration("10s")
+	const maxReadWriteTimeout = 10 * time.Second
 
 	if cfg.WebHook.ServerConfig.NetAddr.Endpoint == "" {
 		errs = multierr.Append(errs, errMissingEndpointFromConfig)

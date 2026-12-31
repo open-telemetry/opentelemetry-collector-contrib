@@ -278,7 +278,8 @@ receiver will derive `service.name` from the repository name.
 **Precedence for setting `service.name`:**
 
 1. `service_name` in the WebHook configuration.
-2. `service_name` key in the repository’s Custom Properties.
+2. `service_name` key in the repository’s Custom Properties. Non-string values,
+   such as multi-select properties, are ignored.
 3. `service_name` derived from the repository name.
 4. `service.name` defaults to `unknown_service` per the semantic conventions.
 

@@ -320,9 +320,6 @@ linters:
         path: ^receiver/flinkmetricsreceiver/
       - linters:
           - errcheck
-        path: ^receiver/githubreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/googlecloudpubsubreceiver/
       - linters:
           - errcheck
@@ -868,9 +865,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/fluentforwardreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/githubreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/googlecloudspannerreceiver/
