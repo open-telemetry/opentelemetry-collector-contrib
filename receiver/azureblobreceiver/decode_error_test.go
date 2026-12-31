@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xstreamencoding"
 )
 
@@ -49,6 +50,19 @@ func TestDecoderDoesNotQuarantineDownloadErrors(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestConsumeTracesRejectsOversizedBlob(t *testing.T) {
+	component, err := getBlobReceiver(t, "polling")
+	require.NoError(t, err)
+	r := component.(*blobReceiver)
+	sink := new(consumertest.TracesSink)
+	r.setNextTracesConsumer(sink)
+
+	err = r.consumeTraces(t.Context(), strings.NewReader(strings.Repeat(" ", maxTraceBlobSize+1)))
+	require.ErrorIs(t, err, boundedio.ErrTooLarge)
+	require.ErrorAs(t, err, new(*blobDecodeError))
+	require.Empty(t, sink.AllTraces())
 }
 
 func TestPayloadErrorClassification(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xstreamencoding"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureblobreceiver/internal/metadata"
@@ -133,6 +134,8 @@ func (b *blobReceiver) consumeLogs(ctx context.Context, data io.Reader) error {
 	})
 }
 
+const maxTraceBlobSize = 32 * 1024 * 1024
+
 func (b *blobReceiver) consumeTraces(ctx context.Context, data io.Reader) error {
 	if b.nextTracesConsumer == nil {
 		return nil
@@ -140,7 +143,7 @@ func (b *blobReceiver) consumeTraces(ctx context.Context, data io.Reader) error 
 
 	source := &downloadReader{Reader: data}
 	return b.withDecompressed(ctx, source, func(reader io.Reader) error {
-		payload, err := io.ReadAll(reader)
+		payload, err := boundedio.ReadAll(reader, maxTraceBlobSize)
 		if err != nil {
 			return fmt.Errorf("failed to read traces: %w", source.decodingError(ctx, err))
 		}
