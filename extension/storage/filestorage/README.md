@@ -165,6 +165,10 @@ The extension now automatically truncates generated file names when necessary to
 
 To determine which truncated file corresponds to a specific component, check the extension logs. The logs include mappings between component identifiers (type and full name) and the generated file names, allowing you to match components to their stored files.
 
+## Empty data files
+
+When the last client of a data file is closed and the database has no keys, the file is removed. It is created again the next time a component asks for its client.
+
 ## Troubleshooting
 
 _Currently, the File Storage extension uses [bbolt](https://github.com/etcd-io/bbolt) to store and read data on disk. The

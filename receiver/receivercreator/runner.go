@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"strings"
 	"sync"
 
 	"github.com/spf13/cast"
@@ -14,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/xconsumer"
+	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.opentelemetry.io/collector/pipeline"
 	rcvr "go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/xreceiver"
@@ -25,8 +28,13 @@ import (
 type runner interface {
 	// start a metrics receiver instance from its static config and discovered config.
 	start(receiver receiverConfig, discoveredConfig userConfigMap, consumer *enhancingConsumer) (component.Component, error)
+	// effectiveConfig returns the config a receiver would be started with: its static config
+	// merged with the discovered config.
+	effectiveConfig(receiver receiverConfig, discoveredConfig userConfigMap) (map[string]any, error)
 	// shutdown a receiver.
 	shutdown(rcvr component.Component) error
+	// removeStorage removes the data that a stopped receiver kept in the given storage extension.
+	removeStorage(rcvr component.Component, storageID component.ID) error
 }
 
 // receiverRunner handles starting/stopping of a concrete subreceiver instance.
@@ -73,7 +81,7 @@ func (run *receiverRunner) start(
 	// Sets dynamically created receiver to something like receiver_creator/1/redis{endpoint="localhost:6380"}/<EndpointID>.
 	id := component.NewIDWithName(factory.Type(), fmt.Sprintf("%s/%s{endpoint=%q}/%s", receiver.id.Name(), run.idNamespace, targetEndpoint, receiver.endpointID))
 
-	wr := &wrappedReceiver{}
+	wr := &wrappedReceiver{id: id}
 	var createError error
 	if consumer.logs != nil {
 		if wr.logs, err = run.createLogsRuntimeReceiver(receiverFactory, id, cfg, consumer); err != nil {
@@ -125,6 +133,92 @@ func (run *receiverRunner) start(
 	}
 
 	return wr, nil
+}
+
+func (run *receiverRunner) effectiveConfig(receiver receiverConfig, discoveredConfig userConfigMap) (map[string]any, error) {
+	factory := run.host.GetFactory(component.KindReceiver, receiver.id.Type())
+	if factory == nil {
+		return nil, fmt.Errorf("unable to lookup factory for receiver %q", receiver.id.String())
+	}
+
+	// The merge changes the discovered config, which is still needed to start the receiver.
+	mergedConfig, _, err := mergeTemplatedAndDiscoveredConfigs(factory.(rcvr.Factory), receiver.config, maps.Clone(discoveredConfig))
+	if err != nil {
+		return nil, fmt.Errorf("failed to merge constituent template configs: %w", err)
+	}
+	return mergedConfig.ToStringMap(), nil
+}
+
+// removeStorage removes the data that the given stopped receiver kept in the storage extension.
+// It deletes every key of the client the receiver gets with an empty storage name, which is what
+// the filelog receiver uses. The receivers built on pkg/stanza store their data under the type
+// without underscores, so both forms of the ID are cleared.
+func (run *receiverRunner) removeStorage(rcvr component.Component, storageID component.ID) error {
+	wr, ok := rcvr.(*wrappedReceiver)
+	if !ok {
+		return nil
+	}
+	ext, ok := run.host.GetExtensions()[storageID].(storage.Extension)
+	if !ok {
+		return fmt.Errorf("extension %q is not a storage extension", storageID)
+	}
+	ids := []component.ID{wr.id}
+	if stripped := withoutTypeUnderscores(wr.id); stripped != wr.id {
+		ids = append(ids, stripped)
+	}
+	var errs []error
+	for _, id := range ids {
+		errs = append(errs, clearClient(ext, id))
+	}
+	return errors.Join(errs...)
+}
+
+func clearClient(ext storage.Extension, id component.ID) (err error) {
+	ctx := context.Background()
+	client, err := ext.GetClient(ctx, component.KindReceiver, id, "")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, client.Close(ctx)) }()
+	walker, ok := client.(storage.Walker)
+	if !ok {
+		return fmt.Errorf("the storage client of %q cannot list its keys", id)
+	}
+	return walker.Walk(ctx, func(key string, _ []byte) ([]*storage.Operation, error) {
+		return []*storage.Operation{storage.DeleteOperation(key)}, nil
+	})
+}
+
+// withoutTypeUnderscores returns the ID with the underscores removed from its type.
+func withoutTypeUnderscores(id component.ID) component.ID {
+	typ, err := component.NewType(strings.ReplaceAll(id.Type().String(), "_", ""))
+	if err != nil {
+		return id
+	}
+	return component.NewIDWithName(typ, id.Name())
+}
+
+// storageID returns the storage extension that a receiver config names, if any.
+func storageID(cfg map[string]any) (component.ID, bool) {
+	var text string
+	switch v := cfg["storage"].(type) {
+	case string:
+		text = v
+	case component.ID:
+		return v, true
+	case *component.ID:
+		if v == nil {
+			return component.ID{}, false
+		}
+		return *v, true
+	default:
+		return component.ID{}, false
+	}
+	var id component.ID
+	if err := id.UnmarshalText([]byte(text)); err != nil {
+		return component.ID{}, false
+	}
+	return id, true
 }
 
 // shutdown the given receiver.
@@ -242,6 +336,7 @@ func (run *receiverRunner) createProfilesRuntimeReceiver(
 var _ component.Component = (*wrappedReceiver)(nil)
 
 type wrappedReceiver struct {
+	id       component.ID
 	logs     rcvr.Logs
 	metrics  rcvr.Metrics
 	traces   rcvr.Traces

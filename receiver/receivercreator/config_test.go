@@ -176,6 +176,7 @@ func TestInvalidReceiverResourceAttributeValueType(t *testing.T) {
 }
 
 type nopWithEndpointConfig struct {
+	Storage  string `mapstructure:"storage"`
 	Endpoint string `mapstructure:"endpoint"`
 	IntField int    `mapstructure:"int_field"`
 }

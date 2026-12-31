@@ -46,6 +46,8 @@ type fileStorageClient struct {
 	stopOnce        sync.Once
 	wg              sync.WaitGroup
 	closed          bool
+	// onClose is called once when the client is closed, and tells whether the database had no keys.
+	onClose func(empty bool)
 }
 
 func bboltOptions(cfg *Config) bbolt.Options {
@@ -217,7 +219,27 @@ func (c *fileStorageClient) Close(_ context.Context) error {
 	}
 
 	c.closed = true
+	if c.onClose != nil {
+		empty := c.isEmpty()
+		defer c.onClose(empty)
+	}
 	return c.db.Close()
+}
+
+// isEmpty tells whether the database has no keys. When it cannot tell, it reports false.
+func (c *fileStorageClient) isEmpty() bool {
+	empty := false
+	err := c.db.View(func(tx *bbolt.Tx) error {
+		bucket := tx.Bucket(defaultBucket)
+		if bucket == nil {
+			empty = true
+			return nil
+		}
+		key, _ := bucket.Cursor().First()
+		empty = key == nil
+		return nil
+	})
+	return err == nil && empty
 }
 
 // Compact database. Use temporary file as helper as we cannot replace database in-place
