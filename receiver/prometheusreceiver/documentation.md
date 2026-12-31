@@ -2,6 +2,18 @@
 
 # prometheus
 
+## Internal Telemetry
+
+The following telemetry is emitted by this component.
+
+### otelcol_prometheus_receiver_native_histograms_dropped
+
+Number of native histograms dropped because they would convert to more than 16384 exponential histogram buckets.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {histogram} | Sum | Int | true | Development |
+
 ## Feature Gates
 
 This component has the following feature gates:

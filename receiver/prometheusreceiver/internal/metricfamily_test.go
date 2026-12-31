@@ -991,6 +991,14 @@ func TestAddExponentialHistogramSeries_RejectMixedIntFloat(t *testing.T) {
 	})
 }
 
+func TestExponentialHistogramBucketCount(t *testing.T) {
+	maxSpans := []histogram.Span{{Offset: math.MaxInt32, Length: math.MaxUint32}, {Offset: math.MaxInt32, Length: math.MaxUint32}}
+	want := int64(math.MaxInt32) + 2*int64(math.MaxUint32)
+	require.Equal(t, 2*want, exponentialHistogramBucketCount(&histogram.Histogram{PositiveSpans: maxSpans, NegativeSpans: maxSpans}, nil))
+	require.Equal(t, 2*want, exponentialHistogramBucketCount(nil, &histogram.FloatHistogram{PositiveSpans: maxSpans, NegativeSpans: maxSpans}))
+	require.Zero(t, exponentialHistogramBucketCount(nil, nil))
+}
+
 func TestMetricGroupData_toSummaryUnitTest(t *testing.T) {
 	type scrape struct {
 		at     int64

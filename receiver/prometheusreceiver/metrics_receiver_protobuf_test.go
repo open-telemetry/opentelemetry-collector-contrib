@@ -790,3 +790,58 @@ func TestFloatCounterHistogram(t *testing.T) {
 		}
 	})
 }
+
+func TestNativeHistogramTooManyBucketsIsDropped(t *testing.T) {
+	// Two populated buckets with far more empty buckets between them than one data point may hold.
+	nativeHistogram := &dto.MetricFamily{
+		Name: "test_native_histogram",
+		Type: dto.MetricType_HISTOGRAM,
+		Metric: []dto.Metric{
+			{
+				Histogram: &dto.Histogram{
+					SampleCount: 2,
+					SampleSum:   1,
+					PositiveSpan: []dto.BucketSpan{
+						{Offset: 0, Length: 1},
+						{Offset: 1 << 20, Length: 1},
+					},
+					PositiveDelta: []int64{1, 0},
+				},
+			},
+		},
+	}
+	buffer := prometheusMetricFamilyToProtoBuf(t, nil, nativeHistogram)
+	prometheusMetricFamilyToProtoBuf(t, buffer, &dto.MetricFamily{
+		Name:   "test_counter",
+		Type:   dto.MetricType_COUNTER,
+		Metric: []dto.Metric{{Counter: &dto.Counter{Value: 1234}}},
+	})
+
+	targets := []*testData{
+		{
+			name: "target1",
+			pages: []mockPrometheusResponse{
+				{code: 200, useProtoBuf: true, buf: buffer.Bytes()},
+			},
+			validateFunc: func(t *testing.T, td *testData, result []pmetric.ResourceMetrics) {
+				verifyNumValidScrapeResults(t, td, result)
+				var names []string
+				for _, m := range getMetrics(result[0]) {
+					names = append(names, m.Name())
+				}
+				require.Contains(t, names, "test_counter")
+				require.NotContains(t, names, "test_native_histogram")
+			},
+		},
+	}
+
+	testComponent(t, targets, func(c *Config) {
+		c.PrometheusConfig.GlobalConfig.ScrapeProtocols = []config.ScrapeProtocol{config.PrometheusProto}
+	}, func(cfg *PromConfig) {
+		truePtr := true
+		for _, sc := range cfg.ScrapeConfigs {
+			sc.ScrapeNativeHistograms = &truePtr
+			sc.NativeHistogramBucketLimit = 10
+		}
+	})
+}

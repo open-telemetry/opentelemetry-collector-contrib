@@ -61,6 +61,7 @@ type transaction struct {
 	logger                *zap.Logger
 	buildInfo             component.BuildInfo
 	obsrecv               *receiverhelper.ObsReport
+	telemetry             *mdata.TelemetryBuilder
 	// Used as buffer to calculate series ref hash.
 	bufBytes []byte
 }
@@ -80,6 +81,7 @@ func newTransaction(
 	externalLabels labels.Labels,
 	settings receiver.Settings,
 	obsrecv *receiverhelper.ObsReport,
+	telemetry *mdata.TelemetryBuilder,
 	trimSuffixes bool,
 	useMetadata bool,
 ) *transaction {
@@ -94,6 +96,7 @@ func newTransaction(
 		logger:         settings.Logger,
 		buildInfo:      settings.BuildInfo,
 		obsrecv:        obsrecv,
+		telemetry:      telemetry,
 		bufBytes:       make([]byte, 0, 1024),
 		nodeResources:  make(map[resourceKey]pcommon.Resource, 1),
 	}
@@ -300,6 +303,17 @@ func (t *transaction) appendHistogram(ls labels.Labels, atMs int64, h *histogram
 // When stMs != 0, it also records a creation timestamp on the metric family.
 // It is shared by both V1 and V2 appender paths.
 func (t *transaction) addHistogramDatapoint(rKey resourceKey, ls labels.Labels, metricName string, atMs int64, h *histogram.Histogram, fh *histogram.FloatHistogram, schema int32, stMs int64) (storage.SeriesRef, *metricFamily, uint64) {
+	if schema != histogram.CustomBucketsSchema {
+		if numBuckets := exponentialHistogramBucketCount(h, fh); numBuckets > maxExponentialHistogramBuckets {
+			t.logger.Debug("dropping native histogram with too many buckets",
+				zap.String("metric_name", metricName), zap.Any("labels", ls),
+				zap.Int64("buckets", numBuckets), zap.Int64("max_buckets", maxExponentialHistogramBuckets))
+			t.telemetry.PrometheusReceiverNativeHistogramsDropped.Add(t.ctx, 1)
+			// return ref==0 indicating that the series was not added
+			return 0, nil, 0
+		}
+	}
+
 	parsedScope, attrs, hasScopeLabels := getScopeID(ls)
 	t.addScopeAttributesFromLabels(rKey, parsedScope, attrs)
 
