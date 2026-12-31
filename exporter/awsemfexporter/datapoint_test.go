@@ -4,6 +4,7 @@
 package awsemfexporter
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
@@ -901,7 +902,7 @@ func TestCalculateDeltaDatapoints_ExponentialHistogramDataPointSlice(t *testing.
 			}(),
 			expectedDatapoint: dataPoint{
 				name:   "foo",
-				value:  &cWMetricHistogram{Values: []float64{6, 3, 1.5, 0, -1.5, -3, -6}, Counts: []float64{3, 2, 1, 4, 1, 2, 3}, Count: 16},
+				value:  &cWMetricHistogram{Values: []float64{6, 3, 1.5, 0, -1.5, -3, -6}, Counts: []float64{3, 2, 1, 4, 1, 2, 3}, Count: 16, Min: -8, Max: 8},
 				labels: map[string]string{oTellibDimensionKey: instrLibName, "label1": "value1"},
 			},
 		},
@@ -922,7 +923,7 @@ func TestCalculateDeltaDatapoints_ExponentialHistogramDataPointSlice(t *testing.
 			}(),
 			expectedDatapoint: dataPoint{
 				name:   "foo",
-				value:  &cWMetricHistogram{Values: []float64{10, 2.5, 0.625, 0, -0.625, -2.5, -10}, Counts: []float64{3, 2, 1, 4, 1, 2, 3}, Count: 16},
+				value:  &cWMetricHistogram{Values: []float64{10, 2.5, 0.625, 0, -0.625, -2.5, -10}, Counts: []float64{3, 2, 1, 4, 1, 2, 3}, Count: 16, Min: -16, Max: 16},
 				labels: map[string]string{oTellibDimensionKey: instrLibName, "label1": "value1", "label2": "value2"},
 			},
 		},
@@ -1482,6 +1483,112 @@ func TestCalculateDeltaDatapoints_ExponentialHistogramDataPointSliceWithSplitDat
 	}
 }
 
+func TestCalculateDeltaDatapoints_ExponentialHistogramDataPointSlice_OverflowAndUnsetMinMax(t *testing.T) {
+	emfCalcs := setupEmfCalculators()
+	defer require.NoError(t, shutdownEmfCalculators(emfCalcs))
+	dmd := generateDeltaMetricMetadata(false, "foo", false)
+
+	for _, tc := range []struct {
+		name          string
+		scale, offset int32
+		lower, upper  float64
+	}{
+		{"scale -10 below one", -10, -1, math.Ldexp(1, -1024), 1},
+		{"scale -10 above one", -10, 0, 1, math.MaxFloat64},
+		{"scale -9 with large positive offset", -9, 1, math.Ldexp(1, 512), math.MaxFloat64},
+		{"scale 0 with large positive offset", 0, 1023, math.Ldexp(1, 1023), math.MaxFloat64},
+		{"scale 0 with subnormal bounds", 0, -1074, math.SmallestNonzeroFloat64, 2 * math.SmallestNonzeroFloat64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
+			histogramDP := histogramDPS.AppendEmpty()
+			histogramDP.SetScale(tc.scale)
+			histogramDP.Positive().SetOffset(tc.offset)
+			histogramDP.Positive().BucketCounts().FromRaw([]uint64{2})
+			histogramDP.Negative().SetOffset(tc.offset)
+			histogramDP.Negative().BucketCounts().FromRaw([]uint64{1})
+			histogramDP.SetCount(3)
+			histogramDP.SetSum(tc.lower)
+
+			slice := exponentialHistogramDataPointSlice{dmd, histogramDPS}
+			isStale, _ := slice.IsStaleNaNInf(0)
+			assert.False(t, isStale)
+
+			dps, retained := slice.CalculateDeltaDatapoints(0, "cloudwatch-otel", false, emfCalcs)
+			require.True(t, retained)
+			require.Len(t, dps, 1)
+			cwHisto := dps[0].value.(*cWMetricHistogram)
+			_, err := json.Marshal(cwHisto)
+			require.NoError(t, err)
+			assert.Equal(t, tc.upper, cwHisto.Max)
+			assert.Equal(t, -tc.upper, cwHisto.Min)
+			midpoint := (tc.lower + tc.upper) / 2
+			if math.IsInf(midpoint, 1) {
+				midpoint = tc.lower/2 + tc.upper/2
+			}
+			assert.Equal(t, []float64{midpoint, -midpoint}, cwHisto.Values)
+			assert.Equal(t, []float64{2, 1}, cwHisto.Counts)
+			assert.EqualValues(t, 3, cwHisto.Count)
+			assert.Equal(t, tc.lower, cwHisto.Sum)
+		})
+	}
+
+	t.Run("preserves calculated bucket boundaries when Min and Max are unset", func(t *testing.T) {
+		histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
+		histogramDP := histogramDPS.AppendEmpty()
+		histogramDP.SetScale(0)
+		histogramDP.Positive().BucketCounts().FromRaw([]uint64{1}) // bucket [1, 2]
+		histogramDP.SetCount(1)
+		assert.False(t, histogramDP.HasMin())
+		assert.False(t, histogramDP.HasMax())
+
+		slice := exponentialHistogramDataPointSlice{dmd, histogramDPS}
+		dps, retained := slice.CalculateDeltaDatapoints(0, "cloudwatch-otel", false, emfCalcs)
+		assert.True(t, retained)
+		require.Len(t, dps, 1)
+
+		cwHisto := dps[0].value.(*cWMetricHistogram)
+		assert.Equal(t, 2.0, cwHisto.Max)
+		assert.Equal(t, 1.0, cwHisto.Min)
+	})
+
+	t.Run("explicit Min and Max override calculated boundaries", func(t *testing.T) {
+		histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
+		histogramDP := histogramDPS.AppendEmpty()
+		histogramDP.SetScale(0)
+		histogramDP.Positive().BucketCounts().FromRaw([]uint64{1}) // bucket [1, 2]
+		histogramDP.SetCount(1)
+		histogramDP.SetMin(0.5)
+		histogramDP.SetMax(2.5)
+
+		slice := exponentialHistogramDataPointSlice{dmd, histogramDPS}
+		dps, retained := slice.CalculateDeltaDatapoints(0, "cloudwatch-otel", false, emfCalcs)
+		assert.True(t, retained)
+		require.Len(t, dps, 1)
+
+		cwHisto := dps[0].value.(*cWMetricHistogram)
+		assert.Equal(t, 2.5, cwHisto.Max)
+		assert.Equal(t, 0.5, cwHisto.Min)
+	})
+
+	t.Run("non-full split retains calculated Min when metric.HasMin() is false", func(t *testing.T) {
+		histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
+		histogramDP := histogramDPS.AppendEmpty()
+		histogramDP.SetScale(0)
+		histogramDP.Positive().BucketCounts().FromRaw([]uint64{1, 2, 3})
+		histogramDP.SetCount(6)
+
+		slice := exponentialHistogramDataPointSlice{dmd, histogramDPS}
+		dps, retained := slice.CalculateDeltaDatapoints(0, "cloudwatch-otel", false, emfCalcs)
+		assert.True(t, retained)
+		require.Len(t, dps, 1)
+
+		cwHisto := dps[0].value.(*cWMetricHistogram)
+		assert.Equal(t, 8.0, cwHisto.Max)
+		assert.Equal(t, 1.0, cwHisto.Min)
+	})
+}
+
 func TestIsStaleNaNInf_ExponentialHistogramDataPointSlice(t *testing.T) {
 	testCases := []struct {
 		name           string
@@ -1660,6 +1767,30 @@ func TestIsStaleNaNInf_ExponentialHistogramDataPointSlice(t *testing.T) {
 				return histogramDPS
 			}(),
 			boolAssertFunc: assert.True,
+		},
+		{
+			name: "Exponential histogram with scale < -9 (valid)",
+			histogramDPS: func() pmetric.ExponentialHistogramDataPointSlice {
+				histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
+				histogramDP := histogramDPS.AppendEmpty()
+				histogramDP.SetScale(-10)
+				histogramDP.SetCount(uint64(5))
+				histogramDP.Attributes().PutStr("label1", "value1")
+				return histogramDPS
+			}(),
+			boolAssertFunc: assert.False,
+		},
+		{
+			name: "Exponential histogram with scale = -9 (valid)",
+			histogramDPS: func() pmetric.ExponentialHistogramDataPointSlice {
+				histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
+				histogramDP := histogramDPS.AppendEmpty()
+				histogramDP.SetScale(-9)
+				histogramDP.SetCount(uint64(5))
+				histogramDP.Attributes().PutStr("label1", "value1")
+				return histogramDPS
+			}(),
+			boolAssertFunc: assert.False,
 		},
 	}
 
