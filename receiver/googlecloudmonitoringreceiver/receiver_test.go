@@ -4,20 +4,128 @@
 package googlecloudmonitoringreceiver
 
 import (
+	"context"
+	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	monitoring "cloud.google.com/go/monitoring/apiv3/v2"
 	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
+	"google.golang.org/api/option"
 	"google.golang.org/genproto/googleapis/api/distribution"
 	"google.golang.org/genproto/googleapis/api/metric"
 	monitoredres "google.golang.org/genproto/googleapis/api/monitoredres"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+type fakeMetricServer struct {
+	monitoringpb.UnimplementedMetricServiceServer
+	calls atomic.Int32
+}
+
+func (s *fakeMetricServer) ListTimeSeries(_ context.Context, req *monitoringpb.ListTimeSeriesRequest) (*monitoringpb.ListTimeSeriesResponse, error) {
+	s.calls.Add(1)
+	switch req.Filter {
+	case `metric.type = "custom.googleapis.com/slow"`:
+		return nil, status.Error(codes.DeadlineExceeded, "This query timed out. Please shorten the time interval.")
+	case `metric.type = "custom.googleapis.com/broken"`:
+		return nil, status.Error(codes.Internal, "internal error")
+	}
+	return &monitoringpb.ListTimeSeriesResponse{TimeSeries: []*monitoringpb.TimeSeries{{
+		Metric:     &metric.Metric{Type: "custom.googleapis.com/ok"},
+		Resource:   &monitoredres.MonitoredResource{Type: "global"},
+		MetricKind: metric.MetricDescriptor_GAUGE,
+		ValueType:  metric.MetricDescriptor_DOUBLE,
+		Points: []*monitoringpb.Point{{
+			Interval: &monitoringpb.TimeInterval{EndTime: &timestamppb.Timestamp{Seconds: 160}},
+			Value:    &monitoringpb.TypedValue{Value: &monitoringpb.TypedValue_DoubleValue{DoubleValue: 1}},
+		}},
+	}}}, nil
+}
+
+// newFakeServerReceiver wires a receiver to fake; afterCall, when set, runs on the client after each call returns.
+func newFakeServerReceiver(t *testing.T, fake *fakeMetricServer, afterCall func(), metricTypes ...string) *monitoringReceiver {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srv := grpc.NewServer()
+	monitoringpb.RegisterMetricServiceServer(srv, fake)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	client, err := monitoring.NewMetricClient(t.Context(),
+		option.WithEndpoint(lis.Addr().String()),
+		option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		option.WithGRPCDialOption(grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			callErr := invoker(ctx, method, req, reply, cc, opts...)
+			if afterCall != nil {
+				afterCall()
+			}
+			return callErr
+		})))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+
+	mr := newGoogleCloudMonitoringReceiver(&Config{ProjectID: "p"}, zap.NewNop())
+	mr.client = client
+	for _, typ := range metricTypes {
+		mr.metricDescriptors[typ] = &metric.MetricDescriptor{Type: typ, MetricKind: metric.MetricDescriptor_GAUGE, ValueType: metric.MetricDescriptor_DOUBLE}
+	}
+	return mr
+}
+
+func TestScrape_FailedMetricTypesKeepOthers(t *testing.T) {
+	mr := newFakeServerReceiver(t, &fakeMetricServer{}, nil, "custom.googleapis.com/slow", "custom.googleapis.com/broken", "custom.googleapis.com/ok")
+
+	metrics, err := mr.Scrape(t.Context())
+
+	var partialErr scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, 2, partialErr.Failed)
+	assert.ErrorContains(t, err, "custom.googleapis.com/slow")
+	assert.ErrorContains(t, err, "custom.googleapis.com/broken")
+	assert.Equal(t, 1, metrics.DataPointCount())
+}
+
+func TestScrape_CancelledContextSkipsAllTypes(t *testing.T) {
+	fake := &fakeMetricServer{}
+	mr := newFakeServerReceiver(t, fake, nil, "custom.googleapis.com/ok", "custom.googleapis.com/other")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := mr.Scrape(ctx)
+
+	var partialErr scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, 2, partialErr.Failed)
+	assert.ErrorContains(t, err, "skipped 2 remaining metric types: context canceled")
+	assert.Zero(t, fake.calls.Load())
+}
+
+func TestScrape_CancelledMidScrapeSkipsRemainingTypes(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	// Cancel once the first page is in hand, as when the scrape timeout expires mid-scrape
+	mr := newFakeServerReceiver(t, &fakeMetricServer{}, cancel, "custom.googleapis.com/ok", "custom.googleapis.com/other")
+
+	metrics, err := mr.Scrape(ctx)
+
+	var partialErr scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, 1, partialErr.Failed)
+	assert.ErrorContains(t, err, "skipped 1 remaining metric types: context canceled")
+	assert.Equal(t, 1, metrics.DataPointCount())
+}
 
 func TestConvertGCPTimeSeriesToMetrics_DistributionSum(t *testing.T) {
 	for _, tt := range []struct {
