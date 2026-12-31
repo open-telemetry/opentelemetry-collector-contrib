@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -29,6 +30,8 @@ import (
 const (
 	noStreamName             = "THIS IS INVALID STREAM"
 	maxLogGroupsPerDiscovery = int32(50)
+	// maxListLogGroupsPerPage is the largest page size accepted by ListLogGroups.
+	maxListLogGroupsPerPage = int32(1000)
 )
 
 // errLeaderElectionWithoutStorage rejects leader election for logs without shared
@@ -68,6 +71,7 @@ type logsReceiver struct {
 
 type client interface {
 	DescribeLogGroups(ctx context.Context, input *cloudwatchlogs.DescribeLogGroupsInput, opts ...func(options *cloudwatchlogs.Options)) (*cloudwatchlogs.DescribeLogGroupsOutput, error)
+	ListLogGroups(ctx context.Context, input *cloudwatchlogs.ListLogGroupsInput, opts ...func(options *cloudwatchlogs.Options)) (*cloudwatchlogs.ListLogGroupsOutput, error)
 	FilterLogEvents(ctx context.Context, input *cloudwatchlogs.FilterLogEventsInput, opts ...func(options *cloudwatchlogs.Options)) (*cloudwatchlogs.FilterLogEventsOutput, error)
 }
 
@@ -262,7 +266,11 @@ func (l *logsReceiver) startPolling(ctx context.Context) {
 			return
 		case <-t.C:
 			if l.autodiscover != nil {
-				group, err := l.discoverGroups(ctx, l.autodiscover)
+				discover := l.discoverGroups
+				if len(l.autodiscover.Tags) > 0 {
+					discover = l.discoverGroupsByTag
+				}
+				group, err := discover(ctx, l.autodiscover)
 				if err != nil {
 					if ctx.Err() == nil {
 						l.settings.Logger.Error("unable to perform discovery of log groups", zap.Error(err))
@@ -549,21 +557,87 @@ func (l *logsReceiver) discoverGroups(ctx context.Context, auto *AutodiscoverCon
 
 			numGroups++
 
-			// default behavior is to collect all if not stream filtered
-			if len(auto.Streams.Names) == 0 && len(auto.Streams.Prefixes) == 0 {
-				groups = append(groups, &streamNames{group: *lg.LogGroupName})
-				continue
-			}
-
-			for _, prefix := range auto.Streams.Prefixes {
-				groups = append(groups, &streamPrefix{group: *lg.LogGroupName, prefix: prefix})
-			}
-
-			if len(auto.Streams.Names) > 0 {
-				groups = append(groups, &streamNames{group: *lg.LogGroupName, names: auto.Streams.Names})
-			}
+			groups = append(groups, groupRequestsFor(*lg.LogGroupName, auto.Streams)...)
 		}
 		nextToken = dlgResults.NextToken
+	}
+	return groups, nil
+}
+
+// groupRequestsFor builds the stream requests for a discovered log group.
+func groupRequestsFor(groupName string, streams StreamConfig) []groupRequest {
+	// default behavior is to collect all if not stream filtered
+	if len(streams.Names) == 0 && len(streams.Prefixes) == 0 {
+		return []groupRequest{&streamNames{group: groupName}}
+	}
+
+	var reqs []groupRequest
+	for _, prefix := range streams.Prefixes {
+		reqs = append(reqs, &streamPrefix{group: groupName, prefix: prefix})
+	}
+
+	if len(streams.Names) > 0 {
+		reqs = append(reqs, &streamNames{group: groupName, names: streams.Names})
+	}
+	return reqs
+}
+
+// discoverGroupsByTag discovers log groups matching the configured tags using ListLogGroups.
+func (l *logsReceiver) discoverGroupsByTag(ctx context.Context, auto *AutodiscoverConfig) ([]groupRequest, error) {
+	l.settings.Logger.Debug("attempting to discover log groups by tag.", zap.Int("limit", auto.Limit))
+	groups := []groupRequest{}
+	if err := l.ensureSession(); err != nil {
+		return groups, fmt.Errorf("unable to establish a session to auto discover log groups: %w", err)
+	}
+
+	keys := make([]string, 0, len(auto.Tags))
+	for k := range auto.Tags {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	tagFilters := make([]types.TagFilter, 0, len(keys))
+	for _, k := range keys {
+		tagFilters = append(tagFilters, types.TagFilter{Key: aws.String(k), Values: auto.Tags[k]})
+	}
+
+	numGroups := 0
+	var nextToken *string
+	for numGroups < auto.Limit {
+		req := &cloudwatchlogs.ListLogGroupsInput{
+			LogGroupTags: tagFilters,
+			Limit:        aws.Int32(int32(min(auto.Limit-numGroups, int(maxListLogGroupsPerPage)))),
+			NextToken:    nextToken,
+		}
+
+		if auto.IncludeLinkedAccounts != nil {
+			req.IncludeLinkedAccounts = auto.IncludeLinkedAccounts
+		}
+
+		if len(auto.AccountIdentifiers) > 0 {
+			req.AccountIdentifiers = auto.AccountIdentifiers
+		}
+
+		results, err := l.client.ListLogGroups(ctx, req)
+		if err != nil {
+			return groups, fmt.Errorf("unable to list log groups by tag: %w", err)
+		}
+
+		for i := range results.LogGroups {
+			lg := &results.LogGroups[i]
+			if numGroups == auto.Limit {
+				l.settings.Logger.Debug("reached limit of the number of log groups to discover."+
+					"To increase the number of groups able to be discovered, please increase the autodiscover limit field.",
+					zap.Int("groups_discovered", numGroups), zap.Int("limit", auto.Limit))
+				break
+			}
+			numGroups++
+			groups = append(groups, groupRequestsFor(aws.ToString(lg.LogGroupName), auto.Streams)...)
+		}
+
+		nextToken = results.NextToken
+		if nextToken == nil || *nextToken == "" {
+			break
+		}
 	}
 	return groups, nil
 }

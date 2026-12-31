@@ -33,6 +33,30 @@ aws_cloudwatch/name-pattern-log-group-autodiscover:
         limit: 100
         pattern: eks
 
+aws_cloudwatch/autodiscover-tags:
+  region: us-west-1
+  logs:
+    poll_interval: 1m
+    groups:
+      autodiscover:
+        limit: 100
+        account_identifiers: ["123456789012"]
+        tags:
+          env: [prod, staging]
+          team: []
+          owner:
+
+aws_cloudwatch/autodiscover-tags-and-prefix:
+  region: us-west-1
+  logs:
+    poll_interval: 1m
+    groups:
+      autodiscover:
+        limit: 100
+        prefix: /aws/eks/
+        tags:
+          env: [prod]
+
 aws_cloudwatch/autodiscover-filter-streams:
   region: us-west-1
   logs:

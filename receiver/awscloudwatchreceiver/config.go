@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -113,7 +114,19 @@ type AutodiscoverConfig struct {
 	Streams               StreamConfig `mapstructure:"streams"`
 	AccountIdentifiers    []string     `mapstructure:"account_identifiers"`
 	IncludeLinkedAccounts *bool        `mapstructure:"include_linked_accounts"`
+	// Tags restricts autodiscovery to log groups carrying all of the given tag keys (AND across
+	// keys). A log group matches a key when it has any of the listed values (OR across values);
+	// an empty value list matches any value of that key. Values support the `*` wildcard and `!`
+	// negation. At most 5 keys are allowed. Mutually exclusive with prefix and pattern. When set,
+	// discovery uses ListLogGroups (logs:ListLogGroups) instead of DescribeLogGroups.
+	Tags map[string][]string `mapstructure:"tags"`
 }
+
+// maxAutodiscoverTagKeys is the maximum number of tag filters accepted by ListLogGroups.
+const maxAutodiscoverTagKeys = 5
+
+// maxAutodiscoverTagValues is the maximum number of values per tag key accepted by ListLogGroups.
+const maxAutodiscoverTagValues = 5
 
 // StreamConfig represents the configuration for the log stream filtering
 type StreamConfig struct {
@@ -128,6 +141,12 @@ var (
 	errInvalidAutodiscoverLimit         = errors.New("the limit of autodiscovery of log groups is improperly configured, value must be greater than 0")
 	errAutodiscoverAndNamedConfigured   = errors.New("both autodiscover and named configs are configured, Only one or the other is permitted")
 	errPrefixAndPatternConfigured       = errors.New("cannot specify both prefix and pattern")
+	errTagsAndPrefixConfigured          = errors.New("cannot specify both tags and prefix")
+	errTagsAndPatternConfigured         = errors.New("cannot specify both tags and pattern")
+	errTooManyTagFilters                = errors.New("too many autodiscover tag keys, a maximum of 5 is allowed")
+	errEmptyTagKey                      = errors.New("autodiscover tag key must not be empty")
+	errTooManyTagValues                 = errors.New("too many autodiscover tag values for a key, a maximum of 5 is allowed")
+	errEmptyTagValue                    = errors.New("autodiscover tag values must not be empty strings")
 	errInvalidMetricsPeriod             = errors.New("metrics period must be at least 1 second")
 	errInvalidMetricsDelay              = errors.New("metrics delay must be at least 1 second")
 	errInvalidLogsDelay                 = errors.New("logs delay must be at least 1 second")
@@ -291,6 +310,28 @@ func validateAutodiscover(cfg AutodiscoverConfig) error {
 	}
 	if cfg.Pattern != "" && cfg.Prefix != "" {
 		return errPrefixAndPatternConfigured
+	}
+	if len(cfg.Tags) > 0 {
+		if cfg.Prefix != "" {
+			return errTagsAndPrefixConfigured
+		}
+		if cfg.Pattern != "" {
+			return errTagsAndPatternConfigured
+		}
+		if len(cfg.Tags) > maxAutodiscoverTagKeys {
+			return errTooManyTagFilters
+		}
+		for k, values := range cfg.Tags {
+			if k == "" {
+				return errEmptyTagKey
+			}
+			if len(values) > maxAutodiscoverTagValues {
+				return errTooManyTagValues
+			}
+			if slices.Contains(values, "") {
+				return errEmptyTagValue
+			}
+		}
 	}
 	return nil
 }
