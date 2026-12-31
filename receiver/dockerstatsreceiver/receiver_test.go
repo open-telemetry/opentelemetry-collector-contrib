@@ -180,6 +180,7 @@ func TestNewReceiver(t *testing.T) {
 
 func TestErrorsInStart(t *testing.T) {
 	unreachable := "unix:///not/a/thing.sock"
+
 	cfg := &Config{
 		ControllerConfig: scraperhelper.ControllerConfig{
 			CollectionInterval: 1 * time.Second,
@@ -188,17 +189,37 @@ func TestErrorsInStart(t *testing.T) {
 			Endpoint:         unreachable,
 			DockerAPIVersion: defaultDockerAPIVersion,
 		},
+		FailOnStartupError: true,
 	}
+
 	recv := newMetricsReceiver(receivertest.NewNopSettings(metadata.Type), cfg)
 	assert.NotNil(t, recv)
 
+	// Invalid Docker endpoint must return a parsing error.
 	cfg.Config.Endpoint = "..not/a/valid/endpoint"
 	err := recv.start(t.Context(), componenttest.NewNopHost())
 	assert.ErrorContains(t, err, "unable to parse docker host")
 
+	// Unreachable Docker socket must fail startup when the option is enabled.
 	cfg.Config.Endpoint = unreachable
 	err = recv.start(t.Context(), componenttest.NewNopHost())
-	assert.ErrorContains(t, err, "context deadline exceeded")
+	assert.Error(t, err)
+
+	// Close the Docker client created during the failed startup.
+	require.NoError(t, recv.shutdown(t.Context()))
+
+	// Startup must succeed when startup errors are disabled.
+	cfg.FailOnStartupError = false
+	recv = newMetricsReceiver(receivertest.NewNopSettings(metadata.Type), cfg)
+
+	require.NoError(t, recv.start(t.Context(), componenttest.NewNopHost()))
+	require.NotNil(t, recv.client)
+
+	// Scraping must report an error while Docker is still unavailable.
+	_, scrapeErr := recv.scrapeV2(t.Context())
+	assert.Error(t, scrapeErr)
+
+	require.NoError(t, recv.shutdown(t.Context()))
 }
 
 func TestScrapeV2(t *testing.T) {

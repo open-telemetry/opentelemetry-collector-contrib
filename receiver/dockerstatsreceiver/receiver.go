@@ -13,6 +13,8 @@ import (
 
 	ctypes "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/docker"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/dockerstatsreceiver/internal/metadata"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -20,9 +22,7 @@ import (
 	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.opentelemetry.io/collector/strmatch"
 	"go.uber.org/multierr"
-
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/docker"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/dockerstatsreceiver/internal/metadata"
+	"go.uber.org/zap"
 )
 
 // containerLabelAttributePrefix is the prefix for container labels recorded as
@@ -39,10 +39,11 @@ type resultV2 struct {
 }
 
 type metricsReceiver struct {
-	config   *Config
-	settings receiver.Settings
-	client   *docker.Client
-	mb       *metadata.MetricsBuilder
+	config              *Config
+	settings            receiver.Settings
+	client              *docker.Client
+	mb                  *metadata.MetricsBuilder
+	containerListLoaded bool
 	// labelFilter selects container labels to record as resource attributes.
 	// It is nil when no filters are configured.
 	labelFilter strmatch.Matcher
@@ -82,7 +83,13 @@ func (r *metricsReceiver) start(ctx context.Context, _ component.Host) error {
 
 	err = r.client.LoadContainerList(ctx)
 	if err != nil {
-		return err
+		if r.config.FailOnStartupError {
+			return err
+		}
+
+		r.settings.Logger.Warn("Unable to load Docker containers during startup; will retry on subsequent scrapes", zap.Error(err))
+	} else {
+		r.containerListLoaded = true
 	}
 
 	cctx, cancel := context.WithCancel(ctx)
@@ -103,6 +110,13 @@ func (r *metricsReceiver) shutdown(context.Context) error {
 }
 
 func (r *metricsReceiver) scrapeV2(ctx context.Context) (pmetric.Metrics, error) {
+	if !r.containerListLoaded {
+		if err := r.client.LoadContainerList(ctx); err != nil {
+			return r.mb.Emit(), scrapererror.NewPartialScrapeError(err, 0)
+		}
+
+		r.containerListLoaded = true
+	}
 	containers := r.client.Containers()
 	var errs error
 	now := pcommon.NewTimestampFromTime(time.Now())

@@ -19,6 +19,11 @@ properties:
     type: array
     items:
       $ref: go.opentelemetry.io/collector/strmatch.config
+  fail_on_startup_error:
+    description: Whether the receiver should fail to start when the Docker daemon is unreachable.
+      If false, it retries loading containers during subsequent scrapes.
+    type: boolean
+    default: true
   env_vars_to_metric_labels:
     description: 'A mapping of container environment variable names to MetricDescriptor
       label keys.  The corresponding env var values become the DataPoint label value.

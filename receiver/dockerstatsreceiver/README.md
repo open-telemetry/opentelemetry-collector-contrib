@@ -52,6 +52,7 @@ semantic conventions. Note that it records labels under `container.label.<key>` 
 use the `transform` processor if you need to rename them.
 - `env_vars_to_metric_labels` (no default): A map of Docker container environment variables whose values to use
 as the specified metric label key.
+- `fail_on_startup_error` (default = `true`): Whether to fail receiver startup when the Docker daemon is unreachable. When set to `false`, the receiver starts and retries loading the container list on subsequent scrapes.
 - `excluded_images` (no default, all running containers monitored): A list of strings,
 [regexes](https://golang.org/pkg/regexp/), or [globs](https://github.com/gobwas/glob) whose referent container image
 names will not be among the queried containers. `!`-prefixed negations are possible for all item types to signify that
