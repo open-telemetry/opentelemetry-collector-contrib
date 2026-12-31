@@ -10,10 +10,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/processor/processortest"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/deltatorateprocessor/internal/metadata"
 )
@@ -195,6 +197,46 @@ func TestCumulativeToDeltaProcessor(t *testing.T) {
 			require.NoError(t, mgp.Shutdown(ctx))
 		})
 	}
+}
+
+func TestDeltaToRateNoRecordedValue(t *testing.T) {
+	proc := newDeltaToRateProcessor(&Config{Metrics: []string{"requests"}}, zap.NewNop())
+	md := pmetric.NewMetrics()
+	metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName("requests")
+	sum := metric.SetEmptySum()
+	sum.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+
+	missing := sum.DataPoints().AppendEmpty()
+	missing.SetFlags(pmetric.DefaultDataPointFlags.WithNoRecordedValue(true))
+	missing.SetTimestamp(42)
+	missing.Attributes().PutStr("instance", "old")
+
+	active := sum.DataPoints().AppendEmpty()
+	active.SetStartTimestamp(42)
+	active.SetTimestamp(42 + pcommon.Timestamp(2*time.Second))
+	active.SetIntValue(10)
+
+	_, err := proc.processMetrics(t.Context(), md)
+	require.NoError(t, err)
+	require.Equal(t, pmetric.MetricTypeGauge, metric.Type())
+	points := metric.Gauge().DataPoints()
+	require.Equal(t, 2, points.Len())
+	assert.True(t, points.At(0).Flags().NoRecordedValue())
+	assert.Equal(t, pmetric.NumberDataPointValueTypeEmpty, points.At(0).ValueType())
+	assert.Equal(t, pcommon.Timestamp(42), points.At(0).Timestamp())
+	assert.Equal(t, map[string]any{"instance": "old"}, points.At(0).Attributes().AsRaw())
+	assert.InDelta(t, 5.0, points.At(1).DoubleValue(), 1e-9)
+}
+
+func TestDeltaToRateEmptyValueWithoutFlag(t *testing.T) {
+	proc := newDeltaToRateProcessor(&Config{Metrics: []string{"requests"}}, zap.NewNop())
+	md := generateSumMetrics(testMetric{metricNames: []string{"requests"}, isDelta: []bool{true}})
+	md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().AppendEmpty()
+
+	_, err := proc.processMetrics(t.Context(), md)
+	require.Error(t, err)
+	assert.True(t, consumererror.IsPermanent(err))
 }
 
 func generateSumMetrics(tm testMetric) pmetric.Metrics {
