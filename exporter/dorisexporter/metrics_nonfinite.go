@@ -33,7 +33,12 @@ func encodeDataPointAttributes(attributes pcommon.Map, stats *metricDropStats) (
 		stats.datapoints++
 		return nil, false
 	}
-	return encoded.(map[string]any), true
+	encodedMap, ok := encoded.(map[string]any)
+	if !ok {
+		stats.datapoints++
+		return nil, false
+	}
+	return encodedMap, true
 }
 
 func encodeFloat64(value float64, allowNonFinite bool) (any, bool) {
