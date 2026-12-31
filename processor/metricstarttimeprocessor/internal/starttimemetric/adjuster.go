@@ -128,6 +128,7 @@ func (a *Adjuster) AdjustMetrics(_ context.Context, metrics pmetric.Metrics) (pm
 							refTsi.Histogram = datapointstorage.HistogramInfo{StartTime: startTimeTs, ExplicitBounds: dp.ExplicitBounds().AsRaw()}
 						} else if refTsi.IsResetHistogram(dp) {
 							refTsi.Histogram.StartTime = pcommon.NewTimestampFromTime(dp.Timestamp().AsTime().Add(-1 * time.Millisecond))
+							refTsi.Histogram.ExplicitBounds = dp.ExplicitBounds().AsRaw()
 						}
 						refTsi.Histogram.PreviousCount, refTsi.Histogram.PreviousSum = dp.Count(), dp.Sum()
 						refTsi.Histogram.PreviousBucketCounts = dp.BucketCounts().AsRaw()

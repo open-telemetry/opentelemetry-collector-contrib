@@ -512,3 +512,48 @@ func TestExponentialHistogramDownscaleAndZeroThreshold(t *testing.T) {
 	}
 	testhelper.RunScript(t, NewAdjuster(componenttest.NewNopTelemetrySettings(), regexp.MustCompile("^.*_process_start_time_seconds$"), time.Minute), script)
 }
+
+func TestHistogramBoundsChangeUpdatesCachedBounds(t *testing.T) {
+	const startTimeMetricName = "example_process_start_time_seconds"
+	const matchStartTimeSec = 100
+	matchedStartTime := timestampFromFloat64(matchStartTimeSec)
+	resetStartTime := pcommon.NewTimestampFromTime(t2.AsTime().Add(-1 * time.Millisecond))
+	newBounds := []float64{1, 2, 4, 8}
+
+	script := []*testhelper.MetricsAdjusterTest{
+		{
+			Description: "round 1: initial bounds use matched start time",
+			Metrics: testhelper.Metrics(
+				testhelper.SumMetric(startTimeMetricName, testhelper.DoublePoint(nil, tUnknown, t1, matchStartTimeSec)),
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, tUnknown, t1, bounds0, []uint64{4, 2, 3, 7})),
+			),
+			Adjusted: testhelper.Metrics(
+				testhelper.SumMetric(startTimeMetricName, testhelper.DoublePoint(nil, matchedStartTime, t1, matchStartTimeSec)),
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, matchedStartTime, t1, bounds0, []uint64{4, 2, 3, 7})),
+			),
+		},
+		{
+			Description: "round 2: changed bounds trigger reset to t2 - 1ms",
+			Metrics: testhelper.Metrics(
+				testhelper.SumMetric(startTimeMetricName, testhelper.DoublePoint(nil, tUnknown, t2, matchStartTimeSec)),
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, tUnknown, t2, newBounds, []uint64{4, 2, 3, 7, 1})),
+			),
+			Adjusted: testhelper.Metrics(
+				testhelper.SumMetric(startTimeMetricName, testhelper.DoublePoint(nil, matchedStartTime, t2, matchStartTimeSec)),
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, resetStartTime, t2, newBounds, []uint64{4, 2, 3, 7, 1})),
+			),
+		},
+		{
+			Description: "round 3: monotonic increase at new bounds preserves reset start time",
+			Metrics: testhelper.Metrics(
+				testhelper.SumMetric(startTimeMetricName, testhelper.DoublePoint(nil, tUnknown, t3, matchStartTimeSec)),
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, tUnknown, t3, newBounds, []uint64{5, 2, 3, 7, 2})),
+			),
+			Adjusted: testhelper.Metrics(
+				testhelper.SumMetric(startTimeMetricName, testhelper.DoublePoint(nil, matchedStartTime, t3, matchStartTimeSec)),
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, resetStartTime, t3, newBounds, []uint64{5, 2, 3, 7, 2})),
+			),
+		},
+	}
+	testhelper.RunScript(t, NewAdjuster(componenttest.NewNopTelemetrySettings(), regexp.MustCompile("^.*_process_start_time_seconds$"), time.Minute), script)
+}

@@ -846,3 +846,37 @@ func TestExponentialHistogramDownscaleAndZeroThreshold(t *testing.T) {
 	}
 	testhelper.RunScript(t, NewAdjuster(componenttest.NewNopTelemetrySettings(), time.Minute), script)
 }
+
+func TestHistogramBoundsChangeUpdatesCachedBounds(t *testing.T) {
+	newBounds := []float64{1, 2, 4, 8}
+	script := []*testhelper.MetricsAdjusterTest{
+		{
+			Description: "round 1: initial bounds establish start time t1",
+			Metrics: testhelper.Metrics(
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, t1, t1, bounds0, []uint64{4, 2, 3, 7})),
+			),
+			Adjusted: testhelper.Metrics(
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, t1, t1, bounds0, []uint64{4, 2, 3, 7})),
+			),
+		},
+		{
+			Description: "round 2: changed bounds trigger reset to t1",
+			Metrics: testhelper.Metrics(
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, t2, t2, newBounds, []uint64{4, 2, 3, 7, 1})),
+			),
+			Adjusted: testhelper.Metrics(
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, t1, t2, newBounds, []uint64{4, 2, 3, 7, 1})),
+			),
+		},
+		{
+			Description: "round 3: monotonic increase at new bounds preserves reset start time t1",
+			Metrics: testhelper.Metrics(
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, t3, t3, newBounds, []uint64{5, 2, 3, 7, 2})),
+			),
+			Adjusted: testhelper.Metrics(
+				testhelper.HistogramMetric(histogram1, testhelper.HistogramPoint(k1v1k2v2, t1, t3, newBounds, []uint64{5, 2, 3, 7, 2})),
+			),
+		},
+	}
+	testhelper.RunScript(t, NewAdjuster(componenttest.NewNopTelemetrySettings(), time.Minute), script)
+}
