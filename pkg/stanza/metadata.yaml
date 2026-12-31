@@ -57,3 +57,9 @@ feature_gates:
       When enabled, the Stanza windows input wakes on API signals instead of polling on a fixed interval.
     from_version: v0.148.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47091
+  - id: stanza.windows.userDataAsMap
+    stage: beta
+    description: >-
+      When enabled, the Stanza windows input stores `user_data.data` as a map instead of a Go-formatted string.
+    from_version: v0.168.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52023

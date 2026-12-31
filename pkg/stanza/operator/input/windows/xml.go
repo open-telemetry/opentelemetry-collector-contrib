@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/internal/metadata"
 )
 
 // EventXML is the rendered xml of an event.
@@ -357,7 +358,7 @@ type UserData struct {
 	// Name is the local name of the first child element, which identifies the event type.
 	Name string
 	// Data holds the key-value pairs parsed from the first child element's children.
-	Data map[string]string
+	Data map[string]any
 }
 
 // UnmarshalXML implements xml.Unmarshaler for UserData.
@@ -381,7 +382,7 @@ func (u *UserData) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 
 parseChildren:
 	u.Name = innerStart.Name.Local
-	u.Data = make(map[string]string)
+	u.Data = make(map[string]any)
 
 	// Collect direct children of the inner element as key-value pairs.
 	for {
@@ -408,7 +409,11 @@ func (u UserData) asMap() map[string]any {
 		"name": u.Name,
 	}
 	if len(u.Data) > 0 {
-		result["data"] = u.Data
+		if metadata.StanzaWindowsUserDataAsMapFeatureGate.IsEnabled() {
+			result["data"] = u.Data
+		} else {
+			result["data"] = fmt.Sprintf("%v", u.Data)
+		}
 	}
 	return result
 }
