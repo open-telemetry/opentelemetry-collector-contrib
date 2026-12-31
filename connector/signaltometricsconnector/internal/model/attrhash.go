@@ -30,9 +30,9 @@ func (b *attrHashBuf) sum128() [16]byte {
 	var d xxhash.Digest
 	var result [16]byte
 	d.Reset()
-	_, _ = d.Write(b.buf)
+	d.Write(b.buf) //nolint:errcheck // xxhash.Digest.Write always returns nil.
 	d.Sum(result[:0])
-	_, _ = d.Write([]byte{0})
+	d.Write([]byte{0}) //nolint:errcheck // xxhash.Digest.Write always returns nil.
 	d.Sum(result[:8])
 	return result
 }
