@@ -544,7 +544,11 @@ func fillRemoteDependencyDataRPC(span ptrace.Span, data *contracts.RemoteDepende
 
 // Returns the RPC status code as a string
 func getRPCStatusCodeAsString(rpcAttributes *rpcAttributes) (statusCodeAsString string) {
-	// Prefer the new rpc.response.status_code (string) attribute
+	// Prefer the new rpc.status_code (string) attribute
+	if rpcAttributes.RPCStatusCode != "" {
+		return rpcAttributes.RPCStatusCode
+	}
+	// Fall back to rpc.response.status_code (string)
 	if rpcAttributes.RPCResponseStatusCode != "" {
 		return rpcAttributes.RPCResponseStatusCode
 	}

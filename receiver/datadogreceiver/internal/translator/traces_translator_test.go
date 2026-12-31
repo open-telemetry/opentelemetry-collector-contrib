@@ -931,9 +931,9 @@ func TestToTraces(t *testing.T) {
 			},
 			"mydomain.MyDomainService/MyMethod",
 			map[string]string{
-				"rpc.service":              "mydomain.MyDomainService",
-				"rpc.method":               "MyMethod",
-				"rpc.response.status_code": "0",
+				"rpc.service":     "mydomain.MyDomainService",
+				"rpc.method":      "MyMethod",
+				"rpc.status_code": "0",
 			},
 		},
 		{
@@ -948,10 +948,10 @@ func TestToTraces(t *testing.T) {
 			},
 			"mydomain.MyDomainService/MyMethod",
 			map[string]string{
-				"rpc.service":              "mydomain.MyDomainService",
-				"rpc.method":               "MyMethod",
-				"rpc.response.status_code": "0",
-				"rpc.system.name":          "grpc",
+				"rpc.service":     "mydomain.MyDomainService",
+				"rpc.method":      "MyMethod",
+				"rpc.status_code": "0",
+				"rpc.system.name": "grpc",
 			},
 		},
 		{
@@ -967,9 +967,9 @@ func TestToTraces(t *testing.T) {
 			},
 			"mydomain.MyDomainService/MyMethod",
 			map[string]string{
-				"rpc.service":              "mydomain.MyDomainService",
-				"rpc.method":               "MyMethod",
-				"rpc.response.status_code": "2",
+				"rpc.service":     "mydomain.MyDomainService",
+				"rpc.method":      "MyMethod",
+				"rpc.status_code": "2",
 			},
 		},
 		{
@@ -985,8 +985,8 @@ func TestToTraces(t *testing.T) {
 			},
 			"mydomain.MyDomainService",
 			map[string]string{
-				"rpc.service":              "mydomain.MyDomainService",
-				"rpc.response.status_code": "0",
+				"rpc.service":     "mydomain.MyDomainService",
+				"rpc.status_code": "0",
 			},
 		},
 		{
@@ -1002,9 +1002,9 @@ func TestToTraces(t *testing.T) {
 			},
 			"mydomain.MyDomainService/MyMethod",
 			map[string]string{
-				"rpc.service":              "mydomain.MyDomainService",
-				"rpc.method":               "MyMethod",
-				"rpc.response.status_code": "0",
+				"rpc.service":     "mydomain.MyDomainService",
+				"rpc.method":      "MyMethod",
+				"rpc.status_code": "0",
 			},
 		},
 		{
@@ -1020,9 +1020,9 @@ func TestToTraces(t *testing.T) {
 			},
 			"mydomain.MyDomainService/MyMethod",
 			map[string]string{
-				"rpc.service":              "mydomain.MyDomainService",
-				"rpc.method":               "MyMethod",
-				"rpc.response.status_code": "0",
+				"rpc.service":     "mydomain.MyDomainService",
+				"rpc.method":      "MyMethod",
+				"rpc.status_code": "0",
 			},
 		},
 		{

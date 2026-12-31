@@ -142,9 +142,9 @@ func TestRPCPAttributeMapping(t *testing.T) {
 
 func testRPCNewSemconvAttributeMapping(t *testing.T, variant string) {
 	rpcAttributeValues := map[string]any{
-		"rpc.system.name":          "grpc",
-		"rpc.method":               "com.example.ExampleService/exampleMethod",
-		"rpc.response.status_code": "8",
+		"rpc.system.name": "grpc",
+		"rpc.method":      "com.example.ExampleService/exampleMethod",
+		"rpc.status_code": "8",
 	}
 
 	attributeMap := pcommon.NewMap()
@@ -166,7 +166,7 @@ func testRPCNewSemconvAttributeMapping(t *testing.T, variant string) {
 
 	assert.Equal(t, "grpc", rpcAttributes.RPCSystem)
 	assert.Equal(t, "com.example.ExampleService/exampleMethod", rpcAttributes.RPCMethod)
-	assert.Equal(t, "8", rpcAttributes.RPCResponseStatusCode)
+	assert.Equal(t, "8", rpcAttributes.RPCStatusCode)
 
 	networkAttributesValidations(t, rpcAttributes.NetworkAttributes)
 
@@ -191,6 +191,7 @@ func TestRPCNewSemconvTakesPrecedence(t *testing.T) {
 		"rpc.system.name":          "new_system",
 		"rpc.grpc.status_code":     int64(8),
 		"rpc.response.status_code": "14",
+		"rpc.status_code":          "16",
 	}
 
 	attributeMap := pcommon.NewMap()
@@ -200,6 +201,7 @@ func TestRPCNewSemconvTakesPrecedence(t *testing.T) {
 	attributeMap.Range(rpcAttributes.MapAttribute)
 
 	assert.Equal(t, "new_system", rpcAttributes.RPCSystem)
+	assert.Equal(t, "16", rpcAttributes.RPCStatusCode)
 	assert.Equal(t, "14", rpcAttributes.RPCResponseStatusCode)
 }
 
