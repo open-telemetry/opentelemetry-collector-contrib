@@ -223,6 +223,8 @@ func TestDetailedTelemetryValidation(t *testing.T) {
 							if dataPoints.Len() > 0 {
 								metricValue = dataPoints.At(0).DoubleValue()
 							}
+						default:
+							t.Errorf("unexpected metric type %s for %s", metric.Type(), metricName)
 						}
 
 						interfaceStats[batchInterfaceName][metricName] = metricValue
