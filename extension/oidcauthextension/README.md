@@ -134,6 +134,74 @@ processors:
         from_context: auth.claims.tenant_id
 ```
 
+## Required Claims
+
+A valid signature and audience only prove that the token was issued by the provider. When the provider issues tokens to parties you do not control, for example any project on a shared GitLab instance, use `required_claims` to accept only tokens whose claims match. Tokens that fail any rule are rejected during authentication, so their data is never accepted.
+
+```yaml
+extensions:
+  oidc:
+    providers:
+      - issuer_url: https://gitlab.com
+        audience: otel-gateway
+        required_claims:
+          - claim: namespace_id
+            values: ["1234", "5678"]
+          - claim: project_path
+            regex: 'acme/(platform|payments)/.+'
+          - claim: ref_protected
+            values: ["true"]
+```
+
+- Every rule must match.
+- Each rule sets exactly one of `values` or `regex`:
+  - `values` are compared verbatim. Regex characters in them have no special meaning.
+  - `regex` uses the [RE2 syntax] and is always anchored to the whole value: `acme/.+` matches `acme/api` but not `evil-acme/api`. To also allow literal values, add them as alternatives, e.g. `payments|team-[a-z]+`.
+- `claim` is a top-level claim name, or a [JSON Pointer] starting with `/` for nested claims (see below).
+- Strings, numbers and booleans are compared as strings. For array claims, any element matching is enough. Objects never match.
+- A missing claim fails the rule.
+- Rules apply only to tokens from the provider they are configured on.
+- A rejected token fails authentication like any other invalid token, for example with HTTP 401 or gRPC `Unauthenticated`.
+
+Prefer immutable identifiers, such as GitLab's `namespace_id` and `project_id`, over paths and names that can be renamed and reused.
+
+### Nested claims
+
+Some providers put the value to check inside an object. To match it, set `claim` to a [JSON Pointer]: a path that starts with `/` and has one segment per level. JSON Pointer is used instead of a dotted path because claim names can contain dots, as in `kubernetes.io`.
+
+Keycloak puts realm roles in `realm_access.roles`:
+
+```json
+{ "realm_access": { "roles": ["reader", "otel-writer"] } }
+```
+
+```yaml
+required_claims:
+  - claim: /realm_access/roles
+    values: ["otel-writer"]
+```
+
+Kubernetes service account tokens put the namespace and service account under `kubernetes.io`:
+
+```json
+{ "kubernetes.io": { "namespace": "team-payments", "serviceaccount": { "name": "api" } } }
+```
+
+```yaml
+required_claims:
+  - claim: /kubernetes.io/namespace
+    regex: 'payments|team-[a-z]+'
+  - claim: /kubernetes.io/serviceaccount/name
+    values: ["api"]
+```
+
+- A number selects an array element: `/groups/0` is the first element of `groups`.
+- Inside a segment, write `~1` for a literal `/` and `~0` for a literal `~`. For example, the claim `https://example.com/tenant` is `/https:~1~1example.com~1tenant`.
+- A path that does not exist in the token fails the rule.
+
+[JSON Pointer]: https://datatracker.ietf.org/doc/html/rfc6901
+[RE2 syntax]: https://github.com/google/re2/wiki/Syntax
+
 ## HTTP Timeout
 
 The extension makes HTTP requests to the OIDC provider during startup (OpenID Connect Discovery) and periodically to refresh keys. By default these requests time out after 5 seconds. In environments where the provider is slow to respond, such as resource-constrained nodes, the timeout can be raised per provider:
