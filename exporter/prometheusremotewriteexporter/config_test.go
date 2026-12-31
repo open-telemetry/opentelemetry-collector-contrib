@@ -88,6 +88,7 @@ func TestLoadConfig(t *testing.T) {
 				ExternalLabels:      map[string]string{"key1": "value1", "key2": "value2"},
 				ClientConfig:        confighttp.ClientConfig{},
 				HTTP:                clientConfigWithHeaders,
+				flatHTTPClientKeys:  []string{"endpoint", "headers", "tls", "write_buffer_size"},
 				//nolint:staticcheck // test deprecated field
 				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				TargetInfo: TargetInfo{
@@ -126,6 +127,7 @@ func TestLoadConfig(t *testing.T) {
 					return cc
 				}(),
 				RemoteWriteProtoMsg: remoteapi.WriteV2MessageType,
+				flatHTTPClientKeys:  []string{"endpoint"},
 				TargetInfo: TargetInfo{
 					Enabled: true,
 				},
@@ -208,6 +210,7 @@ func TestLoadConfig(t *testing.T) {
 					return cc
 				}(),
 				RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+				flatHTTPClientKeys:  []string{"endpoint"},
 				TargetInfo: TargetInfo{
 					Enabled: true,
 				},
@@ -219,6 +222,7 @@ func TestLoadConfig(t *testing.T) {
 				cfg := createDefaultConfig().(*Config)
 				cfg.ClientConfig = confighttp.ClientConfig{}
 				cfg.HTTP.Endpoint = "localhost:8888"
+				cfg.flatHTTPClientKeys = []string{"endpoint"}
 				cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 					Included: []string{"service*"},
 					Excluded: []string{"service.attr1"},
@@ -312,7 +316,7 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 		checkDefaults       bool
 	}{
 		{
-			name:               "gate disabled, http block set overrides flat",
+			name:               "gate disabled, flat endpoint with http block rejected",
 			featureGateEnabled: false,
 			conf: map[string]any{
 				"endpoint": flatEndpoint,
@@ -321,9 +325,44 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 					"endpoint": httpEndpoint,
 				},
 			},
-			wantEndpoint: httpEndpoint,
-			// The top-level timeout configures the exporter timeout of each attempt, and http.timeout
-			// follows it when it is not set.
+			wantErr: "top-level HTTP client settings (endpoint) cannot be combined with the 'http' block",
+		},
+		{
+			name:               "gate disabled, partial http block with flat endpoint rejected",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"endpoint": flatEndpoint,
+				"http": map[string]any{
+					"headers": map[string]any{
+						"Authorization": "ApiKey token",
+					},
+				},
+			},
+			wantErr: "top-level HTTP client settings (endpoint) cannot be combined with the 'http' block",
+		},
+		{
+			name:               "gate disabled, flat headers with http endpoint rejected",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"headers": map[string]any{
+					"Authorization": "ApiKey token",
+				},
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantErr: "top-level HTTP client settings (headers) cannot be combined with the 'http' block",
+		},
+		{
+			name:               "gate disabled, timeout syncs to http block without flat settings",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"timeout": flatTimeout.String(),
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint:        httpEndpoint,
 			wantTimeout:         flatTimeout,
 			wantExporterTimeout: flatTimeout,
 			checkDefaults:       true,
@@ -432,6 +471,39 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			checkDefaults: true,
 		},
 		{
+			name:               "gate disabled, conflicting keys reported in deterministic order",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"tls": map[string]any{
+					"insecure": true,
+				},
+				"endpoint": flatEndpoint,
+				"headers": map[string]any{
+					"X-Test": "value",
+				},
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantErr: "top-level HTTP client settings (endpoint, headers, tls) cannot be combined with the 'http' block",
+		},
+		{
+			name:               "gate disabled, newly derived keys rejected with http block",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"keepalive": map[string]any{
+					"max_idle_conns": 10,
+				},
+				"response_body": map[string]any{
+					"max_size": 1048576,
+				},
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantErr: "top-level HTTP client settings (keepalive, response_body) cannot be combined with the 'http' block",
+		},
+		{
 			name:               "gate enabled, flat settings rejected even when http is set",
 			featureGateEnabled: true,
 			conf: map[string]any{
@@ -466,6 +538,35 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTopLevelHTTPClientKeys verifies that the flat HTTP client keys are
+// derived from confighttp.ClientConfig itself, so newly added HTTP client
+// settings are covered without maintaining a separate list. The top-level
+// timeout is excluded because it is also the exporter timeout setting.
+func TestTopLevelHTTPClientKeys(t *testing.T) {
+	want := []string{
+		"auth",
+		"compression",
+		"compression_params",
+		"cookies",
+		"dialer_middleware",
+		"endpoint",
+		"force_attempt_http2",
+		"headers",
+		"http2_ping_timeout",
+		"http2_read_idle_timeout",
+		"keepalive",
+		"max_conns_per_host",
+		"middlewares",
+		"proxy_url",
+		"read_buffer_size",
+		"response_body",
+		"tls",
+		"write_buffer_size",
+	}
+	require.Equal(t, want, topLevelHTTPClientKeys)
+	require.NotContains(t, topLevelHTTPClientKeys, "timeout")
 }
 
 func TestResourceConstantLabelsValidation(t *testing.T) {
