@@ -247,6 +247,7 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
+		obsrecv.EndTracesOp(ctx, receiverTagValue, 0, err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
