@@ -33,6 +33,7 @@ type tracesJSONExporter struct {
 	schemaFeatures struct {
 		AttributeKeys bool
 	}
+	schemaRetry schemaRetry
 }
 
 func newTracesJSONExporter(logger *zap.Logger, cfg *Config) *tracesJSONExporter {
@@ -66,6 +67,7 @@ func (e *tracesJSONExporter) start(ctx context.Context, _ component.Host) error 
 	err = e.detectSchemaFeatures(ctx)
 	if err != nil {
 		e.logger.Error("schema detection failed", zap.Error(err))
+		e.schemaRetry.failed(err)
 	}
 
 	e.renderInsertTracesJSONSQL()
@@ -96,6 +98,14 @@ func (e *tracesJSONExporter) detectSchemaFeatures(ctx context.Context) error {
 	return nil
 }
 
+func (e *tracesJSONExporter) retrySchemaDetection(ctx context.Context) error {
+	if err := e.detectSchemaFeatures(ctx); err != nil {
+		return err
+	}
+	e.renderInsertTracesJSONSQL()
+	return nil
+}
+
 func (e *tracesJSONExporter) shutdown(_ context.Context) error {
 	if e.db != nil {
 		if err := e.db.Close(); err != nil {
@@ -108,6 +118,10 @@ func (e *tracesJSONExporter) shutdown(_ context.Context) error {
 }
 
 func (e *tracesJSONExporter) pushTraceData(ctx context.Context, td ptrace.Traces) error {
+	if err := e.schemaRetry.run(func() error { return e.retrySchemaDetection(ctx) }); err != nil {
+		return err
+	}
+
 	batch, err := e.db.PrepareBatch(ctx, e.insertSQL)
 	if err != nil {
 		return err

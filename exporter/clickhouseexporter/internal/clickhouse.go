@@ -5,7 +5,9 @@ package internal // import "github.com/open-telemetry/opentelemetry-collector-co
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -85,12 +87,22 @@ func GetTableColumns(ctx context.Context, db driver.Conn, database, table string
 		return nil, fmt.Errorf("get table columns: %w", err)
 	}
 
+	// Settings such as describe_compact_output change which columns follow the name.
+	columnTypes := rows.ColumnTypes()
+	if len(columnTypes) == 0 {
+		return nil, errors.Join(errors.New("get table columns: empty result"), rows.Close())
+	}
+	var columnName string
+	dest := []any{&columnName}
+	for _, columnType := range columnTypes[1:] {
+		dest = append(dest, reflect.New(columnType.ScanType()).Interface())
+	}
+
 	var columnNames []string
 	for rows.Next() {
-		var columnName, skip string
-		scanErr := rows.Scan(&columnName, &skip, &skip, &skip, &skip, &skip, &skip)
+		scanErr := rows.Scan(dest...)
 		if scanErr != nil {
-			return nil, fmt.Errorf("scan table column: %w", scanErr)
+			return nil, errors.Join(fmt.Errorf("scan table column: %w", scanErr), rows.Close())
 		}
 
 		columnNames = append(columnNames, columnName)
