@@ -209,8 +209,8 @@ type PodContainer struct {
 	Image string `mapstructure:"container_image"`
 	// ContainerID is the id of the container exposing the Endpoint
 	ContainerID string `mapstructure:"container_id"`
-	// Kind tells where the pod spec declares the container. The k8s_observer sets it to "app" or
-	// "ephemeral"; other producers may leave it empty.
+	// Kind tells where the pod spec declares the container. The k8s_observer sets it to "app",
+	// "sidecar" or "ephemeral"; other producers may leave it empty.
 	Kind string `mapstructure:"container_kind"`
 	// Pod is the k8s pod in which the container is running
 	Pod Pod

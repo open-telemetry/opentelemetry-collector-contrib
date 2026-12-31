@@ -61,6 +61,10 @@ func TestPodObjectToPortEndpoint(t *testing.T) {
 
 	endpoints := convertPodToEndpoints("namespace", podWithNamedPorts, podEndpointOptions{})
 	require.Equal(t, expectedEndpoints, endpoints)
+
+	pod := podWithNamedPorts.DeepCopy()
+	pod.Status.Phase = v1.PodSucceeded
+	require.Empty(t, convertPodToEndpoints("namespace", pod, podEndpointOptions{}))
 }
 
 func TestPodObjectToPortEndpointIPv6(t *testing.T) {
@@ -79,6 +83,57 @@ func TestPodObjectToPortEndpointIPv6(t *testing.T) {
 	require.Equal(t, "2001:db8::10", env["host"])
 	require.Equal(t, string(observer.PortType), env["type"])
 	require.Equal(t, uint16(443), env["port"])
+}
+
+func TestPodEndpointsSidecarContainers(t *testing.T) {
+	// Without the option the native sidecars get no endpoint.
+	require.Len(t, convertPodToEndpoints("namespace", podWithNamedPorts, podEndpointOptions{}), 3)
+
+	// With it the native sidecar that runs gets a container endpoint and port endpoints. The
+	// init containers whose restartPolicy is not Always and the native sidecar that does not
+	// run get none.
+	endpoints := convertPodToEndpoints("namespace", podWithNamedPorts, podEndpointOptions{sidecarContainers: true})
+	require.Len(t, endpoints, 5)
+	require.Equal(t, []observer.Endpoint{
+		{
+			ID:     "namespace/pod-2-UID/init-container-3",
+			Target: "1.2.3.4",
+			Details: &observer.PodContainer{
+				Name:        "init-container-3",
+				Image:       "init-container-image-3",
+				ContainerID: "a808232bb4a57d421bb16f20dc9ab2a441343cb0aae8c369dc375838c7a49fd7",
+				Kind:        "sidecar",
+				Pod: observer.Pod{
+					Name:      "pod-2",
+					Namespace: "default",
+					UID:       "pod-2-UID",
+					Labels:    map[string]string{"env": "prod"},
+				},
+			},
+		},
+		{
+			ID:     "namespace/pod-2-UID/http(1003)",
+			Target: "1.2.3.4:1003",
+			Details: &observer.Port{
+				Name: "http", Pod: observer.Pod{
+					Name:      "pod-2",
+					Namespace: "default",
+					UID:       "pod-2-UID",
+					Labels:    map[string]string{"env": "prod"},
+				},
+				Port:           1003,
+				Transport:      observer.ProtocolTCP,
+				ContainerName:  "init-container-3",
+				ContainerID:    "a808232bb4a57d421bb16f20dc9ab2a441343cb0aae8c369dc375838c7a49fd7",
+				ContainerImage: "init-container-image-3",
+			},
+		},
+	}, endpoints[1:3])
+	require.Equal(t, "app", endpoints[3].Details.(*observer.PodContainer).Kind)
+
+	env, err := endpoints[1].Env()
+	require.NoError(t, err)
+	require.Equal(t, "sidecar", env["container_kind"])
 }
 
 func TestPodEndpointsEphemeralContainers(t *testing.T) {
