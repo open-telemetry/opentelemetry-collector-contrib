@@ -23,7 +23,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/systemdreceiver/internal/metadata"
 )
 
-var errNotUnifiedCGroup = errors.New("not using unified cgroups")
 
 // A connection to dbus.
 //
@@ -89,10 +88,6 @@ type unitTuple struct {
 
 // Find the active cgroup for each service and scrape statistics from it.
 func (s *systemdScraper) scrapeServiceCgroup(now pcommon.Timestamp, unit *unitTuple) error {
-	if cgroups.Mode() != cgroups.Unified {
-		return errNotUnifiedCGroup
-	}
-
 	cgroupVariant, err := s.conn.Object("org.freedesktop.systemd1", unit.Path).GetProperty("org.freedesktop.systemd1.Service.ControlGroup")
 	if err != nil {
 		return err
@@ -131,7 +126,7 @@ func (s *systemdScraper) scrapeServiceCgroup(now pcommon.Timestamp, unit *unitTu
 	return nil
 }
 
-// Are any of our cgroup requiring metrics available
+// Are any of our cgroup requiring metrics enabled in receiver config
 func (s *systemdScraper) hasCgroupMetrics() bool {
 	return (s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled ||
 		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled || s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled)
