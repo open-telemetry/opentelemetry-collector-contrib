@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
@@ -23,10 +24,11 @@ const (
 
 var (
 	// Predefined error responses for configuration validation failures
-	errMissingSubscriptionIDs = errors.New(`neither "SubscriptionIDs" nor "DiscoverSubscription" is specified in the config`)
-	errMissingAuthenticator   = errors.New(`"auth.authenticator" is required; configure the azure_auth extension and enable it in service.extensions`)
-	errInvalidCloud           = errors.New(`"Cloud" is invalid`)
-	errInvalidMaxResPerBatch  = errors.New(`"MaximumResourcesPerBatch" should be greater than 0`)
+	errMissingSubscriptionIDs  = errors.New(`neither "SubscriptionIDs" nor "DiscoverSubscription" is specified in the config`)
+	errMissingAuthenticator    = errors.New(`"auth.authenticator" is required; configure the azure_auth extension and enable it in service.extensions`)
+	errInvalidCloud            = errors.New(`"Cloud" is invalid`)
+	errInvalidMaxResPerBatch   = errors.New(`"MaximumResourcesPerBatch" should be greater than 0`)
+	errInvalidMinLookbackRange = errors.New(`"min_lookback_range" must not be negative`)
 
 	monitorServices = []string{
 		"Microsoft.EventGrid/eventSubscriptions",
@@ -264,6 +266,10 @@ type Config struct {
 	UseBatchAPI                       bool                           `mapstructure:"use_batch_api"`
 	Dimensions                        DimensionsConfig               `mapstructure:"dimensions"`
 	MaximumResourcesPerBatch          int                            `mapstructure:"maximum_resources_per_batch"`
+	// MinLookbackRange is the minimum time range queried for metric values. Some metrics, such as
+	// Microsoft.DBforPostgreSQL/flexibleServers ones, are published several minutes after their
+	// timestamp, so querying only the most recent time grains returns no values for them.
+	MinLookbackRange time.Duration `mapstructure:"min_lookback_range"`
 
 	// TenantID sets the azuremonitor.tenant_id resource attribute, not the authentication tenant.
 	TenantID string `mapstructure:"tenant_id"`
@@ -301,6 +307,10 @@ func (c Config) Validate() (err error) {
 
 	if c.UseBatchAPI && c.MaximumResourcesPerBatch < 0 {
 		err = multierr.Append(err, errInvalidMaxResPerBatch)
+	}
+
+	if c.MinLookbackRange < 0 {
+		err = multierr.Append(err, errInvalidMinLookbackRange)
 	}
 
 	for namespace, metrics := range c.TimeGrainOverrides {

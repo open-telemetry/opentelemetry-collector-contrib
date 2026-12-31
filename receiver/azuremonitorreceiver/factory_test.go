@@ -45,6 +45,7 @@ func TestNewFactory(t *testing.T) {
 					MaximumNumberOfMetricsInACall:     20,
 					MaximumNumberOfRecordsPerResource: 10,
 					Cloud:                             defaultCloud,
+					MinLookbackRange:                  defaultMinLookbackRange,
 				}
 
 				require.Equal(t, expectedCfg, factory.CreateDefaultConfig())
