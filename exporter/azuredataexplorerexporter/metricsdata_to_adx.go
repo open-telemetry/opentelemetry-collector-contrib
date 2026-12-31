@@ -59,6 +59,28 @@ type adxMetric struct {
 	// of an example request, bridging aggregate metrics to concrete traces. Omitted from
 	// the payload when empty; ignored by ADX if the table has no Exemplars column.
 	Exemplars []map[string]any `json:"Exemplars,omitempty"` // [{value, timestamp, trace_id, span_id, attributes}]
+	// ExponentialHistogram holds the bucket layout of an exponential histogram data point. It is only set on the
+	// _count row; ignored by ADX if the table has no ExponentialHistogram column.
+	ExponentialHistogram *adxExponentialHistogram `json:"ExponentialHistogram,omitempty"`
+}
+
+// adxExponentialHistogram is the bucket layout of an exponential histogram data point.
+// See https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exponentialhistogram
+type adxExponentialHistogram struct {
+	Scale         int32                          `json:"scale"`
+	ZeroCount     uint64                         `json:"zero_count"`
+	ZeroThreshold any                            `json:"zero_threshold"`
+	Positive      adxExponentialHistogramBuckets `json:"positive"`
+	Negative      adxExponentialHistogramBuckets `json:"negative"`
+	// AggregationTemporality is Delta, Cumulative or Unspecified.
+	AggregationTemporality string `json:"aggregation_temporality"`
+	// StartTimeUnixNano is 0 when the data point has no start time.
+	StartTimeUnixNano uint64 `json:"start_time_unix_nano"`
+}
+
+type adxExponentialHistogramBuckets struct {
+	Offset       int32    `json:"offset"`
+	BucketCounts []uint64 `json:"bucket_counts"`
 }
 
 /*
@@ -135,6 +157,16 @@ func extractExemplars(exemplars pmetric.ExemplarSlice) []map[string]any {
 	return out
 }
 
+// minMaxDataPoint is implemented by the explicit and exponential histogram data points.
+type minMaxDataPoint interface {
+	Timestamp() pcommon.Timestamp
+	Attributes() pcommon.Map
+	HasMin() bool
+	Min() float64
+	HasMax() bool
+	Max() float64
+}
+
 func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[string]any, logger *zap.Logger) []*adxMetric {
 	logger.Debug("Entering processing of toAdxMetric function")
 	// default to collectors host name. Ignore the error here. This should not cause the failure of the process
@@ -166,6 +198,25 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 			Host:               host,
 			ResourceAttributes: resourceAttrs,
 		}
+	}
+	// Emit min and max when available from the SDK
+	createMinMaxMetrics := func(dataPoint minMaxDataPoint, mt pmetric.MetricType) []*adxMetric {
+		var minMaxMetrics []*adxMetric
+		if dataPoint.HasMin() {
+			minMaxMetrics = append(minMaxMetrics,
+				createMetric(dataPoint.Timestamp().AsTime(), dataPoint.Attributes(), dataPoint.Min,
+					fmt.Sprintf("%s_%s", md.Name(), minsuffix),
+					fmt.Sprintf("%s%s", md.Description(), mindescription),
+					mt))
+		}
+		if dataPoint.HasMax() {
+			minMaxMetrics = append(minMaxMetrics,
+				createMetric(dataPoint.Timestamp().AsTime(), dataPoint.Attributes(), dataPoint.Max,
+					fmt.Sprintf("%s_%s", md.Name(), maxsuffix),
+					fmt.Sprintf("%s%s", md.Description(), maxdescription),
+					mt))
+		}
+		return minMaxMetrics
 	}
 	//exhaustive:enforce
 	switch md.Type() {
@@ -209,24 +260,7 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 					pmetric.MetricTypeHistogram))
 			// Exemplars belong to the data point as a whole, so attach them once, to the _count row.
 			adxMetrics[len(adxMetrics)-1].Exemplars = extractExemplars(dataPoint.Exemplars())
-			// Emit min and max when available from the SDK
-			for _, stat := range []struct {
-				present     bool
-				value       func() float64
-				suffix      string
-				description string
-			}{
-				{dataPoint.HasMin(), dataPoint.Min, minsuffix, mindescription},
-				{dataPoint.HasMax(), dataPoint.Max, maxsuffix, maxdescription},
-			} {
-				if stat.present {
-					adxMetrics = append(adxMetrics,
-						createMetric(dataPoint.Timestamp().AsTime(), dataPoint.Attributes(), stat.value,
-							fmt.Sprintf("%s_%s", md.Name(), stat.suffix),
-							fmt.Sprintf("%s%s", md.Description(), stat.description),
-							pmetric.MetricTypeHistogram))
-				}
-			}
+			adxMetrics = append(adxMetrics, createMinMaxMetrics(dataPoint, pmetric.MetricTypeHistogram)...)
 			// Spec says counts is optional but if present it must have one more
 			// element than the bounds array.
 			if counts.Len() == 0 || counts.Len() != bounds.Len()+1 {
@@ -267,6 +301,45 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 					"",
 					pmetric.MetricTypeHistogram))
 			}
+		}
+		return adxMetrics
+	case pmetric.MetricTypeExponentialHistogram:
+		dataPoints := md.ExponentialHistogram().DataPoints()
+		var adxMetrics []*adxMetric
+		for gi := 0; gi < dataPoints.Len(); gi++ {
+			dataPoint := dataPoints.At(gi)
+			// Skip points that hold no value, such as Prometheus staleness markers. Their empty layout would
+			// otherwise lower the scale of the real points when buckets are merged in queries.
+			if dataPoint.Flags().NoRecordedValue() {
+				continue
+			}
+			timestamp := dataPoint.Timestamp().AsTime()
+			if dataPoint.HasSum() {
+				adxMetrics = append(adxMetrics,
+					createMetric(timestamp, dataPoint.Attributes(), dataPoint.Sum,
+						fmt.Sprintf("%s_%s", md.Name(), sumsuffix),
+						fmt.Sprintf("%s%s", md.Description(), sumdescription),
+						pmetric.MetricTypeExponentialHistogram))
+			}
+			adxMetrics = append(adxMetrics,
+				createMetric(timestamp, dataPoint.Attributes(), func() float64 {
+					return float64(dataPoint.Count())
+				},
+					fmt.Sprintf("%s_%s", md.Name(), countsuffix),
+					fmt.Sprintf("%s%s", md.Description(), countdescription),
+					pmetric.MetricTypeExponentialHistogram))
+			// Exemplars and the bucket layout belong to the data point as a whole, so attach them once, to the _count row.
+			adxMetrics[len(adxMetrics)-1].Exemplars = extractExemplars(dataPoint.Exemplars())
+			adxMetrics[len(adxMetrics)-1].ExponentialHistogram = &adxExponentialHistogram{
+				Scale:                  dataPoint.Scale(),
+				ZeroCount:              dataPoint.ZeroCount(),
+				ZeroThreshold:          jsonSafeFloat(dataPoint.ZeroThreshold()),
+				Positive:               newAdxExponentialHistogramBuckets(dataPoint.Positive()),
+				Negative:               newAdxExponentialHistogramBuckets(dataPoint.Negative()),
+				AggregationTemporality: md.ExponentialHistogram().AggregationTemporality().String(),
+				StartTimeUnixNano:      uint64(dataPoint.StartTimestamp()),
+			}
+			adxMetrics = append(adxMetrics, createMinMaxMetrics(dataPoint, pmetric.MetricTypeExponentialHistogram)...)
 		}
 		return adxMetrics
 	case pmetric.MetricTypeSum:
@@ -360,6 +433,15 @@ func rawMetricsToAdxMetrics(_ context.Context, metrics pmetric.Metrics, logger *
 
 func float64ToDimValue(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+// newAdxExponentialHistogramBuckets copies a bucket range. Empty bucket counts are written as [] rather than null.
+func newAdxExponentialHistogramBuckets(buckets pmetric.ExponentialHistogramDataPointBuckets) adxExponentialHistogramBuckets {
+	counts := buckets.BucketCounts().AsRaw()
+	if counts == nil {
+		counts = []uint64{}
+	}
+	return adxExponentialHistogramBuckets{Offset: buckets.Offset(), BucketCounts: counts}
 }
 
 func sanitizeFloat(value float64) float64 {
