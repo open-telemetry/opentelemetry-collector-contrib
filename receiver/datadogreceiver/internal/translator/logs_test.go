@@ -281,6 +281,41 @@ func TestToPlogAdditionalAttributes(t *testing.T) {
 	assert.True(t, v.Bool())
 }
 
+func TestToPlogAdditionalAttributesNestedInLists(t *testing.T) {
+	lr := firstRecord(t, `[{
+		"message":"m",
+		"pipeline":[{"stage":"fetch","ms":12},{"stage":"score","tags":["a","b"]}],
+		"matrix":[[1,2],["x",true]],
+		"mixed":["s",{"k":"v"},null]
+	}]`)
+	attrs := lr.Attributes()
+
+	v, ok := attrs.Get("pipeline")
+	require.True(t, ok)
+	require.Equal(t, pcommon.ValueTypeSlice, v.Type())
+	pipeline := v.Slice()
+	require.Equal(t, 2, pipeline.Len())
+	require.Equal(t, pcommon.ValueTypeMap, pipeline.At(0).Type())
+	stage, ok := pipeline.At(0).Map().Get("stage")
+	require.True(t, ok)
+	assert.Equal(t, "fetch", stage.Str())
+	ms, ok := pipeline.At(0).Map().Get("ms")
+	require.True(t, ok)
+	assert.Equal(t, int64(12), ms.Int())
+	tags, ok := pipeline.At(1).Map().Get("tags")
+	require.True(t, ok)
+	require.Equal(t, pcommon.ValueTypeSlice, tags.Type())
+	assert.Equal(t, []any{"a", "b"}, tags.Slice().AsRaw())
+
+	v, ok = attrs.Get("matrix")
+	require.True(t, ok)
+	assert.Equal(t, []any{[]any{int64(1), int64(2)}, []any{"x", true}}, v.Slice().AsRaw())
+
+	v, ok = attrs.Get("mixed")
+	require.True(t, ok)
+	assert.Equal(t, []any{"s", map[string]any{"k": "v"}, nil}, v.Slice().AsRaw())
+}
+
 func TestToPlogDecodeJSONMessage(t *testing.T) {
 	// The agent forwards an application JSON log as an opaque message string, defaults status to
 	// "info", stamps its own collection time, and adds container tags. With decodeJSONMessage on, the

@@ -528,6 +528,22 @@ func appendAnyValue(slice pcommon.Slice, v any) {
 		}
 	case float64:
 		slice.AppendEmpty().SetDouble(val)
+	case map[string]any:
+		dest := slice.AppendEmpty().SetEmptyMap()
+		nested := make([]string, 0, len(val))
+		for k := range val {
+			nested = append(nested, k)
+		}
+
+		sort.Strings(nested)
+		for _, k := range nested {
+			putAnyValue(dest, k, val[k])
+		}
+	case []any:
+		dest := slice.AppendEmpty().SetEmptySlice()
+		for _, item := range val {
+			appendAnyValue(dest, item)
+		}
 	default:
 		slice.AppendEmpty()
 	}
