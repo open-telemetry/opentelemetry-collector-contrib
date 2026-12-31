@@ -16,7 +16,7 @@ import (
 	"github.com/microsoft/ApplicationInsights-Go/appinsights/contracts"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.44.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/traceutil"
@@ -133,7 +133,7 @@ func spanToEnvelopes(
 	applyLinksToDataProperties(dataProperties, span.Links(), logger)
 
 	// Sanitize the base data, the envelope and envelope tags
-	sanitize(dataSanitizeFunc, logger)
+	sanitize(func() []string { return sanitizeKeepingGenAIContent(dataProperties, dataSanitizeFunc) }, logger)
 	sanitize(func() []string { return envelope.Sanitize() }, logger)
 	sanitize(func() []string { return contracts.SanitizeTags(envelope.Tags) }, logger)
 
@@ -181,7 +181,7 @@ func spanToEnvelopes(
 		applyInternalSdkVersionTagToEnvelope(spanEventEnvelope)
 
 		// Sanitize the base data, the envelope and envelope tags
-		sanitize(dataSanitizeFunc, logger)
+		sanitize(func() []string { return sanitizeKeepingGenAIContent(dataProperties, dataSanitizeFunc) }, logger)
 		sanitize(func() []string { return spanEventEnvelope.Sanitize() }, logger)
 		sanitize(func() []string { return contracts.SanitizeTags(spanEventEnvelope.Tags) }, logger)
 

@@ -124,6 +124,7 @@ extension/sumologicextension extension/sumologic
 extension/tailstorage/pebbletailstorageextension extension/tailstorage/pebbletailstorage
 internal/aws internal/aws
 internal/canonicaljson internal/canonicaljson
+internal/clusterscraper internal/clusterscraper
 internal/collectd internal/collectd
 internal/common internal/common
 internal/coreinternal internal/core

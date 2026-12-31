@@ -23,15 +23,13 @@ import (
 	prom "github.com/prometheus/prometheus/storage/remote/otlptranslator/prometheusremotewrite"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter/internal/metadata"
 	prometheustranslator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
 )
-
-var separatorString = string([]byte{model.SeparatorByte})
 
 type collector struct {
 	accumulator accumulator
@@ -791,14 +789,14 @@ func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prom
 
 	// deduplicate resourceAttrs by job and instance
 	deduplicatedResourceAttrs := make([]pcommon.Map, 0, len(resourceAttrs))
-	seenResource := map[string]struct{}{}
+	seenResource := map[targetKey]struct{}{}
 	for _, attrs := range resourceAttrs {
-		sig := resourceSignature(attrs)
-		if sig == "" {
+		key, ok := extractTargetKey(attrs)
+		if !ok {
 			continue
 		}
-		if _, ok := seenResource[sig]; !ok {
-			seenResource[sig] = struct{}{}
+		if _, ok := seenResource[key]; !ok {
+			seenResource[key] = struct{}{}
 			deduplicatedResourceAttrs = append(deduplicatedResourceAttrs, attrs)
 		}
 	}
@@ -863,10 +861,10 @@ Reporting
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	c.logger.Debug("collect called")
 
-	inMetrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes := c.accumulator.Collect()
+	inMetrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes, targetInfos := c.accumulator.Collect()
 
 	var droppedSeries int64
-	targetMetrics, targetDropped, err := c.createTargetInfoMetrics(resourceAttrs)
+	targetMetrics, targetDropped, err := c.createTargetInfoMetrics(targetInfos)
 	droppedSeries += int64(targetDropped)
 	if err != nil {
 		if ce := c.logger.Check(zap.DebugLevel, "failed to convert metric"); ce != nil {
@@ -924,7 +922,10 @@ func (c *collector) validateMetrics(name, description string, metricType *dto.Me
 		})
 		return description, nil
 	}
-	emf := v.(metricFamily)
+	emf, ok := v.(metricFamily)
+	if !ok || emf.mf == nil {
+		return "", fmt.Errorf("invalid stored metric family for instrument %q", name)
+	}
 	if emf.mf.GetType() != *metricType {
 		return "", fmt.Errorf("instrument type conflict, using existing type definition. instrument: %s, existing: %s, dropped: %s", name, emf.mf.GetType(), *metricType)
 	}
@@ -945,9 +946,12 @@ func (c *collector) cleanupMetricFamilies() {
 	expirationTime := time.Now().Add(-c.metricExpiration)
 
 	c.metricFamilies.Range(func(key, value any) bool {
-		v := value.(metricFamily)
+		v, ok := value.(metricFamily)
+		if !ok {
+			return true
+		}
 		if expirationTime.After(v.lastSeen) {
-			c.logger.Debug("metric expired", zap.String("instrument", key.(string)))
+			c.logger.Debug("metric expired", zap.Any("instrument", key))
 			c.metricFamilies.Delete(key)
 			return true
 		}

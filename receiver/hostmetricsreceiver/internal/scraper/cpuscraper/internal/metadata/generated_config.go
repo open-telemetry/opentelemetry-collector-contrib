@@ -43,7 +43,7 @@ func (ms *SystemCPUFrequencyMetricConfig) Validate() error {
 		switch val {
 		case SystemCPUFrequencyMetricAttributeKeyCPUFrequency:
 		default:
-			return fmt.Errorf("metric system.cpu.frequency doesn't have an attribute %v, valid attributes: [cpu]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.cpu.frequency", val, "cpu")
 		}
 	}
 
@@ -132,7 +132,7 @@ func (ms *SystemCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case SystemCPUTimeMetricAttributeKeyCPU, SystemCPUTimeMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.cpu.time doesn't have an attribute %v, valid attributes: [cpu, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.cpu.time", val, "cpu, state")
 		}
 	}
 
@@ -181,7 +181,7 @@ func (ms *SystemCPUUtilizationMetricConfig) Validate() error {
 		switch val {
 		case SystemCPUUtilizationMetricAttributeKeyCPU, SystemCPUUtilizationMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.cpu.utilization doesn't have an attribute %v, valid attributes: [cpu, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.cpu.utilization", val, "cpu, state")
 		}
 	}
 

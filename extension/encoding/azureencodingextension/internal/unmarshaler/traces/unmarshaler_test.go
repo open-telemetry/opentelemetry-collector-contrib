@@ -4,6 +4,8 @@
 package traces
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -243,4 +245,25 @@ func TestResourceTracesUnmarshaler_UnmarshalTraces(t *testing.T) {
 			require.Equal(t, tt.expectedSpans, traces.SpanCount())
 		})
 	}
+}
+
+func TestUnmarshalTracesNDJSONLongLine(t *testing.T) {
+	u := NewAzureResourceTracesUnmarshaler(component.BuildInfo{Version: "test-version"}, zap.NewNop(), TracesConfig{})
+	input, err := os.ReadFile(filepath.Join(testFilesDirectory, "app-requests.json"))
+	require.NoError(t, err)
+	var holder struct {
+		Records []json.RawMessage `json:"records"`
+	}
+	require.NoError(t, json.Unmarshal(input, &holder))
+	var compactRecord bytes.Buffer
+	require.NoError(t, json.Compact(&compactRecord, holder.Records[0]))
+	record := compactRecord.String()
+	padded := `{"pad":"` + strings.Repeat("a", 100<<10) + `",` + record[1:]
+
+	plain, err := u.UnmarshalTraces([]byte(record + "\n" + record + "\r\n" + record))
+	require.NoError(t, err)
+	require.Positive(t, plain.SpanCount())
+	withLongLine, err := u.UnmarshalTraces([]byte(record + "\n" + padded + "\r\n" + record))
+	require.NoError(t, err)
+	require.Equal(t, plain.SpanCount(), withLongLine.SpanCount())
 }

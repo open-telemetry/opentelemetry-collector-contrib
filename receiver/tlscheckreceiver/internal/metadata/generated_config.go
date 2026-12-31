@@ -47,7 +47,7 @@ func (ms *TlscheckTimeLeftMetricConfig) Validate() error {
 		switch val {
 		case TlscheckTimeLeftMetricAttributeKeyTlscheckX509Issuer, TlscheckTimeLeftMetricAttributeKeyTlscheckX509Cn, TlscheckTimeLeftMetricAttributeKeyTlscheckX509San, TlscheckTimeLeftMetricAttributeKeyTlscheckX509Fingerprint:
 		default:
-			return fmt.Errorf("metric tlscheck.time_left doesn't have an attribute %v, valid attributes: [tlscheck.x509.issuer, tlscheck.x509.cn, tlscheck.x509.san, tlscheck.x509.fingerprint]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "tlscheck.time_left", val, "tlscheck.x509.issuer, tlscheck.x509.cn, tlscheck.x509.san, tlscheck.x509.fingerprint")
 		}
 	}
 

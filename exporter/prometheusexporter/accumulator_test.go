@@ -567,6 +567,68 @@ func TestAccumulateDeltaToCumulativeHistogram(t *testing.T) {
 			require.Equal(t, m2.ExplicitBounds().At(i), v.ExplicitBounds().At(i))
 		}
 	})
+	t.Run("BucketCountsLengthMismatch", func(t *testing.T) {
+		for _, tt := range []struct {
+			name           string
+			bounds         []float64
+			counts1        []uint64
+			counts2        []uint64
+			expectedCounts []uint64
+		}{
+			{
+				name:           "NoBucketsThenSingleBucket",
+				counts2:        []uint64{4},
+				expectedCounts: []uint64{4},
+			},
+			{
+				name:           "SingleBucketThenNoBuckets",
+				counts1:        []uint64{5},
+				expectedCounts: []uint64{5},
+			},
+			{
+				name:           "FewerCountsThenMoreCounts",
+				bounds:         []float64{1, 5},
+				counts1:        []uint64{5},
+				counts2:        []uint64{1, 2, 1},
+				expectedCounts: []uint64{6, 2, 1},
+			},
+			{
+				name:           "MoreCountsThenFewerCounts",
+				bounds:         []float64{1, 5},
+				counts1:        []uint64{1, 3, 1},
+				counts2:        []uint64{4},
+				expectedCounts: []uint64{5, 3, 1},
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				startTs := time.Now().Add(-5 * time.Second)
+				ts1 := time.Now().Add(-4 * time.Second)
+				ts2 := time.Now().Add(-3 * time.Second)
+				resourceMetrics := pmetric.NewResourceMetrics()
+				ilm := resourceMetrics.ScopeMetrics().AppendEmpty()
+				ilm.Scope().SetName("test")
+				appendDeltaHistogram(startTs, ts1, 5, 2.5, tt.counts1, tt.bounds, ilm.Metrics())
+				appendDeltaHistogram(ts1, ts2, 4, 8.3, tt.counts2, tt.bounds, ilm.Metrics())
+
+				m1 := ilm.Metrics().At(0).Histogram().DataPoints().At(0)
+				m2 := ilm.Metrics().At(1).Histogram().DataPoints().At(0)
+				signature := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), m2.Attributes(), pcommon.NewMap())
+
+				a := newAccumulator(zap.NewNop(), 1*time.Hour).(*lastValueAccumulator)
+				n := a.Accumulate(resourceMetrics)
+				require.Equal(t, 2, n)
+
+				m, ok := a.registeredMetrics.Load(signature)
+				require.True(t, ok)
+				v := m.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+				require.Equal(t, m1.Sum()+m2.Sum(), v.Sum())
+				require.Equal(t, m1.Count()+m2.Count(), v.Count())
+				require.Equal(t, tt.expectedCounts, v.BucketCounts().AsRaw())
+				require.Equal(t, m2.ExplicitBounds().AsRaw(), v.ExplicitBounds().AsRaw())
+			})
+		}
+	})
 }
 
 func TestAccumulateDroppedMetrics(t *testing.T) {
@@ -769,6 +831,31 @@ func TestAccumulateDeltaToCumulativeExponentialHistogram(t *testing.T) {
 		})
 	}
 
+	t.Run("DownscaleScalesFarApart", func(t *testing.T) {
+		startTs := time.Now().Add(-3 * time.Second)
+		ts1 := startTs.Add(time.Second)
+		ts2 := ts1.Add(time.Second)
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		appendDeltaNative(startTs, ts1, 2000000000, 0, []uint64{5}, -3, []uint64{1, 2, 3, 4}, 0, 15, 0, false, 0, false, 0, ilm.Metrics())
+		m2 := appendDeltaNative(ts1, ts2, -2000000000, 0, []uint64{5}, -1, []uint64{1, 1}, 0, 7, 0, false, 0, false, 0, ilm.Metrics())
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), m2, m2.ExponentialHistogram().DataPoints().At(0).Attributes(), pcommon.NewMap())
+		got, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		dp := got.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+		require.Equal(t, int32(-2000000000), dp.Scale())
+		require.Equal(t, int32(0), dp.Positive().Offset())
+		require.Equal(t, []uint64{10}, dp.Positive().BucketCounts().AsRaw())
+		// The higher-scale buckets downscale to offset -1 with counts [6, 4].
+		require.Equal(t, int32(-1), dp.Negative().Offset())
+		require.Equal(t, []uint64{7, 5}, dp.Negative().BucketCounts().AsRaw())
+		require.Equal(t, uint64(22), dp.Count())
+	})
+
 	t.Run("CumulativeKeepLatest", func(t *testing.T) {
 		rm := pmetric.NewResourceMetrics()
 		ilm := rm.ScopeMetrics().AppendEmpty()
@@ -859,50 +946,200 @@ func TestDownscaleBucketSide(t *testing.T) {
 		name        string
 		offset      int32
 		counts      []uint64
+		fromScale   int32
 		targetScale int32
 		wantOffset  int32
 		wantCounts  []uint64
 	}{
 		{
-			name: "negative unaligned offset", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 18,
+			name: "negative unaligned offset", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{100, 2010},
 		},
 		{
-			name: "positive unaligned offset", offset: 1, counts: []uint64{100, 7, 3, 2000}, targetScale: 18,
+			name: "positive unaligned offset", offset: 1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 18,
 			wantOffset: 0, wantCounts: []uint64{110, 2000},
 		},
 		{
-			name: "negative aligned offset", offset: -4, counts: []uint64{100, 7, 3, 2000, 5}, targetScale: 18,
+			name: "negative aligned offset", offset: -4, counts: []uint64{100, 7, 3, 2000, 5}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{2110, 5},
 		},
 		{
-			name: "positive aligned offset", offset: 4, counts: []uint64{100, 7, 3, 2000, 5}, targetScale: 18,
+			name: "positive aligned offset", offset: 4, counts: []uint64{100, 7, 3, 2000, 5}, fromScale: 20, targetScale: 18,
 			wantOffset: 1, wantCounts: []uint64{2110, 5},
 		},
 		{
-			name: "single unaligned bucket", offset: -1, counts: []uint64{100}, targetScale: 18,
+			name: "single unaligned bucket", offset: -1, counts: []uint64{100}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{100},
 		},
 		{
-			name: "empty buckets", offset: -1, targetScale: 18,
+			name: "empty buckets", offset: -1, fromScale: 20, targetScale: 18,
 			wantOffset: -1,
 		},
 		{
-			name: "same scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 20,
+			name: "same scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 20,
 			wantOffset: -1, wantCounts: []uint64{100, 7, 3, 2000},
 		},
 		{
-			name: "higher target scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 21,
+			name: "higher target scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 21,
 			wantOffset: -1, wantCounts: []uint64{100, 7, 3, 2000},
+		},
+		{
+			name: "scale difference of 31", offset: -2, counts: []uint64{1, 2, 3, 4}, fromScale: 20, targetScale: -11,
+			wantOffset: -1, wantCounts: []uint64{3, 7},
+		},
+		{
+			name: "scale difference larger than int32", offset: -2, counts: []uint64{1, 2, 3, 4}, fromScale: math.MaxInt32, targetScale: math.MinInt32,
+			wantOffset: -1, wantCounts: []uint64{3, 7},
+		},
+		{
+			name: "last index larger than int32", offset: math.MaxInt32, counts: []uint64{1, 2, 3, 4}, fromScale: 1, targetScale: 0,
+			wantOffset: math.MaxInt32 / 2, wantCounts: []uint64{1, 5, 4},
+		},
+		{
+			name: "lowest offset", offset: math.MinInt32, counts: []uint64{1, 2, 3}, fromScale: 1, targetScale: 0,
+			wantOffset: math.MinInt32 / 2, wantCounts: []uint64{3, 3},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			original := slices.Clone(tt.counts)
-			offset, counts := downscaleBucketSide(tt.offset, tt.counts, 20, tt.targetScale)
+			offset, counts := downscaleBucketSide(tt.offset, tt.counts, tt.fromScale, tt.targetScale)
 			require.Equal(t, tt.wantOffset, offset)
 			require.Equal(t, tt.wantCounts, counts)
 			require.Equal(t, original, tt.counts, "downscaling must not mutate input buckets")
+		})
+	}
+}
+
+func TestMergeBuckets(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name       string
+		offsetA    int32
+		countsA    []uint64
+		offsetB    int32
+		countsB    []uint64
+		wantOffset int32
+		wantCounts []uint64
+	}{
+		{
+			name: "overlapping", offsetA: -1, countsA: []uint64{1, 2, 3}, offsetB: 1, countsB: []uint64{4, 5},
+			wantOffset: -1, wantCounts: []uint64{1, 2, 7, 5},
+		},
+		{
+			name: "one side empty", offsetA: 3, offsetB: 1, countsB: []uint64{4, 5},
+			wantOffset: 1, wantCounts: []uint64{4, 5},
+		},
+		{
+			name: "last index larger than int32", offsetA: math.MaxInt32, countsA: []uint64{1, 2}, offsetB: math.MaxInt32 - 2, countsB: []uint64{3},
+			wantOffset: math.MaxInt32 - 2, wantCounts: []uint64{3, 0, 1, 2},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			offset, counts := mergeBuckets(tt.offsetA, tt.countsA, tt.offsetB, tt.countsB)
+			require.Equal(t, tt.wantOffset, offset)
+			require.Equal(t, tt.wantCounts, counts)
+		})
+	}
+}
+
+func TestAccumulateExponentialHistogramValuesBucketLimit(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(1, 0)
+	point := func(ts time.Time, scale, posOffset int32, pos []uint64, negOffset int32, neg []uint64) pmetric.ExponentialHistogramDataPoint {
+		dp := pmetric.NewExponentialHistogramDataPoint()
+		dp.SetStartTimestamp(pcommon.NewTimestampFromTime(ts.Add(-time.Second)))
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+		dp.SetScale(scale)
+		dp.Positive().SetOffset(posOffset)
+		dp.Positive().BucketCounts().FromRaw(pos)
+		dp.Negative().SetOffset(negOffset)
+		dp.Negative().BucketCounts().FromRaw(neg)
+		for _, counts := range [][]uint64{pos, neg} {
+			for _, c := range counts {
+				dp.SetCount(dp.Count() + c)
+			}
+		}
+		return dp
+	}
+	ones := func(n int) []uint64 {
+		counts := make([]uint64, n)
+		for i := range counts {
+			counts[i] = 1
+		}
+		return counts
+	}
+	total := func(buckets pmetric.ExponentialHistogramDataPointBuckets) (n uint64) {
+		for _, c := range buckets.BucketCounts().All() {
+			n += c
+		}
+		return n
+	}
+
+	for _, tt := range []struct {
+		name          string
+		prev, current pmetric.ExponentialHistogramDataPoint
+		wantScale     int32
+		wantPosOffset int32
+		wantPosLen    int
+		wantNegOffset int32
+		wantNegLen    int
+	}{
+		{
+			name:      "range fits at the lower input scale",
+			prev:      point(start, 3, -5, []uint64{1, 2}, 0, nil),
+			current:   point(start.Add(time.Second), 3, 150, []uint64{3}, 0, nil),
+			wantScale: 3, wantPosOffset: -5, wantPosLen: 156,
+		},
+		{
+			name:      "positive buckets far apart",
+			prev:      point(start, 20, 0, []uint64{1}, 0, nil),
+			current:   point(start.Add(time.Second), 20, 10449882, []uint64{2}, 0, nil),
+			wantScale: 4, wantPosOffset: 0, wantPosLen: 160,
+		},
+		{
+			name:      "negative buckets far apart at different scales",
+			prev:      point(start, 20, 0, nil, -10449883, []uint64{1}),
+			current:   point(start.Add(time.Second), 12, 0, nil, 40000, []uint64{2}),
+			wantScale: 3, wantNegOffset: -80, wantNegLen: 159,
+		},
+		{
+			name:      "input wider than the default limit keeps its resolution",
+			prev:      point(start, 3, 0, ones(1000), 0, nil),
+			current:   point(start.Add(time.Second), 3, 999, []uint64{1}, 0, nil),
+			wantScale: 3, wantPosOffset: 0, wantPosLen: 1000,
+		},
+		{
+			name:      "input wider than the default limit is downscaled when the range grows",
+			prev:      point(start, 3, 0, ones(1000), 0, nil),
+			current:   point(start.Add(time.Second), 3, 1000, []uint64{1}, 0, nil),
+			wantScale: 2, wantPosOffset: 0, wantPosLen: 501,
+		},
+		{
+			name:      "no scale is low enough, the newer point is kept",
+			prev:      point(start, math.MinInt32, math.MinInt32, []uint64{1}, 0, nil),
+			current:   point(start.Add(time.Second), math.MinInt32, math.MaxInt32, []uint64{2}, 0, nil),
+			wantScale: math.MinInt32, wantPosOffset: math.MaxInt32, wantPosLen: 1,
+		},
+		{
+			name:      "side past the largest index would be downscaled, the newer point is kept",
+			prev:      point(start, 0, math.MaxInt32, ones(100), 0, []uint64{1}),
+			current:   point(start.Add(time.Second), 0, 0, nil, 10000, []uint64{1}),
+			wantScale: 0, wantNegOffset: 10000, wantNegLen: 1,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dest := pmetric.NewExponentialHistogramDataPoint()
+			accumulateExponentialHistogramValues(tt.prev, tt.current, dest)
+
+			require.Equal(t, tt.wantScale, dest.Scale())
+			require.Equal(t, tt.wantPosOffset, dest.Positive().Offset())
+			require.Equal(t, tt.wantPosLen, dest.Positive().BucketCounts().Len())
+			require.Equal(t, tt.wantNegOffset, dest.Negative().Offset())
+			require.Equal(t, tt.wantNegLen, dest.Negative().BucketCounts().Len())
+			require.Equal(t, dest.Count(), dest.ZeroCount()+total(dest.Positive())+total(dest.Negative()))
 		})
 	}
 }
@@ -1129,6 +1366,190 @@ func TestTimeseriesSignatureNotMutating(t *testing.T) {
 	require.Equal(t, origAttrs, attrs) // make sure attrs are not mutated
 }
 
+func TestTimeseriesSignatureUnambiguous(t *testing.T) {
+	type series struct {
+		name                             string
+		metricType                       pmetric.MetricType
+		scopeName, scopeVersion          string
+		scopeAttrs, attrs, resourceAttrs map[string]any
+	}
+	signature := func(t *testing.T, s series) string {
+		metric := pmetric.NewMetric()
+		metric.SetName(s.name)
+		switch s.metricType {
+		case pmetric.MetricTypeSum:
+			metric.SetEmptySum()
+		default:
+			metric.SetEmptyGauge()
+		}
+		scopeAttrs, attrs, resourceAttrs := pcommon.NewMap(), pcommon.NewMap(), pcommon.NewMap()
+		require.NoError(t, scopeAttrs.FromRaw(s.scopeAttrs))
+		require.NoError(t, attrs.FromRaw(s.attrs))
+		require.NoError(t, resourceAttrs.FromRaw(s.resourceAttrs))
+		return timeseriesSignature(s.scopeName, s.scopeVersion, "", scopeAttrs, metric, attrs, resourceAttrs)
+	}
+
+	tests := []struct {
+		name string
+		a, b series
+	}{
+		{
+			name: "metric name and attribute value spanning the type",
+			a:    series{name: "a", metricType: pmetric.MetricTypeGauge, scopeName: "s", scopeVersion: "v", attrs: map[string]any{"k": "v*Sum*s*v*"}},
+			b:    series{name: "a*Gauge*s*v**k*v", metricType: pmetric.MetricTypeSum, scopeName: "s", scopeVersion: "v"},
+		},
+		{
+			name: "scope name and scope version",
+			a:    series{name: "a", scopeName: "s*v"},
+			b:    series{name: "a", scopeName: "s", scopeVersion: "v*"},
+		},
+		{
+			name: "attribute key and value containing the separator",
+			a:    series{name: "a", attrs: map[string]any{"k*1": "2"}},
+			b:    series{name: "a", attrs: map[string]any{"k": "1*2"}},
+		},
+		{
+			name: "attribute key and value boundary",
+			a:    series{name: "a", attrs: map[string]any{"ab": "c"}},
+			b:    series{name: "a", attrs: map[string]any{"a": "bc"}},
+		},
+		{
+			name: "one attribute and two attributes",
+			a:    series{name: "a", attrs: map[string]any{"k1": "1*k2*2"}},
+			b:    series{name: "a", attrs: map[string]any{"k1": "1", "k2": "2"}},
+		},
+		{
+			name: "scope attribute and metric attribute",
+			a:    series{name: "a", scopeAttrs: map[string]any{"k": "1"}},
+			b:    series{name: "a", attrs: map[string]any{"k": "1"}},
+		},
+		{
+			name: "job label and instance label",
+			a:    series{name: "a", resourceAttrs: map[string]any{"service.name": "j*instance*i"}},
+			b:    series{name: "a", resourceAttrs: map[string]any{"service.name": "j", "service.instance.id": "i"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NotEqual(t, signature(t, tt.a), signature(t, tt.b))
+		})
+	}
+
+	t.Run("attribute order does not matter", func(t *testing.T) {
+		metric := pmetric.NewMetric()
+		metric.SetName("a")
+		metric.SetEmptyGauge()
+		forward, reverse := pcommon.NewMap(), pcommon.NewMap()
+		forward.PutStr("k1", "1")
+		forward.PutStr("k2", "2")
+		reverse.PutStr("k2", "2")
+		reverse.PutStr("k1", "1")
+		require.Equal(t,
+			timeseriesSignature("s", "v", "", pcommon.NewMap(), metric, forward, pcommon.NewMap()),
+			timeseriesSignature("s", "v", "", pcommon.NewMap(), metric, reverse, pcommon.NewMap()))
+	})
+}
+
+func TestAccumulateSeparatorInMetricName(t *testing.T) {
+	tests := []struct {
+		metricType pmetric.MetricType
+		fill       func(pmetric.Metric, pcommon.Timestamp)
+	}{
+		{
+			metricType: pmetric.MetricTypeSum,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				sum := m.SetEmptySum()
+				sum.SetIsMonotonic(true)
+				sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := sum.DataPoints().AppendEmpty()
+				dp.SetIntValue(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeHistogram,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				h := m.SetEmptyHistogram()
+				h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := h.DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeExponentialHistogram,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				h := m.SetEmptyExponentialHistogram()
+				h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := h.DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeSummary,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				dp := m.SetEmptySummary().DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.metricType.String(), func(t *testing.T) {
+			ts := pcommon.NewTimestampFromTime(time.Now())
+			rm := pmetric.NewResourceMetrics()
+			sm := rm.ScopeMetrics().AppendEmpty()
+			sm.Scope().SetName("s")
+			sm.Scope().SetVersion("v")
+
+			// A gauge and a metric of another type whose name and attribute
+			// values contain "*" are still two different time series.
+			gauge := sm.Metrics().AppendEmpty()
+			gauge.SetName("a")
+			gaugeDP := gauge.SetEmptyGauge().DataPoints().AppendEmpty()
+			gaugeDP.SetIntValue(1)
+			gaugeDP.SetTimestamp(ts)
+			gaugeDP.Attributes().PutStr("k", "v*"+tt.metricType.String()+"*s*v*")
+
+			other := sm.Metrics().AppendEmpty()
+			other.SetName("a*Gauge*s*v**k*v")
+			tt.fill(other, ts)
+
+			a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+			require.Equal(t, 2, a.Accumulate(rm))
+
+			metrics, _, _, _, _, _, _ := a.Collect()
+			require.Len(t, metrics, 2)
+		})
+	}
+}
+
+func TestAccumulateSeparatorInAttributeValue(t *testing.T) {
+	ts := pcommon.NewTimestampFromTime(time.Now())
+	rm := pmetric.NewResourceMetrics()
+	gauge := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	gauge.SetName("a")
+	dps := gauge.SetEmptyGauge().DataPoints()
+
+	one := dps.AppendEmpty()
+	one.SetIntValue(1)
+	one.SetTimestamp(ts)
+	one.Attributes().PutStr("k1", "1*k2*2")
+
+	two := dps.AppendEmpty()
+	two.SetIntValue(2)
+	two.SetTimestamp(ts)
+	two.Attributes().PutStr("k1", "1")
+	two.Attributes().PutStr("k2", "2")
+
+	a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+	require.Equal(t, 2, a.Accumulate(rm))
+
+	metrics, _, _, _, _, _, _ := a.Collect()
+	require.Len(t, metrics, 2)
+}
+
 func getMetricProperties(metric pmetric.Metric) (
 	attributes pcommon.Map,
 	ts time.Time,
@@ -1203,7 +1624,7 @@ func TestAccumulateSum_RefusedNonMonotonicDelta_Logging(t *testing.T) {
 	}
 
 	// Call accumulateSum - should refuse and log
-	result := accumulator.accumulateSum(metric, "test", "", "", pcommon.NewMap(), pcommon.NewMap(), time.Now())
+	result := accumulator.accumulateSum(metric, "test", "", "", pcommon.NewMap(), pcommon.NewMap(), time.Now(), 0)
 	require.Equal(t, 0, result)
 
 	// Verify debug log was written

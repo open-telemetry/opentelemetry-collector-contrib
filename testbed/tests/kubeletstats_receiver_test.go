@@ -90,7 +90,7 @@ func scenarioKubeletStatsScrape(t *testing.T, podCount int) {
 	tc.Sleep(benchDuration)
 
 	require.NoError(t, sender.Stop())
-	totalReceived := waitForBackendDrain(t, tc.MockBackend, time.Second)
+	totalReceived := waitForBackendDrain(t, tc.MockBackend)
 
 	received := totalReceived - startReceived
 	throughput := float64(received) / benchDuration.Seconds()
