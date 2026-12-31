@@ -52,6 +52,7 @@ func createNginxContainer(ctx context.Context, t *testing.T) testcontainers.Cont
 		ContainerRequest: req,
 		Started:          true,
 	})
+	testcontainers.CleanupContainer(t, container)
 	require.NoError(t, err)
 	require.NotNil(t, container)
 
