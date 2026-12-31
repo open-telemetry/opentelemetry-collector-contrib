@@ -429,7 +429,7 @@ func TestIntegrationLogScraper(t *testing.T) {
 				settings,
 				cfg,
 				nil,
-				newCache[int64](int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
+				mustNewCache[int64](t, int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
 				sharedPlanCache,
 			)
 			require.NoError(t, err)
@@ -551,7 +551,7 @@ func TestIntegrationLogScraper(t *testing.T) {
 				settings,
 				cfg,
 				nil,
-				newCache[int64](1),
+				mustNewCache[int64](t, 1),
 				sharedPlanCache,
 			)
 			require.NoError(t, err)
@@ -986,7 +986,7 @@ func TestIntegrationQuerySampleAttributes(t *testing.T) {
 				settings,
 				cfg,
 				nil,
-				newCache[int64](int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
+				mustNewCache[int64](t, int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
 				sharedPlanCache,
 			)
 			require.NoError(t, err)
@@ -1263,7 +1263,7 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 				receivertest.NewNopSettings(metadata.Type),
 				cfg,
 				nil,
-				newCache[int64](int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
+				mustNewCache[int64](t, int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
 				newTTLCache[string](cfg.TopQueryCollection.QueryPlanCacheSize, 0),
 			)
 			require.NoError(t, err)
