@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -36,7 +37,8 @@ const (
 )
 
 type mockExporter struct {
-	rms []*metricdata.ResourceMetrics
+	rms         []*metricdata.ResourceMetrics
+	exportTimes []time.Time
 }
 
 func (*mockExporter) Temporality(sdkmetric.InstrumentKind) metricdata.Temporality {
@@ -49,6 +51,7 @@ func (*mockExporter) Aggregation(sdkmetric.InstrumentKind) sdkmetric.Aggregation
 
 func (m *mockExporter) Export(_ context.Context, metrics *metricdata.ResourceMetrics) error {
 	m.rms = append(m.rms, metrics)
+	m.exportTimes = append(m.exportTimes, time.Now())
 	return nil
 }
 
@@ -115,28 +118,59 @@ func TestDurationInf(t *testing.T) {
 }
 
 func TestRateOfMetrics(t *testing.T) {
-	// arrange
-	cfg := &Config{
-		Config: config.Config{
-			Rate:          10,
-			TotalDuration: types.DurationWithInf(time.Second / 2),
-			WorkerCount:   1,
-		},
-		MetricType: MetricTypeSum,
-	}
-	m := &mockExporter{}
-	expFunc := func() (sdkmetric.Exporter, error) {
-		return m, nil
-	}
+	// The fake clock only advances while every goroutine is blocked, so a slow machine can't change the timing.
+	synctest.Test(t, func(t *testing.T) {
+		// arrange
+		cfg := &Config{
+			Config: config.Config{
+				Rate:        10,
+				WorkerCount: 1,
+			},
+			NumMetrics: 6,
+			MetricType: MetricTypeSum,
+		}
+		m := &mockExporter{}
+		expFunc := func() (sdkmetric.Exporter, error) {
+			return m, nil
+		}
 
-	// act
-	require.NoError(t, run(cfg, expFunc, zap.NewNop()))
+		// act
+		require.NoError(t, run(cfg, expFunc, zap.NewNop()))
 
-	// assert
-	// the minimum acceptable number of metrics for the rate of 10/sec for half a second
-	assert.GreaterOrEqual(t, len(m.rms), 6, "there should have been more than 6 metrics, had %d", len(m.rms))
-	// the maximum acceptable number of metrics for the rate of 10/sec for half a second
-	assert.LessOrEqual(t, len(m.rms), 20, "there should have been less than 20 metrics, had %d", len(m.rms))
+		// assert
+		require.Len(t, m.exportTimes, 6)
+		for i := 1; i < len(m.exportTimes); i++ {
+			assert.Equal(t, 100*time.Millisecond, m.exportTimes[i].Sub(m.exportTimes[i-1]), "time between exports %d and %d", i-1, i)
+		}
+	})
+}
+
+func TestMetricsStopAfterTotalDuration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// arrange
+		cfg := &Config{
+			Config: config.Config{
+				Rate:          10,
+				TotalDuration: types.DurationWithInf(time.Second / 2),
+				WorkerCount:   1,
+			},
+			MetricType: MetricTypeSum,
+		}
+		m := &mockExporter{}
+		expFunc := func() (sdkmetric.Exporter, error) {
+			return m, nil
+		}
+		start := time.Now()
+
+		// act
+		require.NoError(t, run(cfg, expFunc, zap.NewNop()))
+
+		// assert
+		require.NotEmpty(t, m.exportTimes)
+		lastExport := m.exportTimes[len(m.exportTimes)-1].Sub(start)
+		// Exports are 100ms apart, and one that is already waiting when the duration ends is still sent.
+		assert.InDelta(t, time.Second/2, lastExport, float64(100*time.Millisecond))
+	})
 }
 
 func TestMetricsWithTemporality(t *testing.T) {
