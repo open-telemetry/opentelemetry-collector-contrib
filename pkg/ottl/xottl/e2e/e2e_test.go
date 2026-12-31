@@ -35,6 +35,7 @@ var (
 
 func Test_e2e_converters(t *testing.T) {
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.OttlFunctionsEnableLambdaFeatureGate, true))
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableExperimentalFeatureGate, true))
 
 	tests := []struct {
 		statement string
@@ -252,6 +253,33 @@ func Test_e2e_converters(t *testing.T) {
 				tCtx.GetLogRecord().Attributes().PutStr("test", "pass")
 			},
 		},
+		{
+			statement: `set(attributes["test"], Eval((v) => v, [attributes["foo"]["bar"]]))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutStr("test", "pass")
+			},
+		},
+		{
+			statement: `set(attributes["test"], Eval((v) => When(() => v == "pass", Concat([v, "ed"], ""), v), [attributes["foo"]["bar"]]))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutStr("test", "passed")
+			},
+		},
+		{
+			statement: `set(attributes["test"], Eval((v) => Concat([v, attributes["foo"]["bar"]], "-"), ["x"]))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutStr("test", "x-pass")
+			},
+		},
+		{
+			statement: `set(attributes["test"], MapEach(attributes["primitiveValuesSlice"], (_, v) => Eval((x) => Concat([x, v], ":"), ["k"])))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				mapped := tCtx.GetLogRecord().Attributes().PutEmptySlice("test")
+				mapped.AppendEmpty().SetStr("k:value1")
+				mapped.AppendEmpty().SetStr("k:42")
+				mapped.AppendEmpty().SetStr("k:true")
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -348,6 +376,13 @@ func Test_e2e_toValidUTF8(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_e2e_eval_arity_mismatch(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.OttlFunctionsEnableLambdaFeatureGate, true))
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableExperimentalFeatureGate, true))
+	_, err := parseStatementWithAndWithoutPathContext(`set(attributes["test"], Eval((a, b) => a, ["only one"]))`)
+	require.ErrorContains(t, err, "lambda should be defined with exactly 1 formal(s), but has 2")
 }
 
 func Test_e2e_experimental_gate_disabled(t *testing.T) {

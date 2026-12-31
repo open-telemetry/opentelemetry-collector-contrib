@@ -114,6 +114,26 @@ func TestEvaluateLambdaActivation_typeError(t *testing.T) {
 	assert.ErrorContains(t, err, "lambda expression must return a value of type string")
 }
 
+func TestSetLambdaArg(t *testing.T) {
+	expr := xottl.NewTestingLambdaExpression[any]([]string{"_", "v"}, func(_ context.Context, _ any, resolveBinding func(string) any) (any, error) {
+		return resolveBinding("v"), nil
+	})
+	lb := activateTestLambda(t, expr, 2)
+
+	// unbound argument is accepted and discarded
+	require.NoError(t, SetLambdaArg[any](lb, 0, pcommon.NewValueStr("ignored")))
+	// bound argument is normalized
+	require.NoError(t, SetLambdaArg[any](lb, 1, pcommon.NewValueStr("b")))
+
+	got, err := EvaluateLambdaActivation[any, string](nil, lb)
+	require.NoError(t, err)
+	assert.Equal(t, "b", got)
+
+	assert.Panics(t, func() {
+		_ = SetLambdaArg[any](lb, 2, "out of range")
+	})
+}
+
 func TestSetLambdaArgs_normalizesBoundArguments(t *testing.T) {
 	expr := xottl.NewTestingLambdaExpression[any]([]string{"k", "v"}, func(_ context.Context, _ any, resolveBinding func(string) any) (any, error) {
 		k := resolveBinding("k")

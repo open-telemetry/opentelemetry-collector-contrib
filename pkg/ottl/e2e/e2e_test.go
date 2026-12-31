@@ -2530,172 +2530,172 @@ func Test_e2e_lambda_expression(t *testing.T) {
 	}{
 		{
 			name:       "returns parameter as-is",
-			expression: `Eval((value) => value, ["hello lambda"])`,
+			expression: `TestEval((value) => value, ["hello lambda"])`,
 			want:       wantValue("hello lambda"),
 		},
 		{
 			name:       "body with true boolean literal",
-			expression: `Eval(() => true, [])`,
+			expression: `TestEval(() => true, [])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "body with false boolean literal",
-			expression: `Eval(() => false, [])`,
+			expression: `TestEval(() => false, [])`,
 			want:       wantValue(false),
 		},
 		{
 			name:       "body with nil literal",
-			expression: `Eval(() => nil, [])`,
+			expression: `TestEval(() => nil, [])`,
 			want:       wantValue(nil),
 		},
 		{
 			name:       "indexes nested slice parameter",
-			expression: `Eval((value) => value[1][1], [["first", ["second", "third"]]])`,
+			expression: `TestEval((value) => value[1][1], [["first", ["second", "third"]]])`,
 			want:       wantValue("third"),
 		},
 		{
 			name:       "indexes nested map parameter",
-			expression: `Eval((value) => value["one"]["two"], [{"one":{"two":2}}])`,
+			expression: `TestEval((value) => value["one"]["two"], [{"one":{"two":2}}])`,
 			want:       wantValue(int64(2)),
 		},
 		{
 			name:       "indexes nested mixed nested parameter",
-			expression: `Eval((value) => value["one"]["two"][0], [{"one":{"two":[2]}}])`,
+			expression: `TestEval((value) => value["one"]["two"][0], [{"one":{"two":[2]}}])`,
 			want:       wantValue(int64(2)),
 		},
 		{
 			name:       "indexed lambda param in comparison",
-			expression: `Eval((a) => a["key"] == "expected", [{"key":"expected"}])`,
+			expression: `TestEval((a) => a["key"] == "expected", [{"key":"expected"}])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "boolean expression body",
-			expression: `Eval((a, b) => a == b, ["same value", "same value"])`,
+			expression: `TestEval((a, b) => a == b, ["same value", "same value"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "boolean expression body starting with converter",
-			expression: `Eval((a, b) => IsString(a) and a == b, ["value", "value"])`,
+			expression: `TestEval((a, b) => IsString(a) and a == b, ["value", "value"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "boolean expression body with OR operation",
-			expression: `Eval((a) => a != a or IsString(a), ["value"])`,
+			expression: `TestEval((a) => a != a or IsString(a), ["value"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "value body with negation operator",
-			expression: `Eval((a, b) => -Len(a) + -b, ["value", 2])`,
+			expression: `TestEval((a, b) => -Len(a) + -b, ["value", 2])`,
 			want:       wantValue(int64(-7)),
 		},
 		{
 			name:       "converter with Add operation",
-			expression: `Eval((a) => Len(a) + 1, ["value"])`,
+			expression: `TestEval((a) => Len(a) + 1, ["value"])`,
 			want:       wantValue(int64(6)),
 		},
 		{
 			name:       "converter with Sub operation",
-			expression: `Eval((a) => Len(a) - 1, ["value"])`,
+			expression: `TestEval((a) => Len(a) - 1, ["value"])`,
 			want:       wantValue(int64(4)),
 		},
 		{
 			name:       "converter with Div operation",
-			expression: `Eval((a) => Len(a) / 2.0, ["value"])`,
+			expression: `TestEval((a) => Len(a) / 2.0, ["value"])`,
 			want:       wantValue(2.5),
 		},
 		{
 			name:       "converter with Mult operation",
-			expression: `Eval((a) => Len(a) * 2, ["value"])`,
+			expression: `TestEval((a) => Len(a) * 2, ["value"])`,
 			want:       wantValue(int64(10)),
 		},
 		{
 			name:       "math between converter in sub-expression",
-			expression: `Eval((a) => (Len(a) + 1) * 2, ["value"])`,
+			expression: `TestEval((a) => (Len(a) + 1) * 2, ["value"])`,
 			want:       wantValue(int64(12)),
 		},
 		{
 			name:       "math between two lambda params",
-			expression: `Eval((a, b) => a + b, [1, 2])`,
+			expression: `TestEval((a, b) => a + b, [1, 2])`,
 			want:       wantValue(int64(3)),
 		},
 		{
 			name:       "converter with Comparison operation",
-			expression: `Eval((a) => Len(a) == 5, ["value"])`,
+			expression: `TestEval((a) => Len(a) == 5, ["value"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "math expression inside a comparison inside a lambda",
-			expression: `Eval((a) => Len(a) + 1 == 6, ["value"])`,
+			expression: `TestEval((a) => Len(a) + 1 == 6, ["value"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "converter with Not operation",
-			expression: `Eval((a) => not IsInt(a), ["value"])`,
+			expression: `TestEval((a) => not IsInt(a), ["value"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "negated parenthesized sub-expression",
-			expression: `Eval((a, b) => not (a == b), ["a", "b"])`,
+			expression: `TestEval((a, b) => not (a == b), ["a", "b"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "parenthesized boolean sub-expressions with and",
-			expression: `Eval((a) => (a == "x") and (a != "y"), ["x"])`,
+			expression: `TestEval((a) => (a == "x") and (a != "y"), ["x"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "standalone converter body",
-			expression: `Eval((a) => Len(a), ["value"])`,
+			expression: `TestEval((a) => Len(a), ["value"])`,
 			want:       wantValue(int64(5)),
 		},
 		{
 			name:       "standalone boolean converter body",
-			expression: `Eval((a) => IsString(a), ["value"])`,
+			expression: `TestEval((a) => IsString(a), ["value"])`,
 			want:       wantValue(true),
 		},
 		{
 			name:       "nested lambdas sees outer bindings",
-			expression: `Eval((a, b, c) => Eval((d) => Concat([a, b, c, d], "-"), ["d"]), ["a", "b", "c"])`,
+			expression: `TestEval((a, b, c) => TestEval((d) => Concat([a, b, c, d], "-"), ["d"]), ["a", "b", "c"])`,
 			want:       wantValue("a-b-c-d"),
 		},
 		{
 			name:       "math in comparison with logical operations",
-			expression: `Eval((a) => Len(a) + 1 > 3 and IsString(a), ["d"])`,
+			expression: `TestEval((a) => Len(a) + 1 > 3 and IsString(a), ["d"])`,
 			want:       wantValue(false),
 		},
 		{
 			name:         "duplicate formals are rejected",
-			expression:   `Eval((value, value) => value, ["hello lambda"])`,
+			expression:   `TestEval((value, value) => value, ["hello lambda"])`,
 			wantParseErr: `duplicate local identifier "value"`,
 		},
 		{
 			name:       "no parameters",
-			expression: `Eval(() => "result", [])`,
+			expression: `TestEval(() => "result", [])`,
 			want:       wantValue("result"),
 		},
 		{
 			name:         "too many formals (0 formals)",
-			expression:   `Eval((a, b) => a, [])`,
+			expression:   `TestEval((a, b) => a, [])`,
 			wantParseErr: "lambda should be defined with exactly 0 formal(s), but has 2",
 		},
 		{
 			name:         "too many formals (1 formal)",
-			expression:   `Eval((a, b) => a, [1])`,
+			expression:   `TestEval((a, b) => a, [1])`,
 			wantParseErr: "lambda should be defined with exactly 1 formal(s), but has 2",
 		},
 		{
 			name:         "not enough formals (2 formals)",
-			expression:   `Eval((a) => a, [1, 2])`,
+			expression:   `TestEval((a) => a, [1, 2])`,
 			wantParseErr: "lambda should be defined with exactly 2 formal(s), but has 1",
 		},
 		{
 			name:         "too many formals in nested lambda",
-			expression:   `Eval((a) => Eval((b, c, d) => a + b + c + d, [2, 3]), [1])`,
+			expression:   `TestEval((a) => TestEval((b, c, d) => a + b + c + d, [2, 3]), [1])`,
 			wantParseErr: "lambda should be defined with exactly 2 formal(s), but has 3",
 		},
 		{
 			name:         "lambdas can't return another lambda",
-			expression:   `Eval((a) => () => a, [])`,
+			expression:   `TestEval((a) => () => a, [])`,
 			wantParseErr: "lambda body cannot result into another lambda expression",
 		},
 		{
@@ -2705,17 +2705,17 @@ func Test_e2e_lambda_expression(t *testing.T) {
 		},
 		{
 			name:       "argument shadowed",
-			expression: `Eval((a, b) => a == 1 and Eval((a) => a == 3, [3]), [1, 1])`,
+			expression: `TestEval((a, b) => a == 1 and TestEval((a) => a == 3, [3]), [1, 1])`,
 			want:       wantValue(true),
 		},
 		{
 			name:      "lambda in conditions",
-			condition: `Eval((a, b) => a == b, [1, 1]) == true`,
+			condition: `TestEval((a, b) => a == b, [1, 1]) == true`,
 			want:      wantValue(true),
 		},
 		{
 			name:      "lambda in editor parameter",
-			statement: `set(resource.attributes["test"], Eval((value) => ToUpperCase(value), ["pass"]))`,
+			statement: `set(resource.attributes["test"], TestEval((value) => ToUpperCase(value), ["pass"]))`,
 			want: func(tCtx *ottllog.TransformContext) any {
 				tCtx.GetResource().Attributes().PutStr("test", "PASS")
 				return tCtx
@@ -2723,7 +2723,7 @@ func Test_e2e_lambda_expression(t *testing.T) {
 		},
 		{
 			name:      "lambda in statement where condition",
-			statement: `set(resource.attributes["test"], "pass") where Eval((value) => ToUpperCase(value), ["pass"]) == "PASS"`,
+			statement: `set(resource.attributes["test"], "pass") where TestEval((value) => ToUpperCase(value), ["pass"]) == "PASS"`,
 			want: func(tCtx *ottllog.TransformContext) any {
 				tCtx.GetResource().Attributes().PutStr("test", "pass")
 				return tCtx
@@ -2731,32 +2731,32 @@ func Test_e2e_lambda_expression(t *testing.T) {
 		},
 		{
 			name:       "lambda with left blank identifier",
-			expression: `Eval((_, value) => value, ["skip", "pass"])`,
+			expression: `TestEval((_, value) => value, ["skip", "pass"])`,
 			want:       wantValue("pass"),
 		},
 		{
 			name:       "lambda with multiple blank identifiers",
-			expression: `Eval((_, _, value) => value, ["skip", "skip too", "pass"])`,
+			expression: `TestEval((_, _, value) => value, ["skip", "skip too", "pass"])`,
 			want:       wantValue("pass"),
 		},
 		{
 			name:       "lambda with all blank identifiers",
-			expression: `Eval((_,_,_) => "pass", ["skip", "ignore", "next"])`,
+			expression: `TestEval((_,_,_) => "pass", ["skip", "ignore", "next"])`,
 			want:       wantValue("pass"),
 		},
 		{
 			name:       "lambda with right blank identifiers",
-			expression: `Eval((_,_,v) => v, ["skip", "ignore", "next"])`,
+			expression: `TestEval((_,_,v) => v, ["skip", "ignore", "next"])`,
 			want:       wantValue("next"),
 		},
 		{
 			name:       "lambda with right blank identifiers",
-			expression: `Eval((_,_,attributes) => attributes, ["skip", "ignore", "next"])`,
+			expression: `TestEval((_,_,attributes) => attributes, ["skip", "ignore", "next"])`,
 			want:       wantValue("next"),
 		},
 		{
 			name:         "lambda can't use blank identifiers in the body",
-			expression:   `Eval((_) => _, ["blank"])`,
+			expression:   `TestEval((_) => _, ["blank"])`,
 			wantParseErr: "expression has invalid syntax",
 		},
 	}
@@ -3271,7 +3271,7 @@ type lambdaEvalArguments[K any] struct {
 }
 
 func newLambdaEvalFactory[K any]() ottl.Factory[K] {
-	return ottl.NewFactory("Eval", &lambdaEvalArguments[K]{}, createLambdaEvalFunction[K])
+	return ottl.NewFactory("TestEval", &lambdaEvalArguments[K]{}, createLambdaEvalFunction[K])
 }
 
 func createLambdaEvalFunction[K any](_ ottl.FunctionContext, oArgs ottl.Arguments) (ottl.ExprFunc[K], error) {
@@ -3285,22 +3285,22 @@ func createLambdaEvalFunction[K any](_ ottl.FunctionContext, oArgs ottl.Argument
 	}
 
 	return func(ctx context.Context, tCtx K) (any, error) {
-		lambda, err := args.Expr.Activate(ctx)
+		lb, err := args.Expr.Activate(ctx)
 		if err != nil {
 			return nil, err
 		}
-		defer lambda.Close()
+		defer lb.Close()
 		for i, param := range args.Params {
 			val, err := param.Get(ctx, tCtx)
 			if err != nil {
 				return nil, err
 			}
-			err = lambda.SetArg(i, val)
+			err = lb.SetArg(i, val)
 			if err != nil {
 				return nil, err
 			}
 		}
-		return lambda.Eval(tCtx)
+		return lb.Eval(tCtx)
 	}, nil
 }
 
