@@ -339,12 +339,11 @@ func (p *logPusher) ForceFlush(ctx context.Context) error {
 	return nil
 }
 
-func (p *logPusher) pushEventBatch(ctx context.Context, req any) error {
+func (p *logPusher) pushEventBatch(ctx context.Context, logEventBatch *eventBatch) error {
 	// http://docs.aws.amazon.com/goto/SdkForGoV1/logs-2014-03-28/PutLogEvents
 	// The log events in the batch must be in chronological ordered by their
 	// timestamp (the time the event occurred, expressed as the number of milliseconds
 	// since Jan 1, 1970 00:00:00 UTC).
-	logEventBatch := req.(*eventBatch)
 	logEventBatch.sortLogEvents()
 	putLogEventsInput := logEventBatch.putLogEventsInput
 
