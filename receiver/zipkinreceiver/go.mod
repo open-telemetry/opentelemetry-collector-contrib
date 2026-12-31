@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/jaegertracing/jaeger-idl v0.14.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/zipkin v0.167.0
 	github.com/openzipkin/zipkin-go v0.4.3
@@ -106,3 +107,5 @@ retract (
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest => ../../pkg/pdatatest
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => ../../pkg/golden
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/common => ../../internal/common

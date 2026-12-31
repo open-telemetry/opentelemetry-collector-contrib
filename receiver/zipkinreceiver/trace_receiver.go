@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/zipkin/zipkinv1"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/zipkin/zipkinv2"
 )
@@ -33,6 +34,9 @@ const (
 	receiverTransportV2JSON   = "http_v2_json"
 	receiverTransportV2PROTO  = "http_v2_proto"
 )
+
+// defaultMaxRequestBodySize matches the confighttp default for max_request_body_size.
+const defaultMaxRequestBodySize = 20 * 1024 * 1024
 
 var (
 	errNextConsumerRespBody = []byte(`"Internal Server Error"`)
@@ -183,7 +187,7 @@ func processBodyIfNecessary(req *http.Request) io.Reader {
 }
 
 func gunzippedBodyIfPossible(r io.Reader) io.Reader {
-	gzr, err := gzip.NewReader(r)
+	gzr, err := gzip.NewReader(r) //nolint:forbidigo // output is bounded by boundedio.ReadAll in ServeHTTP
 	if err != nil {
 		// Just return the old body as was
 		return r
@@ -222,8 +226,9 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		receiverTagValue = zipkinV1TagValue
 	}
 
+	// confighttp skips decompression when compression_algorithms is empty, so bound the size here.
 	pr := processBodyIfNecessary(r)
-	slurp, err := io.ReadAll(pr)
+	slurp, err := boundedio.ReadAll(pr, zr.maxRequestBodySize())
 	if c, ok := pr.(io.Closer); ok {
 		_ = c.Close()
 	}
@@ -232,7 +237,7 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		obsrecv.EndTracesOp(ctx, receiverTagValue, 0, err)
 		status := http.StatusBadRequest
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok || errors.Is(err, boundedio.ErrTooLarge) {
 			status = http.StatusRequestEntityTooLarge
 		}
 		http.Error(w, http.StatusText(status), status)
@@ -271,6 +276,13 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write(errNextConsumerRespBody) //nolint:errcheck // nothing to do if the client is gone
 	}
+}
+
+func (zr *zipkinReceiver) maxRequestBodySize() int64 {
+	if zr.config.ServerConfig.MaxRequestBodySize > 0 {
+		return zr.config.ServerConfig.MaxRequestBodySize
+	}
+	return defaultMaxRequestBodySize
 }
 
 func transportType(r *http.Request, asZipkinv1 bool) string {

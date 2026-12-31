@@ -648,10 +648,6 @@ linters:
         text: (NewScanner|ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/zipkinreceiver/
-        text: (NewReader|ReadAll)
-      - linters:
-          - forbidigo
         path: ^scraper/zookeeperscraper/
         text: (NewScanner)
 
