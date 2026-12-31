@@ -1007,7 +1007,7 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 		expectedVolumes    map[string]expectedVolume
 		volumeClaimsToMiss map[string]bool
 		dataLen            int
-		numLogs            int
+		numDroppedPoints   int
 	}{
 		{
 			name:         "successful",
@@ -1040,7 +1040,7 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 				"volume_claim_2": true,
 				"volume_claim_3": true,
 			},
-			numLogs: 3,
+			numDroppedPoints: 15,
 		},
 		{
 			name:         "empty_volume_name_in_pvc",
@@ -1063,7 +1063,7 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 			volumeClaimsToMiss: map[string]bool{
 				"volume_claim_3": true,
 			},
-			numLogs: 1,
+			numDroppedPoints: 5,
 		},
 		{
 			name:         "non_existent_volume_in_pvc",
@@ -1086,7 +1086,7 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 			volumeClaimsToMiss: map[string]bool{
 				"volume_claim_3": true,
 			},
-			numLogs: 1,
+			numDroppedPoints: 5,
 		},
 		{
 			name:    "do_not_collect_detailed_labels",
@@ -1114,7 +1114,13 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 			require.NoError(t, err)
 
 			md, err := r.ScrapeMetrics(t.Context())
-			require.NoError(t, err)
+			if test.numDroppedPoints == 0 {
+				require.NoError(t, err)
+			} else {
+				var partialErr scrapererror.PartialScrapeError
+				require.ErrorAs(t, err, &partialErr)
+				require.Equal(t, test.numDroppedPoints, partialErr.Failed)
+			}
 
 			filename := "test_scraper_with_pvc_labels_" + test.name + "_expected.yaml"
 			expectedFile := filepath.Join("testdata", "scraper", filename)
@@ -1143,6 +1149,7 @@ func TestClientErrors(t *testing.T) {
 		metricGroupsToCollect map[kubelet.MetricGroup]bool
 		expectedErr           string
 		partialErr            bool
+		expectedFailed        int
 	}{
 		{
 			name:                  "no_errors_without_metadata",
@@ -1174,6 +1181,19 @@ func TestClientErrors(t *testing.T) {
 			metricGroupsToCollect: allMetricGroups,
 			expectedErr:           "call to /pods endpoint failed",
 			partialErr:            true,
+			// every data point of the containers skipped for lack of pod metadata
+			expectedFailed: 90,
+		},
+		{
+			name:                  "pods_endpoint_error_nothing_skipped",
+			statsSummaryFail:      false,
+			podsFail:              true,
+			extraMetadataLabels:   []kubelet.MetadataLabel{kubelet.MetadataLabelVolumeType},
+			metricGroupsToCollect: map[kubelet.MetricGroup]bool{kubelet.PodMetricGroup: true},
+			expectedErr:           "call to /pods endpoint failed",
+			partialErr:            true,
+			// nothing skipped, so the failed /pods call counts as one
+			expectedFailed: 1,
 		},
 	}
 	for _, test := range tests {
@@ -1203,8 +1223,10 @@ func TestClientErrors(t *testing.T) {
 			case test.expectedErr == "":
 				require.NoError(t, err)
 			case test.partialErr:
-				require.True(t, scrapererror.IsPartialScrapeError(err))
+				var partialErr scrapererror.PartialScrapeError
+				require.ErrorAs(t, err, &partialErr)
 				require.ErrorContains(t, err, test.expectedErr)
+				require.Equal(t, test.expectedFailed, partialErr.Failed)
 				require.Positive(t, md.DataPointCount())
 			default:
 				require.ErrorContains(t, err, test.expectedErr)

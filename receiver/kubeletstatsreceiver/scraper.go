@@ -5,6 +5,7 @@ package kubeletstatsreceiver // import "github.com/open-telemetry/opentelemetry-
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -128,15 +129,21 @@ func (r *kubeletScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 
 	metaD := kubelet.NewMetadata(r.extraMetadataLabels, podsMetadata, nodeInfo, r.detailedPVCLabelsSetter())
 
-	mds := kubelet.MetricsData(r.logger, summary, metaD, r.metricGroupsToCollect, r.allNetworkInterfaces, r.mbs, r.cpuUsageCalculator)
+	mds, droppedPoints, errs := kubelet.MetricsData(summary, metaD, r.metricGroupsToCollect, r.allNetworkInterfaces, r.mbs, r.cpuUsageCalculator)
 	md := pmetric.NewMetrics()
 	for i := range mds {
 		mds[i].ResourceMetrics().MoveAndAppendTo(md.ResourceMetrics())
 	}
 	if podsErr != nil {
-		// The number of data points that could not be enriched or were skipped
-		// is unknown, so count the failed /pods call as one.
-		return md, scrapererror.NewPartialScrapeError(fmt.Errorf("call to /pods endpoint failed: %w", podsErr), 1)
+		errs = append([]error{fmt.Errorf("call to /pods endpoint failed: %w", podsErr)}, errs...)
+		// Data points skipped for lack of pod metadata are already counted.
+		// If none were skipped, the loss is unknown, so count the failed call as one.
+		if droppedPoints == 0 {
+			droppedPoints = 1
+		}
+	}
+	if len(errs) > 0 {
+		return md, scrapererror.NewPartialScrapeError(errors.Join(errs...), droppedPoints)
 	}
 	return md, nil
 }
