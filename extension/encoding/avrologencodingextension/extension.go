@@ -41,7 +41,7 @@ func (e *avroLogExtension) UnmarshalLogs(buf []byte) (plog.Logs, error) {
 	logRecords := p.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
 	logRecords.SetObservedTimestamp(pcommon.NewTimestampFromTime(time.Now()))
 
-	// removes time.Time values as FromRaw does not support it
+	// Convert time.Time and time.Duration values as FromRaw does not support them
 	replaceLogicalTypes(avroLog)
 
 	// Set the unmarshaled avro as the body of the log record
@@ -59,23 +59,22 @@ func replaceLogicalTypes(m map[string]any) {
 }
 
 func transformValue(value any) any {
-	if timeValue, ok := value.(time.Time); ok {
-		return timeValue.UnixNano()
-	}
-
-	if mapValue, ok := value.(map[string]any); ok {
-		replaceLogicalTypes(mapValue)
-		return mapValue
-	}
-
-	if arrayValue, ok := value.([]any); ok {
-		for i, v := range arrayValue {
-			arrayValue[i] = transformValue(v)
+	switch v := value.(type) {
+	case time.Time:
+		return v.UnixNano()
+	case time.Duration:
+		return v.Nanoseconds()
+	case map[string]any:
+		replaceLogicalTypes(v)
+		return v
+	case []any:
+		for i, item := range v {
+			v[i] = transformValue(item)
 		}
-		return arrayValue
+		return v
+	default:
+		return value
 	}
-
-	return value
 }
 
 func (*avroLogExtension) Start(context.Context, component.Host) error {

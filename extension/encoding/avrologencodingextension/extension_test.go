@@ -4,6 +4,7 @@
 package avrologencodingextension
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/linkedin/goavro/v2"
@@ -111,6 +112,59 @@ func TestNewExtensionRejectsNonRecordSchema(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestUnmarshalTimeLogicalTypes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		avroType string
+		logical  string
+		wantNs   int64
+	}{
+		{
+			name:     "time-millis",
+			avroType: "int",
+			logical:  "time-millis",
+			wantNs:   1_000_000,
+		},
+		{
+			name:     "time-micros",
+			avroType: "long",
+			logical:  "time-micros",
+			wantNs:   1_000,
+		},
+		{
+			name:     "timestamp-millis",
+			avroType: "long",
+			logical:  "timestamp-millis",
+			wantNs:   1_000_000,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			schema := fmt.Sprintf(
+				`{"type":"record","name":"Log","fields":[{"name":"at","type":{"type":%q,"logicalType":%q}}]}`,
+				tt.avroType, tt.logical,
+			)
+			e, err := newExtension(&Config{Schema: schema})
+			require.NoError(t, err)
+
+			// Avro zigzag-encoded int/long value 1.
+			logs, err := e.UnmarshalLogs([]byte{0x02})
+			require.NoError(t, err)
+			require.Equal(t, 1, logs.LogRecordCount())
+
+			body := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Map()
+			val, ok := body.Get("at")
+			require.True(t, ok)
+			assert.Equal(t, tt.wantNs, val.Int())
 		})
 	}
 }
