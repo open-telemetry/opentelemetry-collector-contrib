@@ -325,7 +325,7 @@ func (kr *k8seventsReceiver) shouldEmitModified(ev *corev1.Event) bool {
 		return true
 	}
 
-	if time.Since(val.(time.Time)) < interval {
+	if last, ok := val.(time.Time); ok && time.Since(last) < interval {
 		return false
 	}
 	kr.dedupCache.Put(uid, time.Now())
@@ -337,6 +337,14 @@ func (kr *k8seventsReceiver) shouldEmitModified(ev *corev1.Event) bool {
 // event flood can be avoided upon startup.
 func (kr *k8seventsReceiver) allowEvent(ev *corev1.Event) bool {
 	eventTimestamp := k8sinventory.GetEventTimestamp(ev)
+	if eventTimestamp.IsZero() {
+		return false
+	}
+	// With storage, the persisted resourceVersion decides where the watch
+	// resumes, so Events replayed from it predate startTime and must be kept.
+	if kr.storageClient != nil {
+		return true
+	}
 	return !eventTimestamp.Before(kr.startTime)
 }
 

@@ -1469,6 +1469,22 @@ func TestInvalidURL(t *testing.T) {
 	assert.EqualError(t, err, "Post \"ftp://example.com:134/services/collector\": unsupported protocol scheme \"ftp\"")
 }
 
+func TestStartMalformedEndpointWithHealthCheckDisabled(t *testing.T) {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.ClientConfig.Endpoint = "http://["
+	cfg.HecHealthCheckEnabled = false
+	cfg.Token = "test-token"
+
+	exp, err := factory.CreateTraces(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
+	require.NoError(t, err)
+	err = exp.Start(t.Context(), componenttest.NewNopHost())
+	require.ErrorContains(t, err, "invalid endpoint")
+	var parseErr *url.Error
+	require.ErrorAs(t, err, &parseErr)
+	assert.Equal(t, cfg.ClientConfig.Endpoint, parseErr.URL)
+}
+
 func TestHeartbeatStartupFailed(t *testing.T) {
 	capture := capturingData{statusCode: 403}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

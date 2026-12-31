@@ -94,8 +94,7 @@ func sort[K any](target ottl.Getter[K], order string) ottl.ExprFunc[K] {
 
 			bools := make([]bool, len(strings))
 			for i, s := range strings {
-				boolValue, _ := strconv.ParseBool(s)
-				bools[i] = boolValue
+				bools[i] = s == "true"
 			}
 			return bools, nil
 		default:
