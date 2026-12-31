@@ -490,11 +490,11 @@ func (c *WatchClient) Start() error {
 			close(timeoutCh)
 		})
 		defer t.Stop()
-		// Wait for the Pod informer to be completed.
-		// The other informers will already be finished at this point, as the pod informer
-		// waits for them be finished before it can run.
+		// Wait for the Pod informer and every informer it depends on. The pod informer
+		// only waits for its dependencies for a fixed 5 seconds before running anyway,
+		// so they have to be waited on here to honor wait_for_metadata_timeout.
 		// The HPA informer is not a pod dependency, so wait for it explicitly.
-		waitFor := []cache.InformerSynced{podSynced}
+		waitFor := append([]cache.InformerSynced{podSynced}, synced...)
 		if hpaSynced != nil {
 			waitFor = append(waitFor, hpaSynced)
 		}
