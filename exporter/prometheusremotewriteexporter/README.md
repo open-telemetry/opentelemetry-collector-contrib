@@ -84,7 +84,7 @@ The following settings can be optionally configured:
 - `max_batch_request_parallelism` (default = `5`): Maximum parallelism allowed when sending multiple requests to the remote write endpoint. 
   If the remote write endpoint does not support out of order samples, this should be set to `1`. 
 - `protobuf_message` (default = `prometheus.WriteRequest`): 
-  - Protobuf message to use when writing to the remote write endpoint. This option is ignored unless the `exporter.prometheusremotewritexporter.enableSendingRW2` feature gate is enabled.
+  - Protobuf message to use when writing to the remote write endpoint. Configuring `io.prometheus.write.v2.Request` requires enabling the `exporter.prometheusremotewritexporter.enableSendingRW2` feature gate; otherwise configuration validation fails.
   - `prometheus.WriteRequest` is the message used in [Remote Write 1.0](https://prometheus.io/docs/specs/remote_write_spec/).
   - `io.prometheus.write.v2.Request` is the message used in [Remote Write 2.0](https://prometheus.io/docs/specs/remote_write_spec_2_0/). It is more efficient, always includes metadata, and adds support for the created timestamp and native histograms. Your remote storage provider must support PRW 2.0 to be able to use this message. PRW 2.0 support is currently **In Development** and is only partially implemented, thus, not ready for usage.
 - `convert_explicit_histograms_to_nhcb` (default = `false`): If `true`, OTLP explicit-bucket (classic) histograms are converted to [Native Histograms with Custom Buckets](https://prometheus.io/docs/specs/native_histograms/) (NHCB) on export, instead of being written as classic `_bucket`/`_sum`/`_count` series. The explicit bounds are carried as the histogram's custom values. Data points without a sum are not converted to NHCB. Works on both the RW1 and RW2 paths.
@@ -137,26 +137,42 @@ Several helper files are leveraged to provide additional capabilities automatica
 
 ### Feature gates
 
+#### DisableResourceToTelemetryConversion
+
+This exporter has beta feature gate: `exporter.prometheusremotewrite.DisableResourceToTelemetryConversion` (enabled by default).
+
+When enabled, the deprecated `resource_to_telemetry_conversion` section is disabled and `resource_constant_labels` must be used instead. To temporarily restore `resource_to_telemetry_conversion` while migrating, run the collector with `--feature-gates=-exporter.prometheusremotewrite.DisableResourceToTelemetryConversion`. See [#48862](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48862).
+
 #### RetryOn429
 
 This exporter has feature gate: `exporter.prometheusremotewritexporter.RetryOn429`.
-When this feature gate is enable the prometheus remote write exporter will retry on 429 http status code with the provided retry configuration.
-It currently doesn't support respecting the http header `Retry-After` if provided since the retry library used doesn't support this feature.
+When this feature gate is enabled the prometheus remote write exporter will retry on 429 http status code with the provided retry configuration.
+It currently doesn't support respecting the HTTP `Retry-After` header.
 
-To enable it run collector with enabled feature gate `exporter.prometheusremotewritexporter.RetryOn429`. This can be done by executing it with one additional parameter - `--feature-gates=telemetry.useOtelForInternalMetrics`.
+To enable it, run the collector with `--feature-gates=+exporter.prometheusremotewritexporter.RetryOn429`.
 
 #### EnableMultipleWorkersFeatureGate
 
-This exporter has feature gate: `+exporter.prometheusremotewritexporter.EnableMultipleWorkers`.
+This exporter has feature gate: `exporter.prometheusremotewritexporter.EnableMultipleWorkers` (enable with `--feature-gates=+exporter.prometheusremotewritexporter.EnableMultipleWorkers`).
 
 When this feature gate is enabled, `num_consumers` will be used as the worker counter for handling batches from the queue, and `max_batch_request_parallelism` will be used for parallelism on single batch bigger than `max_batch_size_bytes`.
-Enabling this feature gate, with `num_consumers` higher than 1 requires the target destination to supports ingestion of OutOfOrder samples. See [Multiple Consumers and OutOfOrder](#multiple-consumers-and-outoforder) for more info
+Enabling this feature gate, with `num_consumers` higher than 1 requires the target destination to support ingestion of OutOfOrder samples. See [Multiple Consumers and OutOfOrder](#multiple-consumers-and-outoforder) for more info.
+
+#### enableSendingRW2
+
+This exporter has alpha feature gate: `exporter.prometheusremotewritexporter.enableSendingRW2`.
+
+When enabled, the exporter supports sending [Prometheus Remote Write 2.0](https://prometheus.io/docs/specs/remote_write_spec_2_0/) requests when `protobuf_message: io.prometheus.write.v2.Request` is also configured. To enable it, run the collector with `--feature-gates=+exporter.prometheusremotewritexporter.enableSendingRW2`. See [#33661](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/33661).
 
 #### removeTopLevelHTTPSettings
 
 This exporter has feature gate: `exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings`.
 
 When enabled, top-level (flat) HTTP client settings such as `endpoint`, `tls`, `headers`, and `proxy_url` are rejected. Configure those settings under the `http` block instead (for example `http.endpoint`). The nested `http` block is available without enabling this gate; the gate is only for forcing migration off the legacy flat settings. See [#46209](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46209).
+
+## Internal Telemetry
+
+See [documentation.md](./documentation.md) for the full list of internal telemetry metrics emitted by this exporter (including translation counts, sent batches, RW2 written counts, and WAL read/write/lag/drop metrics) and its registered feature gates.
 
 ## Metric names and labels normalization
 
