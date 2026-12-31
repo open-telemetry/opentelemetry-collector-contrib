@@ -26,7 +26,7 @@ Current approximate lag of consumer group at partition of topic
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {record} | Gauge | Int | Development |
 
 #### Attributes
 
@@ -42,7 +42,7 @@ Current approximate sum of consumer group lag across all partitions of topic
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {record} | Gauge | Int | Development |
 
 #### Attributes
 
@@ -242,7 +242,7 @@ replication factor of a topic.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {replica} | Gauge | Int | Development |
 
 #### Attributes
 
