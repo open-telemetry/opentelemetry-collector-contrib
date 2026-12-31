@@ -209,9 +209,6 @@ linters:
         path: ^exporter/elasticsearchexporter/
       - linters:
           - errcheck
-        path: ^exporter/googlecloudpubsubexporter/
-      - linters:
-          - errcheck
         path: ^exporter/loadbalancingexporter/
       - linters:
           - errcheck
