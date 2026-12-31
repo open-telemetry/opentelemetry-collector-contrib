@@ -1,0 +1,7 @@
+# Use this changelog template to create an entry for release notes.
+change_type: bug_fix
+component: processor/redaction
+note: Decode valid UTF-8 byte values for redaction when `redact_all_types` is enabled.
+issues: [53778]
+subtext:
+change_logs: [user]
