@@ -157,7 +157,10 @@ func (pw *compressWriterPool[RW]) Compress(dst io.Writer, src io.Reader) (int64,
 
 func (pw *compressWriterPool[RW]) CompressBytes(dst io.Writer, b []byte) (int64, error) {
 	r := pw.buffers.Get().(*bytes.Reader)
-	defer pw.buffers.Put(r)
+	defer func() {
+		r.Reset(nil)
+		pw.buffers.Put(r)
+	}()
 
 	r.Reset(b)
 
