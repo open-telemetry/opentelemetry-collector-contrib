@@ -375,6 +375,117 @@ func TestConvertBucketsLayoutV2(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "downscale after zero bucket",
+			buckets: func() pmetric.ExponentialHistogramDataPointBuckets {
+				b := pmetric.NewExponentialHistogramDataPointBuckets()
+				b.SetOffset(0)
+				b.BucketCounts().FromRaw([]uint64{1, 2, 0, 0, 3, 4})
+				return b
+			},
+			wantLayout: map[int32]expectedBucketLayoutV2{
+				1: {
+					wantSpans:  []writev2.BucketSpan{{Offset: 1, Length: 3}},
+					wantDeltas: []int64{3, -3, 7}, // 1+2, 0+0, 3+4 = 3, 0, 7
+				},
+				2: {
+					wantSpans:  []writev2.BucketSpan{{Offset: 1, Length: 2}},
+					wantDeltas: []int64{3, 4}, // 1+2+0+0, 3+4 = 3, 7
+				},
+			},
+		},
+		{
+			name: "downscale after large gap",
+			buckets: func() pmetric.ExponentialHistogramDataPointBuckets {
+				b := pmetric.NewExponentialHistogramDataPointBuckets()
+				b.SetOffset(0)
+				b.BucketCounts().FromRaw([]uint64{1, 2, 0, 0, 0, 0, 0, 0, 3, 4})
+				return b
+			},
+			wantLayout: map[int32]expectedBucketLayoutV2{
+				1: {
+					wantSpans:  []writev2.BucketSpan{{Offset: 1, Length: 1}, {Offset: 3, Length: 1}},
+					wantDeltas: []int64{3, 4}, // idx 1: 3, idx 5: 7
+				},
+			},
+		},
+		{
+			name: "downscale after zero bucket scaleby 2",
+			buckets: func() pmetric.ExponentialHistogramDataPointBuckets {
+				b := pmetric.NewExponentialHistogramDataPointBuckets()
+				b.SetOffset(0)
+				b.BucketCounts().FromRaw([]uint64{1, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4})
+				return b
+			},
+			wantLayout: map[int32]expectedBucketLayoutV2{
+				2: {
+					wantSpans:  []writev2.BucketSpan{{Offset: 1, Length: 3}},
+					wantDeltas: []int64{1, -1, 10}, // idx 1: 1, idx 2: 0, idx 3: 10
+				},
+			},
+		},
+		{
+			name: "leading zero buckets",
+			buckets: func() pmetric.ExponentialHistogramDataPointBuckets {
+				b := pmetric.NewExponentialHistogramDataPointBuckets()
+				b.SetOffset(0)
+				b.BucketCounts().FromRaw([]uint64{0, 0, 0, 0, 3, 4})
+				return b
+			},
+			wantLayout: map[int32]expectedBucketLayoutV2{
+				0: {
+					wantSpans:  []writev2.BucketSpan{{Offset: 5, Length: 2}},
+					wantDeltas: []int64{3, 1},
+				},
+				1: {
+					wantSpans:  []writev2.BucketSpan{{Offset: 3, Length: 1}},
+					wantDeltas: []int64{7},
+				},
+			},
+		},
+		{
+			name: "trailing zero buckets",
+			buckets: func() pmetric.ExponentialHistogramDataPointBuckets {
+				b := pmetric.NewExponentialHistogramDataPointBuckets()
+				b.SetOffset(0)
+				b.BucketCounts().FromRaw([]uint64{1, 2, 0, 0})
+				return b
+			},
+			wantLayout: map[int32]expectedBucketLayoutV2{
+				1: {
+					wantSpans:  []writev2.BucketSpan{{Offset: 1, Length: 1}},
+					wantDeltas: []int64{3},
+				},
+			},
+		},
+		{
+			name: "all zero counts",
+			buckets: func() pmetric.ExponentialHistogramDataPointBuckets {
+				b := pmetric.NewExponentialHistogramDataPointBuckets()
+				b.SetOffset(0)
+				b.BucketCounts().FromRaw([]uint64{0, 0, 0, 0})
+				return b
+			},
+			wantLayout: map[int32]expectedBucketLayoutV2{
+				0: {wantSpans: nil, wantDeltas: nil},
+				1: {wantSpans: nil, wantDeltas: nil},
+			},
+		},
+		{
+			name: "negative offset downscale after zero bucket",
+			buckets: func() pmetric.ExponentialHistogramDataPointBuckets {
+				b := pmetric.NewExponentialHistogramDataPointBuckets()
+				b.SetOffset(-4)
+				b.BucketCounts().FromRaw([]uint64{1, 2, 0, 0, 3, 4})
+				return b
+			},
+			wantLayout: map[int32]expectedBucketLayoutV2{
+				1: {
+					wantSpans:  []writev2.BucketSpan{{Offset: -1, Length: 3}},
+					wantDeltas: []int64{3, -3, 7}, // idx -1: 3, idx 0: 0, idx 1: 7
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		for scaleDown, wantLayout := range tt.wantLayout {
