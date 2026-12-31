@@ -90,3 +90,8 @@ k8s_objects/watch_sync_period:
   objects:
     - name: pods
       mode: watch
+k8s_objects/cache_sync_parallelism:
+  cache_sync_parallelism: 4
+  objects:
+    - name: pods
+      mode: watch
