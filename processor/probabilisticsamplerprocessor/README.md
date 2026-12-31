@@ -92,11 +92,53 @@ source of randomness is always the TraceID.  For logs pipelines, the
 source of randomness can be the TraceID or another log record
 attribute, if configured.
 
-For log records, the `attribute_source` and `from_attribute` fields determine the
-source of randomness used for log records.  When `attribute_source` is
+In `hash_seed` mode, the `attribute_source` and `from_attribute` fields determine the
+source of randomness used for log records.  The `equalizing` and
+`proportional` modes use the TraceID or an explicit
+`sampling.randomness` value and do not use `from_attribute`.  When `attribute_source` is
 set to `traceID`, the TraceID will be used.  When `attribute_source`
 is set to `record` or the TraceID field is absent, the value of
 `from_attribute` is taken as the source of randomness (if configured).
+
+### Generated randomness for log records
+
+Log records often have no TraceID, for example infrastructure, system
+and file logs.  When a log record has no source of randomness, the
+processor generates a uniformly distributed 56-bit random value for
+it, in all three modes.  A log record receives generated randomness
+only when its TraceID is invalid (16 zero bytes), it has neither a
+`sampling.randomness` nor a `sampling.threshold` attribute, and:
+
+- in `equalizing` and `proportional` modes, always.  These modes do
+  not use `from_attribute`;
+- in `hash_seed` mode, when the `from_attribute` value is absent or
+  empty.
+
+A record with any `sampling.randomness` or `sampling.threshold`
+attribute, including an empty, non-string or malformed value, never
+receives generated randomness and is handled as before; see [Error
+handling](#error-handling).  In `hash_seed` mode, a record with
+`attribute_source: record`, a valid TraceID and no `from_attribute`
+value also still reports missing randomness.
+
+The generated value is not derived from the record's contents, so
+records with identical content are sampled independently.  With
+`sampling_percentage: 0`, no randomness is generated: a log record
+that sampling priority retains at 0% carries `sampling.threshold`
+without `sampling.randomness`, as before.
+
+When a record with generated randomness is sampled, the processor
+writes the value to the `sampling.randomness` attribute alongside
+`sampling.threshold`.  Collectors downstream in `equalizing` or
+`proportional` mode use this value, so their decisions are consistent
+with the first one and no new randomness is generated.  A downstream
+collector in `hash_seed` mode reports an error for records that carry
+`sampling.randomness`, as for any such record.
+
+The `otelcol_processor_probabilistic_sampler_count_logs_sampled` metric
+reports these records with `policy` set to `generated_randomness`,
+unless [sampling priority](#sampling-priority) applies to the record,
+in which case `policy` is `sampling_priority`.
 
 ## Sampling priority
 
@@ -289,9 +331,20 @@ are eliminated by the encoding.
 ### Error handling
 
 This processor considers it an error when the arriving data has no
-randomness.  This includes conditions where the TraceID field is
-invalid (16 zero bytes) and where the log record attribute source has
-zero bytes of information.
+randomness.  This includes spans whose TraceID field is invalid (16
+zero bytes).  For log records, it includes records that have a
+`sampling.randomness` or `sampling.threshold` attribute that is empty
+or not a string and no other source of randomness, records that have
+a `sampling.threshold` but no randomness, and, with `attribute_source:
+record` in `hash_seed` mode, records that have a TraceID but no
+`from_attribute` value.  Log records with no source of randomness and
+no sampling attributes receive [generated
+randomness](#generated-randomness-for-log-records) instead.
+
+Errors are also reported when sampling attributes cannot be parsed,
+when an arriving threshold is inconsistent with the randomness, and,
+in `hash_seed` mode, when a log record already carries
+`sampling.randomness` or `sampling.threshold`.
 
 By default, when there are errors determining sampling-related
 information from an item of telemetry, the data will be refused.  This
@@ -371,11 +424,19 @@ data and how it will be consumed before configuring this processor.
   `hash_seed`, otherwise the sampling decisions made by those collectors are not
   consistent with each other and sub-trace completeness is lost.  See
   [Mode Selection](#mode-selection).
-- Data refusal: this processor treats an item with no source of randomness as an
-  error, including an invalid (all-zero) TraceID and a `from_attribute` value
-  with zero bytes of information.  By default (`fail_closed: true`) such data is
-  refused rather than passed through, which can result in data loss upstream of
-  the collector.  See [Error handling](#error-handling).
+- Data refusal: this processor treats an item with no usable source of
+  randomness as an error, including a span with an invalid (all-zero) TraceID
+  and the log records listed under [Error handling](#error-handling).  By
+  default (`fail_closed: true`) such data is refused rather than passed through,
+  which can result in data loss upstream of the collector.
+- Log volume change: log records with no TraceID and no sampling attributes
+  (and, in `hash_seed` mode, no `from_attribute` value) were formerly dropped
+  with `fail_closed: true`, the default, or all kept with `fail_closed: false`.
+  They now receive generated randomness and are sampled at the configured
+  percentage.  Pipelines with the default configuration will start to export a
+  fraction of these logs; pipelines with `fail_closed: false` will export fewer
+  of them.  See [Generated
+  randomness](#generated-randomness-for-log-records).
 - Reduced precision: the effective sampling probability recorded in the
   telemetry is rounded to `sampling_precision` hexadecimal digits, and
   `hash_seed` mode uses only 14 bits of information.  Consumers that compute
