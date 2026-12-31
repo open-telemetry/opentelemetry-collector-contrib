@@ -42,10 +42,6 @@ func Filter(values []string, regex *regexp.Regexp, opts ...Option) ([]string, er
 type item struct {
 	value    string
 	captures map[string]string
-
-	// Used when an Option is unable to interpret the value.
-	// For example, a numeric sort may fail to parse the value as a number.
-	err error
 }
 
 func newItem(value string, regex *regexp.Regexp) (*item, error) {
