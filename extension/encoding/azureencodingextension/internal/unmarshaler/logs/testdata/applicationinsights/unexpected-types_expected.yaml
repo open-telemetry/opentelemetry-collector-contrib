@@ -1,0 +1,65 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: cloud.provider
+          value:
+            stringValue: azure
+        - key: cloudevents.event_source
+          value:
+            stringValue: azure.resource.log
+        - key: cloud.resource_id
+          value:
+            stringValue: /RESOURCE_ID-3
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: azure.category
+                value:
+                  stringValue: AppTraces
+              - key: SeverityLevel
+                value:
+                  boolValue: true
+              - key: CustomId
+                value:
+                  stringValue: "9223372036854775809"
+            body:
+              stringValue: Unexpected types
+            timeUnixNano: "1796859072000000000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: azure.generic
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension
+          version: test-version
+  - resource:
+      attributes:
+        - key: cloud.provider
+          value:
+            stringValue: azure
+        - key: cloudevents.event_source
+          value:
+            stringValue: azure.resource.log
+        - key: cloud.resource_id
+          value:
+            stringValue: /RESOURCE_ID-4
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: azure.category
+                value:
+                  stringValue: SomeUnknownCategory
+              - key: SeverityLevel
+                value:
+                  intValue: "1"
+            body: {}
+            severityNumber: 13
+            severityText: Warning
+            timeUnixNano: "1796859073000000000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: azure.generic
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension
+          version: test-version

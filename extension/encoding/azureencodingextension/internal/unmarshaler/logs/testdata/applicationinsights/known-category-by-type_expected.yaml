@@ -1,0 +1,43 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: cloud.provider
+          value:
+            stringValue: azure
+        - key: cloudevents.event_source
+          value:
+            stringValue: azure.resource.log
+        - key: cloud.resource_id
+          value:
+            stringValue: /RESOURCE_ID-2
+        - key: service.name
+          value:
+            stringValue: /Function1
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: azure.category
+                value:
+                  stringValue: FunctionAppLogs
+              - key: azure.operation.name
+                value:
+                  stringValue: Microsoft.Web/sites/functions/log
+              - key: faas.invoked_provider
+                value:
+                  stringValue: azure
+              - key: faas.name
+                value:
+                  stringValue: /Function1
+              - key: faas.invoked_name
+                value:
+                  stringValue: Function1
+            body:
+              stringValue: Executed function
+            timeUnixNano: "1796859071000000000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: azure.function_app
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension
+          version: test-version
