@@ -4,6 +4,7 @@
 package apachereceiver
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetricassert"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/apachereceiver/internal/metadata"
@@ -233,4 +235,25 @@ Scoreboard: S_DD_L_GGG_____W__IIII_C________________W___________________________
 		}
 		rw.WriteHeader(http.StatusNotFound)
 	}))
+}
+
+func TestGetStatsResponseSizeLimit(t *testing.T) {
+	for _, size := range []int{maxResponseSize, maxResponseSize + 1} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(bytes.Repeat([]byte("a"), size))
+		}))
+		cfg := createDefaultConfig().(*Config)
+		cfg.ClientConfig.Endpoint = ts.URL + "/server-status?auto"
+		sc := newApacheScraper(receivertest.NewNopSettings(metadata.Type), cfg, "", "")
+		sc.httpClient = ts.Client()
+
+		stats, err := sc.GetStats()
+		ts.Close()
+		if size > maxResponseSize {
+			require.ErrorIs(t, err, boundedio.ErrTooLarge)
+			continue
+		}
+		require.NoError(t, err)
+		require.Len(t, stats, size)
+	}
 }
