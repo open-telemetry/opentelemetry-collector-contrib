@@ -218,7 +218,7 @@ func TestIntegration_ForbiddenWithProjectIDRejectedEvictsCacheAndRetries(t *test
 
 	ts.queue(http.MethodPost, "/api/1/integration/otlp/v1/traces/", testServerResponse{
 		Status: http.StatusForbidden,
-		Body:   []byte(`event submission rejected with_reason: ProjectId`),
+		Body:   []byte(strings.Repeat(" ", responsePreviewSize+1) + "event submission rejected with_reason: ProjectId"),
 	})
 	ts.queue(http.MethodGet, "/api/0/projects/org/proj/keys/", testServerResponse{
 		Status: http.StatusOK,
