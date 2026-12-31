@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: receiver/k8s_objects
+note: Fix `exclude_namespaces` producing duplicate namespaces after each leader re-election.
+issues: [54163]
+subtext:
+change_logs: [user]
