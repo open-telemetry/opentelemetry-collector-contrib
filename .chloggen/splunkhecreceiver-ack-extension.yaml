@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: receiver/splunk_hec
+note: Prevent a startup panic when `ack.extension` points to an extension that does not support acknowledgments.
+issues: [54404]

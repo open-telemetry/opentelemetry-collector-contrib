@@ -1539,6 +1539,24 @@ func Test_splunkhecReceiver_Start(t *testing.T) {
 	}
 }
 
+func Test_splunkhecReceiver_StartWithInvalidAckExtension(t *testing.T) {
+	id := component.MustNewID("health_check")
+	config := createDefaultConfig().(*Config)
+	config.ServerConfig.NetAddr.Endpoint = "localhost:0"
+	config.Ack.Extension = &id
+
+	rcv, err := newReceiver(receivertest.NewNopSettings(metadata.Type), *config)
+	require.NoError(t, err)
+
+	ext := struct {
+		component.StartFunc
+		component.ShutdownFunc
+	}{}
+	host := mockHost{extensions: map[component.ID]component.Component{id: ext}}
+	assert.ErrorContains(t, rcv.Start(t.Context(), host), `extension "health_check" does not implement ackextension.AckExtension`)
+	assert.NoError(t, rcv.Shutdown(t.Context()))
+}
+
 func Test_splunkhecReceiver_ServerTimeoutsFromConfig(t *testing.T) {
 	config := createDefaultConfig().(*Config)
 	config.ServerConfig.NetAddr.Endpoint = "localhost:0"
@@ -1761,11 +1779,11 @@ func Test_splunkhecReceiver_handleAck(t *testing.T) {
 			assert.NoError(t, err)
 			rcv.logsConsumer = sink
 
-			mockHost := mockHost{extensions: map[component.ID]component.Component{
+			host := mockHost{extensions: map[component.ID]component.Component{
 				id: tt.setupMockAckExtension(),
 			}}
 
-			assert.NoError(t, rcv.Start(t.Context(), mockHost))
+			assert.NoError(t, rcv.Start(t.Context(), host))
 			defer func() {
 				assert.NoError(t, rcv.Shutdown(t.Context()))
 			}()
