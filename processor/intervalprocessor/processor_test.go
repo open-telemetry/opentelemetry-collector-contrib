@@ -156,3 +156,62 @@ func TestFlushOnShutdown(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, pmetrictest.CompareMetrics(expectedExportData, allMetrics[1]))
 }
+
+func TestMetricMetadataIsPreserved(t *testing.T) {
+	t.Parallel()
+
+	md := pmetric.NewMetrics()
+	ms := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
+
+	gauge := ms.AppendEmpty()
+	gauge.SetName("gauge")
+	gauge.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(1)
+
+	sum := ms.AppendEmpty()
+	sum.SetName("sum")
+	sumData := sum.SetEmptySum()
+	sumData.SetIsMonotonic(true)
+	sumData.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	sumData.DataPoints().AppendEmpty().SetDoubleValue(1)
+
+	histogram := ms.AppendEmpty()
+	histogram.SetName("histogram")
+	histogram.SetEmptyHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	histogram.Histogram().DataPoints().AppendEmpty().SetCount(1)
+
+	expHistogram := ms.AppendEmpty()
+	expHistogram.SetName("exp_histogram")
+	expHistogram.SetEmptyExponentialHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	expHistogram.ExponentialHistogram().DataPoints().AppendEmpty().SetCount(1)
+
+	summary := ms.AppendEmpty()
+	summary.SetName("summary")
+	summary.SetEmptySummary().DataPoints().AppendEmpty().SetCount(1)
+
+	for i := 0; i < ms.Len(); i++ {
+		ms.At(i).Metadata().PutStr("prometheus.type", "unknown")
+	}
+
+	next := &consumertest.MetricsSink{}
+	mgp, err := NewFactory().CreateMetrics(
+		t.Context(),
+		processortest.NewNopSettings(metadata.Type),
+		&Config{Interval: time.Hour},
+		next,
+	)
+	require.NoError(t, err)
+	require.NoError(t, mgp.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, mgp.ConsumeMetrics(t.Context(), md))
+	require.NoError(t, mgp.Shutdown(t.Context()))
+
+	// The first batch is the pass-through (empty), the second one is the flush on shutdown.
+	allMetrics := next.AllMetrics()
+	require.Len(t, allMetrics, 2)
+	exported := allMetrics[1].ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	require.Equal(t, 5, exported.Len())
+	for i := 0; i < exported.Len(); i++ {
+		v, ok := exported.At(i).Metadata().Get("prometheus.type")
+		require.Truef(t, ok, "metadata missing on %s", exported.At(i).Name())
+		require.Equal(t, "unknown", v.Str(), exported.At(i).Name())
+	}
+}

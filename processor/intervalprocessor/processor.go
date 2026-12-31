@@ -296,6 +296,7 @@ func (p *intervalProcessor) getOrCloneMetric(rm pmetric.ResourceMetrics, sm pmet
 		mClone.SetName(m.Name())
 		mClone.SetDescription(m.Description())
 		mClone.SetUnit(m.Unit())
+		m.Metadata().CopyTo(mClone.Metadata())
 
 		switch m.Type() {
 		case pmetric.MetricTypeGauge:
