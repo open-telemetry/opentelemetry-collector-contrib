@@ -41,7 +41,7 @@ func (hcs *SelfScraper) Start(_ context.Context, _ component.Host) error {
 	// SetMutexProfileFraction(-1) returns the previous value without changing it.
 	hcs.savedMutexFraction = runtime.SetMutexProfileFraction(-1)
 	runtime.SetBlockProfileRate(hcs.BlockProfileFraction)
-	runtime.SetMutexProfileFraction(hcs.MutexProfileFraction)
+	runtime.SetMutexProfileFraction(max(0, hcs.MutexProfileFraction))
 	hcs.buf = bytes.NewBuffer(make([]byte, 0, 8096))
 	hcs.writer = bufio.NewWriter(hcs.buf)
 	err := pprof.StartCPUProfile(hcs.writer)
