@@ -24,6 +24,7 @@ import (
 	"go.opentelemetry.io/collector/scraper/scrapertest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterset"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/gopsutilenv"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/filesystemscraper/internal/metadata"
 )
@@ -398,6 +399,10 @@ func TestScrape(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.name, func(t *testing.T) {
+			if len(test.osEnv) > 0 && runtime.GOOS != "linux" {
+				t.Skip("HOST_PROC_MOUNTINFO is only supported on linux")
+			}
+
 			envMap := common.EnvMap{}
 			maps.Copy(envMap, test.osEnv)
 			ctx := context.WithValue(t.Context(), common.EnvKey, envMap)
@@ -630,6 +635,10 @@ func TestTranslateMountpoint(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if len(tt.env) > 0 && runtime.GOOS != "linux" {
+				t.Skip("HOST_PROC_MOUNTINFO is only supported on linux")
+			}
+
 			env := make(common.EnvMap, len(tt.env))
 			for k, v := range tt.env {
 				env[k] = filepath.FromSlash(v)
@@ -641,6 +650,41 @@ func TestTranslateMountpoint(t *testing.T) {
 			// Therefore, use filepath.FromSlash() here to account for differences in path separator between platforms.
 			result := translateMountpoint(ctx, filepath.FromSlash(tt.rootPath), filepath.FromSlash(tt.mountpoint))
 			assert.Equal(t, filepath.FromSlash(tt.expected), result)
+		})
+	}
+}
+
+func TestTranslateMountpoint_HostProcMountinfoInProcessEnv(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("HOST_PROC_MOUNTINFO is only supported on linux")
+	}
+
+	tests := []struct {
+		name     string
+		value    string
+		expected string
+	}{
+		{
+			name:     "set, translation skipped",
+			value:    "/proc/self/mountinfo",
+			expected: "/data",
+		},
+		{
+			name:     "set to an empty value, rootPath prepended",
+			value:    "",
+			expected: "/hostfs/data",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(string(common.HostProcMountinfo), tt.value)
+
+			// The env map as the receiver builds it from root_path. It never holds
+			// HOST_PROC_MOUNTINFO: a user sets that variable in the process environment.
+			ctx := context.WithValue(t.Context(), common.EnvKey, gopsutilenv.SetGoPsutilEnvVars("/hostfs"))
+
+			assert.Equal(t, tt.expected, translateMountpoint(ctx, "/hostfs", "/data"))
 		})
 	}
 }
