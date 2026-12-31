@@ -11,6 +11,9 @@ import (
 // ErrProbabilityRange is returned when a value should be in the range [1/MaxAdjustedCount, 1].
 var ErrProbabilityRange = errors.New("sampling probability out of the range [1/MaxAdjustedCount, 1]")
 
+// ErrNegativePrecision is returned when a precision value is negative.
+var ErrNegativePrecision = errors.New("sampling precision cannot be negative")
+
 // MinSamplingProbability is the smallest representable probability
 // and is the inverse of MaxAdjustedCount.
 const MinSamplingProbability = 1.0 / float64(MaxAdjustedCount)
@@ -31,6 +34,9 @@ func ProbabilityToThreshold(prob float64) (Threshold, error) {
 // how many significant hex digits will be used to encode the exact
 // probability.
 func ProbabilityToThresholdWithPrecision(fraction float64, precision int) (Threshold, error) {
+	if precision < 0 {
+		return AlwaysSampleThreshold, ErrNegativePrecision
+	}
 	// Assume full precision at 0.
 	if precision == 0 {
 		precision = NumHexDigits

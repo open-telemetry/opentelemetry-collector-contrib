@@ -289,4 +289,19 @@ func TestProbabilityToThresholdWithPrecision(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("negative precision", func(t *testing.T) {
+		for _, p := range []int{-1, -100} {
+			_, err := ProbabilityToThresholdWithPrecision(0.5, p)
+			require.ErrorIs(t, err, ErrNegativePrecision)
+		}
+	})
+
+	t.Run("zero precision means full precision", func(t *testing.T) {
+		thFull, err := ProbabilityToThreshold(0.1)
+		require.NoError(t, err)
+		thZero, err := ProbabilityToThresholdWithPrecision(0.1, 0)
+		require.NoError(t, err)
+		require.Equal(t, thFull, thZero)
+	})
 }

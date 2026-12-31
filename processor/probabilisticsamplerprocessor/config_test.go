@@ -78,6 +78,7 @@ func TestLoadInvalidConfig(t *testing.T) {
 		{"invalid_inf.yaml", "sampling rate is invalid: +Inf%"},
 		{"invalid_prec.yaml", "sampling precision is too great"},
 		{"invalid_zero.yaml", "invalid sampling precision"},
+		{"invalid_negative_prec.yaml", "invalid sampling precision: -1"},
 	} {
 		t.Run(test.file, func(t *testing.T) {
 			factories, err := otelcoltest.NopFactories()
