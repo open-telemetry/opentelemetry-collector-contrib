@@ -99,6 +99,10 @@ go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261218190251-85
 go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261218190251-85ffb9cdea48/go.mod h1:syQLoDxIoBgbrc90YZWwVJi4N6WE3fZ7eJmSkUUerAY=
 go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261218190251-85ffb9cdea48 h1:JckQ00WvYkd4ux+PT2V+J0W1p9x+kjJtQpAmJqWW2MY=
 go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261218190251-85ffb9cdea48/go.mod h1:7PUTOZ+HjcYbMmPylxxTMgZtWeyQBNG9aQTSPh6OdcQ=
+go.opentelemetry.io/collector/extension v1.73.1-0.20261218190251-85ffb9cdea48 h1:dW2wjYML0UiX2808B6/0+MP0p8oDQYTlyWAjXlFnmVU=
+go.opentelemetry.io/collector/extension v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:fnGTUe+9Tc8qWAQx0d7Y4Lb3qgXmvn7SxIKFz2qZj2s=
+go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261218190251-85ffb9cdea48 h1:a7vlbd3IIEhhsBzzOV9DyFhbOoGZqgiDjCJ27I6/uM8=
+go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261218190251-85ffb9cdea48/go.mod h1:HiRXdSmFJiukyWO6nN1SD+WHFSnkm/zHEGXUR90gaTc=
 go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48 h1:EMkllPp008hIsA92i7nHQ4irRRtMgQN1x78OnTH/7u8=
 go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:dRYifiJa2vQ6LWpPwHny4mL82mnGWsWEVeVWw+DhYJw=
 go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261218190251-85ffb9cdea48 h1:Pi8uY2/H9eMnq/Q38Rc6ZQ42EZWdj5WYcfVbGmS1Z+g=

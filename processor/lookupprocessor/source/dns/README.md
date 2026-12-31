@@ -14,6 +14,7 @@ Performs DNS lookups supporting forward (A/AAAA) and reverse (PTR) record types.
 | `cache.size` | Maximum cache entries (LRU eviction) | `10000` |
 | `cache.ttl` | Time-to-live for successful lookups | `5m` |
 | `cache.negative_ttl` | TTL for "not found" entries | `1m` |
+| `cache.storage` | ID of a storage extension (e.g. `file_storage`) that persists cache entries across restarts. `cache.size` does not apply to it | - (in memory) |
 
 ## Example
 
