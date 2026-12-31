@@ -238,9 +238,7 @@ func (ex *pubsubExporter) consumeTraces(ctx context.Context, traces ptrace.Trace
 		return ex.publishTraces(ctx, traces, "")
 	}
 
-	tracesByOrderingKey := map[string]ptrace.Traces{
-		"": ptrace.NewTraces(),
-	}
+	tracesByOrderingKey := map[string]ptrace.Traces{}
 	traces.ResourceSpans().RemoveIf(func(resourceSpans ptrace.ResourceSpans) bool {
 		orderingKey, found := resourceSpans.Resource().Attributes().Get(ex.config.Ordering.FromResourceAttribute)
 		if !found {
@@ -262,6 +260,9 @@ func (ex *pubsubExporter) consumeTraces(ctx context.Context, traces ptrace.Trace
 
 	// No ordering key
 	if traces.SpanCount() > 0 {
+		if _, exists := tracesByOrderingKey[""]; !exists {
+			tracesByOrderingKey[""] = ptrace.NewTraces()
+		}
 		traces.ResourceSpans().MoveAndAppendTo(tracesByOrderingKey[""].ResourceSpans())
 	}
 
@@ -293,9 +294,7 @@ func (ex *pubsubExporter) consumeMetrics(ctx context.Context, metrics pmetric.Me
 		return ex.publishMetrics(ctx, metrics, "")
 	}
 
-	metricsByOrderingKey := map[string]pmetric.Metrics{
-		"": pmetric.NewMetrics(),
-	}
+	metricsByOrderingKey := map[string]pmetric.Metrics{}
 	metrics.ResourceMetrics().RemoveIf(func(resourceMetrics pmetric.ResourceMetrics) bool {
 		orderingKey, found := resourceMetrics.Resource().Attributes().Get(ex.config.Ordering.FromResourceAttribute)
 		if !found {
@@ -317,6 +316,9 @@ func (ex *pubsubExporter) consumeMetrics(ctx context.Context, metrics pmetric.Me
 
 	// No ordering key
 	if metrics.DataPointCount() > 0 {
+		if _, exists := metricsByOrderingKey[""]; !exists {
+			metricsByOrderingKey[""] = pmetric.NewMetrics()
+		}
 		metrics.ResourceMetrics().MoveAndAppendTo(metricsByOrderingKey[""].ResourceMetrics())
 	}
 
@@ -348,9 +350,7 @@ func (ex *pubsubExporter) consumeLogs(ctx context.Context, logs plog.Logs) error
 		return ex.publishLogs(ctx, logs, "")
 	}
 
-	logsByOrderingKey := map[string]plog.Logs{
-		"": plog.NewLogs(),
-	}
+	logsByOrderingKey := map[string]plog.Logs{}
 	if ex.config.Ordering.Enabled {
 		logs.ResourceLogs().RemoveIf(func(resourceLogs plog.ResourceLogs) bool {
 			orderingKey, found := resourceLogs.Resource().Attributes().Get(ex.config.Ordering.FromResourceAttribute)
@@ -374,6 +374,9 @@ func (ex *pubsubExporter) consumeLogs(ctx context.Context, logs plog.Logs) error
 
 	// No ordering key
 	if logs.LogRecordCount() > 0 {
+		if _, exists := logsByOrderingKey[""]; !exists {
+			logsByOrderingKey[""] = plog.NewLogs()
+		}
 		logs.ResourceLogs().MoveAndAppendTo(logsByOrderingKey[""].ResourceLogs())
 	}
 

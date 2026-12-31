@@ -681,6 +681,75 @@ func TestExporterWithOrdering(t *testing.T) {
 	})
 }
 
+// The mock encoding extensions return a non-empty payload even for empty telemetry,
+// like encoding extensions that marshal empty telemetry to "null" or "{}".
+func TestExporterWithOrderingAndEncodingAllDataHasOrderingKey(t *testing.T) {
+	const orderingKey = "ordering.key"
+	withOrderingAndEncoding := func(cfg *Config) {
+		cfg.Ordering.Enabled = true
+		cfg.Ordering.FromResourceAttribute = orderingKey
+		cfg.Ordering.RemoveResourceAttribute = true
+		cfg.LogsSignalConfig.Encoding = component.MustNewID("log_mock_encoding")
+		cfg.MetricsSignalConfig.Encoding = component.MustNewID("metric_mock_encoding")
+		cfg.TracesSignalConfig.Encoding = component.MustNewID("trace_mock_encoding")
+	}
+	orderingKeyValues := func(requests []*pb.PublishRequest) []string {
+		var values []string
+		for _, request := range requests {
+			for _, msg := range request.Messages {
+				values = append(values, msg.OrderingKey)
+			}
+		}
+		return values
+	}
+
+	ctx := t.Context()
+
+	t.Run("logs", func(t *testing.T) {
+		exporter, publisher := newTestExporter(t, withOrderingAndEncoding)
+
+		logs := plog.NewLogs()
+		for _, value := range []string{"value 1", "value 2"} {
+			resourceLogs := logs.ResourceLogs().AppendEmpty()
+			resourceLogs.Resource().Attributes().PutStr(orderingKey, value)
+			resourceLogs.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("some log message")
+		}
+
+		require.NoError(t, exporter.consumeLogs(ctx, logs))
+		assert.ElementsMatch(t, []string{"value 1", "value 2"}, orderingKeyValues(publisher.requests))
+	})
+
+	t.Run("metrics", func(t *testing.T) {
+		exporter, publisher := newTestExporter(t, withOrderingAndEncoding)
+
+		metrics := pmetric.NewMetrics()
+		for _, value := range []string{"value 1", "value 2"} {
+			resourceMetrics := metrics.ResourceMetrics().AppendEmpty()
+			resourceMetrics.Resource().Attributes().PutStr(orderingKey, value)
+			metric := resourceMetrics.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+			metric.SetName("some.metric")
+			metric.SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(42)
+		}
+
+		require.NoError(t, exporter.consumeMetrics(ctx, metrics))
+		assert.ElementsMatch(t, []string{"value 1", "value 2"}, orderingKeyValues(publisher.requests))
+	})
+
+	t.Run("traces", func(t *testing.T) {
+		exporter, publisher := newTestExporter(t, withOrderingAndEncoding)
+
+		traces := ptrace.NewTraces()
+		for _, value := range []string{"value 1", "value 2"} {
+			resourceSpans := traces.ResourceSpans().AppendEmpty()
+			resourceSpans.Resource().Attributes().PutStr(orderingKey, value)
+			resourceSpans.ScopeSpans().AppendEmpty().Spans().AppendEmpty().SetName("some span")
+		}
+
+		require.NoError(t, exporter.consumeTraces(ctx, traces))
+		assert.ElementsMatch(t, []string{"value 1", "value 2"}, orderingKeyValues(publisher.requests))
+	})
+}
+
 // Helpers
 
 func newTestExporter(t *testing.T, options ...func(*Config)) (*pubsubExporter, *mockPublisher) {
