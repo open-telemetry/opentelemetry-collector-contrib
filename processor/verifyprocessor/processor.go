@@ -430,18 +430,25 @@ func (*verifyProcessor) clearVerificationAttrs(attrs pcommon.Map) {
 	})
 }
 
+// stampSuccessAttrs and stampFailureAttrs clear any pre-existing
+// audit.verification.* attributes on the level being stamped before writing
+// the verdict. PutStr and Remove only ever touch the first entry with a
+// given key, so without the clear a sender could pre-seed the stamped level
+// with a duplicate audit.verification.status entry whose stale value would
+// survive the stamp and win in last-wins exporters (pcommon.Map.AsRaw).
+// Resource and scope attributes are never serialized, so the duplicate-key
+// rejection that protects log records cannot catch them there.
 func (p *verifyProcessor) stampSuccessAttrs(attrs pcommon.Map) {
+	p.clearVerificationAttrs(attrs)
 	attrs.PutStr(attrVerificationStatus, statusVerified)
 	attrs.PutStr(attrVerificationProfile, p.config.VerificationProfile)
-	attrs.Remove(attrVerificationReason)
 }
 
 func (p *verifyProcessor) stampFailureAttrs(attrs pcommon.Map, reason string) {
+	p.clearVerificationAttrs(attrs)
 	attrs.PutStr(attrVerificationStatus, statusFailed)
 	attrs.PutStr(attrVerificationProfile, p.config.VerificationProfile)
-	if reason == "" {
-		attrs.Remove(attrVerificationReason)
-	} else {
+	if reason != "" {
 		attrs.PutStr(attrVerificationReason, reason)
 	}
 }
