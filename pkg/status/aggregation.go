@@ -4,8 +4,11 @@
 package status // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 
 import (
+	"errors"
+	"strings"
 	"time"
 
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 )
@@ -50,6 +53,8 @@ const (
 
 type aggregationFunc func(*AggregateStatus) Event
 
+var errAllExportersStopped = errors.New("pipeline has no running exporters")
+
 // The purpose of aggregation is to ensure that the most relevant status bubbles
 // upwards in the aggregate status. This aggregation func prioritizes lifecycle
 // events (including FatalError) over PermanentError and RecoverableError
@@ -67,10 +72,28 @@ type aggregationFunc func(*AggregateStatus) Event
 // we use the latest event as it represents the last time a successful status was
 // reported.
 func newAggregationFunc(priority ErrorPriority) aggregationFunc {
+	return newScopedAggregationFunc(priority, false)
+}
+
+func newPipelineAggregationFunc(priority ErrorPriority) aggregationFunc {
+	return newScopedAggregationFunc(priority, true)
+}
+
+func newScopedAggregationFunc(priority ErrorPriority, isPipeline bool) aggregationFunc {
 	statusFunc := func(st *AggregateStatus) componentstatus.Status {
 		seen := make(map[componentstatus.Status]struct{})
-		for _, cs := range st.ComponentStatusMap {
+		// Partial reloads retain stopped receivers and exporters in the status map. Once a receiver
+		// is healthy, those stale entries should not affect the status of the remaining pipeline.
+		ignoreStopped := isPipeline && hasRunningReceiver(st)
+		allExportersStopped := ignoreStopped && hasOnlyStoppedExporters(st)
+		for key, cs := range st.ComponentStatusMap {
+			if ignoreStopped && (isReceiver(key) || isExporter(key)) && cs.Status() == componentstatus.StatusStopped {
+				continue
+			}
 			seen[cs.Status()] = struct{}{}
+		}
+		if allExportersStopped {
+			seen[componentstatus.StatusPermanentError] = struct{}{}
 		}
 
 		// All statuses are the same. Note, this will handle StatusOK and StatusStopped as these two
@@ -145,6 +168,14 @@ func newAggregationFunc(priority ErrorPriority) aggregationFunc {
 
 		// the error status will be the first matching event
 		if isError {
+			if matchingEvent == nil && isPipeline && hasRunningReceiver(st) && hasOnlyStoppedExporters(st) {
+				return &statusEvent{
+					status:     status,
+					err:        errAllExportersStopped,
+					timestamp:  lastEvent.Timestamp(),
+					attributes: pcommon.NewMap(),
+				}
+			}
 			return matchingEvent
 		}
 
@@ -160,4 +191,37 @@ func newAggregationFunc(priority ErrorPriority) aggregationFunc {
 			attributes: pcommon.NewMap(),
 		}
 	}
+}
+
+func hasRunningReceiver(st *AggregateStatus) bool {
+	for key, cs := range st.ComponentStatusMap {
+		if isReceiver(key) && cs.Status() == componentstatus.StatusOK {
+			return true
+		}
+	}
+	return false
+}
+
+func isReceiver(componentKey string) bool {
+	receiverPrefix := strings.ToLower(component.KindReceiver.String()) + ":"
+	return strings.HasPrefix(componentKey, receiverPrefix)
+}
+
+func hasOnlyStoppedExporters(st *AggregateStatus) bool {
+	foundExporter := false
+	for key, cs := range st.ComponentStatusMap {
+		if !isExporter(key) {
+			continue
+		}
+		foundExporter = true
+		if cs.Status() != componentstatus.StatusStopped {
+			return false
+		}
+	}
+	return foundExporter
+}
+
+func isExporter(componentKey string) bool {
+	exporterPrefix := strings.ToLower(component.KindExporter.String()) + ":"
+	return strings.HasPrefix(componentKey, exporterPrefix)
 }
