@@ -42,6 +42,7 @@ type streamPrioritizer interface {
 	// and may block indefinitely.  this allows the prioritizer to
 	// drain its channel(s) until the exporter shuts down.
 	downgrade(context.Context)
+	drainRemaining()
 }
 
 // streamWriter is the caller's interface to a stream.
@@ -102,7 +103,19 @@ func drain(ch <-chan writeItem, done <-chan struct{}) {
 		case <-done:
 			return
 		case item := <-ch:
+			item.release()
 			item.errCh <- ErrStreamRestarting
+		}
+	}
+}
+
+func drainNonBlocking(ch <-chan writeItem) {
+	for {
+		select {
+		case item := <-ch:
+			item.release()
+		default:
+			return
 		}
 	}
 }

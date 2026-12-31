@@ -114,6 +114,15 @@ type writeItem struct {
 	// producerCtx is used for tracing purposes and to unblock a
 	// stuck prioritizer.
 	producerCtx context.Context
+	// unref releases the pdata reference held by this writeItem.
+	// It must be idempotent (safe to call multiple times).
+	unref func()
+}
+
+func (wri *writeItem) release() {
+	if wri.unref != nil {
+		wri.unref()
+	}
 }
 
 // newStream constructs a stream
@@ -339,6 +348,7 @@ func (s *Stream) encodeAndSend(wri writeItem, hdrsBuf *bytes.Buffer, hdrsEnc *hp
 	}
 
 	batch, err := s.encode(wri.records)
+	wri.release()
 	if err != nil {
 		// This is some kind of internal error.  We will restart the
 		// stream and mark this record as a permanent one.
