@@ -1062,23 +1062,23 @@ func (c *client) start(ctx context.Context, host component.Host) (err error) {
 		return err
 	}
 
+	endpoint, err := c.config.getURL()
+	if err != nil {
+		return fmt.Errorf("%s: invalid endpoint: %w", c.exporterName, err)
+	}
 	if c.config.HecHealthCheckEnabled {
-		healthCheckURL, urlErr := c.config.getURL()
-		if urlErr != nil {
-			return fmt.Errorf("%s: invalid endpoint: %w", c.exporterName, urlErr)
-		}
+		healthCheckURL := *endpoint
 		healthCheckURL.Path = c.config.HealthPath
-		if err := checkHecHealth(ctx, httpClient, healthCheckURL); err != nil {
+		if err := checkHecHealth(ctx, httpClient, &healthCheckURL); err != nil {
 			return fmt.Errorf("%s: health check failed: %w", c.exporterName, err)
 		}
 	}
-	url, _ := c.config.getURL()
 	telemetryBuilder, tbErr := metadata.NewTelemetryBuilder(c.telemetrySettings)
 	if tbErr != nil {
 		return tbErr
 	}
 	c.telemetryBuilder = telemetryBuilder
-	c.hecWorker = &defaultHecWorker{url, httpClient, buildHTTPHeaders(c.config, c.buildInfo), c.logger, c.telemetryBuilder}
+	c.hecWorker = &defaultHecWorker{endpoint, httpClient, buildHTTPHeaders(c.config, c.buildInfo), c.logger, c.telemetryBuilder}
 	c.heartbeater = newHeartbeater(c.config, c.buildInfo, getPushLogFn(c), c.telemetryBuilder, c.meter)
 	if c.config.Heartbeat.Startup {
 		if err := c.heartbeater.sendHeartbeat(c.config, c.buildInfo, getPushLogFn(c)); err != nil {
