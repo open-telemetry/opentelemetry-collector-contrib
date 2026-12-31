@@ -68,7 +68,8 @@ type Config struct {
 	IgnoredKeyPatterns []string `mapstructure:"ignored_key_patterns"`
 
 	// RedactAllTypes of attributes, including those that are not string, by converting to a string representation.
-	// By default only string values are redacted.
+	// By default only string attribute values are redacted. When enabled, valid UTF-8 bytes in attributes
+	// and log bodies are checked as decoded text, and non-UTF-8 bytes are skipped by value rules.
 	RedactAllTypes bool `mapstructure:"redact_all_types"`
 
 	// BlockedValues is a list of regular expressions for blocking values of

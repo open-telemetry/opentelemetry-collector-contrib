@@ -83,8 +83,9 @@ properties:
       type: string
   redact_all_types:
     description: RedactAllTypes of attributes, including those that are not string,
-      by converting to a string representation. By default only string values are
-      redacted.
+      by converting to a string representation. By default only string attribute values
+      are redacted. When enabled, valid UTF-8 bytes in attributes and log bodies are
+      checked as decoded text, and non-UTF-8 bytes are skipped by value rules.
     type: boolean
   summary:
     description: Summary controls the verbosity level of the diagnostic attributes
