@@ -6,6 +6,7 @@ package servicegraphconnector
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"runtime"
 	"strconv"
 	"sync"
@@ -25,6 +26,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/connector/servicegraphconnector/internal/metadata"
@@ -55,6 +58,8 @@ func TestConnectorShutdown(t *testing.T) {
 	// Prepare
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*Config)
+	// Exponential histogram metrics are built even without data.
+	cfg.ExponentialHistogramMaxSize = 160
 
 	// Test
 	next := new(consumertest.MetricsSink)
@@ -63,6 +68,112 @@ func TestConnectorShutdown(t *testing.T) {
 	p, err := newConnector(set, cfg, next)
 	require.NoError(t, err)
 	assert.NoError(t, p.Shutdown(t.Context()))
+	assert.Empty(t, next.AllMetrics(), "nothing may be exported when Start was never called")
+}
+
+func TestShutdownFlushesMetrics(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.Dimensions = []string{"some-attribute", "non-existing-attribute"}
+	cfg.MetricsFlushInterval = ptr(time.Hour)
+
+	sink := new(consumertest.MetricsSink)
+	p, err := newConnector(componenttest.NewNopTelemetrySettings(), cfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, p.ConsumeTraces(t.Context(), buildSampleTrace(t, "val")))
+	require.Empty(t, sink.AllMetrics())
+
+	require.NoError(t, p.Shutdown(t.Context()))
+
+	require.Len(t, sink.AllMetrics(), 1)
+	verifyHappyCaseMetricsWithDuration(2, 1)(t, sink.AllMetrics()[0])
+}
+
+func TestShutdownCancelsInFlightFlush(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.MetricsFlushInterval = ptr(time.Millisecond)
+
+	inFlight := make(chan struct{})
+	var once sync.Once
+	sink := new(consumertest.MetricsSink)
+	next, err := consumer.NewMetrics(func(ctx context.Context, md pmetric.Metrics) error {
+		once.Do(func() {
+			close(inFlight)
+			<-ctx.Done()
+		})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return sink.ConsumeMetrics(ctx, md)
+	})
+	require.NoError(t, err)
+
+	p, err := newConnector(componenttest.NewNopTelemetrySettings(), cfg, next)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, p.ConsumeTraces(t.Context(), buildSampleTrace(t, "val")))
+	select {
+	case <-inFlight:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for the periodic flush")
+	}
+
+	require.NoError(t, p.Shutdown(t.Context()))
+	require.Len(t, sink.AllMetrics(), 1)
+}
+
+func TestShutdownReturnsFlushError(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.MetricsFlushInterval = ptr(time.Hour)
+
+	errExport := errors.New("export failed")
+	p, err := newConnector(componenttest.NewNopTelemetrySettings(), cfg, consumertest.NewErr(errExport))
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, p.ConsumeTraces(t.Context(), buildSampleTrace(t, "val")))
+
+	require.ErrorIs(t, p.Shutdown(t.Context()), errExport)
+}
+
+func TestShutdownWaitsForStoreExpiration(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.MetricsFlushInterval = ptr(time.Hour)
+	cfg.Store.TTL = time.Nanosecond
+	cfg.StoreExpirationLoop = time.Millisecond
+
+	expiring := make(chan struct{})
+	release := make(chan struct{})
+	set := componenttest.NewNopTelemetrySettings()
+	set.Logger = zaptest.NewLogger(t, zaptest.WrapOptions(zap.Hooks(func(e zapcore.Entry) error {
+		if e.Message == "edge expired" {
+			close(expiring)
+			<-release
+		}
+		return nil
+	})))
+
+	sink := new(consumertest.MetricsSink)
+	p, err := newConnector(set, cfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+
+	td, err := golden.ReadTraces("testdata/virtual-node-label-server-trace.yaml")
+	require.NoError(t, err)
+	require.NoError(t, p.ConsumeTraces(t.Context(), td))
+	select {
+	case <-expiring:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for the edge to expire")
+	}
+
+	shutdownErr := make(chan error, 1)
+	go func() { shutdownErr <- p.Shutdown(t.Context()) }()
+	assert.Never(t, func() bool { return len(shutdownErr) > 0 }, 100*time.Millisecond, 10*time.Millisecond,
+		"Shutdown must wait for the expiration in progress")
+	close(release)
+
+	require.NoError(t, <-shutdownErr)
+	require.Len(t, sink.AllMetrics(), 1)
 }
 
 func TestConnectorConsume(t *testing.T) {
