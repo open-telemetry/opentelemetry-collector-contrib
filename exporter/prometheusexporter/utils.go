@@ -10,14 +10,19 @@ import (
 	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
-func resourceSignature(attributes pcommon.Map) string {
+type targetKey struct {
+	job      string
+	instance string
+}
+
+func extractTargetKey(attributes pcommon.Map) (targetKey, bool) {
 	job, _ := extractJob(attributes)
 	instance, _ := extractInstance(attributes)
 	if job == "" || instance == "" {
-		return ""
+		return targetKey{}, false
 	}
 
-	return job + separatorString + instance
+	return targetKey{job: job, instance: instance}, true
 }
 
 func extractInstance(attributes pcommon.Map) (string, bool) {

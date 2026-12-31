@@ -632,3 +632,123 @@ func BenchmarkParseELF(b *testing.B) {
 		require.NoError(b, err)
 	}
 }
+
+func TestParseELF_EdgeCases(t *testing.T) {
+	tests := []struct {
+		name        string
+		input       string
+		expected    map[string]any
+		errContains string
+	}{
+		{
+			name:        "trailing characters after closing quote on fast path",
+			input:       "#Version: 1.0\n#Fields: ip ua status\n1.2.3.4 \"Mozilla\"Edge",
+			errContains: "unexpected character after closing quote",
+		},
+		{
+			name:        "trailing characters after closing quote on escaped slow path",
+			input:       "#Version: 1.0\n#Fields: ip ua status\n1.2.3.4 \"He said \"\"hi\"\"\"Edge",
+			errContains: "unexpected character after closing quote",
+		},
+		{
+			name:  "unrecognized colon-less directive starting with fields is skipped",
+			input: "#Version: 1.0\n#Fieldset\n#Fields: method\nGET",
+			expected: map[string]any{
+				"elf.version": "1.0",
+				"elf.fields":  []any{"method"},
+				"elf.entries": []any{
+					map[string]any{"method": "GET"},
+				},
+			},
+		},
+		{
+			name:        "malformed #Fields directive with non-colon separator after valid entries",
+			input:       "#Version: 1.0\n#Fields: method status\nGET 200\n#Fields= status method\n404 POST",
+			errContains: "malformed #Fields directive",
+		},
+		{
+			name:        "malformed #Fields directive with space and no colon",
+			input:       "#Version: 1.0\n#Fields time cs-method\n00:00:01 GET",
+			errContains: "malformed #Fields directive",
+		},
+		{
+			name:        "empty #Fields directive",
+			input:       "#Version: 1.0\n#Fields:   \n",
+			errContains: "#Fields directive declares no fields",
+		},
+		{
+			name:        "empty #Fields directive after valid entries",
+			input:       "#Version: 1.0\n#Fields: method\nGET\n#Fields:",
+			errContains: "#Fields directive declares no fields",
+		},
+		{
+			name:        "empty #Version directive",
+			input:       "#Version:   \n#Fields: method\nGET",
+			errContains: "empty #Version directive",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseELFMessage(tt.input, defaultELFMaxFields)
+			if tt.errContains != "" {
+				require.ErrorContains(t, err, tt.errContains)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, got.AsRaw())
+		})
+	}
+}
+
+func TestParseELFDataLine_ClosingQuoteBoundary(t *testing.T) {
+	tests := []struct {
+		name        string
+		input       string
+		expected    []string
+		errContains string
+	}{
+		{
+			name:        "fast path trailing characters after closing quote",
+			input:       `1.2.3.4 "Mozilla"Edge`,
+			errContains: "unexpected character after closing quote",
+		},
+		{
+			name:        "slow path trailing characters after closing quote",
+			input:       `1.2.3.4 "He said ""hi"""extra`,
+			errContains: "unexpected character after closing quote",
+		},
+		{
+			name:        "escaped quote only followed by trailing char",
+			input:       `""""x`,
+			errContains: "unexpected character after closing quote",
+		},
+		{
+			name:     "escaped quote only at end of line",
+			input:    `""""`,
+			expected: []string{`"`},
+		},
+		{
+			name:     "quoted value followed by space",
+			input:    `1.2.3.4 "Mozilla" 200`,
+			expected: []string{"1.2.3.4", "Mozilla", "200"},
+		},
+		{
+			name:     "escaped quoted value followed by tab",
+			input:    "\"He said \"\"hi\"\"\"\t200",
+			expected: []string{`He said "hi"`, "200"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseELFDataLine(tt.input, nil)
+			if tt.errContains != "" {
+				require.ErrorContains(t, err, tt.errContains)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, got)
+		})
+	}
+}

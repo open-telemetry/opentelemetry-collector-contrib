@@ -62,10 +62,10 @@ const bufferSize = 10_000
 const releaseCoalesceFraction = 10
 
 // newGroupByTraceProcessor returns a new processor.
-func newGroupByTraceProcessor(set processor.Settings, nextConsumer consumer.Traces, config Config) *groupByTraceProcessor {
+func newGroupByTraceProcessor(set processor.Settings, nextConsumer consumer.Traces, config Config) (*groupByTraceProcessor, error) {
 	telemetryBuilder, err := metadata.NewTelemetryBuilder(set.TelemetrySettings)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	// the event machine will buffer up to N concurrent events before blocking
@@ -85,7 +85,7 @@ func newGroupByTraceProcessor(set processor.Settings, nextConsumer consumer.Trac
 	eventMachine.onTraceReleased = sp.onTraceReleased
 	eventMachine.onTraceRemoved = sp.onTraceRemoved
 
-	return sp
+	return sp, nil
 }
 
 func (sp *groupByTraceProcessor) ConsumeTraces(_ context.Context, td ptrace.Traces) error {
