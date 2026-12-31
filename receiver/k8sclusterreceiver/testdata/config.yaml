@@ -8,6 +8,7 @@ k8s_cluster/all_settings:
   collect_sidecar_container_metrics: true
   collect_all_init_container_metrics: true
   collect_ephemeral_container_metrics: true
+  emit_stale_markers: true
 k8s_cluster/partial_settings:
   collection_interval: 30s
   distribution: openshift

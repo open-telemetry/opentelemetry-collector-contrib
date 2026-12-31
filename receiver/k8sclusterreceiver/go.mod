@@ -8,6 +8,7 @@ require (
 	github.com/iancoleman/strcase v0.3.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/k8sleaderelector v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/exp/metrics v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sleaderelectortest v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent v0.167.0
@@ -179,3 +180,5 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/extension/k8sleaderelector => ../../extension/k8sleaderelector
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sleaderelectortest => ../../internal/k8sleaderelectortest
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/exp/metrics => ../../internal/exp/metrics

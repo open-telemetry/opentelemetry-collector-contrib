@@ -221,9 +221,13 @@ func newReceiver(_ context.Context, set receiver.Settings, cfg component.Config)
 		return nil, err
 	}
 	ms := metadata.NewStore()
+	dataCollector := collection.NewDataCollector(set, ms, rCfg.MetricsBuilderConfig,
+		rCfg.NodeConditionTypesToReport, rCfg.AllocatableTypesToReport, rCfg.ContainerMetricsConfig)
+	if rCfg.EmitStaleMarkers {
+		dataCollector.EmitStaleMarkers()
+	}
 	return &kubernetesReceiver{
-		dataCollector: collection.NewDataCollector(set, ms, rCfg.MetricsBuilderConfig,
-			rCfg.NodeConditionTypesToReport, rCfg.AllocatableTypesToReport, rCfg.ContainerMetricsConfig),
+		dataCollector:   dataCollector,
 		resourceWatcher: newResourceWatcher(set, rCfg, ms),
 		settings:        set,
 		config:          rCfg,

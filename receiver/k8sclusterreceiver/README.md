@@ -91,6 +91,9 @@ run for the pod's lifetime).
 entities are collected for all init containers (regular and sidecar).
 - `collect_ephemeral_container_metrics` (default = `false`): When enabled, `k8s.container` metrics and
 entities are collected for ephemeral (debug) containers.
+- `emit_stale_markers` (default = `false`): When enabled, sends a data point with the `NoRecordedValue` flag for each
+series that was sent in the previous collection and is not any more, such as that of a deleted pod. Keeps a copy of the
+last collection in memory.
 - `namespace` (deprecated, use `namespaces` instead): Allows to observe resources for a particular namespace only. If this option is set to a non-empty string, `Nodes`, `Namespaces` and `ClusterResourceQuotas` will not be observed.
 - `namespaces`: Allows to observe resources for a list of given namespaces. If this option is set, `Nodes`, `Namespaces` and `ClusterResourceQuotas` will not be observed, as those are cluster-scoped resources.
 
