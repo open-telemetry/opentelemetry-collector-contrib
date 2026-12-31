@@ -167,6 +167,22 @@ func (c *franzConsumer) runPartitionWorker(pc *pc, tp topicPartition) {
 				if !pc.mailbox.hasPendingOffsetChange() {
 					break
 				}
+				if pc.window != nil {
+					// SetOffsets also moves the marked commit offset to the rewind
+					// offset, so it must not run while an earlier call is still in
+					// flight. Wait for the window so every started record finishes
+					// and is marked first.
+					pc.window.wg.Wait()
+					if pc.ctx.Err() != nil {
+						return
+					}
+					if pc.window.hasFailed() {
+						// A call failed while draining. The next pass handles it as
+						// any other failure and rewinds to the failed record, which
+						// is below the pending offset, or stops the worker.
+						continue
+					}
+				}
 				if !c.applyMailboxRewind(pc, tp, partition) {
 					return
 				}

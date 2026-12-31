@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -1195,6 +1196,155 @@ func TestPartitionWindowSkipAcrossFetches(t *testing.T) {
 	require.Nil(t, partitionConsumer.skipConsume)
 }
 
+// TestPartitionWindowBackpressureRewind checks that a backpressure rewind with
+// cross_fetch waits for the records still in Consume before it moves the fetch
+// position. SetOffsets also sets the marked commit offset, so running it early
+// would let Kafka commit a record that is still in Consume. After the wait the
+// rewind restarts the fetch at the first rejected record, so no record that
+// already started is fetched again.
+func TestPartitionWindowBackpressureRewind(t *testing.T) {
+	consumer, kafkaClient, partitionConsumer, _ := newCrossFetchConsumer(t, 4)
+	entered, releases, calls := blockingConsume(consumer, 5)
+	records := produceRecords(t, kafkaClient, 4)
+	mailbox := fullMailbox(t, partitionConsumer, batchOf(records[:2]), batchOf(records[2:]))
+	goPartitionWorker(t, consumer, partitionConsumer)
+
+	// Offsets 1 and 2 are in Consume and the rewind to 3 is pending.
+	waitEntered(t, entered, 2)
+	requireNoControl(t, consumer, "the worker asked for the rewind while calls were running")
+	require.Equal(t, int64(-1), commitMarked(t, kafkaClient), "committed a record still in Consume")
+
+	// Offset 2 finishes, but the mark can't pass offset 1.
+	releases[2] <- nil
+	requireNoControl(t, consumer, "the worker asked for the rewind while a call was running")
+	require.Equal(t, int64(-1), commitMarked(t, kafkaClient), "committed past a record still in Consume")
+
+	releases[1] <- nil
+	applyRewind(t, consumer)
+	require.Equal(t, int64(3), commitMarked(t, kafkaClient), "the rewind moved the commit")
+
+	refetch := pollUntil(t, kafkaClient, 4)
+	require.Equal(t, int64(3), refetch[0].Offset, "the fetch must restart at the first rejected record")
+	require.True(t, mailbox.enqueue(batchOf(refetch), func(partitionPauseReason) {}))
+	waitEntered(t, entered, 2)
+	releases[3] <- nil
+	releases[4] <- nil
+
+	requireMarked(t, kafkaClient, 5)
+	for off := 1; off <= 4; off++ {
+		require.Equal(t, int64(1), calls[off].Load(), "Consume calls for offset %d", off)
+	}
+	require.Equal(t, int64(5), commitMarked(t, kafkaClient))
+}
+
+// TestPartitionWindowBackpressureRewindFailure checks that when a record that
+// was in Consume during a backpressure rewind fails, the worker rewinds to the
+// failed record instead of the rejected one, Kafka never commits the failed
+// record, and the replay retries it once.
+func TestPartitionWindowBackpressureRewindFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// failOffset is the offset whose Consume call fails.
+		failOffset int64
+		// replayed are the offsets that reach Consume again.
+		replayed []int
+	}{
+		{
+			// Offset 2 finished before the failure, so the replay skips it.
+			name: "first record fails", failOffset: 1,
+			replayed: []int{1, 3, 4},
+		},
+		{
+			name: "second record fails", failOffset: 2,
+			replayed: []int{2, 3, 4},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			consumer, kafkaClient, partitionConsumer, _ := newCrossFetchConsumer(t, 4)
+			entered, releases, calls := blockingConsume(consumer, 5)
+			records := produceRecords(t, kafkaClient, 4)
+			mailbox := fullMailbox(t, partitionConsumer, batchOf(records[:2]), batchOf(records[2:]))
+			goPartitionWorker(t, consumer, partitionConsumer)
+			waitEntered(t, entered, 2)
+			requireNoControl(t, consumer, "the worker asked for the rewind while calls were running")
+
+			// The failure comes while the worker waits for the window, so it
+			// rewinds to the failed record and not to the rejected one.
+			other := 3 - tc.failOffset
+			releases[other] <- nil
+			releases[tc.failOffset] <- errors.New("boom")
+			applyRewind(t, consumer)
+			require.Equal(t, tc.failOffset, commitMarked(t, kafkaClient), "the commit must stop at the failed record")
+
+			replay := pollUntil(t, kafkaClient, 4)
+			require.Equal(t, tc.failOffset, replay[0].Offset)
+			require.True(t, mailbox.enqueue(batchOf(replay), func(partitionPauseReason) {}))
+			waitEntered(t, entered, len(tc.replayed))
+			for _, off := range tc.replayed {
+				releases[off] <- nil
+			}
+
+			requireMarked(t, kafkaClient, 5)
+			for off := 1; off <= 4; off++ {
+				want := int64(1)
+				if int64(off) == tc.failOffset {
+					want = 2
+				}
+				require.Equal(t, want, calls[off].Load(), "Consume calls for offset %d", off)
+			}
+			require.Equal(t, int64(5), commitMarked(t, kafkaClient))
+		})
+	}
+}
+
+// TestPartitionWindowStopDuringBackpressureRewind checks that a revoke or a
+// shutdown while the worker waits for the window before a backpressure rewind
+// stops the worker without hanging, never applies the rewind, and leaves a
+// record cancelled in Consume to the next owner.
+func TestPartitionWindowStopDuringBackpressureRewind(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// shutdown closes the receiver before the revoke, as Shutdown does.
+		shutdown bool
+	}{
+		{name: "revoked while waiting for the window"},
+		{name: "shut down while waiting for the window", shutdown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			consumer, kafkaClient, partitionConsumer, _ := newCrossFetchConsumer(t, 4)
+			entered, releases, _ := blockingConsume(consumer, 5)
+			records := produceRecords(t, kafkaClient, 4)
+			fullMailbox(t, partitionConsumer, batchOf(records[:2]), batchOf(records[2:]))
+			goPartitionWorker(t, consumer, partitionConsumer)
+			waitEntered(t, entered, 2)
+			requireNoControl(t, consumer, "the worker asked for the rewind while calls were running")
+			if tc.shutdown {
+				close(consumer.closing)
+			}
+
+			lostDone := make(chan struct{})
+			go func() {
+				consumer.lost(t.Context(), nil, map[string][]int32{"test": {0}}, false)
+				close(lostDone)
+			}()
+			<-partitionConsumer.ctx.Done()
+			releases[2] <- nil
+			releases[1] <- context.Canceled
+			select {
+			case <-lostDone:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the revoke did not finish")
+			}
+
+			// Offset 1 was cancelled, so nothing is committed and the worker never
+			// asked for the rewind.
+			require.Equal(t, int64(-1), committedOffset(t, kafkaClient))
+			require.Empty(t, consumer.controls)
+			require.Equal(t, int64(-1), commitMarked(t, kafkaClient))
+		})
+	}
+}
+
 // windowModes runs a test in both windows. cross_fetch splits the three
 // records over two fetches, so the window carries its state across the fetch
 // boundary. per_fetch keeps them in one fetch, since it would otherwise wait
@@ -1454,9 +1604,115 @@ func startPartitionWorker(t *testing.T, consumer *franzConsumer, partitionConsum
 	t.Helper()
 	partitionConsumer.mailbox = newPartitionMailbox(partitionConsumer.ctx, 4, 0)
 	partitionConsumer.mailbox.telemetry = partitionConsumer.telemetry
+	goPartitionWorker(t, consumer, partitionConsumer)
+	return partitionConsumer.mailbox
+}
+
+// goPartitionWorker runs the real worker loop for partition 0 on the mailbox
+// partitionConsumer already has.
+func goPartitionWorker(t *testing.T, consumer *franzConsumer, partitionConsumer *pc) {
+	t.Helper()
 	require.True(t, partitionConsumer.add())
 	go consumer.runPartitionWorker(partitionConsumer, topicPartition{topic: "test", partition: 0})
-	return partitionConsumer.mailbox
+}
+
+// fullMailbox gives partitionConsumer a mailbox with one batch slot holding
+// queued, then offers it rejected, as the poll loop does. The full mailbox
+// rejects it, so a backpressure rewind to its first record is pending.
+func fullMailbox(t *testing.T, partitionConsumer *pc, queued, rejected kgo.FetchTopicPartition) *partitionMailbox {
+	t.Helper()
+	mailbox := newPartitionMailbox(partitionConsumer.ctx, 1, 0)
+	mailbox.telemetry = partitionConsumer.telemetry
+	require.True(t, mailbox.enqueue(queued, func(partitionPauseReason) {}))
+	require.False(t, mailbox.enqueue(rejected, func(partitionPauseReason) {}))
+	partitionConsumer.mailbox = mailbox
+	return mailbox
+}
+
+// requireNoControl fails if the worker asks the poll loop for a rewind within a
+// short wait.
+func requireNoControl(t *testing.T, consumer *franzConsumer, msg string) {
+	t.Helper()
+	require.Never(t, func() bool { return len(consumer.controls) > 0 },
+		100*time.Millisecond, time.Millisecond, msg)
+}
+
+// waitControl waits until a worker hands a rewind to the poll loop.
+func waitControl(t *testing.T, consumer *franzConsumer) {
+	t.Helper()
+	require.Eventually(t, func() bool { return len(consumer.controls) > 0 },
+		10*time.Second, time.Millisecond, "the worker did not ask for a rewind")
+}
+
+// applyRewind waits for the worker to ask for its rewind, then applies it as
+// the poll loop does between two polls.
+func applyRewind(t *testing.T, consumer *franzConsumer) {
+	t.Helper()
+	waitControl(t, consumer)
+	consumer.processControls()
+}
+
+// produceRecords produces n records to partition 0 of "test" and polls them
+// back, as the poll loop does. The sentinel record of consumePartition holds
+// offset 0, so the records hold offsets 1 to n.
+func produceRecords(t *testing.T, kafkaClient *kgo.Client, n int) []*kgo.Record {
+	t.Helper()
+	records := make([]*kgo.Record, n)
+	for i := range records {
+		records[i] = &kgo.Record{Topic: "test"}
+	}
+	require.NoError(t, kafkaClient.ProduceSync(t.Context(), records...).FirstErr())
+	polled := pollUntil(t, kafkaClient, int64(n))
+	require.Equal(t, int64(1), polled[0].Offset)
+	return polled
+}
+
+// pollUntil polls kafkaClient until it returns the record at offset last, and
+// returns every record it polled.
+func pollUntil(t *testing.T, kafkaClient *kgo.Client, last int64) []*kgo.Record {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var records []*kgo.Record
+	for len(records) == 0 || records[len(records)-1].Offset < last {
+		fetches := kafkaClient.PollFetches(ctx)
+		require.NoError(t, fetches.Err())
+		records = append(records, fetches.Records()...)
+	}
+	return records
+}
+
+// batchOf wraps polled records of partition 0 in one fetched batch.
+func batchOf(records []*kgo.Record) kgo.FetchTopicPartition {
+	return kgo.FetchTopicPartition{
+		Topic: "test",
+		FetchPartition: kgo.FetchPartition{
+			Partition:     0,
+			HighWatermark: records[len(records)-1].Offset + 1,
+			Records:       records,
+		},
+	}
+}
+
+// commitMarked commits the marked offsets, as autocommit does, and returns the
+// offset the broker holds for the group.
+func commitMarked(t *testing.T, kafkaClient *kgo.Client) int64 {
+	t.Helper()
+	require.NoError(t, kafkaClient.CommitMarkedOffsets(t.Context()))
+	return committedOffset(t, kafkaClient)
+}
+
+// committedOffset returns the offset the broker holds for partition 0 of
+// "test" in the group of the test, or -1 when the group has not committed one.
+func committedOffset(t *testing.T, kafkaClient *kgo.Client) int64 {
+	t.Helper()
+	offsets, err := kadm.NewClient(kafkaClient).FetchOffsets(t.Context(), t.Name())
+	require.NoError(t, err)
+	offset, ok := offsets.Lookup("test", 0)
+	if !ok {
+		return -1
+	}
+	return offset.At
 }
 
 // waitEntered waits for n Consume calls to start, then checks no more start.
