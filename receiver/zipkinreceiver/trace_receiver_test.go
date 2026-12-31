@@ -323,6 +323,55 @@ func TestReceiverBodyReadError(t *testing.T) {
 	})
 }
 
+// With empty compression_algorithms, the receiver decompresses bodies itself and must bound them.
+func TestServerBoundsDecompressedBodyWithoutConfighttpDecompression(t *testing.T) {
+	small, err := os.ReadFile(zipkinV2Single)
+	require.NoError(t, err)
+	// Valid JSON that is mostly whitespace, so it compresses to a few KiB.
+	large := append(append([]byte("["), bytes.Repeat([]byte(" "), 1<<20)...), ']')
+
+	for _, tc := range []struct {
+		name     string
+		encoding string
+		compress func([]byte) (*bytes.Buffer, error)
+		body     []byte
+		code     int
+	}{
+		{"gzip within limit", "gzip", compressGzip, small, http.StatusAccepted},
+		{"zlib within limit", "zlib", compressZlib, small, http.StatusAccepted},
+		{"gzip over limit", "gzip", compressGzip, large, http.StatusRequestEntityTooLarge},
+		{"zlib over limit", "zlib", compressZlib, large, http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			compressed, err := tc.compress(tc.body)
+			require.NoError(t, err)
+
+			cfg := &Config{ServerConfig: confighttp.NewDefaultServerConfig()}
+			cfg.ServerConfig.CompressionAlgorithms = []string{}
+			cfg.ServerConfig.MaxRequestBodySize = 64 * 1024
+			require.Less(t, compressed.Len(), int(cfg.ServerConfig.MaxRequestBodySize))
+
+			sink := &consumertest.TracesSink{}
+			settings := receivertest.NewNopSettings(metadata.Type)
+			zr, err := newReceiver(cfg, sink, settings)
+			require.NoError(t, err)
+			server, err := cfg.ServerConfig.ToServer(t.Context(), nil, settings.TelemetrySettings, zr)
+			require.NoError(t, err)
+
+			r := httptest.NewRequest(http.MethodPost, "/api/v2/spans", compressed)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Content-Encoding", tc.encoding)
+			w := httptest.NewRecorder()
+			server.Handler.ServeHTTP(w, r)
+
+			assert.Equal(t, tc.code, w.Code)
+			if tc.code != http.StatusAccepted {
+				assert.Empty(t, sink.AllTraces())
+			}
+		})
+	}
+}
+
 func TestServerRejectsGzipChecksumError(t *testing.T) {
 	body, err := os.ReadFile(zipkinV2Single)
 	require.NoError(t, err)
