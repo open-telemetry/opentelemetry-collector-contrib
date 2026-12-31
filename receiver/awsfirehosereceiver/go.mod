@@ -24,6 +24,7 @@ require (
 	go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/receiver v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/receiver/receivertest v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/receiver/xreceiver v0.167.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/otel v1.48.0
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
@@ -69,7 +70,6 @@ require (
 	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/pdata/xpdata v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/pipeline v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
-	go.opentelemetry.io/collector/receiver/xreceiver v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect

@@ -37,7 +37,7 @@ extensions:
     format: cloudwatch
 
 receivers:
-  awsfirehose:
+  aws_firehose:
     endpoint: :1234
     encoding: awslogs_encoding/cloudwatch
 ```

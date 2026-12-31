@@ -19,11 +19,17 @@ based on the configured record type.
 
 ## Configuration
 
+Use `aws_firehose` as the receiver type. The previous name, `awsfirehose`, remains
+available as a deprecated alias and logs a deprecation warning. To migrate, replace
+`awsfirehose` with `aws_firehose` in receiver IDs (including named instances such as
+`awsfirehose/my-stream`) in both the `receivers` configuration and
+`service.pipelines.*.receivers` lists. No other configuration changes are required.
+
 Example:
 
 ```yaml
 receivers:
-  awsfirehose:
+  aws_firehose:
     endpoint: 0.0.0.0:4433
     encoding: awscloudwatchmetricstreams_encoding
     access_key: "some_access_key"
@@ -86,7 +92,7 @@ extensions:
   awscloudwatchmetricstreams_encoding:
     format: json
 receivers:
-  awsfirehose:
+  aws_firehose:
     encoding: awscloudwatchmetricstreams_encoding
 ```
 
@@ -103,7 +109,7 @@ extensions:
   aws_logs_encoding:
     format: cloudwatch
 receivers:
-  awsfirehose:
+  aws_firehose:
     encoding: aws_logs_encoding
 ```
 
@@ -118,6 +124,6 @@ extensions:
   awscloudwatchmetricstreams_encoding:
     format: opentelemetry1.0
 receivers:
-  awsfirehose:
+  aws_firehose:
     encoding: awscloudwatchmetricstreams_encoding
 ```

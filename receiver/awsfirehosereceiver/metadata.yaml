@@ -1,5 +1,6 @@
 display_name: AWS Kinesis Data Firehose Receiver
-type: awsfirehose
+type: aws_firehose
+deprecated_type: awsfirehose
 
 description: |
   The AWS Kinesis Data Firehose Receiver is for ingesting delivery stream messages and parsing the records received

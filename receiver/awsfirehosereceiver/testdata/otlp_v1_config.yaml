@@ -1,4 +1,4 @@
-awsfirehose:
+aws_firehose:
   endpoint: 0.0.0.0:4433
   record_type: otlp_v1
   access_key: "some_access_key"
