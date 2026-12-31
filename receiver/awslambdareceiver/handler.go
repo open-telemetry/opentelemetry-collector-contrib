@@ -204,6 +204,7 @@ func (s *s3Handler) handle(ctx context.Context, event json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	defer reader.Close()
 
 	var decodeReader io.Reader = bufio.NewReaderSize(reader, readerBufferSize)
 	if strings.HasSuffix(parsedEvent.S3.Object.URLDecodedKey, ".gz") {
