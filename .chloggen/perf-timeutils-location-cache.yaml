@@ -1,0 +1,6 @@
+change_type: enhancement
+component: pkg/coreinternal
+note: Cache `time.LoadLocation` lookups and avoid redundant zone checks in `timeutils`
+issues: [55048]
+subtext:
+change_logs: [user]

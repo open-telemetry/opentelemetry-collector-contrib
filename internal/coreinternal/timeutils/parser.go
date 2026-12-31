@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,6 +18,31 @@ import (
 )
 
 var invalidFractionalSecondsGoTime = regexp.MustCompile(`[^.,9]9+`)
+
+// locationCache caches valid *time.Location lookups by IANA name so repeated
+// timestamp parsing avoids reloading tzdata from disk or the embedded zip.
+// Invalid names are never cached to keep memory bounded on untrusted input.
+var locationCache sync.Map // map[string]*time.Location
+
+func loadLocation(name string) (*time.Location, error) {
+	if name == "" || name == "UTC" || name == "Local" {
+		return time.LoadLocation(name)
+	}
+	if cached, ok := locationCache.Load(name); ok {
+		if loc, ok := cached.(*time.Location); ok {
+			return loc, nil
+		}
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, err
+	}
+	actual, _ := locationCache.LoadOrStore(name, loc)
+	if cachedLoc, ok := actual.(*time.Location); ok {
+		return cachedLoc, nil
+	}
+	return loc, nil
+}
 
 func FormatStrptime(format string, t time.Time) (string, error) {
 	return strptime.Format(format, t)
@@ -65,7 +91,7 @@ func (f *StrptimeParser) ParseLocalized(value any, location *time.Location, lang
 func GetLocation(location, layout *string) (*time.Location, error) {
 	if location != nil && *location != "" {
 		// If location is specified, it must be in the local timezone database
-		loc, err := time.LoadLocation(*location)
+		loc, err := loadLocation(*location)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load location %s: %w", *location, err)
 		}
@@ -114,6 +140,15 @@ func parseGotime(layout string, value any, location *time.Location) (time.Time, 
 	}
 
 	result, err := time.ParseInLocation(layout, str, location)
+	if err != nil {
+		return result, err
+	}
+
+	// If the parsed location is the caller's default location, no timezone
+	// abbreviation in the input created a pseudo-matching zone.
+	if location != nil && result.Location() == location {
+		return result, nil
+	}
 
 	// Depending on the timezone database, we may get a pseudo-matching timezone
 	// This is apparent when the zone is not "UTC", but the offset is still 0.
@@ -122,16 +157,18 @@ func parseGotime(layout string, value any, location *time.Location) (time.Time, 
 	// time.Local on a Western European system), not from an abbreviation in the
 	// input string.
 	zone, offset := result.Zone()
-	var locZone string
-	if location != nil {
-		locZone, _ = result.In(location).Zone()
+	if offset != 0 || zone == "UTC" {
+		return result, nil
 	}
-	if offset != 0 || zone == "UTC" || zone == locZone {
-		return result, err
+	if location != nil {
+		locZone, _ := result.In(location).Zone()
+		if zone == locZone {
+			return result, nil
+		}
 	}
 
 	// Manually look up the location based on the zone
-	loc, locErr := time.LoadLocation(zone)
+	loc, locErr := loadLocation(zone)
 	if locErr != nil {
 		// can't correct offset, just return what we have
 		return result, fmt.Errorf("failed to load location %s: %w", zone, locErr)
