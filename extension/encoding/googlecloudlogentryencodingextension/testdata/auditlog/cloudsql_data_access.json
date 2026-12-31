@@ -1,0 +1,42 @@
+{
+    "protoPayload": {
+        "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
+        "serviceName": "cloudsql.googleapis.com",
+        "methodName": "cloudsql.instances.query",
+        "resourceName": "instances/example-instance",
+        "request": {
+            "@type": "type.googleapis.com/google.cloud.sql.audit.v1.MysqlAuditEntry",
+            "msgType": "activity",
+            "objects": [
+                {
+                    "name": "example_table",
+                    "objType": "TABLE",
+                    "db": "example-db"
+                }
+            ],
+            "query": "UPDATE `example_table` SET `example_table`.`example_column` = 'value' WHERE `example_table`.`id` = 1",
+            "status": "successful",
+            "threadId": "1",
+            "user": "example-user",
+            "cmd": "update",
+            "queryId": "1",
+            "auditId": "example-sa@example-project.iam.gserviceaccount.com",
+            "ip": "cloudsqlproxy~10.0.0.1",
+            "date": "2025-08-15T12:56:17.261620Z",
+            "privUser": "example-user"
+        }
+    },
+    "insertId": "cloudsql-example-1",
+    "resource": {
+        "type": "cloudsql_database",
+        "labels": {
+            "project_id": "example-project",
+            "region": "europe",
+            "database_id": "example-project:example-instance"
+        }
+    },
+    "timestamp": "2025-08-15T12:56:17.261620203Z",
+    "severity": "INFO",
+    "logName": "projects/example-project/logs/cloudaudit.googleapis.com%2Fdata_access",
+    "receiveTimestamp": "2025-08-15T12:56:18.095662412Z"
+}

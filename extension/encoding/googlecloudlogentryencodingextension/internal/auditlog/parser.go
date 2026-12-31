@@ -31,6 +31,10 @@ const (
 	gcpAuditMethodName = "gcp.audit.method.name"
 	// gcpAuditResourceName holds the value for the operation target
 	gcpAuditResourceName = "gcp.audit.resource.name"
+	// gcpAuditRequestPayload holds the service-specific request of the operation
+	gcpAuditRequestPayload = "gcp.audit.request.payload"
+	// gcpAuditResponsePayload holds the service-specific response of the operation
+	gcpAuditResponsePayload = "gcp.audit.response.payload"
 
 	// gcpAuditResourceLocationCurrent holds the locations of a resource after the execution of the operation
 	gcpAuditResourceLocationCurrent = "gcp.audit.resource.location.current"
@@ -118,6 +122,11 @@ type auditLog struct {
 	PolicyViolationInfo *policyViolationInfo `json:"policyViolationInfo"`
 
 	RequestMetadata *requestMetadata `json:"requestMetadata"`
+
+	// Request and Response have a different schema for each service, so they
+	// are not modeled and are written as map attributes.
+	Request  map[string]any `json:"request"`
+	Response map[string]any `json:"response"`
 }
 
 type resourceLocation struct {
@@ -374,6 +383,31 @@ func handleRequestMetadata(metadata *requestMetadata, attr pcommon.Map) error {
 	return nil
 }
 
+// snakeCaseMapKeys returns a copy of the map with all keys, including those of
+// nested maps and maps inside slices, converted to snake case.
+func snakeCaseMapKeys(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[shared.ToSnakeCase(k, "@")] = snakeCaseNestedKeys(v)
+	}
+	return out
+}
+
+func snakeCaseNestedKeys(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		return snakeCaseMapKeys(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, e := range t {
+			out[i] = snakeCaseNestedKeys(e)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
 func ParsePayloadIntoAttributes(payload []byte, attr pcommon.Map) error {
 	var log auditLog
 	if err := gojson.Unmarshal(payload, &log); err != nil {
@@ -403,6 +437,17 @@ func ParsePayloadIntoAttributes(payload []byte, attr pcommon.Map) error {
 	handleAuthorizationInfo(log.AuthorizationInfo, attr)
 	handlePolicyViolationInfo(log.PolicyViolationInfo, attr)
 	handlePolicyViolationInfo(log.PolicyViolationInfo, attr)
+
+	if log.Request != nil {
+		if err := attr.PutEmptyMap(gcpAuditRequestPayload).FromRaw(snakeCaseMapKeys(log.Request)); err != nil {
+			return fmt.Errorf("failed to add request: %w", err)
+		}
+	}
+	if log.Response != nil {
+		if err := attr.PutEmptyMap(gcpAuditResponsePayload).FromRaw(snakeCaseMapKeys(log.Response)); err != nil {
+			return fmt.Errorf("failed to add response: %w", err)
+		}
+	}
 
 	return nil
 }
