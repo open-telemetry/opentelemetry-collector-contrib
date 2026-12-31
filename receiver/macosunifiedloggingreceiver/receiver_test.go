@@ -152,6 +152,61 @@ func TestBuildLogCommandArgs(t *testing.T) {
 		require.Contains(t, args, "2024-01-01 00:00:00")
 		require.NotContains(t, args, "2024-01-01 12:00:03")
 	})
+
+	t.Run("with include_info and include_debug flags", func(t *testing.T) {
+		tests := []struct {
+			name         string
+			includeInfo  bool
+			includeDebug bool
+			wantInfo     bool
+			wantDebug    bool
+		}{
+			{
+				name: "defaults omit both flags",
+			},
+			{
+				name:        "include_info only",
+				includeInfo: true,
+				wantInfo:    true,
+			},
+			{
+				name:         "include_debug only",
+				includeDebug: true,
+				wantDebug:    true,
+			},
+			{
+				name:         "include_info and include_debug",
+				includeInfo:  true,
+				includeDebug: true,
+				wantInfo:     true,
+				wantDebug:    true,
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				receiver := &unifiedLoggingReceiver{
+					config: &Config{
+						Format:       "ndjson",
+						IncludeInfo:  tt.includeInfo,
+						IncludeDebug: tt.includeDebug,
+					},
+				}
+
+				args := receiver.buildLogCommandArgs("")
+				if tt.wantInfo {
+					require.Contains(t, args, "--info")
+				} else {
+					require.NotContains(t, args, "--info")
+				}
+				if tt.wantDebug {
+					require.Contains(t, args, "--debug")
+				} else {
+					require.NotContains(t, args, "--debug")
+				}
+			})
+		}
+	})
 }
 
 func TestProcessLogLine(t *testing.T) {
@@ -693,6 +748,33 @@ func TestRunLogCommandLiveModeStartsFromLastEmittedRecord(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, calls[1], "--start "+last.Local().Format("2006-01-02 15:04:05"),
 		"second poll must start from the last emitted record, not from now-max_log_age")
+}
+
+func TestRunLogCommandPassesInfoAndDebugFlags(t *testing.T) {
+	setupFakeLogBinary(t)
+	outputPath := writeFakeLogOutput(t,
+		`{"timestamp":"2024-01-01 12:00:00.000000-0700","eventMessage":"info event","messageType":"Info"}`,
+		`{"timestamp":"2024-01-01 12:00:01.000000-0700","eventMessage":"debug event","messageType":"Debug"}`,
+	)
+	t.Setenv("FAKE_LOG_OUTPUT_PATH", outputPath)
+	callsFile := filepath.Join(t.TempDir(), "calls.txt")
+	t.Setenv("FAKE_LOG_CALLS_FILE", callsFile)
+
+	sink := &consumertest.LogsSink{}
+	receiver := newUnifiedLoggingReceiver(&Config{
+		Format:       "ndjson",
+		IncludeInfo:  true,
+		IncludeDebug: true,
+	}, zap.NewNop(), sink)
+
+	count, err := receiver.runLogCommand(t.Context(), "")
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+
+	calls := readRecordedCalls(t, callsFile)
+	require.Len(t, calls, 1)
+	require.Contains(t, calls[0], "--info")
+	require.Contains(t, calls[0], "--debug")
 }
 
 func TestParseLogLineTimestamp(t *testing.T) {

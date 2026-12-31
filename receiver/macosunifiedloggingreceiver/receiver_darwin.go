@@ -250,6 +250,14 @@ func (r *unifiedLoggingReceiver) buildLogCommandArgs(archivePath string) []strin
 		args = append(args, "--style", r.config.Format)
 	}
 
+	// Include Info and/or Debug level messages when explicitly enabled
+	if r.config.IncludeInfo {
+		args = append(args, "--info")
+	}
+	if r.config.IncludeDebug {
+		args = append(args, "--debug")
+	}
+
 	// Add start time
 	switch {
 	case archivePath == "" && !r.lastTimestamp.IsZero():
