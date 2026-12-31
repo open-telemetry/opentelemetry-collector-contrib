@@ -15,6 +15,11 @@ import (
 
 type hist = expotest.Histogram
 
+var (
+	sum125 = 1.25
+	sum175 = 1.75
+)
+
 func TestWidenZero(t *testing.T) {
 	cases := []struct {
 		name string
@@ -118,4 +123,78 @@ func TestSlice(t *testing.T) {
 			data.Slice(-6, 12)
 		})
 	})
+}
+
+func TestWidenBoth(t *testing.T) {
+	// one observation in bucket (1,2] each, zero thresholds 0 and 1.5:
+	// both sides take the wider threshold widened to its bucket boundary
+	// (2), what the wider side counted below it joins the zero bucket,
+	// whichever order the merge asks them in (#52258)
+	a := hist{Pos: expotest.Observe0(1.25), Zt: 0, Zc: 0, Count: 1, Sum: &sum125}.Into()
+	b := hist{Pos: expotest.Observe0(1.75), Zt: 1.5, Zc: 0, Count: 1, Sum: &sum175}.Into()
+
+	expo.WidenBoth(a, b)
+	assert.Equal(t, float64(2), a.ZeroThreshold())
+	assert.Equal(t, float64(2), b.ZeroThreshold())
+	assert.Equal(t, uint64(1), a.ZeroCount())
+	assert.Equal(t, uint64(1), b.ZeroCount())
+	assert.Empty(t, a.Positive().BucketCounts().AsRaw())
+	assert.Empty(t, b.Positive().BucketCounts().AsRaw())
+
+	// and the other order
+	a2 := hist{Pos: expotest.Observe0(1.25), Zt: 0, Zc: 0, Count: 1, Sum: &sum125}.Into()
+	b2 := hist{Pos: expotest.Observe0(1.75), Zt: 1.5, Zc: 0, Count: 1, Sum: &sum175}.Into()
+	expo.WidenBoth(b2, a2)
+	assert.Equal(t, float64(2), a2.ZeroThreshold())
+	assert.Equal(t, float64(2), b2.ZeroThreshold())
+	assert.Equal(t, uint64(1), a2.ZeroCount())
+	assert.Equal(t, uint64(1), b2.ZeroCount())
+}
+
+func TestWidenBothEmptyInterval(t *testing.T) {
+	// the wider threshold cuts no populated bucket: it stands as it is,
+	// raised nowhere — raising it to the bucket boundary would move later
+	// merges' observations into the zero bucket unasked (#52258)
+	sum225, sum375 := 2.25, 3.75
+	a := hist{Pos: expotest.Observe0(2.25), Zt: 0, Zc: 0, Count: 1, Sum: &sum225}.Into()   // bucket (2,4]
+	b := hist{Pos: expotest.Observe0(3.75), Zt: 1.5, Zc: 0, Count: 1, Sum: &sum375}.Into() // bucket (2,4]
+
+	expo.WidenBoth(a, b)
+	assert.Equal(t, float64(1.5), a.ZeroThreshold())
+	assert.Equal(t, float64(1.5), b.ZeroThreshold())
+	assert.Equal(t, uint64(0), a.ZeroCount())
+	assert.Equal(t, uint64(0), b.ZeroCount())
+	assert.Equal(t, []uint64{1}, a.Positive().BucketCounts().AsRaw())
+	assert.Equal(t, []uint64{0, 1}, b.Positive().BucketCounts().AsRaw())
+
+	// and the other order
+	a2 := hist{Pos: expotest.Observe0(2.25), Zt: 0, Zc: 0, Count: 1, Sum: &sum225}.Into()
+	b2 := hist{Pos: expotest.Observe0(3.75), Zt: 1.5, Zc: 0, Count: 1, Sum: &sum375}.Into()
+	expo.WidenBoth(b2, a2)
+	assert.Equal(t, float64(1.5), a2.ZeroThreshold())
+	assert.Equal(t, float64(1.5), b2.ZeroThreshold())
+	assert.Equal(t, uint64(0), a2.ZeroCount())
+	assert.Equal(t, []uint64{1}, a2.Positive().BucketCounts().AsRaw())
+	assert.Equal(t, []uint64{0, 1}, b2.Positive().BucketCounts().AsRaw())
+}
+
+func TestWidenBothExclusiveUpper(t *testing.T) {
+	// the wider threshold's bucket index is exactly the lower side's
+	// exclusive upper bound: it holds no observation there and cuts
+	// nothing, reading it would walk past the one stored bucket
+	// (#52258 review, round 2)
+	sum125, sum5 := 1.25, 5.0
+	a := hist{Pos: expotest.Observe0(1.25), Zt: 0, Zc: 0, Count: 1, Sum: &sum125}.Into() // bucket (1,2], index 0
+	b := hist{Pos: expotest.Observe0(5.0), Zt: 3, Zc: 0, Count: 1, Sum: &sum5}.Into()    // bucket (4,8], index 2
+
+	expo.WidenBoth(a, b)
+	assert.Equal(t, float64(3), a.ZeroThreshold())
+	assert.Equal(t, float64(3), b.ZeroThreshold())
+	// the lower side's one bucket (1,2] lies below the wider threshold's
+	// bucket (2,4]: WidenZero absorbs it into the zero count and leaves
+	// the bucket counts empty; the higher side keeps its single bucket
+	assert.Equal(t, uint64(1), a.ZeroCount())
+	assert.Equal(t, uint64(0), b.ZeroCount())
+	assert.Empty(t, a.Positive().BucketCounts().AsRaw())
+	assert.Equal(t, []uint64{0, 0, 1}, b.Positive().BucketCounts().AsRaw())
 }

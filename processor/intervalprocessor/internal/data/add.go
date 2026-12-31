@@ -105,10 +105,7 @@ func (Adder) Exponential(state, dp pmetric.ExponentialHistogramDataPoint) {
 		dp.SetScale(int32(to))
 	}
 
-	if state.ZeroThreshold() != dp.ZeroThreshold() {
-		hi, lo := expo.HiLo(state, dp, H.ZeroThreshold)
-		expo.WidenZero(lo, hi.ZeroThreshold())
-	}
+	expo.WidenBoth(state, dp)
 
 	expo.Merge(state.Positive(), dp.Positive())
 	expo.Merge(state.Negative(), dp.Negative())
