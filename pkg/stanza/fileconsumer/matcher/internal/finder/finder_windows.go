@@ -6,6 +6,7 @@
 package finder // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/matcher/internal/finder"
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -50,16 +51,21 @@ func pathExcluded(excludes []string, path string) bool {
 }
 
 // fixUNCPath corrects UNC path corruption that occurs when doublestar's path.Join
-// collapses // to /. If the pattern starts with \\ (UNC) but the match only has \,
-// we restore the UNC prefix.
+// collapses leading separators. Windows accepts UNC prefixes written with any
+// combination of '/' and '\' (e.g. //server/share, \/server/share, /\server/share),
+// but doublestar may return matches with a single leading separator. If the pattern
+// is a UNC path, restore the '\\' UNC prefix on a collapsed match.
 func fixUNCPath(pattern, match string) string {
-	// Check if pattern is a UNC path (starts with \\)
-	if len(pattern) >= 2 && pattern[0] == '\\' && pattern[1] == '\\' {
-		// Check if match is corrupted (starts with single \ instead of \\)
-		if len(match) >= 1 && match[0] == '\\' && (len(match) == 1 || match[1] != '\\') {
-			// Restore the missing backslash
-			return `\` + match
-		}
+	// filepath.Clean normalizes every UNC prefix spelling to a leading "\\"
+	// on Windows, while rooted local paths ("\Logs") and drive-letter paths
+	// keep a single separator or none at all.
+	if !strings.HasPrefix(filepath.Clean(pattern), `\\`) {
+		return match
+	}
+	// Check if match is corrupted (starts with single \ instead of \\)
+	if len(match) >= 1 && match[0] == '\\' && (len(match) == 1 || match[1] != '\\') {
+		// Restore the missing backslash
+		return `\` + match
 	}
 	return match
 }
