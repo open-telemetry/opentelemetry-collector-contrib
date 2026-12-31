@@ -4,6 +4,7 @@
 package opensearchexporter // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/opensearchexporter"
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"time"
@@ -105,7 +106,7 @@ func (s *ssoTracesExporter) pushTraceData(ctx context.Context, td ptrace.Traces)
 func newOpenSearchClient(endpoint string, httpClient *http.Client, logger *zap.Logger) (*opensearchapi.Client, error) {
 	return opensearchapi.NewClient(opensearchapi.Config{
 		Client: opensearch.Config{
-			Transport: httpClient.Transport,
+			Transport: bulkTransport{cmp.Or(httpClient.Transport, http.DefaultTransport)},
 
 			// configure connection setup
 			Addresses:    []string{endpoint},

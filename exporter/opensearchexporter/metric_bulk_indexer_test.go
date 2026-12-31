@@ -32,7 +32,7 @@ func TestMetricJoinedError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mbi := &metricBulkIndexer{errs: tt.errs}
+			mbi := &metricBulkIndexer{bulkRequest: bulkRequest{errs: tt.errs}}
 			err := mbi.joinedError()
 			if (err != nil) != tt.hasError {
 				t.Errorf("joinedError() = %v, expected error: %v", err, tt.hasError)

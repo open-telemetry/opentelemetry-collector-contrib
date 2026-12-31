@@ -6,7 +6,6 @@ package opensearchexporter // import "github.com/open-telemetry/opentelemetry-co
 import (
 	"bytes"
 	"context"
-	"errors"
 	"time"
 
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
@@ -17,46 +16,20 @@ import (
 )
 
 type logBulkIndexer struct {
-	bulkAction  string
-	pipeline    string
-	model       mappingModel
-	errs        []error
-	bulkIndexer opensearchutil.BulkIndexer
+	bulkAction string
+	pipeline   string
+	model      mappingModel
+	bulkRequest
 }
 
 func newLogBulkIndexer(bulkAction string, model mappingModel, pipeline string) *logBulkIndexer {
-	return &logBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, model: model, errs: nil, bulkIndexer: nil}
+	return &logBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, model: model}
 }
 
 func (lbi *logBulkIndexer) start(client *opensearchapi.Client) error {
 	var startErr error
 	lbi.bulkIndexer, startErr = newLogOpenSearchBulkIndexer(client, lbi.onIndexerError, lbi.pipeline)
 	return startErr
-}
-
-func (lbi *logBulkIndexer) joinedError() error {
-	return errors.Join(lbi.errs...)
-}
-
-func (lbi *logBulkIndexer) close(ctx context.Context) {
-	closeErr := lbi.bulkIndexer.Close(ctx)
-	if closeErr != nil {
-		lbi.errs = append(lbi.errs, closeErr)
-	}
-}
-
-func (lbi *logBulkIndexer) onIndexerError(_ context.Context, indexerErr error) {
-	if indexerErr != nil {
-		lbi.appendPermanentError(consumererror.NewPermanent(indexerErr))
-	}
-}
-
-func (lbi *logBulkIndexer) appendPermanentError(e error) {
-	lbi.errs = append(lbi.errs, consumererror.NewPermanent(e))
-}
-
-func (lbi *logBulkIndexer) appendRetryLogError(err error, log plog.Logs) {
-	lbi.errs = append(lbi.errs, consumererror.NewLogs(err, log))
 }
 
 func (lbi *logBulkIndexer) submit(ctx context.Context, ld plog.Logs, ir *indexResolver, cfg *Config, timestamp time.Time) {
@@ -87,19 +60,19 @@ func (lbi *logBulkIndexer) submit(ctx context.Context, ld plog.Logs, ir *indexRe
 func (lbi *logBulkIndexer) processItem(ctx context.Context, indexName string, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, logRecord plog.LogRecord) {
 	payload, err := lbi.model.encodeLog(resource, scope, scopeSchemaURL, logRecord)
 	if err != nil {
-		lbi.appendPermanentError(err)
+		lbi.appendError(consumererror.NewPermanent(err))
 	} else {
 		ItemFailureHandler := func(_ context.Context, _ opensearchutil.BulkIndexerItem, resp opensearchapi.BulkRespItem, itemErr error) {
-			// Setup error handler. The handler handles the per item response status based on the
-			// selective ACKing in the bulk response.
-			lbi.processItemFailure(resp, itemErr, makeLog(resource, resourceSchemaURL, scope, scopeSchemaURL, logRecord))
+			// Only a document-level retry needs a copy of the failed item.
+			var failed plog.Logs
+			if shouldRetryEvent(resp.Status) {
+				failed = makeLog(resource, resourceSchemaURL, scope, scopeSchemaURL, logRecord)
+			}
+			lbi.processItemFailure(resp, itemErr, failed)
 		}
 		bi := lbi.newBulkIndexerItem(payload, indexName)
 		bi.OnFailure = ItemFailureHandler
-		err = lbi.bulkIndexer.Add(ctx, bi)
-		if err != nil {
-			lbi.appendRetryLogError(err, makeLog(resource, resourceSchemaURL, scope, scopeSchemaURL, logRecord))
-		}
+		lbi.add(ctx, bi)
 	}
 }
 
@@ -120,17 +93,11 @@ func makeLog(resource pcommon.Resource, resourceSchemaURL string, scope pcommon.
 }
 
 func (lbi *logBulkIndexer) processItemFailure(resp opensearchapi.BulkRespItem, itemErr error, logs plog.Logs) {
-	switch {
-	case shouldRetryEvent(resp.Status):
-		// Recoverable OpenSearch error
-		lbi.appendRetryLogError(responseAsError(resp), logs)
-	case resp.Status != 0 && itemErr == nil:
-		// Non-recoverable OpenSearch error while indexing document
-		lbi.appendPermanentError(responseAsError(resp))
-	default:
-		// Encoding error. We didn't even attempt to send the event
-		lbi.appendPermanentError(itemErr)
+	if shouldRetryEvent(resp.Status) {
+		lbi.appendError(consumererror.NewLogs(responseAsError(resp), logs))
+		return
 	}
+	lbi.recordFailure(resp, itemErr)
 }
 
 func (lbi *logBulkIndexer) newBulkIndexerItem(document []byte, indexName string) opensearchutil.BulkIndexerItem {

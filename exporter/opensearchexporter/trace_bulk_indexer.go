@@ -19,46 +19,20 @@ import (
 )
 
 type traceBulkIndexer struct {
-	bulkAction  string
-	pipeline    string
-	model       mappingModel
-	errs        []error
-	bulkIndexer opensearchutil.BulkIndexer
+	bulkAction string
+	pipeline   string
+	model      mappingModel
+	bulkRequest
 }
 
 func newTraceBulkIndexer(bulkAction string, model mappingModel, pipeline string) *traceBulkIndexer {
-	return &traceBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, model: model, errs: nil, bulkIndexer: nil}
-}
-
-func (tbi *traceBulkIndexer) joinedError() error {
-	return errors.Join(tbi.errs...)
+	return &traceBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, model: model}
 }
 
 func (tbi *traceBulkIndexer) start(client *opensearchapi.Client) error {
 	var startErr error
 	tbi.bulkIndexer, startErr = newOpenSearchBulkIndexer(client, tbi.onIndexerError, tbi.pipeline)
 	return startErr
-}
-
-func (tbi *traceBulkIndexer) close(ctx context.Context) {
-	closeErr := tbi.bulkIndexer.Close(ctx)
-	if closeErr != nil {
-		tbi.errs = append(tbi.errs, closeErr)
-	}
-}
-
-func (tbi *traceBulkIndexer) onIndexerError(_ context.Context, indexerErr error) {
-	if indexerErr != nil {
-		tbi.appendPermanentError(consumererror.NewPermanent(indexerErr))
-	}
-}
-
-func (tbi *traceBulkIndexer) appendPermanentError(e error) {
-	tbi.errs = append(tbi.errs, consumererror.NewPermanent(e))
-}
-
-func (tbi *traceBulkIndexer) appendRetryTraceError(err error, trace ptrace.Traces) {
-	tbi.errs = append(tbi.errs, consumererror.NewTraces(err, trace))
 }
 
 func (tbi *traceBulkIndexer) submit(ctx context.Context, td ptrace.Traces, ir *indexResolver, cfg *Config, timestamp time.Time) {
@@ -89,19 +63,19 @@ func (tbi *traceBulkIndexer) submit(ctx context.Context, td ptrace.Traces, ir *i
 func (tbi *traceBulkIndexer) processItem(ctx context.Context, indexName string, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span) {
 	payload, err := tbi.model.encodeTrace(resource, scope, scopeSchemaURL, span)
 	if err != nil {
-		tbi.appendPermanentError(err)
+		tbi.appendError(consumererror.NewPermanent(err))
 	} else {
 		ItemFailureHandler := func(_ context.Context, _ opensearchutil.BulkIndexerItem, resp opensearchapi.BulkRespItem, itemErr error) {
-			// Setup error handler. The handler handles the per item response status based on the
-			// selective ACKing in the bulk response.
-			tbi.processItemFailure(resp, itemErr, makeTrace(resource, resourceSchemaURL, scope, scopeSchemaURL, span))
+			// Only a document-level retry needs a copy of the failed item.
+			var failed ptrace.Traces
+			if shouldRetryEvent(resp.Status) {
+				failed = makeTrace(resource, resourceSchemaURL, scope, scopeSchemaURL, span)
+			}
+			tbi.processItemFailure(resp, itemErr, failed)
 		}
 		bi := tbi.newBulkIndexerItem(payload, indexName)
 		bi.OnFailure = ItemFailureHandler
-		err = tbi.bulkIndexer.Add(ctx, bi)
-		if err != nil {
-			tbi.appendRetryTraceError(err, makeTrace(resource, resourceSchemaURL, scope, scopeSchemaURL, span))
-		}
+		tbi.add(ctx, bi)
 	}
 }
 
@@ -122,17 +96,11 @@ func makeTrace(resource pcommon.Resource, resourceSchemaURL string, scope pcommo
 }
 
 func (tbi *traceBulkIndexer) processItemFailure(resp opensearchapi.BulkRespItem, itemErr error, traces ptrace.Traces) {
-	switch {
-	case shouldRetryEvent(resp.Status):
-		// Recoverable OpenSearch error
-		tbi.appendRetryTraceError(responseAsError(resp), traces)
-	case resp.Status != 0 && itemErr == nil:
-		// Non-recoverable OpenSearch error while indexing document
-		tbi.appendPermanentError(responseAsError(resp))
-	default:
-		// Encoding error. We didn't even attempt to send the event
-		tbi.appendPermanentError(itemErr)
+	if shouldRetryEvent(resp.Status) {
+		tbi.appendError(consumererror.NewTraces(responseAsError(resp), traces))
+		return
 	}
+	tbi.recordFailure(resp, itemErr)
 }
 
 // responseAsError converts an opensearchapi.BulkRespItem.Error into an error
