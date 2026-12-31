@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,11 +24,14 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const (
-	eventNameAttribute = "event.name"
-	eventNameLabel     = "event_name"
+	eventNameAttribute   = "event.name"
+	eventNameLabel       = "event_name"
+	maxResponseDrainSize = 4 << 10
 )
 
 type alertmanagerExporter struct {
@@ -315,13 +319,14 @@ func (s *alertmanagerExporter) postAlert(ctx context.Context, payload []model.Al
 		}
 	}()
 
-	_, err = io.ReadAll(resp.Body)
-	if err != nil {
+	// Drain small responses for connection reuse. The HTTP status determines the result.
+	_, err = io.Copy(io.Discard, boundedio.LimitReader(resp.Body, maxResponseDrainSize))
+	if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 		return fmt.Errorf("failed to read response body %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		s.settings.Logger.Debug("post request to Alertmanager failed", zap.Error(err))
+		s.settings.Logger.Debug("post request to Alertmanager failed", zap.String("status", resp.Status))
 		return fmt.Errorf("request POST %s failed - %q", req.URL.String(), resp.Status)
 	}
 	return nil
