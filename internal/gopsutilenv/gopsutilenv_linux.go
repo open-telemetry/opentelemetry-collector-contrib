@@ -52,11 +52,10 @@ func SetGoPsutilEnvVars(rootPath string) common.EnvMap {
 	}
 
 	for envVarKey, defaultValue := range gopsutilEnvVars {
-		// An empty HOST_* value is not a usable path. LookupEnv treats "" as set,
-		// which dropped the key from the map and made gopsutil fall back to the
-		// container's own /proc (and siblings) instead of root_path.
+		// Only an explicit path overrides root_path. For example, HOST_PROC=/proc
+		// selects the Collector's own /proc even when root_path is configured.
 		if os.Getenv(string(envVarKey)) != "" {
-			continue // don't override if existing env var is set
+			continue
 		}
 		m[envVarKey] = filepath.Join(rootPath, defaultValue)
 	}

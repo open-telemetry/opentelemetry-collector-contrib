@@ -7,12 +7,10 @@ package gopsutilenv
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/shirou/gopsutil/v4/common"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestRootPaths(t *testing.T) {
@@ -107,22 +105,23 @@ func TestSetGoPsutilEnvVarsInvalidRootPath(t *testing.T) {
 	t.Cleanup(func() { SetGlobalRootPath("") })
 }
 
-func TestSetGoPsutilEnvVarsEmptyHostEnvKeepsRootPath(t *testing.T) {
-	t.Setenv(string(common.HostProcEnvKey), "")
-	envMap := SetGoPsutilEnvVars("testdata")
-	assert.Equal(t, filepath.Join("testdata", "proc"), envMap[common.HostProcEnvKey])
-	ctx := context.WithValue(t.Context(), common.EnvKey, envMap)
-	assert.Equal(t, filepath.Join("testdata", "proc"), GetEnvWithContext(ctx, string(common.HostProcEnvKey), "/proc"))
-	t.Cleanup(func() { SetGlobalRootPath("") })
-}
-
-func TestSetGoPsutilEnvVarsNonEmptyHostEnvOverridesRootPath(t *testing.T) {
-	custom := t.TempDir()
-	t.Setenv(string(common.HostProcEnvKey), custom)
-	envMap := SetGoPsutilEnvVars("testdata")
-	_, present := envMap[common.HostProcEnvKey]
-	require.False(t, present)
-	ctx := context.WithValue(t.Context(), common.EnvKey, envMap)
-	assert.Equal(t, custom, GetEnvWithContext(ctx, string(common.HostProcEnvKey), "/proc"))
-	t.Cleanup(func() { SetGlobalRootPath("") })
+func TestHostProcOverride(t *testing.T) {
+	for _, tt := range []struct {
+		name, rootPath, hostProc, want string
+	}{
+		{"empty uses root path", "/hostfs", "", "/hostfs/proc"},
+		{"explicit default bypasses root path", "/hostfs", "/proc", "/proc"},
+		{"custom path overrides root path", "/hostfs", "/custom/proc", "/custom/proc"},
+		{"empty without root path uses default", "", "", "/proc"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(string(common.HostProcEnvKey), tt.hostProc)
+			envMap := SetGoPsutilEnvVars(tt.rootPath)
+			ctx := context.WithValue(t.Context(), common.EnvKey, envMap)
+			assert.Equal(t, tt.want, GetEnvWithContext(ctx, string(common.HostProcEnvKey), "/proc"))
+			if tt.hostProc != "" {
+				assert.NotContains(t, envMap, common.HostProcEnvKey)
+			}
+		})
+	}
 }

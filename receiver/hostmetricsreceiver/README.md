@@ -272,6 +272,11 @@ receivers:
     root_path: /hostfs
 ```
 
+On Linux, you can override individual directories with `HOST_PROC`, `HOST_SYS`,
+`HOST_ETC`, `HOST_VAR`, `HOST_RUN`, or `HOST_DEV`. With the configuration above,
+an unset or empty `HOST_PROC` uses `/hostfs/proc`. To read the Collector's own
+`/proc` while keeping other directories under `/hostfs`, set `HOST_PROC=/proc`.
+
 ## Resource attributes
 
 Currently, the host_metrics receiver does not set any Resource attributes on the exported metrics. However, if you want to set Resource attributes, you can provide them via environment variables via the [resource_detection](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/resourcedetectionprocessor#environment-variable) processor. For example, you can add the following resource attributes to adhere to [Resource Semantic Conventions](https://opentelemetry.io/docs/reference/specification/resource/semantic_conventions/):
