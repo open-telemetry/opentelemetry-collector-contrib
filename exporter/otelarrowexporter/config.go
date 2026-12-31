@@ -37,8 +37,8 @@ type Config struct {
 
 	ClientConfig configgrpc.ClientConfig `mapstructure:",squash"` // squash ensures fields are correctly decoded in embedded struct.
 
-	// Arrow includes settings specific to OTel Arrow.
-	Arrow ArrowConfig `mapstructure:"arrow"`
+	// Arrow configures OTel Arrow streams. Set enabled to false to use only standard OTLP.
+	Arrow configoptional.Optional[ArrowConfig] `mapstructure:"arrow"`
 
 	// UserDialOptions cannot be configured via `mapstructure`
 	// schemes.  This is useful for custom purposes where the
@@ -62,10 +62,11 @@ type Config struct {
 	// exporter instances that will be created through a distinct
 	// combination of MetadataKeys.
 	MetadataCardinalityLimit uint32 `mapstructure:"metadata_cardinality_limit"`
+
+	deprecationWarnings []string
 }
 
-// ArrowConfig includes whether Arrow is enabled and the number of
-// concurrent Arrow streams.
+// ArrowConfig configures OTel Arrow streams.
 type ArrowConfig struct {
 	// StreamRestartBackOff controls retries of failed Arrow streams,
 	// independently of retry_on_failure for individual data batches.
@@ -93,14 +94,8 @@ type ArrowConfig struct {
 	// Note that `Zstd` applies to gRPC, not Arrow compression.
 	PayloadCompression configcompression.Type `mapstructure:"payload_compression"`
 
-	// Disabled prevents using OTel-Arrow streams.  The exporter
-	// falls back to standard OTLP.
-	Disabled bool `mapstructure:"disabled"`
-
-	// DisableDowngrade prevents this exporter from fallback back
-	// to standard OTLP.  If the Arrow service is unavailable, it
-	// will retry and/or fail.
-	DisableDowngrade bool `mapstructure:"disable_downgrade"`
+	// DowngradeEnabled allows fallback to standard OTLP when the server does not support Arrow.
+	DowngradeEnabled bool `mapstructure:"downgrade_enabled"`
 
 	// Prioritizer is a policy name for how load is distributed
 	// across streams.
@@ -109,14 +104,45 @@ type ArrowConfig struct {
 
 var _ component.Config = (*Config)(nil)
 
-var _ confmap.Validator = (*ArrowConfig)(nil)
+var (
+	_ confmap.Unmarshaler = (*Config)(nil)
+	_ confmap.Validator   = (*ArrowConfig)(nil)
+)
+
+// Unmarshal translates the deprecated flags before configoptional consumes enabled.
+func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
+	cfg.deprecationWarnings = nil
+	for _, flag := range []struct{ old, replacement string }{
+		{"disabled", "enabled"},
+		{"disable_downgrade", "downgrade_enabled"},
+	} {
+		key := "arrow::" + flag.old
+		if !conf.IsSet(key) {
+			continue
+		}
+		if conf.IsSet("arrow::" + flag.replacement) {
+			return fmt.Errorf("cannot specify both arrow.%s and arrow.%s", flag.old, flag.replacement)
+		}
+		value, ok := conf.Get(key).(bool)
+		if !ok {
+			return fmt.Errorf("arrow.%s must be a boolean", flag.old)
+		}
+		conf.Delete(key)
+		if err := conf.Merge(confmap.NewFromStringMap(map[string]any{
+			"arrow": map[string]any{flag.replacement: !value},
+		})); err != nil {
+			return err
+		}
+		cfg.deprecationWarnings = append(cfg.deprecationWarnings,
+			fmt.Sprintf("arrow.%s is deprecated; use arrow.%s: %t instead", flag.old, flag.replacement, !value))
+	}
+	return conf.Unmarshal(cfg)
+}
 
 func (cfg *Config) Validate() error {
-	err := cfg.Arrow.Validate()
-	if err != nil {
+	if err := cfg.Arrow.Validate(); err != nil {
 		return err
 	}
-
 	uniq := map[string]bool{}
 	for _, k := range cfg.MetadataKeys {
 		l := strings.ToLower(k)

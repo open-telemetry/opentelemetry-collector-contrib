@@ -1,0 +1,6 @@
+change_type: breaking
+component: exporter/otelarrow
+note: Change `Config.Arrow` to `configoptional.Optional[ArrowConfig]` and replace `ArrowConfig.DisableDowngrade` with `DowngradeEnabled`.
+issues: [33008]
+subtext: Use `configoptional.None[ArrowConfig]()` instead of `ArrowConfig.Disabled` to disable Arrow.
+change_logs: [api]

@@ -52,6 +52,9 @@ var _ exp = (*metadataExporter)(nil)
 
 func newMetadataExporter(cfg component.Config, set exporter.Settings, streamClientFactory streamClientFactory) (exp, error) {
 	oCfg := cfg.(*Config)
+	for _, warning := range oCfg.deprecationWarnings {
+		set.Logger.Warn(warning)
+	}
 	netReporter, err := netstats.NewExporterNetworkReporter(set)
 	if err != nil {
 		return nil, err
@@ -59,11 +62,11 @@ func newMetadataExporter(cfg component.Config, set exporter.Settings, streamClie
 	userAgent := fmt.Sprintf("%s/%s (%s/%s)",
 		set.BuildInfo.Description, set.BuildInfo.Version, runtime.GOOS, runtime.GOARCH)
 
-	if !oCfg.Arrow.Disabled {
+	if arrowCfg := oCfg.Arrow.Get(); arrowCfg != nil {
 		// Ignoring an error because Validate() was called.
-		_ = zstd.SetEncoderConfig(oCfg.Arrow.Zstd)
+		_ = zstd.SetEncoderConfig(arrowCfg.Zstd)
 
-		userAgent += fmt.Sprintf(" OTAP (NumStreams/%d)", oCfg.Arrow.NumStreams)
+		userAgent += fmt.Sprintf(" OTAP (NumStreams/%d)", arrowCfg.NumStreams)
 	}
 	// use lower-case, to be consistent with http/2 headers.
 	mks := make([]string, len(oCfg.MetadataKeys))

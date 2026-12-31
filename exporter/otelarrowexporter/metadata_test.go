@@ -46,7 +46,7 @@ func TestSendTracesWithMetadata(t *testing.T) {
 			Insecure: true,
 		},
 	}
-	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 	cfg.QueueSettings = configoptional.Default(*cfg.QueueSettings.Get())
 
 	cfg.MetadataCardinalityLimit = 10
@@ -151,7 +151,7 @@ func TestMetadataExporterCardinalityLimit(t *testing.T) {
 			Insecure: true,
 		},
 	}
-	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 
 	// disable queue settings to allow for error backpropagation.
 	cfg.QueueSettings = configoptional.Default(*cfg.QueueSettings.Get())

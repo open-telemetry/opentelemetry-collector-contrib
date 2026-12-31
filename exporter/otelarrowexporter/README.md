@@ -97,12 +97,32 @@ Several helper files are leveraged to provide additional capabilities automatica
 
 ### Arrow-specific Configuration
 
-In the `arrow` configuration block, the following settings enable and
-disable the use of OpenTelemetry Protocol with Apache Arrow as opposed
-to standard OTLP.
+By default, the exporter uses Arrow and falls back to standard OTLP if
+the server reports that it does not support Arrow. Two settings in the
+`arrow` block control this behavior:
 
-- `disabled` (default: false): disables use of Arrow, causing the exporter to use standard OTLP
-- `disable_downgrade` (default: false): prevents this exporter from using standard OTLP.
+- `enabled` (default: `true`): set to `false` to use standard OTLP only.
+- `downgrade_enabled` (default: `true`): set to `false` to require Arrow.
+  This setting applies only when Arrow is enabled.
+
+#### Migrating the deprecated Arrow flags
+
+During the deprecation period, the exporter accepts the old keys and logs
+a warning with the equivalent new setting at startup. To migrate, replace
+each old key and invert its value. A configuration that sets both an old
+key and its replacement is rejected, even if the values agree.
+
+| Behavior | Deprecated YAML | Equivalent YAML |
+| --- | --- | --- |
+| Prefer Arrow with OTLP fallback (default) | `arrow: {disabled: false, disable_downgrade: false}` | `arrow: {enabled: true, downgrade_enabled: true}` |
+| OTLP only | `arrow: {disabled: true}` | `arrow: {enabled: false}` |
+| Arrow only | `arrow: {disable_downgrade: true}` | `arrow: {downgrade_enabled: false}` |
+
+If you rely on the defaults, you can omit both keys. For rolling upgrades,
+keep the old keys until every Collector reading the configuration supports
+the new ones, then switch before the deprecated keys are removed.
+
+#### Stream settings
 
 The following setting determines how long a stream will stay open.
 Stream lifetime is limited to 30 seconds because compression benefit

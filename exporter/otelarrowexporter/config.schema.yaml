@@ -1,17 +1,11 @@
 $defs:
   arrow_config:
-    description: ArrowConfig includes whether Arrow is enabled and the number of concurrent
-      Arrow streams.
+    description: ArrowConfig configures OTel Arrow streams.
     type: object
     properties:
-      disable_downgrade:
-        description: DisableDowngrade prevents this exporter from fallback back to
-          standard OTLP.  If the Arrow service is unavailable, it will retry and/or
-          fail.
-        type: boolean
-      disabled:
-        description: Disabled prevents using OTel-Arrow streams.  The exporter falls
-          back to standard OTLP.
+      downgrade_enabled:
+        description: DowngradeEnabled allows fallback to standard OTLP when the server
+          does not support Arrow.
         type: boolean
       max_stream_lifetime:
         description: 'MaxStreamLifetime should be set to less than the value of grpc:
@@ -46,7 +40,9 @@ description: Config defines configuration for OTLP exporter.
 type: object
 properties:
   arrow:
-    description: Arrow includes settings specific to OTel Arrow.
+    description: Arrow configures OTel Arrow streams. Set enabled to false to use
+      only standard OTLP.
+    x-optional: true
     $ref: arrow_config
   metadata_cardinality_limit:
     description: MetadataCardinalityLimit indicates the maximum number of exporter
