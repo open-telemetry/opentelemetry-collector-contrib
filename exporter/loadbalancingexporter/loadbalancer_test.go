@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -572,4 +573,13 @@ func TestNewLoadBalancerInvalidServiceAwsResolver(t *testing.T) {
 
 func newNopMockExporter() *wrappedExporter {
 	return newWrappedExporter(mockComponent{}, "mock")
+}
+
+// endpointWithPort appends the OTLP/gRPC default port to endpoints that come
+// without one. It mirrors the port the load balancer assigns to backends.
+func endpointWithPort(endpoint string) string {
+	if !strings.Contains(endpoint, ":") {
+		endpoint = endpoint + ":" + defaultPort
+	}
+	return endpoint
 }

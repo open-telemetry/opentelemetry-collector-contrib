@@ -224,8 +224,8 @@ go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261218190251-
 go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:SyPEhp8hwY8Yxuxbet2AIFDRYIEKl+tn5/jKnWtV1y0=
 go.opentelemetry.io/collector/config/configgrpc v1.73.1-0.20261218190251-85ffb9cdea48 h1:sxArag72q8fJiQJjvrSju6Y5PXqACen70Pi6zzlVNNY=
 go.opentelemetry.io/collector/config/configgrpc v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:GejeirowFRQPVQSubWT5F7S5az+AV78n+BvRgsHfxK4=
-go.opentelemetry.io/collector/config/confighttp v1.73.0 h1:ZbaOJT+0cI3aBNjWWGAYkS3Qv3Uyamqab90S/HnwMMc=
-go.opentelemetry.io/collector/config/confighttp v1.73.0/go.mod h1:0It9g9Vr2DqX33yBylhlRstZMEwNHFWJXzSAo/Dj/l4=
+go.opentelemetry.io/collector/config/confighttp v1.73.1-0.20261218190251-85ffb9cdea48 h1:ZKA+oy9J4ujUzMnmXrIRDz+u6FGXiYqr3TAeWNfOOmU=
+go.opentelemetry.io/collector/config/confighttp v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:BUxj/0u3xAzJOSJevqgdo6HBljiZZjAcACs4U6gS4Pg=
 go.opentelemetry.io/collector/config/configmiddleware v1.73.1-0.20261218190251-85ffb9cdea48 h1:LG/oi7B9Bw+qwMRi+H0V0yyCUVUL+zs0iMqnLv0loXM=
 go.opentelemetry.io/collector/config/configmiddleware v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:MCi6IULoisg/dpw52l62gj8luvdgm+XRANxA7Mg2R6s=
 go.opentelemetry.io/collector/config/confignet v1.73.1-0.20261218190251-85ffb9cdea48 h1:kPyzqmwRRXjtz9paB85TJ8m9IaxO0/uTpYEbvwim6H4=
@@ -280,6 +280,8 @@ go.opentelemetry.io/collector/exporter/exportertest v0.167.1-0.20261218190251-85
 go.opentelemetry.io/collector/exporter/exportertest v0.167.1-0.20261218190251-85ffb9cdea48/go.mod h1:LMl31yoti7y3C1Ibp9LChRlDW5gIPTEqhYonzWwC9Ts=
 go.opentelemetry.io/collector/exporter/otlpexporter v0.167.1-0.20261218190251-85ffb9cdea48 h1:wac5mB+EtACdGOjCWTi5Gwy/kJk+gIf9u6e1YjsR608=
 go.opentelemetry.io/collector/exporter/otlpexporter v0.167.1-0.20261218190251-85ffb9cdea48/go.mod h1:2shpjS6P7mbxMgi61IEIuSfXVbKvpDMvPD4RccjdXbE=
+go.opentelemetry.io/collector/exporter/otlphttpexporter v0.167.1-0.20261218190251-85ffb9cdea48 h1:tAgHHWnduMfKC3jvnhdCr8z/X0xl17eH2uWM6t7aHdM=
+go.opentelemetry.io/collector/exporter/otlphttpexporter v0.167.1-0.20261218190251-85ffb9cdea48/go.mod h1:MvpSgJyX+isIGaT67n6Xe6hCm2qUlj/8r2HimFUHyf0=
 go.opentelemetry.io/collector/exporter/xexporter v0.167.1-0.20261218190251-85ffb9cdea48 h1:4wXA/iRz/mttlfkl2fyC61qwwhdTDdIf06u7oORJpbo=
 go.opentelemetry.io/collector/exporter/xexporter v0.167.1-0.20261218190251-85ffb9cdea48/go.mod h1:ZXTZ9NvJUK2SShVQO0lsAHiyqFBRIKK/bUsRYhOt4Xk=
 go.opentelemetry.io/collector/extension v1.73.1-0.20261218190251-85ffb9cdea48 h1:dW2wjYML0UiX2808B6/0+MP0p8oDQYTlyWAjXlFnmVU=
