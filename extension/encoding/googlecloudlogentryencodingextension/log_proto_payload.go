@@ -193,6 +193,9 @@ func translateAny(dst pcommon.Map, src map[string]gojson.RawMessage) error {
 		}
 		return nil
 	}
+	if err != nil {
+		return err
+	}
 
 	err = translateInto(dst, msgType.Descriptor(), src)
 	if err != nil {

@@ -159,9 +159,10 @@ func TestTryReuseByPathMtime_KnownFilesMatch_PromotesToGenerationZero(t *testing
 	// seen last poll but was seen the poll before).
 	tr.knownFiles[1].Add(md)
 
-	ok := tr.TryReuseByPathMtime(path, mtime)
+	ok, closedFile := tr.TryReuseByPathMtime(path, mtime)
 
 	assert.True(t, ok, "expected a match to be found")
+	assert.False(t, closedFile)
 	assert.Equal(t, 0, tr.knownFiles[1].Len(), "metadata should have been removed from knownFiles[1]")
 	assert.Equal(t, 1, tr.knownFiles[0].Len(), "metadata should have been promoted to knownFiles[0]")
 }
@@ -178,9 +179,10 @@ func TestTryReuseByPathMtime_AlreadyInGenerationZero_NoMovement(t *testing.T) {
 	}
 	tr.knownFiles[0].Add(md)
 
-	ok := tr.TryReuseByPathMtime(path, mtime)
+	ok, closedFile := tr.TryReuseByPathMtime(path, mtime)
 
 	assert.True(t, ok)
+	assert.False(t, closedFile)
 	assert.Equal(t, 1, tr.knownFiles[0].Len(), "metadata should still be exactly once in knownFiles[0]")
 }
 
@@ -197,18 +199,20 @@ func TestTryReuseByPathMtime_PathMatchesButMtimeDiffers_ReturnsFalse(t *testing.
 	tr.knownFiles[0].Add(md)
 
 	// Same path, different mtime.
-	ok := tr.TryReuseByPathMtime(path, mtime.Add(1*time.Second))
+	ok, closedFile := tr.TryReuseByPathMtime(path, mtime.Add(1*time.Second))
 
 	assert.False(t, ok)
+	assert.False(t, closedFile)
 	assert.Equal(t, 1, tr.knownFiles[0].Len(), "metadata should not have been removed on non-match")
 }
 
 func TestTryReuseByPathMtime_EmptyPath_ReturnsFalse(t *testing.T) {
 	tr := newTestFileTracker(t)
 
-	ok := tr.TryReuseByPathMtime("", time.Now())
+	ok, closedFile := tr.TryReuseByPathMtime("", time.Now())
 
 	assert.False(t, ok)
+	assert.False(t, closedFile)
 }
 
 func TestTryReuseByPathMtime_NoMatch_ReturnsFalse(t *testing.T) {
@@ -221,15 +225,19 @@ func TestTryReuseByPathMtime_NoMatch_ReturnsFalse(t *testing.T) {
 	}
 	tr.knownFiles[2].Add(md)
 
-	ok := tr.TryReuseByPathMtime("/var/log/other.log", time.Now())
+	ok, closedFile := tr.TryReuseByPathMtime("/var/log/other.log", time.Now())
 
 	assert.False(t, ok)
+	assert.False(t, closedFile)
 }
 
 func TestTryReuseByPathMtime_NoStateTracker_AlwaysFalse(t *testing.T) {
 	tr := NewNoStateTracker(componenttest.NewNopTelemetrySettings(), 10)
 
-	assert.False(t, tr.TryReuseByPathMtime("/any", time.Now()))
+	ok, closedFile := tr.TryReuseByPathMtime("/any", time.Now())
+
+	assert.False(t, ok)
+	assert.False(t, closedFile)
 }
 
 // newTestFileTracker returns a concrete *fileTracker so tests can inspect
