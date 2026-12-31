@@ -130,6 +130,8 @@ func TestTransform(t *testing.T) {
 			ReadyReplicas:   3,
 			CurrentReplicas: 3,
 			UpdatedReplicas: 3,
+			CurrentRevision: "my-statefulset-6f5b9d7c8",
+			UpdateRevision:  "my-statefulset-7d9c4b6f5",
 			Conditions: []appsv1.StatefulSetCondition{
 				{
 					Type:   "Ready",
@@ -153,6 +155,8 @@ func TestTransform(t *testing.T) {
 			ReadyReplicas:   3,
 			CurrentReplicas: 3,
 			UpdatedReplicas: 3,
+			CurrentRevision: "my-statefulset-6f5b9d7c8",
+			UpdateRevision:  "my-statefulset-7d9c4b6f5",
 		},
 	}
 	assert.Equal(t, want, Transform(orig))

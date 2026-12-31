@@ -31,6 +31,8 @@ func Transform(statefulset *appsv1.StatefulSet) *appsv1.StatefulSet {
 			CurrentReplicas:   statefulset.Status.CurrentReplicas,
 			UpdatedReplicas:   statefulset.Status.UpdatedReplicas,
 			AvailableReplicas: statefulset.Status.AvailableReplicas,
+			CurrentRevision:   statefulset.Status.CurrentRevision,
+			UpdateRevision:    statefulset.Status.UpdateRevision,
 		},
 	}
 }
