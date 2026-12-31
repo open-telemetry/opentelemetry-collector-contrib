@@ -371,6 +371,13 @@ func TestLatestContainerStatsMaxAge(t *testing.T) {
 		_, ok := cli.LatestContainerStats(containerID, 5*time.Second)
 		assert.False(t, ok)
 	})
+
+	t.Run("unexpected entry type is a miss", func(t *testing.T) {
+		cli.streamLatestStats.Store(containerID, "not cached stats")
+		stats, ok := cli.LatestContainerStats(containerID, 0)
+		assert.False(t, ok)
+		assert.Nil(t, stats)
+	})
 }
 
 func TestEventLoopHandlesError(t *testing.T) {
