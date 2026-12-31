@@ -20,6 +20,8 @@ import (
 )
 
 // ResettableReader is an io.ReadCloser that can be reset to read from a new source.
+// A reader must be successfully reset before it is read or closed. If Reset
+// returns an error, the reader must not be read or closed.
 type ResettableReader interface {
 	io.ReadCloser
 
@@ -44,10 +46,11 @@ type Reader interface {
 // races and corrupt data when another operation reuses the reader.
 type ReadLeaser interface {
 	// LeaseReader calls leaser synchronously with an exclusively leased reader.
-	// The callback is responsible for resetting the reader and closing it on
-	// every exit path, including errors and panics. LeaseReader returns the
-	// callback's error unchanged and returns the reader to the pool even if the
-	// callback returns an error or panics.
+	// The callback must call Reset first. If Reset returns an error, the callback
+	// must return it without reading from or closing the reader. After a
+	// successful Reset, the callback must close the reader before returning.
+	// LeaseReader returns the callback's error unchanged and returns the reader
+	// to the pool when the callback returns.
 	LeaseReader(leaser func(r ResettableReader) error) error
 }
 
@@ -139,13 +142,35 @@ func newLZ4CompressReaderPool(_ configcompression.CompressionParams) Reader {
 	})
 }
 
+// zstdInput switches to an empty reader so the pooled decoder releases its previous source.
+// For streams, zstd.Decoder.Reset(nil) leaves frame.rawInput set in klauspost/compress v1.20.5.
+// TODO: Remove this wrapper and use Reset(nil) once https://github.com/klauspost/compress/issues/1380 is fixed.
+type zstdInput struct {
+	io.Reader
+}
+
 func newZSTDCompressReaderPool(_ configcompression.CompressionParams) Reader {
 	return newCompressReaderPool(func() *readAdapter[*zstd.Decoder] {
 		r, _ := zstd.NewReader(bytes.NewBuffer(nil))
+		var input *zstdInput
 		return newReadAdapter(
 			r,
-			withReadAdapterReset(func(zr *zstd.Decoder, r io.Reader) error {
-				return zr.Reset(r)
+			withReadAdapterClose(func(zr *zstd.Decoder) error {
+				// Reset stops the decoder from reading the source before we detach it.
+				err := zr.Reset(bytes.NewBuffer(nil))
+				if input != nil {
+					input.Reader = bytes.NewReader(nil)
+					input = nil
+				}
+				return err
+			}),
+			withReadAdapterReset(func(zr *zstd.Decoder, src io.Reader) error {
+				next := &zstdInput{Reader: src}
+				if err := zr.Reset(next); err != nil {
+					return err
+				}
+				input = next
+				return nil
 			}),
 		)
 	})

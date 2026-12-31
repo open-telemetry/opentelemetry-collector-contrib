@@ -49,10 +49,13 @@ streams remain open.
 
 `NewReadLeaser` and `NewWriteLeaser` provide direct access to pooled readers and
 writers through callbacks. Inside the callback, reset the supplied value to the
-desired source or destination and close it when finished. Closing a writer
-finishes its compressed stream. Use deferred cleanup so closing also runs on
-errors and panics. The lease method returns the callback's error
-and returns the value to the pool, including when the callback panics.
+desired source or destination and close it when finished. For a reader, check
+the error from `Reset` and return it without reading or closing. Only after a
+successful `Reset`, close the reader on every exit path, for example with
+`defer`. A writer's `Reset` returns no error, so it can be closed with `defer`
+right after `Reset`. Closing a writer finishes its compressed stream. The lease
+method returns the callback's error and returns the value to the pool,
+including when the callback panics.
 
 The supplied value is valid **only during the callback**. Do not store it for
 later use or let a goroutine use it after the callback returns. Another operation

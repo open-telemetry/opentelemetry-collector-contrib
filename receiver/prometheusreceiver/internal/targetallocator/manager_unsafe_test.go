@@ -6,7 +6,6 @@
 package targetallocator
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -18,16 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus"
 	commonconfig "github.com/prometheus/common/config"
 	"github.com/prometheus/common/model"
-	"github.com/prometheus/common/promslog"
 	promconfig "github.com/prometheus/prometheus/config"
-	"github.com/prometheus/prometheus/discovery"
 	promHTTP "github.com/prometheus/prometheus/discovery/http"
 	"github.com/prometheus/prometheus/model/relabel"
-	"github.com/prometheus/prometheus/scrape"
-	"github.com/prometheus/prometheus/util/teststorage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -962,18 +956,4 @@ func TestManagerSyncWithInitialScrapeConfigs(t *testing.T) {
 	require.Equal(t, "job1", promCfg.ScrapeConfigs[0].JobName)
 	require.Equal(t, "job2", promCfg.ScrapeConfigs[1].JobName)
 	require.Equal(t, "job3", promCfg.ScrapeConfigs[2].JobName)
-}
-
-func initPrometheusManagers(ctx context.Context, t *testing.T) (*scrape.Manager, *discovery.Manager) {
-	logger := promslog.NewNopLogger()
-	reg := prometheus.NewRegistry()
-	sdMetrics, err := discovery.CreateAndRegisterSDMetrics(reg)
-	require.NoError(t, err)
-	discoveryManager := discovery.NewManager(ctx, logger, reg, sdMetrics)
-	require.NotNil(t, discoveryManager)
-
-	store := teststorage.New(t)
-	scrapeManager, err := scrape.NewManager(&scrape.Options{}, logger, nil, store, nil, reg)
-	require.NoError(t, err)
-	return scrapeManager, discoveryManager
 }

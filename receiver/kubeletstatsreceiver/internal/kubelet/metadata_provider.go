@@ -4,6 +4,7 @@
 package kubelet // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver/internal/kubelet"
 
 import (
+	"context"
 	"encoding/json"
 
 	v1 "k8s.io/api/core/v1"
@@ -20,8 +21,8 @@ func NewMetadataProvider(rc RestClient) *MetadataProvider {
 
 // Pods calls the /pods endpoint and unmarshals the
 // results into a v1.PodList struct.
-func (p *MetadataProvider) Pods() (*v1.PodList, error) {
-	pods, err := p.rc.Pods()
+func (p *MetadataProvider) Pods(ctx context.Context) (*v1.PodList, error) {
+	pods, err := p.rc.Pods(ctx)
 	if err != nil {
 		return nil, err
 	}

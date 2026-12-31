@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 const (
@@ -995,6 +995,10 @@ var MetricsInfo = metricsInfo{
 	SqlserverDatabaseExecutionErrors: metricInfo{
 		Name: "sqlserver.database.execution.errors",
 	},
+	SqlserverDatabaseFileSize: metricInfo{
+		Name:       "sqlserver.database.file.size",
+		Attributes: []string{"file_type"},
+	},
 	SqlserverDatabaseFullScanRate: metricInfo{
 		Name: "sqlserver.database.full_scan.rate",
 	},
@@ -1014,8 +1018,17 @@ var MetricsInfo = metricsInfo{
 		Name:       "sqlserver.database.tempdb.space",
 		Attributes: []string{"tempdb.state"},
 	},
+	SqlserverDatabaseTempdbVersionStoreCleanupRate: metricInfo{
+		Name: "sqlserver.database.tempdb.version_store.cleanup.rate",
+	},
+	SqlserverDatabaseTempdbVersionStoreGenerationRate: metricInfo{
+		Name: "sqlserver.database.tempdb.version_store.generation.rate",
+	},
 	SqlserverDatabaseTempdbVersionStoreSize: metricInfo{
 		Name: "sqlserver.database.tempdb.version_store.size",
+	},
+	SqlserverDatabaseTransactionsActive: metricInfo{
+		Name: "sqlserver.database.transactions.active",
 	},
 	SqlserverDeadlockRate: metricInfo{
 		Name: "sqlserver.deadlock.rate",
@@ -1242,6 +1255,9 @@ var MetricsInfo = metricsInfo{
 	SqlserverTransactionDelay: metricInfo{
 		Name: "sqlserver.transaction.delay",
 	},
+	SqlserverTransactionLongestRunningTime: metricInfo{
+		Name: "sqlserver.transaction.longest_running_time",
+	},
 	SqlserverTransactionMirrorWriteRate: metricInfo{
 		Name: "sqlserver.transaction.mirror_write.rate",
 	},
@@ -1306,12 +1322,16 @@ type metricsInfo struct {
 	SqlserverDatabaseBackupOrRestoreRate                  metricInfo
 	SqlserverDatabaseCount                                metricInfo
 	SqlserverDatabaseExecutionErrors                      metricInfo
+	SqlserverDatabaseFileSize                             metricInfo
 	SqlserverDatabaseFullScanRate                         metricInfo
 	SqlserverDatabaseIo                                   metricInfo
 	SqlserverDatabaseLatency                              metricInfo
 	SqlserverDatabaseOperations                           metricInfo
 	SqlserverDatabaseTempdbSpace                          metricInfo
+	SqlserverDatabaseTempdbVersionStoreCleanupRate        metricInfo
+	SqlserverDatabaseTempdbVersionStoreGenerationRate     metricInfo
 	SqlserverDatabaseTempdbVersionStoreSize               metricInfo
+	SqlserverDatabaseTransactionsActive                   metricInfo
 	SqlserverDeadlockRate                                 metricInfo
 	SqlserverDiskIo                                       metricInfo
 	SqlserverDiskOperations                               metricInfo
@@ -1376,6 +1396,7 @@ type metricsInfo struct {
 	SqlserverTempdbFileSize                               metricInfo
 	SqlserverThreadPoolTaskCount                          metricInfo
 	SqlserverTransactionDelay                             metricInfo
+	SqlserverTransactionLongestRunningTime                metricInfo
 	SqlserverTransactionMirrorWriteRate                   metricInfo
 	SqlserverTransactionRate                              metricInfo
 	SqlserverTransactionWriteRate                         metricInfo
@@ -2620,6 +2641,97 @@ func newMetricSqlserverDatabaseExecutionErrors(cfg SqlserverDatabaseExecutionErr
 	return m
 }
 
+type metricSqlserverDatabaseFileSize struct {
+	data          pmetric.Metric                        // data buffer for generated metric.
+	config        SqlserverDatabaseFileSizeMetricConfig // metric config provided by user.
+	capacity      int                                   // max observed number of data points added to the metric.
+	aggDataPoints []int64                               // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                        // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills sqlserver.database.file.size metric with initial data.
+func (m *metricSqlserverDatabaseFileSize) init() {
+	m.data.SetName("sqlserver.database.file.size")
+	m.data.SetDescription("Size of database files.")
+	m.data.SetUnit("By")
+	m.data.SetEmptyGauge()
+	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricSqlserverDatabaseFileSize) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, fileTypeAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, SqlserverDatabaseFileSizeMetricAttributeKeyFileType) {
+		dp.Attributes().PutStr("file_type", fileTypeAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Gauge().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSqlserverDatabaseFileSize) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSqlserverDatabaseFileSize) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Gauge().DataPoints().At(i).SetIntValue(m.data.Gauge().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSqlserverDatabaseFileSize(cfg SqlserverDatabaseFileSizeMetricConfig) metricSqlserverDatabaseFileSize {
+	m := metricSqlserverDatabaseFileSize{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricSqlserverDatabaseFullScanRate struct {
 	data     pmetric.Metric                            // data buffer for generated metric.
 	config   SqlserverDatabaseFullScanRateMetricConfig // metric config provided by user.
@@ -3069,6 +3181,106 @@ func newMetricSqlserverDatabaseTempdbSpace(cfg SqlserverDatabaseTempdbSpaceMetri
 	return m
 }
 
+type metricSqlserverDatabaseTempdbVersionStoreCleanupRate struct {
+	data     pmetric.Metric                                             // data buffer for generated metric.
+	config   SqlserverDatabaseTempdbVersionStoreCleanupRateMetricConfig // metric config provided by user.
+	capacity int                                                        // max observed number of data points added to the metric.
+}
+
+// init fills sqlserver.database.tempdb.version_store.cleanup.rate metric with initial data.
+func (m *metricSqlserverDatabaseTempdbVersionStoreCleanupRate) init() {
+	m.data.SetName("sqlserver.database.tempdb.version_store.cleanup.rate")
+	m.data.SetDescription("Rate at which row versions are removed from the snapshot isolation version store in tempdb.")
+	m.data.SetUnit("By/s")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricSqlserverDatabaseTempdbVersionStoreCleanupRate) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetDoubleValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSqlserverDatabaseTempdbVersionStoreCleanupRate) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSqlserverDatabaseTempdbVersionStoreCleanupRate) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSqlserverDatabaseTempdbVersionStoreCleanupRate(cfg SqlserverDatabaseTempdbVersionStoreCleanupRateMetricConfig) metricSqlserverDatabaseTempdbVersionStoreCleanupRate {
+	m := metricSqlserverDatabaseTempdbVersionStoreCleanupRate{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricSqlserverDatabaseTempdbVersionStoreGenerationRate struct {
+	data     pmetric.Metric                                                // data buffer for generated metric.
+	config   SqlserverDatabaseTempdbVersionStoreGenerationRateMetricConfig // metric config provided by user.
+	capacity int                                                           // max observed number of data points added to the metric.
+}
+
+// init fills sqlserver.database.tempdb.version_store.generation.rate metric with initial data.
+func (m *metricSqlserverDatabaseTempdbVersionStoreGenerationRate) init() {
+	m.data.SetName("sqlserver.database.tempdb.version_store.generation.rate")
+	m.data.SetDescription("Rate at which new row versions are added to the snapshot isolation version store in tempdb.")
+	m.data.SetUnit("By/s")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricSqlserverDatabaseTempdbVersionStoreGenerationRate) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetDoubleValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSqlserverDatabaseTempdbVersionStoreGenerationRate) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSqlserverDatabaseTempdbVersionStoreGenerationRate) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSqlserverDatabaseTempdbVersionStoreGenerationRate(cfg SqlserverDatabaseTempdbVersionStoreGenerationRateMetricConfig) metricSqlserverDatabaseTempdbVersionStoreGenerationRate {
+	m := metricSqlserverDatabaseTempdbVersionStoreGenerationRate{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricSqlserverDatabaseTempdbVersionStoreSize struct {
 	data     pmetric.Metric                                      // data buffer for generated metric.
 	config   SqlserverDatabaseTempdbVersionStoreSizeMetricConfig // metric config provided by user.
@@ -3111,6 +3323,56 @@ func (m *metricSqlserverDatabaseTempdbVersionStoreSize) emit(metrics pmetric.Met
 
 func newMetricSqlserverDatabaseTempdbVersionStoreSize(cfg SqlserverDatabaseTempdbVersionStoreSizeMetricConfig) metricSqlserverDatabaseTempdbVersionStoreSize {
 	m := metricSqlserverDatabaseTempdbVersionStoreSize{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricSqlserverDatabaseTransactionsActive struct {
+	data     pmetric.Metric                                  // data buffer for generated metric.
+	config   SqlserverDatabaseTransactionsActiveMetricConfig // metric config provided by user.
+	capacity int                                             // max observed number of data points added to the metric.
+}
+
+// init fills sqlserver.database.transactions.active metric with initial data.
+func (m *metricSqlserverDatabaseTransactionsActive) init() {
+	m.data.SetName("sqlserver.database.transactions.active")
+	m.data.SetDescription("Number of active transactions in the database.")
+	m.data.SetUnit("{transactions}")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricSqlserverDatabaseTransactionsActive) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSqlserverDatabaseTransactionsActive) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSqlserverDatabaseTransactionsActive) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSqlserverDatabaseTransactionsActive(cfg SqlserverDatabaseTransactionsActiveMetricConfig) metricSqlserverDatabaseTransactionsActive {
+	m := metricSqlserverDatabaseTransactionsActive{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -7479,6 +7741,56 @@ func newMetricSqlserverTransactionDelay(cfg SqlserverTransactionDelayMetricConfi
 	return m
 }
 
+type metricSqlserverTransactionLongestRunningTime struct {
+	data     pmetric.Metric                                     // data buffer for generated metric.
+	config   SqlserverTransactionLongestRunningTimeMetricConfig // metric config provided by user.
+	capacity int                                                // max observed number of data points added to the metric.
+}
+
+// init fills sqlserver.transaction.longest_running_time metric with initial data.
+func (m *metricSqlserverTransactionLongestRunningTime) init() {
+	m.data.SetName("sqlserver.transaction.longest_running_time")
+	m.data.SetDescription("Age of the longest currently-open transaction in the database.")
+	m.data.SetUnit("s")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricSqlserverTransactionLongestRunningTime) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetDoubleValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSqlserverTransactionLongestRunningTime) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSqlserverTransactionLongestRunningTime) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSqlserverTransactionLongestRunningTime(cfg SqlserverTransactionLongestRunningTimeMetricConfig) metricSqlserverTransactionLongestRunningTime {
+	m := metricSqlserverTransactionLongestRunningTime{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricSqlserverTransactionMirrorWriteRate struct {
 	data     pmetric.Metric                                  // data buffer for generated metric.
 	config   SqlserverTransactionMirrorWriteRateMetricConfig // metric config provided by user.
@@ -8223,8 +8535,8 @@ type MetricsBuilder struct {
 	metricsCapacity                                             int                  // maximum observed number of metrics per resource.
 	metricsBuffer                                               pmetric.Metrics      // accumulates metrics data before emitting.
 	buildInfo                                                   component.BuildInfo  // contains version information.
-	resourceAttributeIncludeFilter                              map[string]filter.Filter
-	resourceAttributeExcludeFilter                              map[string]filter.Filter
+	resourceAttributeIncludeFilter                              map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter                              map[string]strmatch.Matcher
 	metricSqlserverAccessScanRate                               metricSqlserverAccessScanRate
 	metricSqlserverAttentionRate                                metricSqlserverAttentionRate
 	metricSqlserverAvailabilityGroupDatabaseReplicaQueueRate    metricSqlserverAvailabilityGroupDatabaseReplicaQueueRate
@@ -8245,12 +8557,16 @@ type MetricsBuilder struct {
 	metricSqlserverDatabaseBackupOrRestoreRate                  metricSqlserverDatabaseBackupOrRestoreRate
 	metricSqlserverDatabaseCount                                metricSqlserverDatabaseCount
 	metricSqlserverDatabaseExecutionErrors                      metricSqlserverDatabaseExecutionErrors
+	metricSqlserverDatabaseFileSize                             metricSqlserverDatabaseFileSize
 	metricSqlserverDatabaseFullScanRate                         metricSqlserverDatabaseFullScanRate
 	metricSqlserverDatabaseIo                                   metricSqlserverDatabaseIo
 	metricSqlserverDatabaseLatency                              metricSqlserverDatabaseLatency
 	metricSqlserverDatabaseOperations                           metricSqlserverDatabaseOperations
 	metricSqlserverDatabaseTempdbSpace                          metricSqlserverDatabaseTempdbSpace
+	metricSqlserverDatabaseTempdbVersionStoreCleanupRate        metricSqlserverDatabaseTempdbVersionStoreCleanupRate
+	metricSqlserverDatabaseTempdbVersionStoreGenerationRate     metricSqlserverDatabaseTempdbVersionStoreGenerationRate
 	metricSqlserverDatabaseTempdbVersionStoreSize               metricSqlserverDatabaseTempdbVersionStoreSize
+	metricSqlserverDatabaseTransactionsActive                   metricSqlserverDatabaseTransactionsActive
 	metricSqlserverDeadlockRate                                 metricSqlserverDeadlockRate
 	metricSqlserverDiskIo                                       metricSqlserverDiskIo
 	metricSqlserverDiskOperations                               metricSqlserverDiskOperations
@@ -8315,6 +8631,7 @@ type MetricsBuilder struct {
 	metricSqlserverTempdbFileSize                               metricSqlserverTempdbFileSize
 	metricSqlserverThreadPoolTaskCount                          metricSqlserverThreadPoolTaskCount
 	metricSqlserverTransactionDelay                             metricSqlserverTransactionDelay
+	metricSqlserverTransactionLongestRunningTime                metricSqlserverTransactionLongestRunningTime
 	metricSqlserverTransactionMirrorWriteRate                   metricSqlserverTransactionMirrorWriteRate
 	metricSqlserverTransactionRate                              metricSqlserverTransactionRate
 	metricSqlserverTransactionWriteRate                         metricSqlserverTransactionWriteRate
@@ -8373,12 +8690,16 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricSqlserverDatabaseBackupOrRestoreRate:                  newMetricSqlserverDatabaseBackupOrRestoreRate(mbc.Metrics.SqlserverDatabaseBackupOrRestoreRate),
 		metricSqlserverDatabaseCount:                                newMetricSqlserverDatabaseCount(mbc.Metrics.SqlserverDatabaseCount),
 		metricSqlserverDatabaseExecutionErrors:                      newMetricSqlserverDatabaseExecutionErrors(mbc.Metrics.SqlserverDatabaseExecutionErrors),
+		metricSqlserverDatabaseFileSize:                             newMetricSqlserverDatabaseFileSize(mbc.Metrics.SqlserverDatabaseFileSize),
 		metricSqlserverDatabaseFullScanRate:                         newMetricSqlserverDatabaseFullScanRate(mbc.Metrics.SqlserverDatabaseFullScanRate),
 		metricSqlserverDatabaseIo:                                   newMetricSqlserverDatabaseIo(mbc.Metrics.SqlserverDatabaseIo),
 		metricSqlserverDatabaseLatency:                              newMetricSqlserverDatabaseLatency(mbc.Metrics.SqlserverDatabaseLatency),
 		metricSqlserverDatabaseOperations:                           newMetricSqlserverDatabaseOperations(mbc.Metrics.SqlserverDatabaseOperations),
 		metricSqlserverDatabaseTempdbSpace:                          newMetricSqlserverDatabaseTempdbSpace(mbc.Metrics.SqlserverDatabaseTempdbSpace),
+		metricSqlserverDatabaseTempdbVersionStoreCleanupRate:        newMetricSqlserverDatabaseTempdbVersionStoreCleanupRate(mbc.Metrics.SqlserverDatabaseTempdbVersionStoreCleanupRate),
+		metricSqlserverDatabaseTempdbVersionStoreGenerationRate:     newMetricSqlserverDatabaseTempdbVersionStoreGenerationRate(mbc.Metrics.SqlserverDatabaseTempdbVersionStoreGenerationRate),
 		metricSqlserverDatabaseTempdbVersionStoreSize:               newMetricSqlserverDatabaseTempdbVersionStoreSize(mbc.Metrics.SqlserverDatabaseTempdbVersionStoreSize),
+		metricSqlserverDatabaseTransactionsActive:                   newMetricSqlserverDatabaseTransactionsActive(mbc.Metrics.SqlserverDatabaseTransactionsActive),
 		metricSqlserverDeadlockRate:                                 newMetricSqlserverDeadlockRate(mbc.Metrics.SqlserverDeadlockRate),
 		metricSqlserverDiskIo:                                       newMetricSqlserverDiskIo(mbc.Metrics.SqlserverDiskIo),
 		metricSqlserverDiskOperations:                               newMetricSqlserverDiskOperations(mbc.Metrics.SqlserverDiskOperations),
@@ -8443,6 +8764,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricSqlserverTempdbFileSize:                               newMetricSqlserverTempdbFileSize(mbc.Metrics.SqlserverTempdbFileSize),
 		metricSqlserverThreadPoolTaskCount:                          newMetricSqlserverThreadPoolTaskCount(mbc.Metrics.SqlserverThreadPoolTaskCount),
 		metricSqlserverTransactionDelay:                             newMetricSqlserverTransactionDelay(mbc.Metrics.SqlserverTransactionDelay),
+		metricSqlserverTransactionLongestRunningTime:                newMetricSqlserverTransactionLongestRunningTime(mbc.Metrics.SqlserverTransactionLongestRunningTime),
 		metricSqlserverTransactionMirrorWriteRate:                   newMetricSqlserverTransactionMirrorWriteRate(mbc.Metrics.SqlserverTransactionMirrorWriteRate),
 		metricSqlserverTransactionRate:                              newMetricSqlserverTransactionRate(mbc.Metrics.SqlserverTransactionRate),
 		metricSqlserverTransactionWriteRate:                         newMetricSqlserverTransactionWriteRate(mbc.Metrics.SqlserverTransactionWriteRate),
@@ -8456,74 +8778,74 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricSqlserverWorkerRequestCount:                           newMetricSqlserverWorkerRequestCount(mbc.Metrics.SqlserverWorkerRequestCount),
 		metricSqlserverWorkerThreadCount:                            newMetricSqlserverWorkerThreadCount(mbc.Metrics.SqlserverWorkerThreadCount),
 		metricSqlserverWorktableCacheHitRatio:                       newMetricSqlserverWorktableCacheHitRatio(mbc.Metrics.SqlserverWorktableCacheHitRatio),
-		resourceAttributeIncludeFilter:                              make(map[string]filter.Filter),
-		resourceAttributeExcludeFilter:                              make(map[string]filter.Filter),
+		resourceAttributeIncludeFilter:                              make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter:                              make(map[string]strmatch.Matcher),
 	}
 	if mbc.ResourceAttributes.DbSystemVersion.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["db.system.version"] = filter.CreateFilter(mbc.ResourceAttributes.DbSystemVersion.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["db.system.version"] = strmatch.New(mbc.ResourceAttributes.DbSystemVersion.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.DbSystemVersion.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["db.system.version"] = filter.CreateFilter(mbc.ResourceAttributes.DbSystemVersion.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["db.system.version"] = strmatch.New(mbc.ResourceAttributes.DbSystemVersion.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.HostName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["host.name"] = filter.CreateFilter(mbc.ResourceAttributes.HostName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["host.name"] = strmatch.New(mbc.ResourceAttributes.HostName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.HostName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["host.name"] = filter.CreateFilter(mbc.ResourceAttributes.HostName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["host.name"] = strmatch.New(mbc.ResourceAttributes.HostName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServerAddress.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["server.address"] = filter.CreateFilter(mbc.ResourceAttributes.ServerAddress.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["server.address"] = strmatch.New(mbc.ResourceAttributes.ServerAddress.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServerAddress.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["server.address"] = filter.CreateFilter(mbc.ResourceAttributes.ServerAddress.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["server.address"] = strmatch.New(mbc.ResourceAttributes.ServerAddress.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServerPort.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["server.port"] = filter.CreateFilter(mbc.ResourceAttributes.ServerPort.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["server.port"] = strmatch.New(mbc.ResourceAttributes.ServerPort.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServerPort.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["server.port"] = filter.CreateFilter(mbc.ResourceAttributes.ServerPort.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["server.port"] = strmatch.New(mbc.ResourceAttributes.ServerPort.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.instance.id"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.instance.id"] = strmatch.New(mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.instance.id"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.instance.id"] = strmatch.New(mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.name"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.name"] = strmatch.New(mbc.ResourceAttributes.ServiceName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.name"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.name"] = strmatch.New(mbc.ResourceAttributes.ServiceName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceNamespace.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.namespace"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceNamespace.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.namespace"] = strmatch.New(mbc.ResourceAttributes.ServiceNamespace.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceNamespace.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.namespace"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceNamespace.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.namespace"] = strmatch.New(mbc.ResourceAttributes.ServiceNamespace.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.SqlserverComputerName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["sqlserver.computer.name"] = filter.CreateFilter(mbc.ResourceAttributes.SqlserverComputerName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["sqlserver.computer.name"] = strmatch.New(mbc.ResourceAttributes.SqlserverComputerName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.SqlserverComputerName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["sqlserver.computer.name"] = filter.CreateFilter(mbc.ResourceAttributes.SqlserverComputerName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["sqlserver.computer.name"] = strmatch.New(mbc.ResourceAttributes.SqlserverComputerName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.SqlserverDatabaseName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["sqlserver.database.name"] = filter.CreateFilter(mbc.ResourceAttributes.SqlserverDatabaseName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["sqlserver.database.name"] = strmatch.New(mbc.ResourceAttributes.SqlserverDatabaseName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.SqlserverDatabaseName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["sqlserver.database.name"] = filter.CreateFilter(mbc.ResourceAttributes.SqlserverDatabaseName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["sqlserver.database.name"] = strmatch.New(mbc.ResourceAttributes.SqlserverDatabaseName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.SqlserverDbEdition.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["sqlserver.db.edition"] = filter.CreateFilter(mbc.ResourceAttributes.SqlserverDbEdition.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["sqlserver.db.edition"] = strmatch.New(mbc.ResourceAttributes.SqlserverDbEdition.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.SqlserverDbEdition.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["sqlserver.db.edition"] = filter.CreateFilter(mbc.ResourceAttributes.SqlserverDbEdition.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["sqlserver.db.edition"] = strmatch.New(mbc.ResourceAttributes.SqlserverDbEdition.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.SqlserverInstanceName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["sqlserver.instance.name"] = filter.CreateFilter(mbc.ResourceAttributes.SqlserverInstanceName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["sqlserver.instance.name"] = strmatch.New(mbc.ResourceAttributes.SqlserverInstanceName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.SqlserverInstanceName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["sqlserver.instance.name"] = filter.CreateFilter(mbc.ResourceAttributes.SqlserverInstanceName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["sqlserver.instance.name"] = strmatch.New(mbc.ResourceAttributes.SqlserverInstanceName.MetricsExclude)
 	}
 
 	for _, op := range options {
@@ -8614,12 +8936,16 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricSqlserverDatabaseBackupOrRestoreRate.emit(ils.Metrics())
 	mb.metricSqlserverDatabaseCount.emit(ils.Metrics())
 	mb.metricSqlserverDatabaseExecutionErrors.emit(ils.Metrics())
+	mb.metricSqlserverDatabaseFileSize.emit(ils.Metrics())
 	mb.metricSqlserverDatabaseFullScanRate.emit(ils.Metrics())
 	mb.metricSqlserverDatabaseIo.emit(ils.Metrics())
 	mb.metricSqlserverDatabaseLatency.emit(ils.Metrics())
 	mb.metricSqlserverDatabaseOperations.emit(ils.Metrics())
 	mb.metricSqlserverDatabaseTempdbSpace.emit(ils.Metrics())
+	mb.metricSqlserverDatabaseTempdbVersionStoreCleanupRate.emit(ils.Metrics())
+	mb.metricSqlserverDatabaseTempdbVersionStoreGenerationRate.emit(ils.Metrics())
 	mb.metricSqlserverDatabaseTempdbVersionStoreSize.emit(ils.Metrics())
+	mb.metricSqlserverDatabaseTransactionsActive.emit(ils.Metrics())
 	mb.metricSqlserverDeadlockRate.emit(ils.Metrics())
 	mb.metricSqlserverDiskIo.emit(ils.Metrics())
 	mb.metricSqlserverDiskOperations.emit(ils.Metrics())
@@ -8684,6 +9010,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricSqlserverTempdbFileSize.emit(ils.Metrics())
 	mb.metricSqlserverThreadPoolTaskCount.emit(ils.Metrics())
 	mb.metricSqlserverTransactionDelay.emit(ils.Metrics())
+	mb.metricSqlserverTransactionLongestRunningTime.emit(ils.Metrics())
 	mb.metricSqlserverTransactionMirrorWriteRate.emit(ils.Metrics())
 	mb.metricSqlserverTransactionRate.emit(ils.Metrics())
 	mb.metricSqlserverTransactionWriteRate.emit(ils.Metrics())
@@ -8843,6 +9170,11 @@ func (mb *MetricsBuilder) RecordSqlserverDatabaseExecutionErrorsDataPoint(ts pco
 	mb.metricSqlserverDatabaseExecutionErrors.recordDataPoint(mb.startTime, ts, val)
 }
 
+// RecordSqlserverDatabaseFileSizeDataPoint adds a data point to sqlserver.database.file.size metric.
+func (mb *MetricsBuilder) RecordSqlserverDatabaseFileSizeDataPoint(ts pcommon.Timestamp, val int64, fileTypeAttributeValue string) {
+	mb.metricSqlserverDatabaseFileSize.recordDataPoint(mb.startTime, ts, val, fileTypeAttributeValue)
+}
+
 // RecordSqlserverDatabaseFullScanRateDataPoint adds a data point to sqlserver.database.full_scan.rate metric.
 func (mb *MetricsBuilder) RecordSqlserverDatabaseFullScanRateDataPoint(ts pcommon.Timestamp, val float64) {
 	mb.metricSqlserverDatabaseFullScanRate.recordDataPoint(mb.startTime, ts, val)
@@ -8878,9 +9210,29 @@ func (mb *MetricsBuilder) RecordSqlserverDatabaseTempdbSpaceDataPoint(ts pcommon
 	mb.metricSqlserverDatabaseTempdbSpace.recordDataPoint(mb.startTime, ts, val, tempdbStateAttributeValue.String())
 }
 
+// RecordSqlserverDatabaseTempdbVersionStoreCleanupRateDataPoint adds a data point to sqlserver.database.tempdb.version_store.cleanup.rate metric.
+func (mb *MetricsBuilder) RecordSqlserverDatabaseTempdbVersionStoreCleanupRateDataPoint(ts pcommon.Timestamp, val float64) {
+	mb.metricSqlserverDatabaseTempdbVersionStoreCleanupRate.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordSqlserverDatabaseTempdbVersionStoreGenerationRateDataPoint adds a data point to sqlserver.database.tempdb.version_store.generation.rate metric.
+func (mb *MetricsBuilder) RecordSqlserverDatabaseTempdbVersionStoreGenerationRateDataPoint(ts pcommon.Timestamp, val float64) {
+	mb.metricSqlserverDatabaseTempdbVersionStoreGenerationRate.recordDataPoint(mb.startTime, ts, val)
+}
+
 // RecordSqlserverDatabaseTempdbVersionStoreSizeDataPoint adds a data point to sqlserver.database.tempdb.version_store.size metric.
 func (mb *MetricsBuilder) RecordSqlserverDatabaseTempdbVersionStoreSizeDataPoint(ts pcommon.Timestamp, val float64) {
 	mb.metricSqlserverDatabaseTempdbVersionStoreSize.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordSqlserverDatabaseTransactionsActiveDataPoint adds a data point to sqlserver.database.transactions.active metric.
+func (mb *MetricsBuilder) RecordSqlserverDatabaseTransactionsActiveDataPoint(ts pcommon.Timestamp, inputVal string) error {
+	val, err := strconv.ParseInt(inputVal, 10, 64)
+	if err != nil {
+		return fmt.Errorf("failed to parse int64 for SqlserverDatabaseTransactionsActive, value was %s: %w", inputVal, err)
+	}
+	mb.metricSqlserverDatabaseTransactionsActive.recordDataPoint(mb.startTime, ts, val)
+	return nil
 }
 
 // RecordSqlserverDeadlockRateDataPoint adds a data point to sqlserver.deadlock.rate metric.
@@ -9241,6 +9593,11 @@ func (mb *MetricsBuilder) RecordSqlserverThreadPoolTaskCountDataPoint(ts pcommon
 // RecordSqlserverTransactionDelayDataPoint adds a data point to sqlserver.transaction.delay metric.
 func (mb *MetricsBuilder) RecordSqlserverTransactionDelayDataPoint(ts pcommon.Timestamp, val float64) {
 	mb.metricSqlserverTransactionDelay.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordSqlserverTransactionLongestRunningTimeDataPoint adds a data point to sqlserver.transaction.longest_running_time metric.
+func (mb *MetricsBuilder) RecordSqlserverTransactionLongestRunningTimeDataPoint(ts pcommon.Timestamp, val float64) {
+	mb.metricSqlserverTransactionLongestRunningTime.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordSqlserverTransactionMirrorWriteRateDataPoint adds a data point to sqlserver.transaction.mirror_write.rate metric.

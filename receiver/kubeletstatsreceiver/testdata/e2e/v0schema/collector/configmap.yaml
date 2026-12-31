@@ -20,6 +20,8 @@ data:
         collection_interval: 20s
         metric_groups:
         - container
+        - pod
+        - node
     service:
       telemetry:
         logs:

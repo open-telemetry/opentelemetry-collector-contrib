@@ -145,6 +145,8 @@ body:
       - extension/sumologic
       - extension/tailstorage/pebbletailstorage
       - internal/aws
+      - internal/canonicaljson
+      - internal/clusterscraper
       - internal/collectd
       - internal/common
       - internal/core
@@ -217,6 +219,7 @@ body:
       - processor/deltatorate
       - processor/drain
       - processor/filter
+      - processor/filter/xfilter
       - processor/genainormalizer
       - processor/geoip
       - processor/groupbyattrs

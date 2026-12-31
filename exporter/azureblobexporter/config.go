@@ -15,8 +15,6 @@ import (
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 )
 
-var errUnknownCompression = errors.New("unknown compression type")
-
 type TelemetryConfig struct {
 	Logs    string `mapstructure:"logs"`
 	Metrics string `mapstructure:"metrics"`
@@ -38,10 +36,23 @@ type BlobNameFormat struct {
 	SerialNumBeforeExtension bool              `mapstructure:"serial_num_before_extension"`
 	Timezone                 string            `mapstructure:"timezone"`
 	TemplateEnabled          bool              `mapstructure:"template_enabled"`
+	TemplateScope            TemplateScope     `mapstructure:"template_scope"`
 	TimeParserEnabled        bool              `mapstructure:"time_parser_enabled"`
 	TimeParserRanges         []string          `mapstructure:"time_parser_ranges"`
 	Params                   map[string]string `mapstructure:"params"`
 }
+
+// TemplateScope controls which telemetry a blob name template is evaluated against.
+type TemplateScope string
+
+const (
+	// TemplateScopeRequest evaluates the template once against the whole export
+	// request and uploads the request to a single blob.
+	TemplateScopeRequest TemplateScope = "request"
+	// TemplateScopeResource evaluates the template once per resource entry and
+	// uploads resource entries that resolve to the same blob name together.
+	TemplateScopeResource TemplateScope = "resource"
+)
 
 type AppendBlob struct {
 	Enabled   bool   `mapstructure:"enabled"`
@@ -101,8 +112,11 @@ type Config struct {
 
 	// Compression sets the algorithm used to process the payload
 	// before uploading to Azure Blob Storage.
-	// Valid values are: `gzip`, `zstd`, or no value set.
+	// Supported values are gzip, zstd, zlib, deflate, snappy, x-snappy-framed, lz4, and none.
 	Compression configcompression.Type `mapstructure:"compression"`
+
+	// CompressionSettings configures the selected compression algorithm.
+	CompressionSettings configcompression.CompressionParams `mapstructure:"compression_settings,omitempty"`
 
 	// Encoding extension to apply for logs/metrics/traces. If present, overrides the marshaler configuration option and format.
 	Encodings Encodings `mapstructure:"encodings"`
@@ -134,18 +148,24 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	switch c.BlobNameFormat.TemplateScope {
+	case TemplateScopeRequest, TemplateScopeResource:
+	default:
+		return fmt.Errorf("unknown template_scope %q, valid values are %q and %q",
+			c.BlobNameFormat.TemplateScope, TemplateScopeRequest, TemplateScopeResource)
+	}
+
 	if c.FormatType != formatTypeJSON && c.FormatType != formatTypeProto {
 		return errors.New("unknown format type: " + c.FormatType)
 	}
 
-	if c.Compression.IsCompressed() {
-		if c.Compression != configcompression.TypeGzip && c.Compression != configcompression.TypeZstd {
-			return fmt.Errorf(
-				"%w %q, valid values are %q and %q",
-				errUnknownCompression, c.Compression,
-				configcompression.TypeGzip, configcompression.TypeZstd,
-			)
-		}
+	if err := c.Compression.ValidateParams(c.CompressionSettings); err != nil {
+		return fmt.Errorf("compression settings invalid: %w", err)
+	}
+
+	if c.AppendBlob.Enabled && c.Compression.IsCompressed() &&
+		c.Compression != configcompression.TypeGzip && c.Compression != configcompression.TypeZstd {
+		return errors.New("append_blob supports gzip or zstd compression")
 	}
 
 	return nil

@@ -8,7 +8,7 @@ The following telemetry is emitted by this component.
 
 ### otelcol_receiver_prometheusremotewrite_dropped_series
 
-Number of classic histogram and summary series dropped because the receiver does not support them. Their samples are still reported as written.
+Number of unsupported series dropped by design (classic histograms, summaries, and float or gauge histograms). Their samples and histograms are still reported as written.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
@@ -18,7 +18,7 @@ Number of classic histogram and summary series dropped because the receiver does
 
 | Name | Description | Values | Semantic Convention |
 | ---- | ----------- | ------ | ------------------- |
-| metric_type | The kind of series the receiver dropped. | Str: ``classic_histogram``, ``summary`` | - |
+| metric_type | The kind of series the receiver dropped. | Str: ``classic_histogram``, ``float_histogram``, ``gauge_histogram``, ``summary`` | - |
 
 ### otelcol_receiver_prometheusremotewrite_resource_cache_evictions
 
@@ -34,6 +34,6 @@ This component has the following feature gates:
 
 | Feature Gate | Stage | Description | From Version | To Version | Reference |
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
-| `receiver.prometheus_remote_write.disableJobSplit` | alpha | When enabled, the prometheusremotewritereceiver will disable the splitting of the job label by '/' to derive service.namespace and service.name, instead mapping the entire job string to service.name. | v0.166.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53277) |
+| `receiver.prometheus_remote_write.disableJobSplit` | beta | When enabled, the prometheusremotewritereceiver will disable the splitting of the job label by '/' to derive service.namespace and service.name, instead mapping the entire job string to service.name. | v0.166.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53277) |
 
 For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.

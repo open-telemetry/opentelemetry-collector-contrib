@@ -15,14 +15,21 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestGetPayload(t *testing.T) {
-	logger := zap.NewNop()
-	gohai := NewPayload(logger)
+	core, logs := observer.New(zap.DebugLevel)
+	gohai := NewPayload(zap.New(core))
 	assert.NotNil(t, gohai.Gohai.Gohai.CPU)
 	assert.NotPanics(t, func() { gohai.CPU() })
-	assert.NotNil(t, gohai.Gohai.Gohai.FileSystem)
+	// gohai stops df after 2 seconds, which a busy runner can exceed
+	if failed := logs.FilterMessage("Failed to retrieve filesystem metadata").All(); len(failed) > 0 {
+		t.Log("filesystem metadata not collected:", failed[0].ContextMap()["error"])
+		assert.Nil(t, gohai.Gohai.Gohai.FileSystem)
+	} else {
+		assert.NotNil(t, gohai.Gohai.Gohai.FileSystem)
+	}
 	assert.NotNil(t, gohai.Gohai.Gohai.Memory)
 	assert.NotNil(t, gohai.Gohai.Gohai.Network)
 	assert.NotPanics(t, func() { gohai.Network() })

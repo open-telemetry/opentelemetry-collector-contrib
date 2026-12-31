@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/strmatch"
 	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 )
@@ -94,10 +94,19 @@ var MetricsInfo = metricsInfo{
 	ContainerFilesystemAvailable: metricInfo{
 		Name: "container.filesystem.available",
 	},
+	ContainerFilesystemAvailableV1: metricInfo{
+		Name: "container.filesystem.available",
+	},
 	ContainerFilesystemCapacity: metricInfo{
 		Name: "container.filesystem.capacity",
 	},
+	ContainerFilesystemCapacityV1: metricInfo{
+		Name: "container.filesystem.capacity",
+	},
 	ContainerFilesystemUsage: metricInfo{
+		Name: "container.filesystem.usage",
+	},
+	ContainerFilesystemUsageV1: metricInfo{
 		Name: "container.filesystem.usage",
 	},
 	ContainerMemoryAvailable: metricInfo{
@@ -164,7 +173,13 @@ var MetricsInfo = metricsInfo{
 	K8sNodeFilesystemAvailable: metricInfo{
 		Name: "k8s.node.filesystem.available",
 	},
+	K8sNodeFilesystemAvailableV1: metricInfo{
+		Name: "k8s.node.filesystem.available",
+	},
 	K8sNodeFilesystemCapacity: metricInfo{
+		Name: "k8s.node.filesystem.capacity",
+	},
+	K8sNodeFilesystemCapacityV1: metricInfo{
 		Name: "k8s.node.filesystem.capacity",
 	},
 	K8sNodeFilesystemInodeCount: metricInfo{
@@ -176,7 +191,13 @@ var MetricsInfo = metricsInfo{
 	K8sNodeFilesystemUsage: metricInfo{
 		Name: "k8s.node.filesystem.usage",
 	},
+	K8sNodeFilesystemUsageV1: metricInfo{
+		Name: "k8s.node.filesystem.usage",
+	},
 	K8sNodeMemoryAvailable: metricInfo{
+		Name: "k8s.node.memory.available",
+	},
+	K8sNodeMemoryAvailableV1: metricInfo{
 		Name: "k8s.node.memory.available",
 	},
 	K8sNodeMemoryMajorPageFaults: metricInfo{
@@ -188,10 +209,19 @@ var MetricsInfo = metricsInfo{
 	K8sNodeMemoryRss: metricInfo{
 		Name: "k8s.node.memory.rss",
 	},
+	K8sNodeMemoryRssV1: metricInfo{
+		Name: "k8s.node.memory.rss",
+	},
 	K8sNodeMemoryUsage: metricInfo{
 		Name: "k8s.node.memory.usage",
 	},
+	K8sNodeMemoryUsageV1: metricInfo{
+		Name: "k8s.node.memory.usage",
+	},
 	K8sNodeMemoryWorkingSet: metricInfo{
+		Name: "k8s.node.memory.working_set",
+	},
+	K8sNodeMemoryWorkingSetV1: metricInfo{
 		Name: "k8s.node.memory.working_set",
 	},
 	K8sNodeNetworkErrors: metricInfo{
@@ -241,13 +271,28 @@ var MetricsInfo = metricsInfo{
 	K8sPodFilesystemAvailable: metricInfo{
 		Name: "k8s.pod.filesystem.available",
 	},
+	K8sPodFilesystemAvailableV1: metricInfo{
+		Name: "k8s.pod.filesystem.available",
+	},
 	K8sPodFilesystemCapacity: metricInfo{
 		Name: "k8s.pod.filesystem.capacity",
+	},
+	K8sPodFilesystemCapacityV1: metricInfo{
+		Name: "k8s.pod.filesystem.capacity",
+	},
+	K8sPodFilesystemInodeUsed: metricInfo{
+		Name: "k8s.pod.filesystem.inode.used",
 	},
 	K8sPodFilesystemUsage: metricInfo{
 		Name: "k8s.pod.filesystem.usage",
 	},
+	K8sPodFilesystemUsageV1: metricInfo{
+		Name: "k8s.pod.filesystem.usage",
+	},
 	K8sPodMemoryAvailable: metricInfo{
+		Name: "k8s.pod.memory.available",
+	},
+	K8sPodMemoryAvailableV1: metricInfo{
 		Name: "k8s.pod.memory.available",
 	},
 	K8sPodMemoryMajorPageFaults: metricInfo{
@@ -262,10 +307,19 @@ var MetricsInfo = metricsInfo{
 	K8sPodMemoryRss: metricInfo{
 		Name: "k8s.pod.memory.rss",
 	},
+	K8sPodMemoryRssV1: metricInfo{
+		Name: "k8s.pod.memory.rss",
+	},
 	K8sPodMemoryUsage: metricInfo{
 		Name: "k8s.pod.memory.usage",
 	},
+	K8sPodMemoryUsageV1: metricInfo{
+		Name: "k8s.pod.memory.usage",
+	},
 	K8sPodMemoryWorkingSet: metricInfo{
+		Name: "k8s.pod.memory.working_set",
+	},
+	K8sPodMemoryWorkingSetV1: metricInfo{
 		Name: "k8s.pod.memory.working_set",
 	},
 	K8sPodMemoryLimitUtilization: metricInfo{
@@ -309,8 +363,11 @@ type metricsInfo struct {
 	ContainerCPUTime                       metricInfo
 	ContainerCPUUsage                      metricInfo
 	ContainerFilesystemAvailable           metricInfo
+	ContainerFilesystemAvailableV1         metricInfo
 	ContainerFilesystemCapacity            metricInfo
+	ContainerFilesystemCapacityV1          metricInfo
 	ContainerFilesystemUsage               metricInfo
+	ContainerFilesystemUsageV1             metricInfo
 	ContainerMemoryAvailable               metricInfo
 	ContainerMemoryAvailableV1             metricInfo
 	ContainerMemoryMajorPageFaults         metricInfo
@@ -332,16 +389,23 @@ type metricsInfo struct {
 	K8sNodeCPUTime                         metricInfo
 	K8sNodeCPUUsage                        metricInfo
 	K8sNodeFilesystemAvailable             metricInfo
+	K8sNodeFilesystemAvailableV1           metricInfo
 	K8sNodeFilesystemCapacity              metricInfo
+	K8sNodeFilesystemCapacityV1            metricInfo
 	K8sNodeFilesystemInodeCount            metricInfo
 	K8sNodeFilesystemInodeFree             metricInfo
 	K8sNodeFilesystemUsage                 metricInfo
+	K8sNodeFilesystemUsageV1               metricInfo
 	K8sNodeMemoryAvailable                 metricInfo
+	K8sNodeMemoryAvailableV1               metricInfo
 	K8sNodeMemoryMajorPageFaults           metricInfo
 	K8sNodeMemoryPageFaults                metricInfo
 	K8sNodeMemoryRss                       metricInfo
+	K8sNodeMemoryRssV1                     metricInfo
 	K8sNodeMemoryUsage                     metricInfo
+	K8sNodeMemoryUsageV1                   metricInfo
 	K8sNodeMemoryWorkingSet                metricInfo
+	K8sNodeMemoryWorkingSetV1              metricInfo
 	K8sNodeNetworkErrors                   metricInfo
 	K8sNodeNetworkIo                       metricInfo
 	K8sNodePidLimit                        metricInfo
@@ -357,15 +421,23 @@ type metricsInfo struct {
 	K8sPodCPULimitUtilization              metricInfo
 	K8sPodCPURequestUtilization            metricInfo
 	K8sPodFilesystemAvailable              metricInfo
+	K8sPodFilesystemAvailableV1            metricInfo
 	K8sPodFilesystemCapacity               metricInfo
+	K8sPodFilesystemCapacityV1             metricInfo
+	K8sPodFilesystemInodeUsed              metricInfo
 	K8sPodFilesystemUsage                  metricInfo
+	K8sPodFilesystemUsageV1                metricInfo
 	K8sPodMemoryAvailable                  metricInfo
+	K8sPodMemoryAvailableV1                metricInfo
 	K8sPodMemoryMajorPageFaults            metricInfo
 	K8sPodMemoryNodeUtilization            metricInfo
 	K8sPodMemoryPageFaults                 metricInfo
 	K8sPodMemoryRss                        metricInfo
+	K8sPodMemoryRssV1                      metricInfo
 	K8sPodMemoryUsage                      metricInfo
+	K8sPodMemoryUsageV1                    metricInfo
 	K8sPodMemoryWorkingSet                 metricInfo
+	K8sPodMemoryWorkingSetV1               metricInfo
 	K8sPodMemoryLimitUtilization           metricInfo
 	K8sPodMemoryRequestUtilization         metricInfo
 	K8sPodNetworkErrors                    metricInfo
@@ -536,6 +608,58 @@ func newMetricContainerFilesystemAvailable(cfg ContainerFilesystemAvailableMetri
 	return m
 }
 
+type metricContainerFilesystemAvailableV1 struct {
+	data     pmetric.Metric                             // data buffer for generated metric.
+	config   ContainerFilesystemAvailableV1MetricConfig // metric config provided by user.
+	capacity int                                        // max observed number of data points added to the metric.
+}
+
+// init fills container.filesystem.available@v1 metric with initial data.
+func (m *metricContainerFilesystemAvailableV1) init() {
+	m.data.SetName("container.filesystem.available")
+	m.data.SetDescription("Container filesystem available bytes.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricContainerFilesystemAvailableV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricContainerFilesystemAvailableV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricContainerFilesystemAvailableV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricContainerFilesystemAvailableV1(cfg ContainerFilesystemAvailableV1MetricConfig) metricContainerFilesystemAvailableV1 {
+	m := metricContainerFilesystemAvailableV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricContainerFilesystemCapacity struct {
 	data     pmetric.Metric                          // data buffer for generated metric.
 	config   ContainerFilesystemCapacityMetricConfig // metric config provided by user.
@@ -586,6 +710,58 @@ func newMetricContainerFilesystemCapacity(cfg ContainerFilesystemCapacityMetricC
 	return m
 }
 
+type metricContainerFilesystemCapacityV1 struct {
+	data     pmetric.Metric                            // data buffer for generated metric.
+	config   ContainerFilesystemCapacityV1MetricConfig // metric config provided by user.
+	capacity int                                       // max observed number of data points added to the metric.
+}
+
+// init fills container.filesystem.capacity@v1 metric with initial data.
+func (m *metricContainerFilesystemCapacityV1) init() {
+	m.data.SetName("container.filesystem.capacity")
+	m.data.SetDescription("Container filesystem capacity.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricContainerFilesystemCapacityV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricContainerFilesystemCapacityV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricContainerFilesystemCapacityV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricContainerFilesystemCapacityV1(cfg ContainerFilesystemCapacityV1MetricConfig) metricContainerFilesystemCapacityV1 {
+	m := metricContainerFilesystemCapacityV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricContainerFilesystemUsage struct {
 	data     pmetric.Metric                       // data buffer for generated metric.
 	config   ContainerFilesystemUsageMetricConfig // metric config provided by user.
@@ -628,6 +804,58 @@ func (m *metricContainerFilesystemUsage) emit(metrics pmetric.MetricSlice) {
 
 func newMetricContainerFilesystemUsage(cfg ContainerFilesystemUsageMetricConfig) metricContainerFilesystemUsage {
 	m := metricContainerFilesystemUsage{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricContainerFilesystemUsageV1 struct {
+	data     pmetric.Metric                         // data buffer for generated metric.
+	config   ContainerFilesystemUsageV1MetricConfig // metric config provided by user.
+	capacity int                                    // max observed number of data points added to the metric.
+}
+
+// init fills container.filesystem.usage@v1 metric with initial data.
+func (m *metricContainerFilesystemUsageV1) init() {
+	m.data.SetName("container.filesystem.usage")
+	m.data.SetDescription("Container filesystem usage.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricContainerFilesystemUsageV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricContainerFilesystemUsageV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricContainerFilesystemUsageV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricContainerFilesystemUsageV1(cfg ContainerFilesystemUsageV1MetricConfig) metricContainerFilesystemUsageV1 {
+	m := metricContainerFilesystemUsageV1{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -1741,6 +1969,58 @@ func newMetricK8sNodeFilesystemAvailable(cfg K8sNodeFilesystemAvailableMetricCon
 	return m
 }
 
+type metricK8sNodeFilesystemAvailableV1 struct {
+	data     pmetric.Metric                           // data buffer for generated metric.
+	config   K8sNodeFilesystemAvailableV1MetricConfig // metric config provided by user.
+	capacity int                                      // max observed number of data points added to the metric.
+}
+
+// init fills k8s.node.filesystem.available@v1 metric with initial data.
+func (m *metricK8sNodeFilesystemAvailableV1) init() {
+	m.data.SetName("k8s.node.filesystem.available")
+	m.data.SetDescription("Node filesystem available bytes.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sNodeFilesystemAvailableV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sNodeFilesystemAvailableV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sNodeFilesystemAvailableV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sNodeFilesystemAvailableV1(cfg K8sNodeFilesystemAvailableV1MetricConfig) metricK8sNodeFilesystemAvailableV1 {
+	m := metricK8sNodeFilesystemAvailableV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sNodeFilesystemCapacity struct {
 	data     pmetric.Metric                        // data buffer for generated metric.
 	config   K8sNodeFilesystemCapacityMetricConfig // metric config provided by user.
@@ -1783,6 +2063,58 @@ func (m *metricK8sNodeFilesystemCapacity) emit(metrics pmetric.MetricSlice) {
 
 func newMetricK8sNodeFilesystemCapacity(cfg K8sNodeFilesystemCapacityMetricConfig) metricK8sNodeFilesystemCapacity {
 	m := metricK8sNodeFilesystemCapacity{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricK8sNodeFilesystemCapacityV1 struct {
+	data     pmetric.Metric                          // data buffer for generated metric.
+	config   K8sNodeFilesystemCapacityV1MetricConfig // metric config provided by user.
+	capacity int                                     // max observed number of data points added to the metric.
+}
+
+// init fills k8s.node.filesystem.capacity@v1 metric with initial data.
+func (m *metricK8sNodeFilesystemCapacityV1) init() {
+	m.data.SetName("k8s.node.filesystem.capacity")
+	m.data.SetDescription("Node filesystem capacity.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sNodeFilesystemCapacityV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sNodeFilesystemCapacityV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sNodeFilesystemCapacityV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sNodeFilesystemCapacityV1(cfg K8sNodeFilesystemCapacityV1MetricConfig) metricK8sNodeFilesystemCapacityV1 {
+	m := metricK8sNodeFilesystemCapacityV1{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -1945,6 +2277,58 @@ func newMetricK8sNodeFilesystemUsage(cfg K8sNodeFilesystemUsageMetricConfig) met
 	return m
 }
 
+type metricK8sNodeFilesystemUsageV1 struct {
+	data     pmetric.Metric                       // data buffer for generated metric.
+	config   K8sNodeFilesystemUsageV1MetricConfig // metric config provided by user.
+	capacity int                                  // max observed number of data points added to the metric.
+}
+
+// init fills k8s.node.filesystem.usage@v1 metric with initial data.
+func (m *metricK8sNodeFilesystemUsageV1) init() {
+	m.data.SetName("k8s.node.filesystem.usage")
+	m.data.SetDescription("Node filesystem usage.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sNodeFilesystemUsageV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sNodeFilesystemUsageV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sNodeFilesystemUsageV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sNodeFilesystemUsageV1(cfg K8sNodeFilesystemUsageV1MetricConfig) metricK8sNodeFilesystemUsageV1 {
+	m := metricK8sNodeFilesystemUsageV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sNodeMemoryAvailable struct {
 	data     pmetric.Metric                     // data buffer for generated metric.
 	config   K8sNodeMemoryAvailableMetricConfig // metric config provided by user.
@@ -1987,6 +2371,58 @@ func (m *metricK8sNodeMemoryAvailable) emit(metrics pmetric.MetricSlice) {
 
 func newMetricK8sNodeMemoryAvailable(cfg K8sNodeMemoryAvailableMetricConfig) metricK8sNodeMemoryAvailable {
 	m := metricK8sNodeMemoryAvailable{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricK8sNodeMemoryAvailableV1 struct {
+	data     pmetric.Metric                       // data buffer for generated metric.
+	config   K8sNodeMemoryAvailableV1MetricConfig // metric config provided by user.
+	capacity int                                  // max observed number of data points added to the metric.
+}
+
+// init fills k8s.node.memory.available@v1 metric with initial data.
+func (m *metricK8sNodeMemoryAvailableV1) init() {
+	m.data.SetName("k8s.node.memory.available")
+	m.data.SetDescription("Node memory available.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sNodeMemoryAvailableV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sNodeMemoryAvailableV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sNodeMemoryAvailableV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sNodeMemoryAvailableV1(cfg K8sNodeMemoryAvailableV1MetricConfig) metricK8sNodeMemoryAvailableV1 {
+	m := metricK8sNodeMemoryAvailableV1{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -2145,6 +2581,58 @@ func newMetricK8sNodeMemoryRss(cfg K8sNodeMemoryRssMetricConfig) metricK8sNodeMe
 	return m
 }
 
+type metricK8sNodeMemoryRssV1 struct {
+	data     pmetric.Metric                 // data buffer for generated metric.
+	config   K8sNodeMemoryRssV1MetricConfig // metric config provided by user.
+	capacity int                            // max observed number of data points added to the metric.
+}
+
+// init fills k8s.node.memory.rss@v1 metric with initial data.
+func (m *metricK8sNodeMemoryRssV1) init() {
+	m.data.SetName("k8s.node.memory.rss")
+	m.data.SetDescription("Node memory RSS.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sNodeMemoryRssV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sNodeMemoryRssV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sNodeMemoryRssV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sNodeMemoryRssV1(cfg K8sNodeMemoryRssV1MetricConfig) metricK8sNodeMemoryRssV1 {
+	m := metricK8sNodeMemoryRssV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sNodeMemoryUsage struct {
 	data     pmetric.Metric                 // data buffer for generated metric.
 	config   K8sNodeMemoryUsageMetricConfig // metric config provided by user.
@@ -2195,6 +2683,58 @@ func newMetricK8sNodeMemoryUsage(cfg K8sNodeMemoryUsageMetricConfig) metricK8sNo
 	return m
 }
 
+type metricK8sNodeMemoryUsageV1 struct {
+	data     pmetric.Metric                   // data buffer for generated metric.
+	config   K8sNodeMemoryUsageV1MetricConfig // metric config provided by user.
+	capacity int                              // max observed number of data points added to the metric.
+}
+
+// init fills k8s.node.memory.usage@v1 metric with initial data.
+func (m *metricK8sNodeMemoryUsageV1) init() {
+	m.data.SetName("k8s.node.memory.usage")
+	m.data.SetDescription("Memory usage of the Node.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sNodeMemoryUsageV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sNodeMemoryUsageV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sNodeMemoryUsageV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sNodeMemoryUsageV1(cfg K8sNodeMemoryUsageV1MetricConfig) metricK8sNodeMemoryUsageV1 {
+	m := metricK8sNodeMemoryUsageV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sNodeMemoryWorkingSet struct {
 	data     pmetric.Metric                      // data buffer for generated metric.
 	config   K8sNodeMemoryWorkingSetMetricConfig // metric config provided by user.
@@ -2237,6 +2777,58 @@ func (m *metricK8sNodeMemoryWorkingSet) emit(metrics pmetric.MetricSlice) {
 
 func newMetricK8sNodeMemoryWorkingSet(cfg K8sNodeMemoryWorkingSetMetricConfig) metricK8sNodeMemoryWorkingSet {
 	m := metricK8sNodeMemoryWorkingSet{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricK8sNodeMemoryWorkingSetV1 struct {
+	data     pmetric.Metric                        // data buffer for generated metric.
+	config   K8sNodeMemoryWorkingSetV1MetricConfig // metric config provided by user.
+	capacity int                                   // max observed number of data points added to the metric.
+}
+
+// init fills k8s.node.memory.working_set@v1 metric with initial data.
+func (m *metricK8sNodeMemoryWorkingSetV1) init() {
+	m.data.SetName("k8s.node.memory.working_set")
+	m.data.SetDescription("Node memory working set.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sNodeMemoryWorkingSetV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sNodeMemoryWorkingSetV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sNodeMemoryWorkingSetV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sNodeMemoryWorkingSetV1(cfg K8sNodeMemoryWorkingSetV1MetricConfig) metricK8sNodeMemoryWorkingSetV1 {
+	m := metricK8sNodeMemoryWorkingSetV1{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -3097,6 +3689,58 @@ func newMetricK8sPodFilesystemAvailable(cfg K8sPodFilesystemAvailableMetricConfi
 	return m
 }
 
+type metricK8sPodFilesystemAvailableV1 struct {
+	data     pmetric.Metric                          // data buffer for generated metric.
+	config   K8sPodFilesystemAvailableV1MetricConfig // metric config provided by user.
+	capacity int                                     // max observed number of data points added to the metric.
+}
+
+// init fills k8s.pod.filesystem.available@v1 metric with initial data.
+func (m *metricK8sPodFilesystemAvailableV1) init() {
+	m.data.SetName("k8s.pod.filesystem.available")
+	m.data.SetDescription("Pod filesystem available bytes.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sPodFilesystemAvailableV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodFilesystemAvailableV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodFilesystemAvailableV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodFilesystemAvailableV1(cfg K8sPodFilesystemAvailableV1MetricConfig) metricK8sPodFilesystemAvailableV1 {
+	m := metricK8sPodFilesystemAvailableV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sPodFilesystemCapacity struct {
 	data     pmetric.Metric                       // data buffer for generated metric.
 	config   K8sPodFilesystemCapacityMetricConfig // metric config provided by user.
@@ -3139,6 +3783,110 @@ func (m *metricK8sPodFilesystemCapacity) emit(metrics pmetric.MetricSlice) {
 
 func newMetricK8sPodFilesystemCapacity(cfg K8sPodFilesystemCapacityMetricConfig) metricK8sPodFilesystemCapacity {
 	m := metricK8sPodFilesystemCapacity{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricK8sPodFilesystemCapacityV1 struct {
+	data     pmetric.Metric                         // data buffer for generated metric.
+	config   K8sPodFilesystemCapacityV1MetricConfig // metric config provided by user.
+	capacity int                                    // max observed number of data points added to the metric.
+}
+
+// init fills k8s.pod.filesystem.capacity@v1 metric with initial data.
+func (m *metricK8sPodFilesystemCapacityV1) init() {
+	m.data.SetName("k8s.pod.filesystem.capacity")
+	m.data.SetDescription("Pod filesystem capacity.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sPodFilesystemCapacityV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodFilesystemCapacityV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodFilesystemCapacityV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodFilesystemCapacityV1(cfg K8sPodFilesystemCapacityV1MetricConfig) metricK8sPodFilesystemCapacityV1 {
+	m := metricK8sPodFilesystemCapacityV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricK8sPodFilesystemInodeUsed struct {
+	data     pmetric.Metric                        // data buffer for generated metric.
+	config   K8sPodFilesystemInodeUsedMetricConfig // metric config provided by user.
+	capacity int                                   // max observed number of data points added to the metric.
+}
+
+// init fills k8s.pod.filesystem.inode.used metric with initial data.
+func (m *metricK8sPodFilesystemInodeUsed) init() {
+	m.data.SetName("k8s.pod.filesystem.inode.used")
+	m.data.SetDescription("Number of inodes used by the pod's ephemeral storage. Derived from the Kubelet Summary API (PodStats.EphemeralStorage.InodesUsed), which sums the inodes used by the pod's container root filesystems, logs and local volumes.")
+	m.data.SetUnit("{inode}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sPodFilesystemInodeUsed) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodFilesystemInodeUsed) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodFilesystemInodeUsed) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodFilesystemInodeUsed(cfg K8sPodFilesystemInodeUsedMetricConfig) metricK8sPodFilesystemInodeUsed {
+	m := metricK8sPodFilesystemInodeUsed{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -3197,6 +3945,58 @@ func newMetricK8sPodFilesystemUsage(cfg K8sPodFilesystemUsageMetricConfig) metri
 	return m
 }
 
+type metricK8sPodFilesystemUsageV1 struct {
+	data     pmetric.Metric                      // data buffer for generated metric.
+	config   K8sPodFilesystemUsageV1MetricConfig // metric config provided by user.
+	capacity int                                 // max observed number of data points added to the metric.
+}
+
+// init fills k8s.pod.filesystem.usage@v1 metric with initial data.
+func (m *metricK8sPodFilesystemUsageV1) init() {
+	m.data.SetName("k8s.pod.filesystem.usage")
+	m.data.SetDescription("Pod filesystem usage.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sPodFilesystemUsageV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodFilesystemUsageV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodFilesystemUsageV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodFilesystemUsageV1(cfg K8sPodFilesystemUsageV1MetricConfig) metricK8sPodFilesystemUsageV1 {
+	m := metricK8sPodFilesystemUsageV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sPodMemoryAvailable struct {
 	data     pmetric.Metric                    // data buffer for generated metric.
 	config   K8sPodMemoryAvailableMetricConfig // metric config provided by user.
@@ -3239,6 +4039,58 @@ func (m *metricK8sPodMemoryAvailable) emit(metrics pmetric.MetricSlice) {
 
 func newMetricK8sPodMemoryAvailable(cfg K8sPodMemoryAvailableMetricConfig) metricK8sPodMemoryAvailable {
 	m := metricK8sPodMemoryAvailable{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricK8sPodMemoryAvailableV1 struct {
+	data     pmetric.Metric                      // data buffer for generated metric.
+	config   K8sPodMemoryAvailableV1MetricConfig // metric config provided by user.
+	capacity int                                 // max observed number of data points added to the metric.
+}
+
+// init fills k8s.pod.memory.available@v1 metric with initial data.
+func (m *metricK8sPodMemoryAvailableV1) init() {
+	m.data.SetName("k8s.pod.memory.available")
+	m.data.SetDescription("Pod memory available.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sPodMemoryAvailableV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodMemoryAvailableV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodMemoryAvailableV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodMemoryAvailableV1(cfg K8sPodMemoryAvailableV1MetricConfig) metricK8sPodMemoryAvailableV1 {
+	m := metricK8sPodMemoryAvailableV1{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -3447,6 +4299,58 @@ func newMetricK8sPodMemoryRss(cfg K8sPodMemoryRssMetricConfig) metricK8sPodMemor
 	return m
 }
 
+type metricK8sPodMemoryRssV1 struct {
+	data     pmetric.Metric                // data buffer for generated metric.
+	config   K8sPodMemoryRssV1MetricConfig // metric config provided by user.
+	capacity int                           // max observed number of data points added to the metric.
+}
+
+// init fills k8s.pod.memory.rss@v1 metric with initial data.
+func (m *metricK8sPodMemoryRssV1) init() {
+	m.data.SetName("k8s.pod.memory.rss")
+	m.data.SetDescription("Pod memory RSS.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sPodMemoryRssV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodMemoryRssV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodMemoryRssV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodMemoryRssV1(cfg K8sPodMemoryRssV1MetricConfig) metricK8sPodMemoryRssV1 {
+	m := metricK8sPodMemoryRssV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sPodMemoryUsage struct {
 	data     pmetric.Metric                // data buffer for generated metric.
 	config   K8sPodMemoryUsageMetricConfig // metric config provided by user.
@@ -3497,6 +4401,58 @@ func newMetricK8sPodMemoryUsage(cfg K8sPodMemoryUsageMetricConfig) metricK8sPodM
 	return m
 }
 
+type metricK8sPodMemoryUsageV1 struct {
+	data     pmetric.Metric                  // data buffer for generated metric.
+	config   K8sPodMemoryUsageV1MetricConfig // metric config provided by user.
+	capacity int                             // max observed number of data points added to the metric.
+}
+
+// init fills k8s.pod.memory.usage@v1 metric with initial data.
+func (m *metricK8sPodMemoryUsageV1) init() {
+	m.data.SetName("k8s.pod.memory.usage")
+	m.data.SetDescription("Memory usage of the Pod.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sPodMemoryUsageV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodMemoryUsageV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodMemoryUsageV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodMemoryUsageV1(cfg K8sPodMemoryUsageV1MetricConfig) metricK8sPodMemoryUsageV1 {
+	m := metricK8sPodMemoryUsageV1{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricK8sPodMemoryWorkingSet struct {
 	data     pmetric.Metric                     // data buffer for generated metric.
 	config   K8sPodMemoryWorkingSetMetricConfig // metric config provided by user.
@@ -3539,6 +4495,58 @@ func (m *metricK8sPodMemoryWorkingSet) emit(metrics pmetric.MetricSlice) {
 
 func newMetricK8sPodMemoryWorkingSet(cfg K8sPodMemoryWorkingSetMetricConfig) metricK8sPodMemoryWorkingSet {
 	m := metricK8sPodMemoryWorkingSet{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricK8sPodMemoryWorkingSetV1 struct {
+	data     pmetric.Metric                       // data buffer for generated metric.
+	config   K8sPodMemoryWorkingSetV1MetricConfig // metric config provided by user.
+	capacity int                                  // max observed number of data points added to the metric.
+}
+
+// init fills k8s.pod.memory.working_set@v1 metric with initial data.
+func (m *metricK8sPodMemoryWorkingSetV1) init() {
+	m.data.SetName("k8s.pod.memory.working_set")
+	m.data.SetDescription("Pod memory working set.")
+	m.data.SetUnit("By")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricK8sPodMemoryWorkingSetV1) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricK8sPodMemoryWorkingSetV1) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricK8sPodMemoryWorkingSetV1) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricK8sPodMemoryWorkingSetV1(cfg K8sPodMemoryWorkingSetV1MetricConfig) metricK8sPodMemoryWorkingSetV1 {
+	m := metricK8sPodMemoryWorkingSetV1{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -4201,13 +5209,16 @@ type MetricsBuilder struct {
 	metricsCapacity                              int                  // maximum observed number of metrics per resource.
 	metricsBuffer                                pmetric.Metrics      // accumulates metrics data before emitting.
 	buildInfo                                    component.BuildInfo  // contains version information.
-	resourceAttributeIncludeFilter               map[string]filter.Filter
-	resourceAttributeExcludeFilter               map[string]filter.Filter
+	resourceAttributeIncludeFilter               map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter               map[string]strmatch.Matcher
 	metricContainerCPUTime                       metricContainerCPUTime
 	metricContainerCPUUsage                      metricContainerCPUUsage
 	metricContainerFilesystemAvailable           metricContainerFilesystemAvailable
+	metricContainerFilesystemAvailableV1         metricContainerFilesystemAvailableV1
 	metricContainerFilesystemCapacity            metricContainerFilesystemCapacity
+	metricContainerFilesystemCapacityV1          metricContainerFilesystemCapacityV1
 	metricContainerFilesystemUsage               metricContainerFilesystemUsage
+	metricContainerFilesystemUsageV1             metricContainerFilesystemUsageV1
 	metricContainerMemoryAvailable               metricContainerMemoryAvailable
 	metricContainerMemoryAvailableV1             metricContainerMemoryAvailableV1
 	metricContainerMemoryMajorPageFaults         metricContainerMemoryMajorPageFaults
@@ -4229,16 +5240,23 @@ type MetricsBuilder struct {
 	metricK8sNodeCPUTime                         metricK8sNodeCPUTime
 	metricK8sNodeCPUUsage                        metricK8sNodeCPUUsage
 	metricK8sNodeFilesystemAvailable             metricK8sNodeFilesystemAvailable
+	metricK8sNodeFilesystemAvailableV1           metricK8sNodeFilesystemAvailableV1
 	metricK8sNodeFilesystemCapacity              metricK8sNodeFilesystemCapacity
+	metricK8sNodeFilesystemCapacityV1            metricK8sNodeFilesystemCapacityV1
 	metricK8sNodeFilesystemInodeCount            metricK8sNodeFilesystemInodeCount
 	metricK8sNodeFilesystemInodeFree             metricK8sNodeFilesystemInodeFree
 	metricK8sNodeFilesystemUsage                 metricK8sNodeFilesystemUsage
+	metricK8sNodeFilesystemUsageV1               metricK8sNodeFilesystemUsageV1
 	metricK8sNodeMemoryAvailable                 metricK8sNodeMemoryAvailable
+	metricK8sNodeMemoryAvailableV1               metricK8sNodeMemoryAvailableV1
 	metricK8sNodeMemoryMajorPageFaults           metricK8sNodeMemoryMajorPageFaults
 	metricK8sNodeMemoryPageFaults                metricK8sNodeMemoryPageFaults
 	metricK8sNodeMemoryRss                       metricK8sNodeMemoryRss
+	metricK8sNodeMemoryRssV1                     metricK8sNodeMemoryRssV1
 	metricK8sNodeMemoryUsage                     metricK8sNodeMemoryUsage
+	metricK8sNodeMemoryUsageV1                   metricK8sNodeMemoryUsageV1
 	metricK8sNodeMemoryWorkingSet                metricK8sNodeMemoryWorkingSet
+	metricK8sNodeMemoryWorkingSetV1              metricK8sNodeMemoryWorkingSetV1
 	metricK8sNodeNetworkErrors                   metricK8sNodeNetworkErrors
 	metricK8sNodeNetworkIo                       metricK8sNodeNetworkIo
 	metricK8sNodePidLimit                        metricK8sNodePidLimit
@@ -4254,15 +5272,23 @@ type MetricsBuilder struct {
 	metricK8sPodCPULimitUtilization              metricK8sPodCPULimitUtilization
 	metricK8sPodCPURequestUtilization            metricK8sPodCPURequestUtilization
 	metricK8sPodFilesystemAvailable              metricK8sPodFilesystemAvailable
+	metricK8sPodFilesystemAvailableV1            metricK8sPodFilesystemAvailableV1
 	metricK8sPodFilesystemCapacity               metricK8sPodFilesystemCapacity
+	metricK8sPodFilesystemCapacityV1             metricK8sPodFilesystemCapacityV1
+	metricK8sPodFilesystemInodeUsed              metricK8sPodFilesystemInodeUsed
 	metricK8sPodFilesystemUsage                  metricK8sPodFilesystemUsage
+	metricK8sPodFilesystemUsageV1                metricK8sPodFilesystemUsageV1
 	metricK8sPodMemoryAvailable                  metricK8sPodMemoryAvailable
+	metricK8sPodMemoryAvailableV1                metricK8sPodMemoryAvailableV1
 	metricK8sPodMemoryMajorPageFaults            metricK8sPodMemoryMajorPageFaults
 	metricK8sPodMemoryNodeUtilization            metricK8sPodMemoryNodeUtilization
 	metricK8sPodMemoryPageFaults                 metricK8sPodMemoryPageFaults
 	metricK8sPodMemoryRss                        metricK8sPodMemoryRss
+	metricK8sPodMemoryRssV1                      metricK8sPodMemoryRssV1
 	metricK8sPodMemoryUsage                      metricK8sPodMemoryUsage
+	metricK8sPodMemoryUsageV1                    metricK8sPodMemoryUsageV1
 	metricK8sPodMemoryWorkingSet                 metricK8sPodMemoryWorkingSet
+	metricK8sPodMemoryWorkingSetV1               metricK8sPodMemoryWorkingSetV1
 	metricK8sPodMemoryLimitUtilization           metricK8sPodMemoryLimitUtilization
 	metricK8sPodMemoryRequestUtilization         metricK8sPodMemoryRequestUtilization
 	metricK8sPodNetworkErrors                    metricK8sPodNetworkErrors
@@ -4314,8 +5340,11 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricContainerCPUTime:                       newMetricContainerCPUTime(mbc.Metrics.ContainerCPUTime),
 		metricContainerCPUUsage:                      newMetricContainerCPUUsage(mbc.Metrics.ContainerCPUUsage),
 		metricContainerFilesystemAvailable:           newMetricContainerFilesystemAvailable(mbc.Metrics.ContainerFilesystemAvailable),
+		metricContainerFilesystemAvailableV1:         newMetricContainerFilesystemAvailableV1(mbc.Metrics.ContainerFilesystemAvailableV1),
 		metricContainerFilesystemCapacity:            newMetricContainerFilesystemCapacity(mbc.Metrics.ContainerFilesystemCapacity),
+		metricContainerFilesystemCapacityV1:          newMetricContainerFilesystemCapacityV1(mbc.Metrics.ContainerFilesystemCapacityV1),
 		metricContainerFilesystemUsage:               newMetricContainerFilesystemUsage(mbc.Metrics.ContainerFilesystemUsage),
+		metricContainerFilesystemUsageV1:             newMetricContainerFilesystemUsageV1(mbc.Metrics.ContainerFilesystemUsageV1),
 		metricContainerMemoryAvailable:               newMetricContainerMemoryAvailable(mbc.Metrics.ContainerMemoryAvailable),
 		metricContainerMemoryAvailableV1:             newMetricContainerMemoryAvailableV1(mbc.Metrics.ContainerMemoryAvailableV1),
 		metricContainerMemoryMajorPageFaults:         newMetricContainerMemoryMajorPageFaults(mbc.Metrics.ContainerMemoryMajorPageFaults),
@@ -4337,16 +5366,23 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricK8sNodeCPUTime:                         newMetricK8sNodeCPUTime(mbc.Metrics.K8sNodeCPUTime),
 		metricK8sNodeCPUUsage:                        newMetricK8sNodeCPUUsage(mbc.Metrics.K8sNodeCPUUsage),
 		metricK8sNodeFilesystemAvailable:             newMetricK8sNodeFilesystemAvailable(mbc.Metrics.K8sNodeFilesystemAvailable),
+		metricK8sNodeFilesystemAvailableV1:           newMetricK8sNodeFilesystemAvailableV1(mbc.Metrics.K8sNodeFilesystemAvailableV1),
 		metricK8sNodeFilesystemCapacity:              newMetricK8sNodeFilesystemCapacity(mbc.Metrics.K8sNodeFilesystemCapacity),
+		metricK8sNodeFilesystemCapacityV1:            newMetricK8sNodeFilesystemCapacityV1(mbc.Metrics.K8sNodeFilesystemCapacityV1),
 		metricK8sNodeFilesystemInodeCount:            newMetricK8sNodeFilesystemInodeCount(mbc.Metrics.K8sNodeFilesystemInodeCount),
 		metricK8sNodeFilesystemInodeFree:             newMetricK8sNodeFilesystemInodeFree(mbc.Metrics.K8sNodeFilesystemInodeFree),
 		metricK8sNodeFilesystemUsage:                 newMetricK8sNodeFilesystemUsage(mbc.Metrics.K8sNodeFilesystemUsage),
+		metricK8sNodeFilesystemUsageV1:               newMetricK8sNodeFilesystemUsageV1(mbc.Metrics.K8sNodeFilesystemUsageV1),
 		metricK8sNodeMemoryAvailable:                 newMetricK8sNodeMemoryAvailable(mbc.Metrics.K8sNodeMemoryAvailable),
+		metricK8sNodeMemoryAvailableV1:               newMetricK8sNodeMemoryAvailableV1(mbc.Metrics.K8sNodeMemoryAvailableV1),
 		metricK8sNodeMemoryMajorPageFaults:           newMetricK8sNodeMemoryMajorPageFaults(mbc.Metrics.K8sNodeMemoryMajorPageFaults),
 		metricK8sNodeMemoryPageFaults:                newMetricK8sNodeMemoryPageFaults(mbc.Metrics.K8sNodeMemoryPageFaults),
 		metricK8sNodeMemoryRss:                       newMetricK8sNodeMemoryRss(mbc.Metrics.K8sNodeMemoryRss),
+		metricK8sNodeMemoryRssV1:                     newMetricK8sNodeMemoryRssV1(mbc.Metrics.K8sNodeMemoryRssV1),
 		metricK8sNodeMemoryUsage:                     newMetricK8sNodeMemoryUsage(mbc.Metrics.K8sNodeMemoryUsage),
+		metricK8sNodeMemoryUsageV1:                   newMetricK8sNodeMemoryUsageV1(mbc.Metrics.K8sNodeMemoryUsageV1),
 		metricK8sNodeMemoryWorkingSet:                newMetricK8sNodeMemoryWorkingSet(mbc.Metrics.K8sNodeMemoryWorkingSet),
+		metricK8sNodeMemoryWorkingSetV1:              newMetricK8sNodeMemoryWorkingSetV1(mbc.Metrics.K8sNodeMemoryWorkingSetV1),
 		metricK8sNodeNetworkErrors:                   newMetricK8sNodeNetworkErrors(mbc.Metrics.K8sNodeNetworkErrors),
 		metricK8sNodeNetworkIo:                       newMetricK8sNodeNetworkIo(mbc.Metrics.K8sNodeNetworkIo),
 		metricK8sNodePidLimit:                        newMetricK8sNodePidLimit(mbc.Metrics.K8sNodePidLimit),
@@ -4362,15 +5398,23 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricK8sPodCPULimitUtilization:              newMetricK8sPodCPULimitUtilization(mbc.Metrics.K8sPodCPULimitUtilization),
 		metricK8sPodCPURequestUtilization:            newMetricK8sPodCPURequestUtilization(mbc.Metrics.K8sPodCPURequestUtilization),
 		metricK8sPodFilesystemAvailable:              newMetricK8sPodFilesystemAvailable(mbc.Metrics.K8sPodFilesystemAvailable),
+		metricK8sPodFilesystemAvailableV1:            newMetricK8sPodFilesystemAvailableV1(mbc.Metrics.K8sPodFilesystemAvailableV1),
 		metricK8sPodFilesystemCapacity:               newMetricK8sPodFilesystemCapacity(mbc.Metrics.K8sPodFilesystemCapacity),
+		metricK8sPodFilesystemCapacityV1:             newMetricK8sPodFilesystemCapacityV1(mbc.Metrics.K8sPodFilesystemCapacityV1),
+		metricK8sPodFilesystemInodeUsed:              newMetricK8sPodFilesystemInodeUsed(mbc.Metrics.K8sPodFilesystemInodeUsed),
 		metricK8sPodFilesystemUsage:                  newMetricK8sPodFilesystemUsage(mbc.Metrics.K8sPodFilesystemUsage),
+		metricK8sPodFilesystemUsageV1:                newMetricK8sPodFilesystemUsageV1(mbc.Metrics.K8sPodFilesystemUsageV1),
 		metricK8sPodMemoryAvailable:                  newMetricK8sPodMemoryAvailable(mbc.Metrics.K8sPodMemoryAvailable),
+		metricK8sPodMemoryAvailableV1:                newMetricK8sPodMemoryAvailableV1(mbc.Metrics.K8sPodMemoryAvailableV1),
 		metricK8sPodMemoryMajorPageFaults:            newMetricK8sPodMemoryMajorPageFaults(mbc.Metrics.K8sPodMemoryMajorPageFaults),
 		metricK8sPodMemoryNodeUtilization:            newMetricK8sPodMemoryNodeUtilization(mbc.Metrics.K8sPodMemoryNodeUtilization),
 		metricK8sPodMemoryPageFaults:                 newMetricK8sPodMemoryPageFaults(mbc.Metrics.K8sPodMemoryPageFaults),
 		metricK8sPodMemoryRss:                        newMetricK8sPodMemoryRss(mbc.Metrics.K8sPodMemoryRss),
+		metricK8sPodMemoryRssV1:                      newMetricK8sPodMemoryRssV1(mbc.Metrics.K8sPodMemoryRssV1),
 		metricK8sPodMemoryUsage:                      newMetricK8sPodMemoryUsage(mbc.Metrics.K8sPodMemoryUsage),
+		metricK8sPodMemoryUsageV1:                    newMetricK8sPodMemoryUsageV1(mbc.Metrics.K8sPodMemoryUsageV1),
 		metricK8sPodMemoryWorkingSet:                 newMetricK8sPodMemoryWorkingSet(mbc.Metrics.K8sPodMemoryWorkingSet),
+		metricK8sPodMemoryWorkingSetV1:               newMetricK8sPodMemoryWorkingSetV1(mbc.Metrics.K8sPodMemoryWorkingSetV1),
 		metricK8sPodMemoryLimitUtilization:           newMetricK8sPodMemoryLimitUtilization(mbc.Metrics.K8sPodMemoryLimitUtilization),
 		metricK8sPodMemoryRequestUtilization:         newMetricK8sPodMemoryRequestUtilization(mbc.Metrics.K8sPodMemoryRequestUtilization),
 		metricK8sPodNetworkErrors:                    newMetricK8sPodNetworkErrors(mbc.Metrics.K8sPodNetworkErrors),
@@ -4382,68 +5426,167 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricK8sVolumeInodes:                        newMetricK8sVolumeInodes(mbc.Metrics.K8sVolumeInodes),
 		metricK8sVolumeInodesFree:                    newMetricK8sVolumeInodesFree(mbc.Metrics.K8sVolumeInodesFree),
 		metricK8sVolumeInodesUsed:                    newMetricK8sVolumeInodesUsed(mbc.Metrics.K8sVolumeInodesUsed),
-		resourceAttributeIncludeFilter:               make(map[string]filter.Filter),
-		resourceAttributeExcludeFilter:               make(map[string]filter.Filter),
+		resourceAttributeIncludeFilter:               make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter:               make(map[string]strmatch.Matcher),
 	}
 	if mbc.ResourceAttributes.ContainerID.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["container.id"] = filter.CreateFilter(mbc.ResourceAttributes.ContainerID.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["container.id"] = strmatch.New(mbc.ResourceAttributes.ContainerID.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ContainerID.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["container.id"] = filter.CreateFilter(mbc.ResourceAttributes.ContainerID.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["container.id"] = strmatch.New(mbc.ResourceAttributes.ContainerID.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sContainerName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.container.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sContainerName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.container.name"] = strmatch.New(mbc.ResourceAttributes.K8sContainerName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sContainerName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.container.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sContainerName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.container.name"] = strmatch.New(mbc.ResourceAttributes.K8sContainerName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sNamespaceName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.namespace.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sNamespaceName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.namespace.name"] = strmatch.New(mbc.ResourceAttributes.K8sNamespaceName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sNamespaceName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.namespace.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sNamespaceName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.namespace.name"] = strmatch.New(mbc.ResourceAttributes.K8sNamespaceName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sNodeName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.node.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sNodeName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.node.name"] = strmatch.New(mbc.ResourceAttributes.K8sNodeName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sNodeName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.node.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sNodeName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.node.name"] = strmatch.New(mbc.ResourceAttributes.K8sNodeName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sNodeSystemContainerName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.node.system_container.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sNodeSystemContainerName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.node.system_container.name"] = strmatch.New(mbc.ResourceAttributes.K8sNodeSystemContainerName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sNodeSystemContainerName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.node.system_container.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sNodeSystemContainerName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.node.system_container.name"] = strmatch.New(mbc.ResourceAttributes.K8sNodeSystemContainerName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sPersistentvolumeclaimName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.persistentvolumeclaim.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sPersistentvolumeclaimName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.persistentvolumeclaim.name"] = strmatch.New(mbc.ResourceAttributes.K8sPersistentvolumeclaimName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sPersistentvolumeclaimName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.persistentvolumeclaim.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sPersistentvolumeclaimName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.persistentvolumeclaim.name"] = strmatch.New(mbc.ResourceAttributes.K8sPersistentvolumeclaimName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sPodName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.pod.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sPodName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.pod.name"] = strmatch.New(mbc.ResourceAttributes.K8sPodName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sPodName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.pod.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sPodName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.pod.name"] = strmatch.New(mbc.ResourceAttributes.K8sPodName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sPodUID.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.pod.uid"] = filter.CreateFilter(mbc.ResourceAttributes.K8sPodUID.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.pod.uid"] = strmatch.New(mbc.ResourceAttributes.K8sPodUID.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sPodUID.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.pod.uid"] = filter.CreateFilter(mbc.ResourceAttributes.K8sPodUID.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.pod.uid"] = strmatch.New(mbc.ResourceAttributes.K8sPodUID.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sVolumeName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.volume.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sVolumeName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.volume.name"] = strmatch.New(mbc.ResourceAttributes.K8sVolumeName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sVolumeName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.volume.name"] = filter.CreateFilter(mbc.ResourceAttributes.K8sVolumeName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.volume.name"] = strmatch.New(mbc.ResourceAttributes.K8sVolumeName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.K8sVolumeType.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["k8s.volume.type"] = filter.CreateFilter(mbc.ResourceAttributes.K8sVolumeType.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["k8s.volume.type"] = strmatch.New(mbc.ResourceAttributes.K8sVolumeType.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.K8sVolumeType.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["k8s.volume.type"] = filter.CreateFilter(mbc.ResourceAttributes.K8sVolumeType.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["k8s.volume.type"] = strmatch.New(mbc.ResourceAttributes.K8sVolumeType.MetricsExclude)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricContainerFilesystemAvailable.config.Enabled && !mb.metricContainerFilesystemAvailableV1.config.enabledSetByUser {
+			mb.metricContainerFilesystemAvailableV1.config.Enabled = true
+			mb.metricContainerFilesystemAvailableV1.data = pmetric.NewMetric()
+			mb.metricContainerFilesystemAvailableV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricContainerFilesystemAvailable.config.Enabled && mb.metricContainerFilesystemAvailableV1.config.Enabled {
+			var disable bool
+			if mb.metricContainerFilesystemAvailable.data.Type() != mb.metricContainerFilesystemAvailableV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `container.filesystem.available` disabled: same emitted name as `container.filesystem.available@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.ContainerFilesystemAvailable.Attributes, MetricsInfo.ContainerFilesystemAvailableV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `container.filesystem.available` disabled: same emitted name as `container.filesystem.available@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.ContainerFilesystemAvailable.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.ContainerFilesystemAvailableV1.Attributes))
+			}
+			if disable {
+				mb.metricContainerFilesystemAvailable.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricContainerFilesystemAvailableV1.config.Enabled {
+			mb.metricContainerFilesystemAvailableV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `container.filesystem.available@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricContainerFilesystemCapacity.config.Enabled && !mb.metricContainerFilesystemCapacityV1.config.enabledSetByUser {
+			mb.metricContainerFilesystemCapacityV1.config.Enabled = true
+			mb.metricContainerFilesystemCapacityV1.data = pmetric.NewMetric()
+			mb.metricContainerFilesystemCapacityV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricContainerFilesystemCapacity.config.Enabled && mb.metricContainerFilesystemCapacityV1.config.Enabled {
+			var disable bool
+			if mb.metricContainerFilesystemCapacity.data.Type() != mb.metricContainerFilesystemCapacityV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `container.filesystem.capacity` disabled: same emitted name as `container.filesystem.capacity@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.ContainerFilesystemCapacity.Attributes, MetricsInfo.ContainerFilesystemCapacityV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `container.filesystem.capacity` disabled: same emitted name as `container.filesystem.capacity@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.ContainerFilesystemCapacity.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.ContainerFilesystemCapacityV1.Attributes))
+			}
+			if disable {
+				mb.metricContainerFilesystemCapacity.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricContainerFilesystemCapacityV1.config.Enabled {
+			mb.metricContainerFilesystemCapacityV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `container.filesystem.capacity@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricContainerFilesystemUsage.config.Enabled && !mb.metricContainerFilesystemUsageV1.config.enabledSetByUser {
+			mb.metricContainerFilesystemUsageV1.config.Enabled = true
+			mb.metricContainerFilesystemUsageV1.data = pmetric.NewMetric()
+			mb.metricContainerFilesystemUsageV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricContainerFilesystemUsage.config.Enabled && mb.metricContainerFilesystemUsageV1.config.Enabled {
+			var disable bool
+			if mb.metricContainerFilesystemUsage.data.Type() != mb.metricContainerFilesystemUsageV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `container.filesystem.usage` disabled: same emitted name as `container.filesystem.usage@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.ContainerFilesystemUsage.Attributes, MetricsInfo.ContainerFilesystemUsageV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `container.filesystem.usage` disabled: same emitted name as `container.filesystem.usage@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.ContainerFilesystemUsage.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.ContainerFilesystemUsageV1.Attributes))
+			}
+			if disable {
+				mb.metricContainerFilesystemUsage.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricContainerFilesystemUsageV1.config.Enabled {
+			mb.metricContainerFilesystemUsageV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `container.filesystem.usage@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
 	}
 	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
 		if mb.metricContainerMemoryAvailable.config.Enabled && !mb.metricContainerMemoryAvailableV1.config.enabledSetByUser {
@@ -4577,6 +5720,468 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 			settings.Logger.Warn("[WARNING] metric `container.memory.working_set@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
 		}
 	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeFilesystemAvailable.config.Enabled && !mb.metricK8sNodeFilesystemAvailableV1.config.enabledSetByUser {
+			mb.metricK8sNodeFilesystemAvailableV1.config.Enabled = true
+			mb.metricK8sNodeFilesystemAvailableV1.data = pmetric.NewMetric()
+			mb.metricK8sNodeFilesystemAvailableV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeFilesystemAvailable.config.Enabled && mb.metricK8sNodeFilesystemAvailableV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sNodeFilesystemAvailable.data.Type() != mb.metricK8sNodeFilesystemAvailableV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.filesystem.available` disabled: same emitted name as `k8s.node.filesystem.available@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sNodeFilesystemAvailable.Attributes, MetricsInfo.K8sNodeFilesystemAvailableV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.filesystem.available` disabled: same emitted name as `k8s.node.filesystem.available@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sNodeFilesystemAvailable.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sNodeFilesystemAvailableV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sNodeFilesystemAvailable.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sNodeFilesystemAvailableV1.config.Enabled {
+			mb.metricK8sNodeFilesystemAvailableV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.node.filesystem.available@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeFilesystemCapacity.config.Enabled && !mb.metricK8sNodeFilesystemCapacityV1.config.enabledSetByUser {
+			mb.metricK8sNodeFilesystemCapacityV1.config.Enabled = true
+			mb.metricK8sNodeFilesystemCapacityV1.data = pmetric.NewMetric()
+			mb.metricK8sNodeFilesystemCapacityV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeFilesystemCapacity.config.Enabled && mb.metricK8sNodeFilesystemCapacityV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sNodeFilesystemCapacity.data.Type() != mb.metricK8sNodeFilesystemCapacityV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.filesystem.capacity` disabled: same emitted name as `k8s.node.filesystem.capacity@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sNodeFilesystemCapacity.Attributes, MetricsInfo.K8sNodeFilesystemCapacityV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.filesystem.capacity` disabled: same emitted name as `k8s.node.filesystem.capacity@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sNodeFilesystemCapacity.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sNodeFilesystemCapacityV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sNodeFilesystemCapacity.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sNodeFilesystemCapacityV1.config.Enabled {
+			mb.metricK8sNodeFilesystemCapacityV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.node.filesystem.capacity@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeFilesystemUsage.config.Enabled && !mb.metricK8sNodeFilesystemUsageV1.config.enabledSetByUser {
+			mb.metricK8sNodeFilesystemUsageV1.config.Enabled = true
+			mb.metricK8sNodeFilesystemUsageV1.data = pmetric.NewMetric()
+			mb.metricK8sNodeFilesystemUsageV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeFilesystemUsage.config.Enabled && mb.metricK8sNodeFilesystemUsageV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sNodeFilesystemUsage.data.Type() != mb.metricK8sNodeFilesystemUsageV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.filesystem.usage` disabled: same emitted name as `k8s.node.filesystem.usage@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sNodeFilesystemUsage.Attributes, MetricsInfo.K8sNodeFilesystemUsageV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.filesystem.usage` disabled: same emitted name as `k8s.node.filesystem.usage@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sNodeFilesystemUsage.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sNodeFilesystemUsageV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sNodeFilesystemUsage.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sNodeFilesystemUsageV1.config.Enabled {
+			mb.metricK8sNodeFilesystemUsageV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.node.filesystem.usage@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeMemoryAvailable.config.Enabled && !mb.metricK8sNodeMemoryAvailableV1.config.enabledSetByUser {
+			mb.metricK8sNodeMemoryAvailableV1.config.Enabled = true
+			mb.metricK8sNodeMemoryAvailableV1.data = pmetric.NewMetric()
+			mb.metricK8sNodeMemoryAvailableV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeMemoryAvailable.config.Enabled && mb.metricK8sNodeMemoryAvailableV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sNodeMemoryAvailable.data.Type() != mb.metricK8sNodeMemoryAvailableV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.memory.available` disabled: same emitted name as `k8s.node.memory.available@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sNodeMemoryAvailable.Attributes, MetricsInfo.K8sNodeMemoryAvailableV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.memory.available` disabled: same emitted name as `k8s.node.memory.available@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sNodeMemoryAvailable.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sNodeMemoryAvailableV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sNodeMemoryAvailable.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sNodeMemoryAvailableV1.config.Enabled {
+			mb.metricK8sNodeMemoryAvailableV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.node.memory.available@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeMemoryRss.config.Enabled && !mb.metricK8sNodeMemoryRssV1.config.enabledSetByUser {
+			mb.metricK8sNodeMemoryRssV1.config.Enabled = true
+			mb.metricK8sNodeMemoryRssV1.data = pmetric.NewMetric()
+			mb.metricK8sNodeMemoryRssV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeMemoryRss.config.Enabled && mb.metricK8sNodeMemoryRssV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sNodeMemoryRss.data.Type() != mb.metricK8sNodeMemoryRssV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.memory.rss` disabled: same emitted name as `k8s.node.memory.rss@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sNodeMemoryRss.Attributes, MetricsInfo.K8sNodeMemoryRssV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.memory.rss` disabled: same emitted name as `k8s.node.memory.rss@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sNodeMemoryRss.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sNodeMemoryRssV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sNodeMemoryRss.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sNodeMemoryRssV1.config.Enabled {
+			mb.metricK8sNodeMemoryRssV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.node.memory.rss@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeMemoryUsage.config.Enabled && !mb.metricK8sNodeMemoryUsageV1.config.enabledSetByUser {
+			mb.metricK8sNodeMemoryUsageV1.config.Enabled = true
+			mb.metricK8sNodeMemoryUsageV1.data = pmetric.NewMetric()
+			mb.metricK8sNodeMemoryUsageV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeMemoryUsage.config.Enabled && mb.metricK8sNodeMemoryUsageV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sNodeMemoryUsage.data.Type() != mb.metricK8sNodeMemoryUsageV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.memory.usage` disabled: same emitted name as `k8s.node.memory.usage@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sNodeMemoryUsage.Attributes, MetricsInfo.K8sNodeMemoryUsageV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.memory.usage` disabled: same emitted name as `k8s.node.memory.usage@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sNodeMemoryUsage.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sNodeMemoryUsageV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sNodeMemoryUsage.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sNodeMemoryUsageV1.config.Enabled {
+			mb.metricK8sNodeMemoryUsageV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.node.memory.usage@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeMemoryWorkingSet.config.Enabled && !mb.metricK8sNodeMemoryWorkingSetV1.config.enabledSetByUser {
+			mb.metricK8sNodeMemoryWorkingSetV1.config.Enabled = true
+			mb.metricK8sNodeMemoryWorkingSetV1.data = pmetric.NewMetric()
+			mb.metricK8sNodeMemoryWorkingSetV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sNodeMemoryWorkingSet.config.Enabled && mb.metricK8sNodeMemoryWorkingSetV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sNodeMemoryWorkingSet.data.Type() != mb.metricK8sNodeMemoryWorkingSetV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.memory.working_set` disabled: same emitted name as `k8s.node.memory.working_set@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sNodeMemoryWorkingSet.Attributes, MetricsInfo.K8sNodeMemoryWorkingSetV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.node.memory.working_set` disabled: same emitted name as `k8s.node.memory.working_set@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sNodeMemoryWorkingSet.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sNodeMemoryWorkingSetV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sNodeMemoryWorkingSet.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sNodeMemoryWorkingSetV1.config.Enabled {
+			mb.metricK8sNodeMemoryWorkingSetV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.node.memory.working_set@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodFilesystemAvailable.config.Enabled && !mb.metricK8sPodFilesystemAvailableV1.config.enabledSetByUser {
+			mb.metricK8sPodFilesystemAvailableV1.config.Enabled = true
+			mb.metricK8sPodFilesystemAvailableV1.data = pmetric.NewMetric()
+			mb.metricK8sPodFilesystemAvailableV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodFilesystemAvailable.config.Enabled && mb.metricK8sPodFilesystemAvailableV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sPodFilesystemAvailable.data.Type() != mb.metricK8sPodFilesystemAvailableV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.filesystem.available` disabled: same emitted name as `k8s.pod.filesystem.available@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sPodFilesystemAvailable.Attributes, MetricsInfo.K8sPodFilesystemAvailableV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.filesystem.available` disabled: same emitted name as `k8s.pod.filesystem.available@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sPodFilesystemAvailable.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sPodFilesystemAvailableV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sPodFilesystemAvailable.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sPodFilesystemAvailableV1.config.Enabled {
+			mb.metricK8sPodFilesystemAvailableV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.pod.filesystem.available@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodFilesystemCapacity.config.Enabled && !mb.metricK8sPodFilesystemCapacityV1.config.enabledSetByUser {
+			mb.metricK8sPodFilesystemCapacityV1.config.Enabled = true
+			mb.metricK8sPodFilesystemCapacityV1.data = pmetric.NewMetric()
+			mb.metricK8sPodFilesystemCapacityV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodFilesystemCapacity.config.Enabled && mb.metricK8sPodFilesystemCapacityV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sPodFilesystemCapacity.data.Type() != mb.metricK8sPodFilesystemCapacityV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.filesystem.capacity` disabled: same emitted name as `k8s.pod.filesystem.capacity@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sPodFilesystemCapacity.Attributes, MetricsInfo.K8sPodFilesystemCapacityV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.filesystem.capacity` disabled: same emitted name as `k8s.pod.filesystem.capacity@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sPodFilesystemCapacity.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sPodFilesystemCapacityV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sPodFilesystemCapacity.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sPodFilesystemCapacityV1.config.Enabled {
+			mb.metricK8sPodFilesystemCapacityV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.pod.filesystem.capacity@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodFilesystemUsage.config.Enabled && !mb.metricK8sPodFilesystemUsageV1.config.enabledSetByUser {
+			mb.metricK8sPodFilesystemUsageV1.config.Enabled = true
+			mb.metricK8sPodFilesystemUsageV1.data = pmetric.NewMetric()
+			mb.metricK8sPodFilesystemUsageV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodFilesystemUsage.config.Enabled && mb.metricK8sPodFilesystemUsageV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sPodFilesystemUsage.data.Type() != mb.metricK8sPodFilesystemUsageV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.filesystem.usage` disabled: same emitted name as `k8s.pod.filesystem.usage@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sPodFilesystemUsage.Attributes, MetricsInfo.K8sPodFilesystemUsageV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.filesystem.usage` disabled: same emitted name as `k8s.pod.filesystem.usage@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sPodFilesystemUsage.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sPodFilesystemUsageV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sPodFilesystemUsage.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sPodFilesystemUsageV1.config.Enabled {
+			mb.metricK8sPodFilesystemUsageV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.pod.filesystem.usage@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodMemoryAvailable.config.Enabled && !mb.metricK8sPodMemoryAvailableV1.config.enabledSetByUser {
+			mb.metricK8sPodMemoryAvailableV1.config.Enabled = true
+			mb.metricK8sPodMemoryAvailableV1.data = pmetric.NewMetric()
+			mb.metricK8sPodMemoryAvailableV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodMemoryAvailable.config.Enabled && mb.metricK8sPodMemoryAvailableV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sPodMemoryAvailable.data.Type() != mb.metricK8sPodMemoryAvailableV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.memory.available` disabled: same emitted name as `k8s.pod.memory.available@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sPodMemoryAvailable.Attributes, MetricsInfo.K8sPodMemoryAvailableV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.memory.available` disabled: same emitted name as `k8s.pod.memory.available@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sPodMemoryAvailable.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sPodMemoryAvailableV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sPodMemoryAvailable.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sPodMemoryAvailableV1.config.Enabled {
+			mb.metricK8sPodMemoryAvailableV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.pod.memory.available@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodMemoryRss.config.Enabled && !mb.metricK8sPodMemoryRssV1.config.enabledSetByUser {
+			mb.metricK8sPodMemoryRssV1.config.Enabled = true
+			mb.metricK8sPodMemoryRssV1.data = pmetric.NewMetric()
+			mb.metricK8sPodMemoryRssV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodMemoryRss.config.Enabled && mb.metricK8sPodMemoryRssV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sPodMemoryRss.data.Type() != mb.metricK8sPodMemoryRssV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.memory.rss` disabled: same emitted name as `k8s.pod.memory.rss@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sPodMemoryRss.Attributes, MetricsInfo.K8sPodMemoryRssV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.memory.rss` disabled: same emitted name as `k8s.pod.memory.rss@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sPodMemoryRss.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sPodMemoryRssV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sPodMemoryRss.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sPodMemoryRssV1.config.Enabled {
+			mb.metricK8sPodMemoryRssV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.pod.memory.rss@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodMemoryUsage.config.Enabled && !mb.metricK8sPodMemoryUsageV1.config.enabledSetByUser {
+			mb.metricK8sPodMemoryUsageV1.config.Enabled = true
+			mb.metricK8sPodMemoryUsageV1.data = pmetric.NewMetric()
+			mb.metricK8sPodMemoryUsageV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodMemoryUsage.config.Enabled && mb.metricK8sPodMemoryUsageV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sPodMemoryUsage.data.Type() != mb.metricK8sPodMemoryUsageV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.memory.usage` disabled: same emitted name as `k8s.pod.memory.usage@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sPodMemoryUsage.Attributes, MetricsInfo.K8sPodMemoryUsageV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.memory.usage` disabled: same emitted name as `k8s.pod.memory.usage@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sPodMemoryUsage.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sPodMemoryUsageV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sPodMemoryUsage.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sPodMemoryUsageV1.config.Enabled {
+			mb.metricK8sPodMemoryUsageV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.pod.memory.usage@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodMemoryWorkingSet.config.Enabled && !mb.metricK8sPodMemoryWorkingSetV1.config.enabledSetByUser {
+			mb.metricK8sPodMemoryWorkingSetV1.config.Enabled = true
+			mb.metricK8sPodMemoryWorkingSetV1.data = pmetric.NewMetric()
+			mb.metricK8sPodMemoryWorkingSetV1.init()
+		}
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		if mb.metricK8sPodMemoryWorkingSet.config.Enabled && mb.metricK8sPodMemoryWorkingSetV1.config.Enabled {
+			var disable bool
+			if mb.metricK8sPodMemoryWorkingSet.data.Type() != mb.metricK8sPodMemoryWorkingSetV1.data.Type() {
+				// Disable legacy metric if legacy and latest have same name but different types
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.memory.working_set` disabled: same emitted name as `k8s.pod.memory.working_set@v1` with different type; only latest will be emitted")
+			}
+			if !slices.Equal(MetricsInfo.K8sPodMemoryWorkingSet.Attributes, MetricsInfo.K8sPodMemoryWorkingSetV1.Attributes) {
+				// Disable legacy metric if legacy and latest have same name but different attributes
+				// The latest metric will emit both attribute sets during migration
+				disable = true
+				settings.Logger.Warn("[WARNING] Legacy metric `k8s.pod.memory.working_set` disabled: same emitted name as `k8s.pod.memory.working_set@v1` with different attributes; only latest will be emitted with combined attributes",
+					zap.Strings("legacy_attributes", MetricsInfo.K8sPodMemoryWorkingSet.Attributes),
+					zap.Strings("latest_attributes", MetricsInfo.K8sPodMemoryWorkingSetV1.Attributes))
+			}
+			if disable {
+				mb.metricK8sPodMemoryWorkingSet.config.Enabled = false
+			}
+		}
+	} else {
+		if mb.metricK8sPodMemoryWorkingSetV1.config.Enabled {
+			mb.metricK8sPodMemoryWorkingSetV1.config.Enabled = false
+			settings.Logger.Warn("[WARNING] metric `k8s.pod.memory.working_set@v1` requires feature gate `receiver.kubelet_stats.EmitV1K8sConventions` to be enabled, metric has been disabled")
+		}
+	}
 
 	for _, op := range options {
 		op.apply(mb)
@@ -4650,8 +6255,11 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricContainerCPUTime.emit(ils.Metrics())
 	mb.metricContainerCPUUsage.emit(ils.Metrics())
 	mb.metricContainerFilesystemAvailable.emit(ils.Metrics())
+	mb.metricContainerFilesystemAvailableV1.emit(ils.Metrics())
 	mb.metricContainerFilesystemCapacity.emit(ils.Metrics())
+	mb.metricContainerFilesystemCapacityV1.emit(ils.Metrics())
 	mb.metricContainerFilesystemUsage.emit(ils.Metrics())
+	mb.metricContainerFilesystemUsageV1.emit(ils.Metrics())
 	mb.metricContainerMemoryAvailable.emit(ils.Metrics())
 	mb.metricContainerMemoryAvailableV1.emit(ils.Metrics())
 	mb.metricContainerMemoryMajorPageFaults.emit(ils.Metrics())
@@ -4673,16 +6281,23 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricK8sNodeCPUTime.emit(ils.Metrics())
 	mb.metricK8sNodeCPUUsage.emit(ils.Metrics())
 	mb.metricK8sNodeFilesystemAvailable.emit(ils.Metrics())
+	mb.metricK8sNodeFilesystemAvailableV1.emit(ils.Metrics())
 	mb.metricK8sNodeFilesystemCapacity.emit(ils.Metrics())
+	mb.metricK8sNodeFilesystemCapacityV1.emit(ils.Metrics())
 	mb.metricK8sNodeFilesystemInodeCount.emit(ils.Metrics())
 	mb.metricK8sNodeFilesystemInodeFree.emit(ils.Metrics())
 	mb.metricK8sNodeFilesystemUsage.emit(ils.Metrics())
+	mb.metricK8sNodeFilesystemUsageV1.emit(ils.Metrics())
 	mb.metricK8sNodeMemoryAvailable.emit(ils.Metrics())
+	mb.metricK8sNodeMemoryAvailableV1.emit(ils.Metrics())
 	mb.metricK8sNodeMemoryMajorPageFaults.emit(ils.Metrics())
 	mb.metricK8sNodeMemoryPageFaults.emit(ils.Metrics())
 	mb.metricK8sNodeMemoryRss.emit(ils.Metrics())
+	mb.metricK8sNodeMemoryRssV1.emit(ils.Metrics())
 	mb.metricK8sNodeMemoryUsage.emit(ils.Metrics())
+	mb.metricK8sNodeMemoryUsageV1.emit(ils.Metrics())
 	mb.metricK8sNodeMemoryWorkingSet.emit(ils.Metrics())
+	mb.metricK8sNodeMemoryWorkingSetV1.emit(ils.Metrics())
 	mb.metricK8sNodeNetworkErrors.emit(ils.Metrics())
 	mb.metricK8sNodeNetworkIo.emit(ils.Metrics())
 	mb.metricK8sNodePidLimit.emit(ils.Metrics())
@@ -4698,15 +6313,23 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricK8sPodCPULimitUtilization.emit(ils.Metrics())
 	mb.metricK8sPodCPURequestUtilization.emit(ils.Metrics())
 	mb.metricK8sPodFilesystemAvailable.emit(ils.Metrics())
+	mb.metricK8sPodFilesystemAvailableV1.emit(ils.Metrics())
 	mb.metricK8sPodFilesystemCapacity.emit(ils.Metrics())
+	mb.metricK8sPodFilesystemCapacityV1.emit(ils.Metrics())
+	mb.metricK8sPodFilesystemInodeUsed.emit(ils.Metrics())
 	mb.metricK8sPodFilesystemUsage.emit(ils.Metrics())
+	mb.metricK8sPodFilesystemUsageV1.emit(ils.Metrics())
 	mb.metricK8sPodMemoryAvailable.emit(ils.Metrics())
+	mb.metricK8sPodMemoryAvailableV1.emit(ils.Metrics())
 	mb.metricK8sPodMemoryMajorPageFaults.emit(ils.Metrics())
 	mb.metricK8sPodMemoryNodeUtilization.emit(ils.Metrics())
 	mb.metricK8sPodMemoryPageFaults.emit(ils.Metrics())
 	mb.metricK8sPodMemoryRss.emit(ils.Metrics())
+	mb.metricK8sPodMemoryRssV1.emit(ils.Metrics())
 	mb.metricK8sPodMemoryUsage.emit(ils.Metrics())
+	mb.metricK8sPodMemoryUsageV1.emit(ils.Metrics())
 	mb.metricK8sPodMemoryWorkingSet.emit(ils.Metrics())
+	mb.metricK8sPodMemoryWorkingSetV1.emit(ils.Metrics())
 	mb.metricK8sPodMemoryLimitUtilization.emit(ils.Metrics())
 	mb.metricK8sPodMemoryRequestUtilization.emit(ils.Metrics())
 	mb.metricK8sPodNetworkErrors.emit(ils.Metrics())
@@ -4761,17 +6384,38 @@ func (mb *MetricsBuilder) RecordContainerCPUUsageDataPoint(ts pcommon.Timestamp,
 
 // RecordContainerFilesystemAvailableDataPoint adds a data point to container.filesystem.available metric.
 func (mb *MetricsBuilder) RecordContainerFilesystemAvailableDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricContainerFilesystemAvailable.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricContainerFilesystemAvailable.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricContainerFilesystemAvailableV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordContainerFilesystemCapacityDataPoint adds a data point to container.filesystem.capacity metric.
 func (mb *MetricsBuilder) RecordContainerFilesystemCapacityDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricContainerFilesystemCapacity.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricContainerFilesystemCapacity.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricContainerFilesystemCapacityV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordContainerFilesystemUsageDataPoint adds a data point to container.filesystem.usage metric.
 func (mb *MetricsBuilder) RecordContainerFilesystemUsageDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricContainerFilesystemUsage.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricContainerFilesystemUsage.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricContainerFilesystemUsageV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordContainerMemoryAvailableDataPoint adds a data point to container.memory.available metric.
@@ -4884,12 +6528,26 @@ func (mb *MetricsBuilder) RecordK8sNodeCPUUsageDataPoint(ts pcommon.Timestamp, v
 
 // RecordK8sNodeFilesystemAvailableDataPoint adds a data point to k8s.node.filesystem.available metric.
 func (mb *MetricsBuilder) RecordK8sNodeFilesystemAvailableDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sNodeFilesystemAvailable.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sNodeFilesystemAvailable.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sNodeFilesystemAvailableV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sNodeFilesystemCapacityDataPoint adds a data point to k8s.node.filesystem.capacity metric.
 func (mb *MetricsBuilder) RecordK8sNodeFilesystemCapacityDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sNodeFilesystemCapacity.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sNodeFilesystemCapacity.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sNodeFilesystemCapacityV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sNodeFilesystemInodeCountDataPoint adds a data point to k8s.node.filesystem.inode.count metric.
@@ -4904,12 +6562,26 @@ func (mb *MetricsBuilder) RecordK8sNodeFilesystemInodeFreeDataPoint(ts pcommon.T
 
 // RecordK8sNodeFilesystemUsageDataPoint adds a data point to k8s.node.filesystem.usage metric.
 func (mb *MetricsBuilder) RecordK8sNodeFilesystemUsageDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sNodeFilesystemUsage.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sNodeFilesystemUsage.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sNodeFilesystemUsageV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sNodeMemoryAvailableDataPoint adds a data point to k8s.node.memory.available metric.
 func (mb *MetricsBuilder) RecordK8sNodeMemoryAvailableDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sNodeMemoryAvailable.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sNodeMemoryAvailable.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sNodeMemoryAvailableV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sNodeMemoryMajorPageFaultsDataPoint adds a data point to k8s.node.memory.major_page_faults metric.
@@ -4924,17 +6596,38 @@ func (mb *MetricsBuilder) RecordK8sNodeMemoryPageFaultsDataPoint(ts pcommon.Time
 
 // RecordK8sNodeMemoryRssDataPoint adds a data point to k8s.node.memory.rss metric.
 func (mb *MetricsBuilder) RecordK8sNodeMemoryRssDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sNodeMemoryRss.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sNodeMemoryRss.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sNodeMemoryRssV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sNodeMemoryUsageDataPoint adds a data point to k8s.node.memory.usage metric.
 func (mb *MetricsBuilder) RecordK8sNodeMemoryUsageDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sNodeMemoryUsage.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sNodeMemoryUsage.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sNodeMemoryUsageV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sNodeMemoryWorkingSetDataPoint adds a data point to k8s.node.memory.working_set metric.
 func (mb *MetricsBuilder) RecordK8sNodeMemoryWorkingSetDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sNodeMemoryWorkingSet.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sNodeMemoryWorkingSet.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sNodeMemoryWorkingSetV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sNodeNetworkErrorsDataPoint adds a data point to k8s.node.network.errors metric.
@@ -5009,22 +6702,55 @@ func (mb *MetricsBuilder) RecordK8sPodCPURequestUtilizationDataPoint(ts pcommon.
 
 // RecordK8sPodFilesystemAvailableDataPoint adds a data point to k8s.pod.filesystem.available metric.
 func (mb *MetricsBuilder) RecordK8sPodFilesystemAvailableDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sPodFilesystemAvailable.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sPodFilesystemAvailable.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sPodFilesystemAvailableV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sPodFilesystemCapacityDataPoint adds a data point to k8s.pod.filesystem.capacity metric.
 func (mb *MetricsBuilder) RecordK8sPodFilesystemCapacityDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sPodFilesystemCapacity.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sPodFilesystemCapacity.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sPodFilesystemCapacityV1.recordDataPoint(mb.startTime, ts, val)
+	}
+}
+
+// RecordK8sPodFilesystemInodeUsedDataPoint adds a data point to k8s.pod.filesystem.inode.used metric.
+func (mb *MetricsBuilder) RecordK8sPodFilesystemInodeUsedDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricK8sPodFilesystemInodeUsed.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordK8sPodFilesystemUsageDataPoint adds a data point to k8s.pod.filesystem.usage metric.
 func (mb *MetricsBuilder) RecordK8sPodFilesystemUsageDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sPodFilesystemUsage.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sPodFilesystemUsage.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sPodFilesystemUsageV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sPodMemoryAvailableDataPoint adds a data point to k8s.pod.memory.available metric.
 func (mb *MetricsBuilder) RecordK8sPodMemoryAvailableDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sPodMemoryAvailable.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sPodMemoryAvailable.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sPodMemoryAvailableV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sPodMemoryMajorPageFaultsDataPoint adds a data point to k8s.pod.memory.major_page_faults metric.
@@ -5044,17 +6770,38 @@ func (mb *MetricsBuilder) RecordK8sPodMemoryPageFaultsDataPoint(ts pcommon.Times
 
 // RecordK8sPodMemoryRssDataPoint adds a data point to k8s.pod.memory.rss metric.
 func (mb *MetricsBuilder) RecordK8sPodMemoryRssDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sPodMemoryRss.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sPodMemoryRss.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sPodMemoryRssV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sPodMemoryUsageDataPoint adds a data point to k8s.pod.memory.usage metric.
 func (mb *MetricsBuilder) RecordK8sPodMemoryUsageDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sPodMemoryUsage.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sPodMemoryUsage.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sPodMemoryUsageV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sPodMemoryWorkingSetDataPoint adds a data point to k8s.pod.memory.working_set metric.
 func (mb *MetricsBuilder) RecordK8sPodMemoryWorkingSetDataPoint(ts pcommon.Timestamp, val int64) {
-	mb.metricK8sPodMemoryWorkingSet.recordDataPoint(mb.startTime, ts, val)
+	// Dual-schema emission controlled by feature gates
+	emitLegacy := !ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate.IsEnabled()
+	if emitLegacy {
+		mb.metricK8sPodMemoryWorkingSet.recordDataPoint(mb.startTime, ts, val)
+	}
+	if ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() {
+		mb.metricK8sPodMemoryWorkingSetV1.recordDataPoint(mb.startTime, ts, val)
+	}
 }
 
 // RecordK8sPodMemoryLimitUtilizationDataPoint adds a data point to k8s.pod.memory_limit_utilization metric.

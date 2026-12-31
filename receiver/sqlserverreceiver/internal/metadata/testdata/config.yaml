@@ -46,6 +46,9 @@ all_set:
       attributes: ["database.status"]
     sqlserver.database.execution.errors:
       enabled: true
+    sqlserver.database.file.size:
+      enabled: true
+      attributes: ["file_type"]
     sqlserver.database.full_scan.rate:
       enabled: true
     sqlserver.database.io:
@@ -60,7 +63,13 @@ all_set:
     sqlserver.database.tempdb.space:
       enabled: true
       attributes: ["tempdb.state"]
+    sqlserver.database.tempdb.version_store.cleanup.rate:
+      enabled: true
+    sqlserver.database.tempdb.version_store.generation.rate:
+      enabled: true
     sqlserver.database.tempdb.version_store.size:
+      enabled: true
+    sqlserver.database.transactions.active:
       enabled: true
     sqlserver.deadlock.rate:
       enabled: true
@@ -215,6 +224,8 @@ all_set:
     sqlserver.thread_pool.task.count:
       enabled: true
     sqlserver.transaction.delay:
+      enabled: true
+    sqlserver.transaction.longest_running_time:
       enabled: true
     sqlserver.transaction.mirror_write.rate:
       enabled: true
@@ -325,6 +336,9 @@ reaggregate_set:
       attributes: []
     sqlserver.database.execution.errors:
       enabled: true
+    sqlserver.database.file.size:
+      enabled: true
+      attributes: []
     sqlserver.database.full_scan.rate:
       enabled: true
     sqlserver.database.io:
@@ -339,7 +353,13 @@ reaggregate_set:
     sqlserver.database.tempdb.space:
       enabled: true
       attributes: []
+    sqlserver.database.tempdb.version_store.cleanup.rate:
+      enabled: true
+    sqlserver.database.tempdb.version_store.generation.rate:
+      enabled: true
     sqlserver.database.tempdb.version_store.size:
+      enabled: true
+    sqlserver.database.transactions.active:
       enabled: true
     sqlserver.deadlock.rate:
       enabled: true
@@ -495,6 +515,8 @@ reaggregate_set:
       enabled: true
     sqlserver.transaction.delay:
       enabled: true
+    sqlserver.transaction.longest_running_time:
+      enabled: true
     sqlserver.transaction.mirror_write.rate:
       enabled: true
     sqlserver.transaction.rate:
@@ -604,6 +626,9 @@ none_set:
       attributes: ["database.status"]
     sqlserver.database.execution.errors:
       enabled: false
+    sqlserver.database.file.size:
+      enabled: false
+      attributes: ["file_type"]
     sqlserver.database.full_scan.rate:
       enabled: false
     sqlserver.database.io:
@@ -618,7 +643,13 @@ none_set:
     sqlserver.database.tempdb.space:
       enabled: false
       attributes: ["tempdb.state"]
+    sqlserver.database.tempdb.version_store.cleanup.rate:
+      enabled: false
+    sqlserver.database.tempdb.version_store.generation.rate:
+      enabled: false
     sqlserver.database.tempdb.version_store.size:
+      enabled: false
+    sqlserver.database.transactions.active:
       enabled: false
     sqlserver.deadlock.rate:
       enabled: false
@@ -773,6 +804,8 @@ none_set:
     sqlserver.thread_pool.task.count:
       enabled: false
     sqlserver.transaction.delay:
+      enabled: false
+    sqlserver.transaction.longest_running_time:
       enabled: false
     sqlserver.transaction.mirror_write.rate:
       enabled: false

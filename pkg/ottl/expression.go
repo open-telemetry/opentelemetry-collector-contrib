@@ -338,30 +338,8 @@ func (m *mapGetter[K]) Get(ctx context.Context, tCtx K) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		switch typedVal := val.(type) {
-		case pcommon.Map:
-			target := result.PutEmpty(k).SetEmptyMap()
-			typedVal.CopyTo(target)
-		case []any:
-			target := result.PutEmpty(k).SetEmptySlice()
-			target.EnsureCapacity(len(typedVal))
-			for _, el := range typedVal {
-				switch typedEl := el.(type) {
-				case pcommon.Map:
-					m := target.AppendEmpty().SetEmptyMap()
-					typedEl.CopyTo(m)
-				default:
-					err := target.AppendEmpty().FromRaw(el)
-					if err != nil {
-						return nil, err
-					}
-				}
-			}
-		default:
-			err := result.PutEmpty(k).FromRaw(val)
-			if err != nil {
-				return nil, err
-			}
+		if err := ottlcommon.CopyValueTo(val, result.PutEmpty(k)); err != nil {
+			return nil, err
 		}
 	}
 	return result, nil
@@ -450,8 +428,7 @@ func (g StandardPSliceGetter[K]) Get(ctx context.Context, tCtx K) (pcommon.Slice
 		return pcommon.Slice{}, TypeError(fmt.Sprintf("expected pcommon.Slice but got %v", v.Type()))
 	case []any:
 		s := pcommon.NewSlice()
-		err = s.FromRaw(v)
-		if err != nil {
+		if err := ottlcommon.CopyAnySliceTo(v, s); err != nil {
 			return pcommon.Slice{}, err
 		}
 		return s, nil
@@ -740,13 +717,14 @@ func (g StandardFunctionGetter[K]) Get(args Arguments) (Expr[K], error) {
 	if g.Fact == nil {
 		return Expr[K]{}, errors.New("undefined function")
 	}
-	fArgs := g.Fact.CreateDefaultArguments()
-	if reflect.TypeOf(fArgs).Kind() != reflect.Pointer {
+	defaultArgs := g.Fact.CreateDefaultArguments()
+	if reflect.TypeOf(defaultArgs).Kind() != reflect.Pointer {
 		return Expr[K]{}, fmt.Errorf("factory for %q must return a pointer to an Arguments value in its CreateDefaultArguments method", g.Fact.Name())
 	}
 	if reflect.TypeOf(args).Kind() != reflect.Pointer {
 		return Expr[K]{}, fmt.Errorf("%q must be pointer to an Arguments value", reflect.TypeOf(args).Kind())
 	}
+	fArgs := reflect.New(reflect.ValueOf(defaultArgs).Elem().Type()).Interface()
 	fArgsVal := reflect.ValueOf(fArgs).Elem()
 	argsVal := reflect.ValueOf(args).Elem()
 	if fArgsVal.NumField() != argsVal.NumField() {

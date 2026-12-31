@@ -18,12 +18,19 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configtls"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
 	"k8s.io/client-go/tools/clientcmd"
 
@@ -245,6 +252,136 @@ func TestNewKubeConfigClient(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, []byte(`OK`), resp)
 		})
+	}
+}
+
+// testClientProviders builds a provider of each auth type that sends requests
+// to addr, a TLS server for every type but "none".
+var testClientProviders = []struct {
+	name     string
+	useTLS   bool
+	provider func(t *testing.T, addr string, opts ...ClientProviderOption) ClientProvider
+}{
+	{
+		name:   "kubeConfig",
+		useTLS: true,
+		provider: func(t *testing.T, addr string, opts ...ClientProviderOption) ClientProvider {
+			kubeConfig, err := clientcmd.LoadFromFile("testdata/kubeconfig")
+			require.NoError(t, err)
+			kubeConfig.Clusters["my-cluster-1"].Server = "https://" + addr
+			tempKubeConfig := filepath.Join(t.TempDir(), "kubeconfig")
+			require.NoError(t, clientcmd.WriteToFile(*kubeConfig, tempKubeConfig))
+			t.Setenv("KUBECONFIG", tempKubeConfig)
+			p, err := NewClientProvider("nodename", &ClientConfig{
+				APIConfig:          k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeKubeConfig},
+				InsecureSkipVerify: true,
+			}, zap.NewNop(), opts...)
+			require.NoError(t, err)
+			return p
+		},
+	},
+	{
+		name:   "serviceAccount",
+		useTLS: true,
+		provider: func(_ *testing.T, addr string, opts ...ClientProviderOption) ClientProvider {
+			// Built directly to point at test token and CA files instead of
+			// the in-cluster service account paths.
+			var o clientProviderOptions
+			for _, opt := range opts {
+				opt(&o)
+			}
+			return &saClientProvider{
+				endpoint:   addr,
+				caCertPath: certPath,
+				tokenPath:  "./testdata/token",
+				cfg:        &ClientConfig{},
+				logger:     zap.NewNop(),
+				opts:       o,
+			}
+		},
+	},
+	{
+		name:   "tls",
+		useTLS: true,
+		provider: func(t *testing.T, addr string, opts ...ClientProviderOption) ClientProvider {
+			p, err := NewClientProvider(addr, &ClientConfig{
+				APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeTLS},
+				Config: configtls.Config{
+					CAFile:   certPath,
+					CertFile: certPath,
+					KeyFile:  keyFile,
+				},
+			}, zap.NewNop(), opts...)
+			require.NoError(t, err)
+			return p
+		},
+	},
+	{
+		name: "none",
+		provider: func(t *testing.T, addr string, opts ...ClientProviderOption) ClientProvider {
+			p, err := NewClientProvider("http://"+addr, &ClientConfig{
+				APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeNone},
+			}, zap.NewNop(), opts...)
+			require.NoError(t, err)
+			return p
+		},
+	},
+}
+
+func TestClientsDoNotFollowRedirects(t *testing.T) {
+	cert, err := tls.LoadX509KeyPair(certPath, keyFile)
+	require.NoError(t, err)
+
+	for _, tt := range testClientProviders {
+		for _, withTelemetry := range []bool{false, true} {
+			name := tt.name
+			if withTelemetry {
+				name += "/with telemetry"
+			}
+			t.Run(name, func(t *testing.T) {
+				var targetRequests atomic.Int32
+				var targetAuthorization atomic.Value
+				target := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+					targetRequests.Add(1)
+					targetAuthorization.Store(req.Header.Get("Authorization"))
+					_, _ = rw.Write([]byte(`{}`))
+				}))
+				defer target.Close()
+				location := target.URL + "/stats/summary"
+
+				var kubeletRequests atomic.Int32
+				kubelet := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+					kubeletRequests.Add(1)
+					http.Redirect(rw, req, location, http.StatusTemporaryRedirect)
+				}))
+				if tt.useTLS {
+					kubelet.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+					kubelet.StartTLS()
+				} else {
+					kubelet.Start()
+				}
+				defer kubelet.Close()
+
+				var opts []ClientProviderOption
+				if withTelemetry {
+					set := componenttest.NewNopTelemetrySettings()
+					set.MeterProvider = sdkmetric.NewMeterProvider()
+					set.TracerProvider = sdktrace.NewTracerProvider()
+					opts = append(opts, WithTelemetrySettings(set))
+				}
+
+				client, err := tt.provider(t, kubelet.Listener.Addr().String(), opts...).BuildClient()
+				require.NoError(t, err)
+				resp, err := client.Get("/stats/summary")
+				assert.Equal(t, int32(1), kubeletRequests.Load())
+				assert.Zero(t, targetRequests.Load(), "redirect target must not be called")
+				assert.Nil(t, targetAuthorization.Load(), "redirect target must not receive an Authorization header")
+				require.ErrorContains(t, err, `"307 Temporary Redirect"`)
+				require.ErrorContains(t, err, "redirects are not followed")
+				require.ErrorContains(t, err, location)
+				require.Nil(t, resp)
+			})
+		}
 	}
 }
 
@@ -555,5 +692,99 @@ func TestGetWithContextDeadlineInterruptsStalledRequest(t *testing.T) {
 	case <-released:
 	case <-time.After(5 * time.Second):
 		t.Fatal("server handler was not released after client cancellation")
+	}
+}
+
+func TestClientWithTelemetrySettings(t *testing.T) {
+	cert, err := tls.LoadX509KeyPair(certPath, keyFile)
+	require.NoError(t, err)
+	newServer := func(t *testing.T, useTLS bool) *httptest.Server {
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("OK"))
+		}))
+		if useTLS {
+			server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+			server.StartTLS()
+		} else {
+			server.Start()
+		}
+		t.Cleanup(server.Close)
+		return server
+	}
+
+	for _, tt := range testClientProviders {
+		t.Run(tt.name, func(t *testing.T) {
+			server := newServer(t, tt.useTLS)
+
+			reader := sdkmetric.NewManualReader()
+			mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			spans := tracetest.NewSpanRecorder()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+			set := componenttest.NewNopTelemetrySettings()
+			set.MeterProvider = mp
+			set.TracerProvider = tp
+
+			client, err := tt.provider(t, server.Listener.Addr().String(), WithTelemetrySettings(set)).BuildClient()
+			require.NoError(t, err)
+
+			ctx, parent := tp.Tracer("test").Start(t.Context(), "scrape")
+			resp, err := client.(ContextClient).GetWithContext(ctx, "/pods")
+			parent.End()
+			require.NoError(t, err)
+			require.Equal(t, []byte("OK"), resp)
+
+			var rm metricdata.ResourceMetrics
+			require.NoError(t, reader.Collect(t.Context(), &rm))
+			var names []string
+			for _, sm := range rm.ScopeMetrics {
+				for _, m := range sm.Metrics {
+					names = append(names, m.Name)
+				}
+			}
+			assert.Contains(t, names, "http.client.request.duration")
+
+			ended := spans.Ended()
+			require.Len(t, ended, 2)
+			// The HTTP client span ends first and is a child of the caller's span.
+			assert.Equal(t, parent.SpanContext().SpanID(), ended[0].Parent().SpanID())
+			assert.Equal(t, parent.SpanContext().TraceID(), ended[0].SpanContext().TraceID())
+			// Span name uses the kubelet-relative path for all auth types,
+			// including kubeConfig where the URL goes through the API server proxy.
+			assert.Equal(t, "GET /pods", ended[0].Name())
+		})
+	}
+}
+
+func TestClientWithoutTelemetrySettings(t *testing.T) {
+	tests := []struct {
+		name string
+		opts []ClientProviderOption
+	}{
+		{
+			name: "no option",
+		},
+		{
+			name: "missing tracer provider",
+			opts: []ClientProviderOption{WithTelemetrySettings(component.TelemetrySettings{
+				MeterProvider: sdkmetric.NewMeterProvider(),
+			})},
+		},
+		{
+			name: "missing meter provider",
+			opts: []ClientProviderOption{WithTelemetrySettings(component.TelemetrySettings{
+				TracerProvider: sdktrace.NewTracerProvider(),
+			})},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := NewClientProvider("localhost:10255", &ClientConfig{
+				APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeNone},
+			}, zap.NewNop(), tt.opts...)
+			require.NoError(t, err)
+			client, err := p.BuildClient()
+			require.NoError(t, err)
+			assert.IsType(t, &http.Transport{}, client.(*clientImpl).httpClient.Transport)
+		})
 	}
 }

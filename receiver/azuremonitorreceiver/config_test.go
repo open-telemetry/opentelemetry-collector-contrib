@@ -4,7 +4,6 @@
 package azuremonitorreceiver
 
 import (
-	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -21,7 +20,7 @@ import (
 func TestConfigValidateTimeGrainOverrides(t *testing.T) {
 	cfg := Config{
 		SubscriptionIDs: []string{"test"},
-		Credentials:     defaultCredentials,
+		Authentication:  &AuthConfig{AuthenticatorID: testAuthID},
 		Cloud:           defaultCloud,
 		TimeGrainOverrides: MetricTimeGrainOverrides{
 			"Microsoft.ElasticSan/elasticSans": map[string]string{
@@ -35,11 +34,30 @@ func TestConfigValidateTimeGrainOverrides(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "unsupported time grain")
 }
 
+func TestRemovedCredentialSettings(t *testing.T) {
+	for _, key := range []string{"credentials", "client_id", "client_secret", "federated_token_file"} {
+		t.Run(key, func(t *testing.T) {
+			cm := confmap.NewFromStringMap(map[string]any{
+				"discover_subscriptions": true,
+				"auth":                   map[string]any{"authenticator": "azure_auth"},
+				key:                      "unused",
+			})
+			require.ErrorContains(t, cm.Unmarshal(createDefaultConfig()), key)
+		})
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	t.Parallel()
 
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)
+
+	withAuth := func() *Config {
+		cfg := createDefaultConfig().(*Config)
+		cfg.Authentication = &AuthConfig{AuthenticatorID: component.MustNewID("azure_auth")}
+		return cfg
+	}
 
 	tests := []struct {
 		id          component.ID
@@ -49,18 +67,16 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, "valid_subscription_ids"),
 			expected: func() component.Config {
-				cfg := createDefaultConfig().(*Config)
+				cfg := withAuth()
 				cfg.SubscriptionIDs = []string{"test"}
-				cfg.Credentials = defaultCredentials
 				return cfg
 			}(),
 		},
 		{
 			id: component.NewIDWithName(metadata.Type, "valid_time_grain_overrides"),
 			expected: func() component.Config {
-				cfg := createDefaultConfig().(*Config)
+				cfg := withAuth()
 				cfg.SubscriptionIDs = []string{"test"}
-				cfg.Credentials = defaultCredentials
 				cfg.TimeGrainOverrides = MetricTimeGrainOverrides{
 					"Microsoft.ElasticSan/elasticSans": map[string]string{
 						"ElasticSanProvisionedBase": "PT30M",
@@ -72,18 +88,16 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, "valid_discover_subscription"),
 			expected: func() component.Config {
-				cfg := createDefaultConfig().(*Config)
+				cfg := withAuth()
 				cfg.DiscoverSubscriptions = true
-				cfg.Credentials = defaultCredentials
 				return cfg
 			}(),
 		},
 		{
 			id: component.NewIDWithName(metadata.Type, "append_tags_all"),
 			expected: func() component.Config {
-				cfg := createDefaultConfig().(*Config)
+				cfg := withAuth()
 				cfg.SubscriptionIDs = []string{"test"}
-				cfg.Credentials = defaultCredentials
 				cfg.AppendTagsAsAttributes = []string{"*"}
 				return cfg
 			}(),
@@ -91,9 +105,8 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, "append_tags_specific"),
 			expected: func() component.Config {
-				cfg := createDefaultConfig().(*Config)
+				cfg := withAuth()
 				cfg.SubscriptionIDs = []string{"test"}
-				cfg.Credentials = defaultCredentials
 				cfg.AppendTagsAsAttributes = []string{"service", "environment"}
 				return cfg
 			}(),
@@ -101,9 +114,8 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, "resource_tags"),
 			expected: func() component.Config {
-				cfg := createDefaultConfig().(*Config)
+				cfg := withAuth()
 				cfg.SubscriptionIDs = []string{"test"}
-				cfg.Credentials = defaultCredentials
 
 				value := "production"
 				cfg.ResourceTags = []ResourceTagFilter{
@@ -119,7 +131,7 @@ func TestLoadConfig(t *testing.T) {
 			}(),
 		},
 		{
-			id:          component.NewIDWithName(metadata.Type, "missing_subscription"),
+			id:          component.NewIDWithName(metadata.Type, "missing_subscriptions"),
 			expectedErr: errMissingSubscriptionIDs.Error(),
 		},
 		{
@@ -127,57 +139,20 @@ func TestLoadConfig(t *testing.T) {
 			expectedErr: errInvalidCloud.Error(),
 		},
 		{
-			id: component.NewIDWithName(metadata.Type, "missing_service_principal"),
-			expectedErr: fmt.Sprintf(
-				"%s; %s; %s",
-				errMissingTenantID.Error(),
-				errMissingClientID.Error(),
-				errMissingClientSecret.Error(),
-			),
+			id:          component.NewIDWithName(metadata.Type, "missing_auth"),
+			expectedErr: errMissingAuthenticator.Error(),
 		},
 		{
-			id: component.NewIDWithName(metadata.Type, "missing_service_principal"),
-			expectedErr: fmt.Sprintf(
-				"%s; %s; %s",
-				errMissingTenantID.Error(),
-				errMissingClientID.Error(),
-				errMissingClientSecret.Error(),
-			),
-		},
-		{
-			id: component.NewIDWithName(metadata.Type, "missing_workload_identity"),
-			expectedErr: fmt.Sprintf(
-				"%s; %s; %s",
-				errMissingTenantID.Error(),
-				errMissingClientID.Error(),
-				errMissingFedTokenFile.Error(),
-			),
-		},
-		{
-			id:          component.NewIDWithName(metadata.Type, "invalid_credentials"),
-			expectedErr: `credentials "invalid" is not supported`,
+			id:          component.NewIDWithName(metadata.Type, "missing_authenticator"),
+			expectedErr: errMissingAuthenticator.Error(),
 		},
 		{
 			id: component.NewIDWithName(metadata.Type, "valid_authenticator"),
 			expected: func() component.Config {
 				cfg := createDefaultConfig().(*Config)
 				cfg.DiscoverSubscriptions = true
-				cfg.Authentication = &AuthConfig{
-					AuthenticatorID: component.MustNewIDWithName("azureauth", "monitor"),
-				}
-				cfg.Credentials = "does-not-matter"
-				return cfg
-			}(),
-		},
-		{
-			id: component.NewIDWithName(metadata.Type, "valid_authenticator_2"),
-			expected: func() component.Config {
-				cfg := createDefaultConfig().(*Config)
-				cfg.DiscoverSubscriptions = true
-				cfg.Authentication = &AuthConfig{
-					AuthenticatorID: component.MustNewID("azureauth"),
-				}
-				cfg.Credentials = "does-not-matter"
+				cfg.TenantID = "fake-tenant-id"
+				cfg.Authentication = &AuthConfig{AuthenticatorID: testAuthID}
 				return cfg
 			}(),
 		},
@@ -190,7 +165,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: func() component.Config {
 				cfg := createDefaultConfig().(*Config)
 				cfg.SubscriptionIDs = []string{"test"}
-				cfg.Credentials = defaultCredentials
+				cfg.Authentication = &AuthConfig{AuthenticatorID: testAuthID}
 				cfg.MinLookbackRange = 30 * time.Minute
 				return cfg
 			}(),

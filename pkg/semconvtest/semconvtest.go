@@ -52,8 +52,8 @@ const (
 	// does not select one with WithVersion. Renovate watches the line below
 	// and opens an update PR when a new Weaver release appears.
 	//
-	// renovate: datasource=docker depName=otel/weaver
-	defaultWeaverVersion = "v0.28.0"
+	// renovate: datasource=github-releases depName=open-telemetry/weaver
+	defaultWeaverVersion = "v0.30.0"
 
 	// defaultRegistryVersion is the semantic-conventions release that the
 	// live-check validates against when a test does not select a registry
@@ -63,12 +63,33 @@ const (
 	// watches the line below and opens an update PR for each new release.
 	//
 	// renovate: datasource=github-releases depName=open-telemetry/semantic-conventions
-	defaultRegistryVersion = "v1.45.0"
+	defaultRegistryVersion = "v1.46.0"
 
 	// defaultRegistryTemplate is Weaver's default registry (the
 	// semantic-conventions Git repository, "model" sub-folder), pinned to a
 	// release tag with Weaver's @refspec syntax.
 	defaultRegistryTemplate = "https://github.com/open-telemetry/semantic-conventions.git@%s[model]"
+
+	// schemaURLPrefix is the prefix of OpenTelemetry schema URLs, which
+	// WithSchemaURL maps to semantic-conventions release registries.
+	schemaURLPrefix = "https://opentelemetry.io/schemas/"
+
+	// strictYAMLWeaverVersion is the otel/weaver version that switched to a
+	// strict YAML 1.2 parser and dropped support for semantic-conventions
+	// releases before v1.28.0. See
+	// https://github.com/open-telemetry/weaver/releases/tag/v0.29.0.
+	strictYAMLWeaverVersion = "v0.29.0"
+
+	// minRegistryVersion is the oldest semantic-conventions release that any
+	// supported Weaver (v0.22.1+) can load: earlier releases use the pre-1.26
+	// "constraints" syntax that Weaver rejects at startup.
+	minRegistryVersion = "v1.26.0"
+
+	// strictYAMLMinRegistryVersion is the oldest release that Weaver versions
+	// from strictYAMLWeaverVersion on can load: v1.26.0 and v1.27.0 contain
+	// multiline scalar indentation that the strict YAML 1.2 parser rejects,
+	// fixed in v1.28.0.
+	strictYAMLMinRegistryVersion = "v1.28.0"
 )
 
 // WeaverOption configures the Weaver container used for a live-check test.
@@ -78,7 +99,8 @@ type WeaverOption func(*weaverOptions)
 // Defaults to defaultWeaverVersion, a pinned version tested with this
 // package; must be v0.22.1+ (the first version with --output=http
 // support). Semver versions older than that fail the test immediately;
-// non-semver tags (e.g. "latest") are passed to Docker as-is.
+// non-semver tags (e.g. "latest") are passed to Docker as-is. An empty
+// string selects the default.
 func WithVersion(version string) WeaverOption {
 	return func(o *weaverOptions) { o.version = version }
 }
@@ -88,12 +110,34 @@ func WithVersion(version string) WeaverOption {
 // release pinned in defaultRegistryVersion. Pass an empty string to restore
 // Weaver's own default: the unreleased registry on semantic-conventions main.
 func WithRegistry(registry string) WeaverOption {
-	return func(o *weaverOptions) { o.registry = registry }
+	return func(o *weaverOptions) {
+		o.registry = registry
+		o.registrySet = true
+	}
+}
+
+// WithSchemaURL selects the semantic-conventions release registry that
+// matches the given OpenTelemetry schema URL, so the live-check validates
+// against the conventions version the component declares. Pass the
+// component's schema URL constant (for example semconv.SchemaURL). Only
+// https://opentelemetry.io/schemas/<version> URLs are supported; for any
+// other registry, use WithRegistry. Combining both options fails the test.
+// The minimum schema version depends on the selected Weaver version: 1.28.0
+// for Weaver v0.29.0 and newer (including the pinned default), 1.26.0 for
+// v0.22.1 through v0.28.x.
+func WithSchemaURL(schemaURL string) WeaverOption {
+	return func(o *weaverOptions) {
+		o.schemaURL = schemaURL
+		o.schemaURLSet = true
+	}
 }
 
 type weaverOptions struct {
-	version  string
-	registry string
+	version      string
+	registry     string
+	registrySet  bool
+	schemaURL    string
+	schemaURLSet bool
 }
 
 // normalizeWeaverVersion converts a Docker tag into a "v"-prefixed string
@@ -122,6 +166,40 @@ func validateWeaverVersion(version string) error {
 		return fmt.Errorf("weaver version %q is not supported: this package relies on --output=http, which requires %s or newer", version, minWeaverVersion)
 	}
 	return nil
+}
+
+// schemaURLVersion extracts the "v"-prefixed semantic-conventions version
+// from an OpenTelemetry schema URL (for example v1.34.0 from
+// https://opentelemetry.io/schemas/1.34.0). Only opentelemetry.io schema
+// URLs correspond to a release registry; anything else is an error, and
+// the caller should use WithRegistry instead.
+func schemaURLVersion(schemaURL string) (string, error) {
+	version, ok := strings.CutPrefix(schemaURL, schemaURLPrefix)
+	if !ok {
+		return "", fmt.Errorf("schema URL %q is not an opentelemetry.io schema URL (%s<version>); use WithRegistry to select a custom registry", schemaURL, schemaURLPrefix)
+	}
+	// Schema versions are full MAJOR.MINOR.PATCH. Canonical rejects semver
+	// shorthand (1.34), build metadata, and invalid input; Prerelease
+	// rejects suffixes like -rc.1, which Canonical keeps.
+	v := "v" + version
+	if semver.Canonical(v) != v || semver.Prerelease(v) != "" {
+		return "", fmt.Errorf("schema URL %q does not end in a valid semantic-conventions version (MAJOR.MINOR.PATCH)", schemaURL)
+	}
+	return v, nil
+}
+
+// registryFloor returns the oldest semantic-conventions release that the
+// given otel/weaver version can load. "latest" is assumed to track the
+// newest behavior; other non-semver tags get the conservative older floor,
+// so client-side validation never falsely rejects a custom image.
+func registryFloor(weaverVersion string) string {
+	if weaverVersion == "latest" {
+		return strictYAMLMinRegistryVersion
+	}
+	if normalized, ok := normalizeWeaverVersion(weaverVersion); ok && semver.Compare(normalized, strictYAMLWeaverVersion) >= 0 {
+		return strictYAMLMinRegistryVersion
+	}
+	return minRegistryVersion
 }
 
 // weaverUsesReportEndpoint reports whether version uses the GET /report +
@@ -176,12 +254,11 @@ func TestTraces(tb testing.TB, traces ptrace.Traces, opts ...WeaverOption) []Pol
 	})
 }
 
-// runLiveCheck performs the full live-check lifecycle: start a Weaver
-// container, send telemetry, stop the listener, parse the report, and fail tb
-// for every violation-level finding. The violation findings are returned.
-func runLiveCheck(tb testing.TB, opts []WeaverOption, send func(context.Context, *pdataClients) error) []PolicyFinding {
-	tb.Helper()
-
+// resolveWeaverOptions applies the options to the defaults, validates the
+// Weaver version, and resolves a schema URL into its release registry. It
+// returns errors instead of failing a testing.TB so the resolution rules
+// are testable from the external test package.
+func resolveWeaverOptions(opts []WeaverOption) (*weaverOptions, error) {
 	options := &weaverOptions{
 		version:  defaultWeaverVersion,
 		registry: fmt.Sprintf(defaultRegistryTemplate, defaultRegistryVersion),
@@ -189,8 +266,41 @@ func runLiveCheck(tb testing.TB, opts []WeaverOption, send func(context.Context,
 	for _, opt := range opts {
 		opt(options)
 	}
+	if options.version == "" {
+		options.version = defaultWeaverVersion
+	}
 
 	if err := validateWeaverVersion(options.version); err != nil {
+		return nil, err
+	}
+
+	if options.schemaURLSet {
+		if options.registrySet {
+			return nil, errors.New("WithSchemaURL and WithRegistry cannot be combined: pick one registry source")
+		}
+		schemaVersion, err := schemaURLVersion(options.schemaURL)
+		if err != nil {
+			return nil, err
+		}
+		// The oldest loadable registry depends on the Weaver version, so the
+		// floor is checked here, where the resolved version is known.
+		if floor := registryFloor(options.version); semver.Compare(schemaVersion, floor) < 0 {
+			return nil, fmt.Errorf("schema URL %q maps to semantic-conventions release %s, which weaver %s cannot load (minimum %s)", options.schemaURL, schemaVersion, options.version, floor)
+		}
+		options.registry = fmt.Sprintf(defaultRegistryTemplate, schemaVersion)
+	}
+
+	return options, nil
+}
+
+// runLiveCheck performs the full live-check lifecycle: start a Weaver
+// container, send telemetry, stop the listener, parse the report, and fail tb
+// for every violation-level finding. The violation findings are returned.
+func runLiveCheck(tb testing.TB, opts []WeaverOption, send func(context.Context, *pdataClients) error) []PolicyFinding {
+	tb.Helper()
+
+	options, err := resolveWeaverOptions(opts)
+	if err != nil {
 		tb.Fatal(err)
 	}
 

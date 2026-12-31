@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // RiakMemoryLimitMetricConfig provides config for the riak.memory.limit metric.
@@ -64,7 +64,7 @@ func (ms *RiakNodeOperationCountMetricConfig) Validate() error {
 		switch val {
 		case RiakNodeOperationCountMetricAttributeKeyRequest:
 		default:
-			return fmt.Errorf("metric riak.node.operation.count doesn't have an attribute %v, valid attributes: [request]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "riak.node.operation.count", val, "request")
 		}
 	}
 
@@ -112,7 +112,7 @@ func (ms *RiakNodeOperationTimeMeanMetricConfig) Validate() error {
 		switch val {
 		case RiakNodeOperationTimeMeanMetricAttributeKeyRequest:
 		default:
-			return fmt.Errorf("metric riak.node.operation.time.mean doesn't have an attribute %v, valid attributes: [request]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "riak.node.operation.time.mean", val, "request")
 		}
 	}
 
@@ -180,7 +180,7 @@ func (ms *RiakVnodeIndexOperationCountMetricConfig) Validate() error {
 		switch val {
 		case RiakVnodeIndexOperationCountMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric riak.vnode.index.operation.count doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "riak.vnode.index.operation.count", val, "operation")
 		}
 	}
 
@@ -228,7 +228,7 @@ func (ms *RiakVnodeOperationCountMetricConfig) Validate() error {
 		switch val {
 		case RiakVnodeOperationCountMetricAttributeKeyRequest:
 		default:
-			return fmt.Errorf("metric riak.vnode.operation.count doesn't have an attribute %v, valid attributes: [request]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "riak.vnode.operation.count", val, "request")
 		}
 	}
 
@@ -287,11 +287,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

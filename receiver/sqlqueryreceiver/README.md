@@ -66,7 +66,7 @@ The SQL Query Receiver uses custom SQL queries to generate logs and/or metrics f
 - `telemetry` (optional) Defines settings for the component's own telemetry - logs, metrics or traces.
   - `telemetry.logs` (optional) Defines settings for the component's own logs.
     - `telemetry.logs.query` (optional, default `false`) If set to `true`, every time a SQL query is run, the text of the query and the values of its parameters will be logged together with the debug log `"Running query"`.
-- `max_open_conn` (optional, default `0`): The maximumn number of open connections to the sql server. <= 0 means unlimited
+- `max_open_conn` (optional, default `0`): The maximum number of open connections to the sql server. <= 0 means unlimited
 
 For PostgreSQL, `db_auth` (optional) references a Collector extension implementing
 `dbauth.Provider`. The provider is resolved from the `extensions` map at receiver
@@ -124,7 +124,7 @@ receivers:
     driver: postgres
     host: localhost
     port: 5432
-    user: postgres
+    username: postgres
     password: s3cr3t
     additional_params:
       sslmode: disable
@@ -147,7 +147,7 @@ receivers:
   sql_query:
     driver: sqlserver
     host: localhost/instance
-    user: sql_server
+    username: sql_server
     password: s3cr3t
     additional_params:
       sslmode: disable
@@ -250,6 +250,10 @@ To prevent reading the same rows on every collection interval, use a parameteriz
 together with the `tracking_start_value` and `tracking_column` configuration properties.
 The receiver will use the configured `tracking_start_value` as the value for the query parameter when running the query for the first time.
 After each query run, the receiver will store the value of the `tracking_column` from the last row of the result set and use it as the value for the query parameter on next collection interval. To prevent duplicate log downloads, make sure to sort the query results in ascending order by the tracking_column value.
+
+The `tracking_column` must match the column name as returned by the database, including letter case.
+For example, SQL Server returns column names as declared in the table, and Oracle returns unquoted names in upper case.
+If the column is not found in a row, or its value is NULL, an error is reported and the previous tracking value is kept.
 
 Note that the notation for the parameter depends on the database backend. For example in MySQL this is `?`, in PostgreSQL this is `$1`, in Oracle this is any string identifier starting with a colon `:`, for example `:my_parameter`.
 

@@ -390,7 +390,7 @@ func TestAuthenticate(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			auth := authenticator{}
+			auth := authenticator{logger: zap.NewNop()}
 			if test.withVerifier {
 				verifier := mockTokenVerifier{}
 				verifier.On("Verify", mock.Anything, mock.Anything).Return(test.verifierErr)
@@ -414,13 +414,15 @@ func TestAuthenticateRejectsReplayedBearerToken(t *testing.T) {
 	verifier.On("Verify", mock.Anything, "token-for-vault").Return(errors.New("audience mismatch"))
 
 	auth := authenticator{
+		logger:   zap.NewNop(),
 		verifier: &verifier,
 	}
 
 	_, err := auth.Authenticate(t.Context(), map[string][]string{
 		"Authorization": {"Bearer token-for-vault"},
 	})
-	require.ErrorContains(t, err, "unauthorized: invalid token")
+	// The verifier's error is logged and is not returned to the client.
+	require.ErrorIs(t, err, errInvalidToken)
 }
 
 func TestRoundTrip(t *testing.T) {

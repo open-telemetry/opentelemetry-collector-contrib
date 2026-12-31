@@ -15,5 +15,5 @@ var (
 )
 
 const (
-	MetricsToLogsStability = component.StabilityLevelDevelopment
+	MetricsToLogsStability = component.StabilityLevelAlpha
 )

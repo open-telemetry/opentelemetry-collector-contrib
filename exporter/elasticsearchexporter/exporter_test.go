@@ -4,10 +4,13 @@
 package elasticsearchexporter
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -34,22 +37,30 @@ import (
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/exporter/xexporter"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/extension/extensionauth"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metadatatest"
 )
 
 func TestExporterLogs(t *testing.T) {
@@ -1135,6 +1146,344 @@ func TestExporterLogs(t *testing.T) {
 	})
 }
 
+func TestExporterLogsWaitForResultMixedBulkFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		recoverOnRetry bool
+		maxBatchItems  int64
+	}{
+		{name: "exhausted item retry overrides permanent bulk failure"},
+		{name: "successful item retry leaves permanent failures", recoverOnRetry: true},
+		{name: "exhausted item retry after queue split", maxBatchItems: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rejectedBulks, mixedBulks atomic.Int32
+			server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+				if len(docs) == 1 && gjson.GetBytes(docs[0].Action, "create._index").Str == "rejected-bulk" {
+					rejectedBulks.Add(1)
+					return nil, &httpTestError{status: http.StatusRequestEntityTooLarge}
+				}
+
+				attempt := mixedBulks.Add(1)
+				statuses := make([]itemResponse, len(docs))
+				var bodies []string
+				for i, doc := range docs {
+					body := gjson.GetBytes(doc.Document, "body.text").Str
+					bodies = append(bodies, body)
+					switch body {
+					case "rejected item":
+						statuses[i].Status = http.StatusBadRequest
+					case "throttled item":
+						statuses[i].Status = http.StatusTooManyRequests
+						if tc.recoverOnRetry && attempt == 3 {
+							statuses[i].Status = http.StatusCreated
+						}
+					default:
+						statuses[i].Status = http.StatusCreated
+					}
+				}
+				if attempt <= 2 {
+					assert.Equal(t, []string{"stored item", "rejected item", "throttled item"}, bodies)
+				} else {
+					assert.Equal(t, []string{"throttled item"}, bodies)
+				}
+				if attempt == 1 {
+					return nil, &httpTestError{status: http.StatusServiceUnavailable}
+				}
+				return statuses, nil
+			})
+
+			logs := plog.NewLogs()
+			scopes := logs.ResourceLogs().AppendEmpty().ScopeLogs()
+			mixedBulk := scopes.AppendEmpty()
+			mixedBulk.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "otel")
+			for _, body := range []string{"stored item", "rejected item", "throttled item"} {
+				mixedBulk.LogRecords().AppendEmpty().Body().SetStr(body)
+			}
+			rejectedBulk := scopes.AppendEmpty()
+			rejectedBulk.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "ecs")
+			rejectedBulk.LogRecords().AppendEmpty().Attributes().PutStr("elasticsearch.index", "rejected-bulk")
+
+			exp := newTestLogsExporter(t, server.URL, func(cfg *Config) {
+				queue := cfg.QueueBatchConfig.Get()
+				queue.WaitForResult = true
+				batch := queue.Batch.Get()
+				batch.MinSize = 0
+				if tc.maxBatchItems > 0 {
+					batch.Sizer = exporterhelper.RequestSizerTypeItems
+					batch.MaxSize = tc.maxBatchItems
+				}
+				cfg.Retry.MaxRetries = 1
+				cfg.Retry.InitialInterval = time.Millisecond
+				cfg.Retry.MaxInterval = time.Millisecond
+			})
+			err := exp.ConsumeLogs(t.Context(), logs)
+			require.Error(t, err)
+			assert.EqualValues(t, 1, rejectedBulks.Load())
+			assert.EqualValues(t, 3, mixedBulks.Load())
+			assert.Equal(t, tc.recoverOnRetry, consumererror.IsPermanent(err), "%v", err)
+		})
+	}
+}
+
+func TestExporterLogsWaitForResultDocumentFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		itemStatus   int
+		wantErr      bool
+		wantAttempts int32
+	}{
+		{name: "exhausted retryable item is returned as retryable", itemStatus: http.StatusTooManyRequests, wantErr: true, wantAttempts: 3},
+		{name: "permanent item rejection is not returned", itemStatus: http.StatusBadRequest, wantAttempts: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+				attempt := attempts.Add(1)
+				statuses := make([]itemResponse, len(docs))
+				var bodies []string
+				for i, doc := range docs {
+					body := gjson.GetBytes(doc.Document, "body.text").Str
+					bodies = append(bodies, body)
+					statuses[i].Status = http.StatusCreated
+					if body == "failing item" {
+						statuses[i].Status = tc.itemStatus
+					}
+				}
+				if attempt == 1 {
+					assert.Equal(t, []string{"stored item", "failing item"}, bodies)
+				} else {
+					assert.Equal(t, []string{"failing item"}, bodies, "attempt %d must not resend stored or permanent items", attempt)
+				}
+				return statuses, nil
+			})
+
+			logs := plog.NewLogs()
+			scope := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty()
+			scope.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "otel")
+			scope.LogRecords().AppendEmpty().Body().SetStr("stored item")
+			scope.LogRecords().AppendEmpty().Body().SetStr("failing item")
+
+			exp := newTestLogsExporter(t, server.URL, func(cfg *Config) {
+				queue := cfg.QueueBatchConfig.Get()
+				queue.WaitForResult = true
+				queue.Batch.Get().MinSize = 0
+				cfg.Retry.MaxRetries = 2
+				cfg.Retry.InitialInterval = time.Millisecond
+				cfg.Retry.MaxInterval = time.Millisecond
+			})
+			err := exp.ConsumeLogs(t.Context(), logs)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.False(t, consumererror.IsPermanent(err), "%v", err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.wantAttempts, attempts.Load())
+		})
+	}
+}
+
+// A bulk that times out on every attempt is retryable. A permanent failure from
+// an independent bulk in the same export must not hide it.
+func TestExporterLogsWaitForResultTimeoutAndPermanentBulk(t *testing.T) {
+	done := make(chan struct{})
+	defer close(done)
+	server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+		if gjson.GetBytes(docs[0].Action, "create._index").Str == "rejected-bulk" {
+			return nil, &httpTestError{status: http.StatusRequestEntityTooLarge}
+		}
+		<-done
+		return nil, &httpTestError{status: http.StatusTeapot}
+	})
+
+	logs := plog.NewLogs()
+	scopes := logs.ResourceLogs().AppendEmpty().ScopeLogs()
+	timedOut := scopes.AppendEmpty()
+	timedOut.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "otel")
+	timedOut.LogRecords().AppendEmpty()
+	rejected := scopes.AppendEmpty()
+	rejected.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "ecs")
+	rejected.LogRecords().AppendEmpty().Attributes().PutStr("elasticsearch.index", "rejected-bulk")
+
+	exp := newTestLogsExporter(t, server.URL, func(cfg *Config) {
+		cfg.ClientConfig.Timeout = 50 * time.Millisecond
+		cfg.Retry.MaxRetries = 1
+		cfg.Retry.InitialInterval = time.Millisecond
+		cfg.Retry.MaxInterval = time.Millisecond
+		queue := cfg.QueueBatchConfig.Get()
+		queue.WaitForResult = true
+		queue.Batch.Get().MinSize = 0
+	})
+	err := exp.ConsumeLogs(t.Context(), logs)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, consumererror.IsPermanent(err), "%v", err)
+}
+
+// Add flushes the bulk once it reaches the batch max size. A document that runs
+// out of retries in that flush must make the export fail with a retryable
+// error, whatever the result of a later flush in the same export.
+func TestExporterLogsWaitForResultFlushInAdd(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		laterFlushErr error
+	}{
+		{name: "later flush succeeds"},
+		{name: "later flush fails permanently", laterFlushErr: &httpTestError{status: http.StatusRequestEntityTooLarge}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var bulks [][]string
+			server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+				statuses := make([]itemResponse, len(docs))
+				var bodies []string
+				for i, doc := range docs {
+					body := gjson.GetBytes(doc.Document, "body.text").Str
+					bodies = append(bodies, body)
+					statuses[i].Status = http.StatusCreated
+					if body == "throttled item" {
+						statuses[i].Status = http.StatusTooManyRequests
+					}
+				}
+				mu.Lock()
+				bulks = append(bulks, bodies)
+				mu.Unlock()
+				if tc.laterFlushErr != nil && slices.Contains(bodies, "stored item") {
+					return nil, tc.laterFlushErr
+				}
+				return statuses, nil
+			})
+
+			logs := plog.NewLogs()
+			records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+			throttled := records.AppendEmpty()
+			throttled.Body().SetStr("throttled item")
+			throttled.Attributes().PutStr("padding", strings.Repeat("x", 1000))
+			records.AppendEmpty().Body().SetStr("stored item")
+
+			exp := newTestLogsExporter(t, server.URL, func(cfg *Config) {
+				queue := cfg.QueueBatchConfig.Get()
+				queue.WaitForResult = true
+				batch := queue.Batch.Get()
+				batch.MinSize = 0
+				// The logs are about 1.1 KB as pdata, so the queue does not split them.
+				// The first document alone is about 1.3 KB as ndjson, so Add flushes it.
+				batch.MaxSize = 1200
+				cfg.Retry.MaxRetries = 1
+				cfg.Retry.InitialInterval = time.Millisecond
+				cfg.Retry.MaxInterval = time.Millisecond
+			})
+			err := exp.ConsumeLogs(t.Context(), logs)
+			require.EqualError(t, err, "failed to index documents with retryable status: 1")
+			assert.False(t, consumererror.IsPermanent(err))
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, [][]string{
+				{"throttled item"}, // flush in Add
+				{"throttled item"}, // its only document retry
+				{"stored item"},    // later flush
+			}, bulks)
+		})
+	}
+}
+
+// suppress_conflict_errors only hides the logs for version conflicts. A 409 in
+// retry_on_document_status is still retried and still fails the export with a
+// retryable error.
+func TestExporterLogsSuppressConflictErrorsKeepsDocumentRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		suppress bool
+		wantLogs int
+	}{
+		{name: "conflicts logged", wantLogs: 1},
+		{name: "conflicts suppressed", suppress: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := newESTestServerBulkHandlerFunc(t, "", func(w http.ResponseWriter, _ *http.Request) {
+				attempts.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"items":[{"create":{"status":409,"error":{"type":"version_conflict_engine_exception"}}}]}`))
+			})
+
+			cfg := withDefaultConfig(func(cfg *Config) {
+				cfg.Endpoints = []string{server.URL}
+				cfg.SuppressConflictErrors = tc.suppress
+				cfg.Retry.RetryOnDocumentStatus = []int{http.StatusConflict}
+				cfg.Retry.MaxRetries = 1
+				cfg.Retry.InitialInterval = time.Millisecond
+				cfg.Retry.MaxInterval = time.Millisecond
+				queue := cfg.QueueBatchConfig.Get()
+				queue.WaitForResult = true
+				queue.Batch.Get().MinSize = 0
+			})
+			core, observed := observer.New(zapcore.InfoLevel)
+			set := exportertest.NewNopSettings(metadata.Type)
+			set.Logger = zap.New(core)
+			exp, err := NewFactory().CreateLogs(t.Context(), set, cfg)
+			require.NoError(t, err)
+			require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+			t.Cleanup(func() {
+				require.NoError(t, exp.Shutdown(context.Background())) //nolint:usetesting
+			})
+
+			logs := plog.NewLogs()
+			logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+			err = exp.ConsumeLogs(t.Context(), logs)
+			require.EqualError(t, err, "failed to index documents with retryable status: 1")
+			assert.False(t, consumererror.IsPermanent(err))
+			assert.Equal(t, int32(2), attempts.Load(), "first request and one document retry")
+			assert.Equal(t, tc.wantLogs, observed.FilterMessage("failed to index document").Len())
+		})
+	}
+}
+
+func TestNormalizeExportResult(t *testing.T) {
+	retryableErr := errors.New("retryable")
+	permErr := consumererror.NewPermanent(errors.New("permanent"))
+	permErr2 := consumererror.NewPermanent(errors.New("permanent 2"))
+	plainErr := errors.New("plain")
+
+	for _, tc := range []struct {
+		name          string
+		err           error
+		wantPermanent bool
+		wantTarget    error
+	}{
+		{
+			name:          "wrapped mixed join drops permanent error",
+			err:           fmt.Errorf("queue failed: %w", errors.Join(permErr, retryableErr)),
+			wantPermanent: false,
+			wantTarget:    retryableErr,
+		},
+		{
+			name:          "nested wrapped mixed join drops permanent errors",
+			err:           fmt.Errorf("outer: %w", errors.Join(permErr, fmt.Errorf("inner: %w", errors.Join(permErr2, retryableErr)))),
+			wantPermanent: false,
+			wantTarget:    retryableErr,
+		},
+		{
+			name:          "permanent wrapper around join stays permanent",
+			err:           consumererror.NewPermanent(errors.Join(plainErr, retryableErr)),
+			wantPermanent: true,
+			wantTarget:    plainErr,
+		},
+		{
+			name:          "wrapped permanent-only join stays permanent",
+			err:           fmt.Errorf("queue failed: %w", errors.Join(permErr, permErr2)),
+			wantPermanent: true,
+			wantTarget:    permErr,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := normalizeExportResult(tc.err)
+			require.ErrorIs(t, got, tc.wantTarget)
+			assert.Equal(t, tc.wantPermanent, consumererror.IsPermanent(got), "%v", got)
+		})
+	}
+}
+
 func TestExporterMetrics(t *testing.T) {
 	t.Run("publish with success", func(t *testing.T) {
 		rec := newBulkRecorder()
@@ -1801,6 +2150,68 @@ func TestExporterMetrics(t *testing.T) {
 		assertRecordedItems(t, expected, rec, false)
 	})
 
+	t.Run("Explicit histogram are dropped when the explicit bounds are not sorted or increasing", func(t *testing.T) {
+		server := newESTestServerWithVersion(t, "9.4.0", func(_ []itemRequest) ([]itemResponse, error) {
+			require.Fail(t, "unexpected request")
+			return nil, nil
+		})
+
+		disabledVersionDetection := func(c *Config) {
+			c.VersionDetection.Enabled = false
+		}
+
+		exporter := newTestMetricsExporter(t, server.URL, disabledVersionDetection)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		eh := m.SetEmptyHistogram()
+		eh.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := eh.DataPoints().AppendEmpty()
+		// This will create a validation error as the explicit bounds are decreasing
+		dp.ExplicitBounds().FromRaw([]float64{3.0, 2.0, 1.0})
+		dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(3600, 0)))
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		err := exporter.ConsumeMetrics(ctx, metrics)
+		require.NoError(t, err)
+	})
+
+	t.Run("Explicit histogram are dropped when the explicit bounds are not unique", func(t *testing.T) {
+		server := newESTestServerWithVersion(t, "9.4.0", func(_ []itemRequest) ([]itemResponse, error) {
+			require.Fail(t, "unexpected request")
+			return nil, nil
+		})
+
+		disabledVersionDetection := func(c *Config) {
+			c.VersionDetection.Enabled = false
+		}
+
+		exporter := newTestMetricsExporter(t, server.URL, disabledVersionDetection)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		eh := m.SetEmptyHistogram()
+		eh.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := eh.DataPoints().AppendEmpty()
+		// This will create a validation error as the explicit bounds are not unique
+		dp.ExplicitBounds().FromRaw([]float64{3.0, 3.0, 3.0})
+		dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(3600, 0)))
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		err := exporter.ConsumeMetrics(ctx, metrics)
+		require.NoError(t, err)
+	})
+
 	t.Run("cumulative exponential histogram document includes temporality field when mode is otel and ES >= 9.5.0", func(t *testing.T) {
 		rec := newBulkRecorder()
 		server := newESTestServerWithVersion(t, "9.5.0", func(docs []itemRequest) ([]itemResponse, error) {
@@ -1881,6 +2292,295 @@ func TestExporterMetrics(t *testing.T) {
 			}
 		}
 		assert.Equal(t, map[string]int{"cumulative": 1, "delta": 1}, got)
+	})
+
+	t.Run("publishes exemplars for exponential histogram when mode is otel and ES >= 9.6.0", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.6.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		require.NoError(t,
+			featuregate.GlobalRegistry().Set("exporter.elasticsearch.Exemplars", true),
+			"error setting exemplar feature flag",
+		)
+
+		t.Cleanup(func() {
+			_ = featuregate.GlobalRegistry().Set(
+				"exporter.elasticsearch.Exemplars", false,
+			)
+		})
+
+		exporter := newTestMetricsExporter(t, server.URL)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		eh := m.SetEmptyExponentialHistogram()
+		eh.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := eh.DataPoints().AppendEmpty()
+		dp.SetZeroCount(2)
+		dp.Positive().SetOffset(1)
+		dp.Positive().BucketCounts().FromRaw([]uint64{0, 1, 1, 0})
+		dp.Negative().SetOffset(1)
+		dp.Negative().BucketCounts().FromRaw([]uint64{1, 0, 0, 1})
+
+		e := dp.Exemplars().AppendEmpty()
+		e.SetDoubleValue(10)
+		e.SetTraceID(pcommon.TraceID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10})
+		e.SetSpanID(pcommon.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08})
+		e.FilteredAttributes().PutInt("thread.id", 42)
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+
+		mustSendMetricsWithCtx(ctx, t, exporter, metrics)
+
+		expected := []itemRequest{
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.foo":"exponential_histogram"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"dataset":"generic.otel","namespace":"default","type":"metrics"},"resource":{},"scope":{},"metrics":{"metric.foo":{"scale":0,"zero":{"count":2},"negative":{"indices":[1,4],"counts":[1,1]},"positive":{"indices":[2,3],"counts":[1,1]}}},"_metric_names_hash":"b23939f78dc5f649","temporality":"delta"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"exemplars-generic.otel-default","require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"exemplars","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metric_name":"metric.foo","filtered_attributes":{"thread.id":42},"trace_id":"0102030405060708090a0b0c0d0e0f10","span_id":"0102030405060708","value":10.0,"temporality":"delta"}`),
+			},
+		}
+
+		require.Eventually(t, func() bool { return rec.NumItems() >= 2 }, 15*time.Second, 10*time.Millisecond)
+		assertItemRequests(t, expected, rec.Items(), false)
+	})
+
+	t.Run("publishes exemplars for histogram when mode is otel and ES >= 9.6.0", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.6.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		require.NoError(t,
+			featuregate.GlobalRegistry().Set("exporter.elasticsearch.Exemplars", true),
+			"error setting exemplar feature flag",
+		)
+		t.Cleanup(func() {
+			_ = featuregate.GlobalRegistry().Set(
+				"exporter.elasticsearch.Exemplars", false,
+			)
+		})
+
+		exporter := newTestMetricsExporter(t, server.URL)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		h := m.SetEmptyHistogram()
+		h.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := h.DataPoints().AppendEmpty()
+		dp.ExplicitBounds().FromRaw([]float64{1, 2, 3})
+		dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+
+		e := dp.Exemplars().AppendEmpty()
+		e.SetDoubleValue(10)
+		e.SetTraceID(pcommon.TraceID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10})
+		e.SetSpanID(pcommon.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08})
+		e.FilteredAttributes().PutInt("thread.id", 42)
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+
+		mustSendMetricsWithCtx(ctx, t, exporter, metrics)
+
+		expected := []itemRequest{
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.foo":"exponential_histogram"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.foo":{"scale":38,"positive":{"indices":[-274877906945,160793267838,363368827853,435671174782],"counts":[1,2,3,4]}}},"_metric_names_hash":"b23939f78dc5f649","temporality":"delta"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"exemplars-generic.otel-default","require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"exemplars","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metric_name":"metric.foo","filtered_attributes":{"thread.id":42},"trace_id":"0102030405060708090a0b0c0d0e0f10","span_id":"0102030405060708","value":10.0,"temporality":"delta"}`),
+			},
+		}
+
+		require.Eventually(t, func() bool { return rec.NumItems() >= 2 }, 15*time.Second, 10*time.Millisecond)
+		assertItemRequests(t, expected, rec.Items(), false)
+	})
+
+	t.Run("publishes exemplars for histogram with cumulative temporality when mode is otel and ES >= 9.6.0", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.6.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		require.NoError(t,
+			featuregate.GlobalRegistry().Set("exporter.elasticsearch.Exemplars", true),
+			"error setting exemplar feature flag",
+		)
+		t.Cleanup(func() {
+			_ = featuregate.GlobalRegistry().Set(
+				"exporter.elasticsearch.Exemplars", false,
+			)
+		})
+
+		exporter := newTestMetricsExporter(t, server.URL)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		h := m.SetEmptyHistogram()
+		h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		dp := h.DataPoints().AppendEmpty()
+		dp.ExplicitBounds().FromRaw([]float64{1, 2, 3})
+		dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+
+		e := dp.Exemplars().AppendEmpty()
+		e.SetDoubleValue(10)
+		e.SetTraceID(pcommon.TraceID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10})
+		e.SetSpanID(pcommon.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08})
+		e.FilteredAttributes().PutInt("thread.id", 42)
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+
+		mustSendMetricsWithCtx(ctx, t, exporter, metrics)
+
+		expected := []itemRequest{
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.foo":"exponential_histogram"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.foo":{"scale":38,"positive":{"indices":[-274877906945,160793267838,363368827853,435671174782],"counts":[1,2,3,4]}}},"_metric_names_hash":"b23939f78dc5f649","temporality":"cumulative"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"exemplars-generic.otel-default","require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"exemplars","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metric_name":"metric.foo","filtered_attributes":{"thread.id":42},"trace_id":"0102030405060708090a0b0c0d0e0f10","span_id":"0102030405060708","value":10.0,"temporality":"cumulative"}`),
+			},
+		}
+
+		require.Eventually(t, func() bool { return rec.NumItems() >= 2 }, 15*time.Second, 10*time.Millisecond)
+		assertItemRequests(t, expected, rec.Items(), false)
+	})
+
+	t.Run("exemplars for histogram are dropped when mode is otel and ES < 9.6.0", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.5.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		exporter := newTestMetricsExporter(t, server.URL)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		h := m.SetEmptyHistogram()
+		h.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := h.DataPoints().AppendEmpty()
+		dp.ExplicitBounds().FromRaw([]float64{1, 2, 3})
+		dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+
+		e := dp.Exemplars().AppendEmpty()
+		e.SetDoubleValue(10)
+		e.SetTraceID(pcommon.TraceID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10})
+		e.SetSpanID(pcommon.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08})
+		e.FilteredAttributes().PutInt("thread.id", 42)
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		mustSendMetricsWithCtx(ctx, t, exporter, metrics)
+
+		rec.WaitItems(1)
+		require.NoError(t, exporter.Shutdown(t.Context()))
+
+		items := rec.items()
+		require.Len(t, items, 1)
+		assert.Contains(t, string(items[0].Action), "metrics-generic.otel-default")
+		assert.NotContains(t, string(items[0].Action), "exemplars-")
+	})
+
+	t.Run("Valueless Number datapoint is dropped for gauge metric", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.4.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		exporter, ct := newTestMetricsExporterWithTelemetry(t, server.URL)
+		metrics := pmetric.NewMetrics()
+		resourceMetric := metrics.ResourceMetrics().AppendEmpty()
+		scopeMetric := resourceMetric.ScopeMetrics().AppendEmpty()
+
+		gaugeMetric := scopeMetric.Metrics().AppendEmpty()
+		gaugeMetric.SetName("valueless gauge")
+		gaugeDp := gaugeMetric.SetEmptyGauge().DataPoints().AppendEmpty()
+		gaugeDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		gm := scopeMetric.Metrics().AppendEmpty()
+		gm.SetName("gauge")
+		gdp := gm.SetEmptyGauge().DataPoints().AppendEmpty()
+		gdp.SetDoubleValue(10)
+		gdp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		err := exporter.ConsumeMetrics(ctx, metrics)
+		require.NoError(t, err)
+
+		rec.WaitItems(1)
+		metadatatest.AssertEqualElasticsearchDatapointsDropped(t, ct,
+			[]metricdata.DataPoint[int64]{
+				{
+					Value:      1,
+					Attributes: attribute.NewSet(attribute.String("error.type", "number_value_missing")),
+				},
+			}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
+	})
+
+	t.Run("Valueless Number datapoint is dropped for sum metric", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.4.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		exporter, ct := newTestMetricsExporterWithTelemetry(t, server.URL)
+		metrics := pmetric.NewMetrics()
+		resourceMetric := metrics.ResourceMetrics().AppendEmpty()
+		scopeMetric := resourceMetric.ScopeMetrics().AppendEmpty()
+
+		sumMetric := scopeMetric.Metrics().AppendEmpty()
+		sumMetric.SetName("valueless sum")
+		sumDp := sumMetric.SetEmptySum().DataPoints().AppendEmpty()
+		sumDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		sm := scopeMetric.Metrics().AppendEmpty()
+		sm.SetName("sum")
+		smDp := sm.SetEmptySum().DataPoints().AppendEmpty()
+		smDp.SetDoubleValue(10)
+		smDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		err := exporter.ConsumeMetrics(ctx, metrics)
+		require.NoError(t, err)
+
+		rec.WaitItems(1)
+		metadatatest.AssertEqualElasticsearchDatapointsDropped(t, ct,
+			[]metricdata.DataPoint[int64]{
+				{
+					Value:      1,
+					Attributes: attribute.NewSet(attribute.String("error.type", "number_value_missing")),
+				},
+			}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
 	})
 
 	t.Run("publish histogram cumulative temporality", func(t *testing.T) {
@@ -2078,8 +2778,12 @@ func TestExporterMetrics(t *testing.T) {
 				Document: []byte(`{"@timestamp":3600000,"temporality":"delta","data_stream":{"dataset":"generic.otel","namespace":"default","type":"metrics"},"metrics":{"metric.foo":{"counts":[4,5,6,7],"values":[2.0,4.5,5.5,6.0]}},"resource":{},"scope":{},"_metric_names_hash":"b23939f78dc5f649"}`),
 			},
 			{
-				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.monotonic.delta":"gauge_double","metrics.metric.sum.nonmonotonic.cumulative":"gauge_double","metrics.metric.sum.nonmonotonic.delta":"gauge_double","metrics.metric.sum.monotonic.cumulative":"counter_double"},"require_data_stream":true}}`),
-				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.cumulative":1.5,"metric.sum.monotonic.delta":2.5,"metric.sum.nonmonotonic.cumulative":3.5,"metric.sum.nonmonotonic.delta":4.5},"_metric_names_hash":"4c23ec9ba381ab20"}`),
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.nonmonotonic.cumulative":"gauge_double","metrics.metric.sum.monotonic.cumulative":"counter_double"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"temporality":"cumulative","data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.cumulative":1.5,"metric.sum.nonmonotonic.cumulative":3.5},"_metric_names_hash":"a757cad313d6acd8"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.monotonic.delta":"counter_double","metrics.metric.sum.nonmonotonic.delta":"gauge_double"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"temporality":"delta","data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.delta":2.5,"metric.sum.nonmonotonic.delta":4.5},"_metric_names_hash":"3204edb887eb7588"}`),
 			},
 			{
 				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.summary":"summary"},"require_data_stream":true}}`),
@@ -3882,37 +4586,22 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		batchCfg.MinSize = 100 // big enough to accommodate all requests
 		batchCfg.MaxSize = 1000
 	}
-	setupTestHost := func(t *testing.T) (component.Host, *bulkRecorder) {
+	// assertMetadataPropagated asserts that every bulk request was sent with
+	// the expected client metadata in its context.
+	assertMetadataPropagated := func(t *testing.T, partitions *partitionRecorder, expected client.Metadata) {
 		t.Helper()
 
-		rec := newBulkRecorder()
-		server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
-			rec.Record(docs)
-			return itemsAllOK(docs)
-		})
-		esURL, err := url.Parse(server.URL)
-		require.NoError(t, err)
-		return &mockHost{
-			extensions: map[component.ID]component.Component{
-				testCtxKey: newMockAuthClient(func(req *http.Request) (*http.Response, error) {
-					if req.URL.Path != "/" {
-						info := client.FromContext(req.Context())
-						for k := range metadata.Keys() {
-							assert.Equal(t, metadata.Get(k), info.Metadata.Get(k))
-						}
-					}
-					req.Clone(req.Context())
-					req.URL.Host = esURL.Host
-					req.URL.Scheme = esURL.Scheme
-					req.Host = ""
-					return http.DefaultTransport.RoundTrip(req)
-				}),
-			},
-		}, rec
+		bulks := partitions.Bulks()
+		require.NotEmpty(t, bulks)
+		for _, bulk := range bulks {
+			for k := range expected.Keys() {
+				assert.Equal(t, expected.Get(k), bulk.metadata.Get(k))
+			}
+		}
 	}
 
 	t.Run("metrics", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestMetricsExporter(t, "https://ignored", configSetupFn)
 		require.NoError(t, exporter.Start(t.Context(), testHost))
 		defer func() {
@@ -3934,10 +4623,11 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendMetrics("foo.bar.1")
 		sendMetrics("foo.bar.2")
 		rec.WaitItems(1) // both metric should be within a single doc grouped together
+		assertMetadataPropagated(t, partitions, metadata)
 	})
 
 	t.Run("logs", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestLogsExporter(t, "https://ignored", configSetupFn)
 		require.NoError(t, exporter.Start(t.Context(), testHost))
 		defer func() {
@@ -3958,10 +4648,11 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendLogs("log.1")
 		sendLogs("log.2")
 		rec.WaitItems(2) // 2 log documents are expected
+		assertMetadataPropagated(t, partitions, metadata)
 	})
 
 	t.Run("traces", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestTracesExporter(t, "https://ignored", configSetupFn)
 		require.NoError(t, exporter.Start(t.Context(), testHost))
 		defer func() {
@@ -3982,10 +4673,11 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendTraces("span.1")
 		sendTraces("span.2")
 		rec.WaitItems(2) // 2 span documents are expected
+		assertMetadataPropagated(t, partitions, metadata)
 	})
 
 	t.Run("profiles/ecs", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestProfilesExporter(t, "https://ignored", configSetupFn, func(cfg *Config) {
 			cfg.MetadataKeys = append(cfg.MetadataKeys, "x-elastic-mapping-mode")
 		})
@@ -4008,10 +4700,11 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendProfiles()
 		sendProfiles()
 		rec.WaitItems(5) // 5 profile documents: StackTrace + Event + UnsymbolizedLeafFrame + UnsymbolizedExecutable (call 1) + Event (call 2)
+		assertMetadataPropagated(t, partitions, ecsMetadata)
 	})
 
 	t.Run("profiles/otel", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestProfilesExporter(t, "https://ignored", configSetupFn, func(cfg *Config) {
 			cfg.MetadataKeys = append(cfg.MetadataKeys, "x-elastic-mapping-mode")
 		})
@@ -4034,7 +4727,286 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendProfiles()
 		sendProfiles()
 		rec.WaitItems(4) // 4 profile documents: StackTrace + Event + Host (call 1) + Event (call 2); StackTrace and Host deduped by LRU
+		assertMetadataPropagated(t, partitions, otelMetadata)
 	})
+}
+
+// partitionedBulk is a bulk request as seen by the HTTP client transport,
+// together with the client metadata of the context it was sent with.
+type partitionedBulk struct {
+	metadata client.Metadata
+	items    []itemRequest
+}
+
+// partitionRecorder records every bulk request sent by the exporter together
+// with the client metadata found in the request context. It is installed as
+// an auth extension, so that it observes the same context as a real
+// authenticator would.
+type partitionRecorder struct {
+	mu    sync.Mutex
+	bulks []partitionedBulk
+}
+
+// record records a bulk request with the given body. It is called from the
+// HTTP client transport, so it returns an error instead of failing the test.
+func (r *partitionRecorder) record(req *http.Request, body []byte) error {
+	var reader io.Reader = bytes.NewReader(body)
+	if req.Header.Get("Content-Encoding") == "gzip" {
+		gzipReader, err := gzip.NewReader(reader)
+		if err != nil {
+			return fmt.Errorf("failed to decompress bulk request: %w", err)
+		}
+		defer gzipReader.Close()
+		reader = gzipReader
+	}
+
+	var items []itemRequest
+	dec := json.NewDecoder(reader)
+	for dec.More() {
+		var action, doc json.RawMessage
+		if err := dec.Decode(&action); err != nil {
+			return fmt.Errorf("failed to decode bulk action: %w", err)
+		}
+		if err := dec.Decode(&doc); err != nil {
+			return fmt.Errorf("failed to decode bulk document: %w", err)
+		}
+		items = append(items, itemRequest{Action: action, Document: doc})
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.bulks = append(r.bulks, partitionedBulk{
+		metadata: client.FromContext(req.Context()).Metadata,
+		items:    items,
+	})
+	return nil
+}
+
+func (r *partitionRecorder) Bulks() []partitionedBulk {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.bulks)
+}
+
+// newPartitioningTestHost returns a host with an auth extension registered
+// under authID. The extension records all bulk requests in the returned
+// partitionRecorder and forwards them to a test Elasticsearch server. The
+// returned bulkRecorder can be used to wait for documents to be indexed.
+func newPartitioningTestHost(t *testing.T, authID component.ID) (component.Host, *partitionRecorder, *bulkRecorder) {
+	t.Helper()
+
+	rec := newBulkRecorder()
+	server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+		rec.Record(docs)
+		return itemsAllOK(docs)
+	})
+	esURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+
+	partitions := &partitionRecorder{}
+	host := &mockHost{
+		extensions: map[component.ID]component.Component{
+			authID: newMockAuthClient(func(req *http.Request) (*http.Response, error) {
+				out := req.Clone(req.Context())
+				out.URL.Host = esURL.Host
+				out.URL.Scheme = esURL.Scheme
+				out.Host = ""
+				if req.URL.Path == "/_bulk" {
+					body, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, err
+					}
+					if err := partitions.record(req, body); err != nil {
+						return nil, err
+					}
+					out.Body = io.NopCloser(bytes.NewReader(body))
+				}
+				return http.DefaultTransport.RoundTrip(out)
+			}),
+		},
+	}
+	return host, partitions, rec
+}
+
+// TestExporterPartitioning verifies that requests are partitioned by the
+// configured metadata keys: documents received with different values of a
+// partitioning key must never be sent in the same bulk request, documents
+// with the same values are batched together, and each bulk request is sent
+// with the client metadata of its partition.
+func TestExporterPartitioning(t *testing.T) {
+	const (
+		docsPerTenant = 4
+		tenantA       = "tenant-a"
+		tenantB       = "tenant-b"
+	)
+	tenants := []string{tenantA, tenantB}
+	authID := component.NewID(component.MustNewType("partitiontest"))
+
+	// docTenant returns the value of the "tenant" resource attribute of an
+	// encoded document, and the mapping mode that the document was encoded with.
+	docTenant := func(doc []byte) (tenant, mappingMode string) {
+		if v := gjson.GetBytes(doc, "resource.attributes.tenant"); v.Exists() {
+			return v.Str, "otel"
+		}
+		return gjson.GetBytes(doc, "tenant").Str, "ecs"
+	}
+
+	type signal struct {
+		name string
+		// start creates and starts an exporter, and returns a function that
+		// sends a single document that belongs to the given tenant.
+		start func(t *testing.T, host component.Host, cfgFn func(*Config)) func(ctx context.Context, tenant string)
+	}
+	signals := []signal{{
+		name: "logs",
+		start: func(t *testing.T, host component.Host, cfgFn func(*Config)) func(context.Context, string) {
+			exporter := newUnstartedTestLogsExporter(t, "https://ignored", cfgFn)
+			require.NoError(t, exporter.Start(t.Context(), host))
+			t.Cleanup(func() {
+				require.NoError(t, exporter.Shutdown(context.WithoutCancel(t.Context())))
+			})
+			return func(ctx context.Context, tenant string) {
+				logs := plog.NewLogs()
+				resourceLogs := logs.ResourceLogs().AppendEmpty()
+				resourceLogs.Resource().Attributes().PutStr("tenant", tenant)
+				resourceLogs.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("log of " + tenant)
+				mustSendLogsWithCtx(ctx, t, exporter, logs)
+			}
+		},
+	}, {
+		name: "traces",
+		start: func(t *testing.T, host component.Host, cfgFn func(*Config)) func(context.Context, string) {
+			exporter := newUnstartedTestTracesExporter(t, "https://ignored", cfgFn)
+			require.NoError(t, exporter.Start(t.Context(), host))
+			t.Cleanup(func() {
+				require.NoError(t, exporter.Shutdown(context.WithoutCancel(t.Context())))
+			})
+			return func(ctx context.Context, tenant string) {
+				traces := ptrace.NewTraces()
+				resourceSpans := traces.ResourceSpans().AppendEmpty()
+				resourceSpans.Resource().Attributes().PutStr("tenant", tenant)
+				resourceSpans.ScopeSpans().AppendEmpty().Spans().AppendEmpty().SetName("span of " + tenant)
+				mustSendTracesWithCtx(ctx, t, exporter, traces)
+			}
+		},
+	}}
+
+	testcases := []struct {
+		name         string
+		metadataKeys []string
+		// mappingModes holds the value of the X-Elastic-Mapping-Mode client
+		// metadata sent by each tenant. No value is sent if empty.
+		mappingModes map[string]string
+		// minSize is the minimum batch size in documents. A batch is flushed
+		// as soon as it has this many documents.
+		minSize int64
+		// expectedBulksPerTenant is the number of bulk requests that each
+		// tenant's documents are expected to be sent in.
+		expectedBulksPerTenant int
+		// expectedMappingModes holds the mapping mode that each tenant's
+		// documents are expected to be encoded with.
+		expectedMappingModes map[string]string
+	}{{
+		// All documents of a tenant are merged into a single bulk request.
+		name:                   "batched",
+		metadataKeys:           []string{"tenant"},
+		minSize:                docsPerTenant,
+		expectedBulksPerTenant: 1,
+		expectedMappingModes:   map[string]string{tenantA: "otel", tenantB: "otel"},
+	}, {
+		// Every document is flushed on its own, without any merging.
+		name:                   "not_batched",
+		metadataKeys:           []string{"tenant"},
+		minSize:                1,
+		expectedBulksPerTenant: docsPerTenant,
+		expectedMappingModes:   map[string]string{tenantA: "otel", tenantB: "otel"},
+	}, {
+		// The mapping mode is one of the partitioning keys, so it is kept
+		// when the contexts of batched requests are merged.
+		name:                   "batched_with_mapping_mode_in_metadata_keys",
+		metadataKeys:           []string{"tenant", "x-elastic-mapping-mode"},
+		mappingModes:           map[string]string{tenantA: "ecs", tenantB: "otel"},
+		minSize:                docsPerTenant,
+		expectedBulksPerTenant: 1,
+		expectedMappingModes:   map[string]string{tenantA: "ecs", tenantB: "otel"},
+	}, {
+		// The mapping mode is not one of the partitioning keys. The context
+		// of a request that is not merged with other requests is not changed,
+		// so the mapping mode is still honored. Merged requests are not
+		// covered here: only the partitioning keys are guaranteed to be
+		// propagated when requests are batched together.
+		name:                   "not_batched_with_mapping_mode_not_in_metadata_keys",
+		metadataKeys:           []string{"tenant"},
+		mappingModes:           map[string]string{tenantA: "ecs", tenantB: "otel"},
+		minSize:                1,
+		expectedBulksPerTenant: docsPerTenant,
+		expectedMappingModes:   map[string]string{tenantA: "ecs", tenantB: "otel"},
+	}}
+
+	for _, sig := range signals {
+		t.Run(sig.name, func(t *testing.T) {
+			for _, tc := range testcases {
+				t.Run(tc.name, func(t *testing.T) {
+					host, partitions, rec := newPartitioningTestHost(t, authID)
+					send := sig.start(t, host, func(cfg *Config) {
+						cfg.MetadataKeys = tc.metadataKeys
+						cfg.ClientConfig.Auth = configoptional.Some(configauth.Config{AuthenticatorID: authID})
+						cfg.Mapping.AllowedModes = []string{"ecs", "otel"}
+
+						cfg.QueueBatchConfig.Get().WaitForResult = false
+						cfg.QueueBatchConfig.Get().BlockOnOverflow = true
+						cfg.QueueBatchConfig.Get().QueueSize = 100 // big enough to accommodate all requests
+						batchCfg := cfg.QueueBatchConfig.Get().Batch.GetOrInsertDefault()
+						batchCfg.Sizer = exporterhelper.RequestSizerTypeItems
+						batchCfg.MinSize = tc.minSize
+						batchCfg.MaxSize = 1000
+						// Batches must be flushed only when they reach the minimum
+						// size, so that the number of bulk requests is deterministic.
+						batchCfg.FlushTimeout = time.Hour
+					})
+
+					// Interleave the tenants, so that documents of different tenants
+					// would end up in the same batch if they were not partitioned.
+					for range docsPerTenant {
+						for _, tenant := range tenants {
+							md := map[string][]string{"tenant": {tenant}}
+							if mode := tc.mappingModes[tenant]; mode != "" {
+								md["X-Elastic-Mapping-Mode"] = []string{mode}
+							}
+							ctx := client.NewContext(t.Context(), client.Info{Metadata: client.NewMetadata(md)})
+							send(ctx, tenant)
+						}
+					}
+					rec.WaitItems(docsPerTenant * len(tenants))
+
+					docsByTenant := make(map[string]int)
+					bulksByTenant := make(map[string]int)
+					for _, bulk := range partitions.Bulks() {
+						// The bulk request must be sent with the client metadata of its partition.
+						require.Len(t, bulk.metadata.Get("tenant"), 1)
+						tenant := bulk.metadata.Get("tenant")[0]
+						bulksByTenant[tenant]++
+
+						// The bulk request must only contain documents of its partition.
+						require.NotEmpty(t, bulk.items)
+						for _, item := range bulk.items {
+							itemTenant, mappingMode := docTenant(item.Document)
+							assert.Equal(t, tenant, itemTenant, "document of another tenant in bulk request: %s", item.Document)
+							assert.Equal(t, tc.expectedMappingModes[tenant], mappingMode, "unexpected mapping mode: %s", item.Document)
+							docsByTenant[itemTenant]++
+						}
+					}
+
+					for _, tenant := range tenants {
+						assert.Equal(t, docsPerTenant, docsByTenant[tenant], "documents of %s", tenant)
+						assert.Equal(t, tc.expectedBulksPerTenant, bulksByTenant[tenant], "bulk requests of %s", tenant)
+					}
+					assert.Len(t, docsByTenant, len(tenants))
+					assert.Len(t, bulksByTenant, len(tenants))
+				})
+			}
+		})
+	}
 }
 
 func newTestTracesExporter(t *testing.T, url string, fns ...func(*Config)) exporter.Traces {
@@ -4092,6 +5064,28 @@ func newTestMetricsExporter(t *testing.T, url string, fns ...func(*Config)) expo
 		require.NoError(t, exp.Shutdown(context.Background())) //nolint:usetesting
 	})
 	return exp
+}
+
+func newTestMetricsExporterWithTelemetry(
+	t *testing.T, url string, fns ...func(*Config),
+) (exporter.Metrics, *componenttest.Telemetry) {
+	ct := componenttest.NewTelemetry()
+
+	f := NewFactory()
+	cfg := withDefaultConfig(append([]func(*Config){func(cfg *Config) {
+		cfg.Endpoints = []string{url}
+		cfg.QueueBatchConfig.Get().NumConsumers = 1
+		cfg.QueueBatchConfig.Get().Batch.Get().FlushTimeout = 10 * time.Millisecond
+	}}, fns...)...)
+	require.NoError(t, confmap.Validate(cfg))
+
+	exp, err := f.CreateMetrics(t.Context(), metadatatest.NewSettings(ct), cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() {
+		require.NoError(t, exp.Shutdown(context.Background())) //nolint:usetesting
+	})
+	return exp, ct
 }
 
 func newUnstartedTestMetricsExporter(t *testing.T, url string, fns ...func(*Config)) exporter.Metrics {

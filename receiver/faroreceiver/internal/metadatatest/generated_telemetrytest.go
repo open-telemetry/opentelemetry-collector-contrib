@@ -25,7 +25,7 @@ func AssertEqualFaroEventIngested(t *testing.T, tt *componenttest.Telemetry, dps
 	want := metricdata.Metrics{
 		Name:        "otelcol_faro.event.ingested",
 		Description: "Number of Faro events ingested. [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -41,7 +41,7 @@ func AssertEqualFaroExceptionIngested(t *testing.T, tt *componenttest.Telemetry,
 	want := metricdata.Metrics{
 		Name:        "otelcol_faro.exception.ingested",
 		Description: "Number of Faro exceptions ingested. [Development]",
-		Unit:        "1",
+		Unit:        "{exception}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -57,7 +57,7 @@ func AssertEqualFaroLogIngested(t *testing.T, tt *componenttest.Telemetry, dps [
 	want := metricdata.Metrics{
 		Name:        "otelcol_faro.log.ingested",
 		Description: "Number of Faro logs ingested. [Development]",
-		Unit:        "1",
+		Unit:        "{log}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -73,7 +73,7 @@ func AssertEqualFaroMeasurementIngested(t *testing.T, tt *componenttest.Telemetr
 	want := metricdata.Metrics{
 		Name:        "otelcol_faro.measurement.ingested",
 		Description: "Number of Faro measurements ingested. [Development]",
-		Unit:        "1",
+		Unit:        "{measurement}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,

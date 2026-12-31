@@ -89,6 +89,7 @@ service:
 
 - `allow_native_passwords`: (default = `true`)
 - `database`: The database name. If not specified, metrics will be collected for all databases.
+- `explain_procedure`: Optional name of a [stored procedure for collecting query plans](#collecting-query-plans-with-a-stored-procedure). Defaults to empty.
 
 - `collection_interval` (default = `10s`): This receiver collects metrics on an interval. This value must be a string readable by Golang's [time.ParseDuration](https://pkg.go.dev/time#ParseDuration). Valid time units are `ns`, `us` (or `µs`), `ms`, `s`, `m`, `h`.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
@@ -101,7 +102,7 @@ service:
 - `query_sample_collection`: Additional configuration for query sample collection(`db.server.query_sample` event):
   - `max_rows_per_query` - maximum number of rows to collect per scrape (default=`100`)
 - `top_query_collection`: Additional configuration for top queries collection (`db.server.top_query` event):
-  - `lookback_time` (optional, example = `60`, default = `2 * collection_interval`): The time window (in seconds) in which to query for top queries.
+  - `lookback_time` (optional, example = `60`, default = `2 * max(collection_interval, top_query_collection.collection_interval)`): The time window (in seconds) in which to query for top queries.
     - Queries that finished execution outside the lookback window are not included in the collection. Increasing the lookback window will be useful for capturing long-running queries.
   - `max_query_sample_count` (optional, example = `5000`, default = `1000`): The maximum number of records to fetch in a single run.
   - `top_query_count`: (optional, example = `100`, default = `200`): The maximum number of active queries to report (to the next consumer) in a single run.
@@ -115,6 +116,49 @@ service:
   - `query_plan_cache_size`: (optional, default = `1000`). The query plan cache size. Once we got query plan results from explain queries, we will store them in the cache.
     This defines the cache's size for query plan.
   - `query_plan_cache_ttl`: (optional, example = `1m`, default = `1h`). How long until a query plan expires in the cache. The receiver will run an explain query to MySQL to get the query plan after it expires.
+- `databases` (default = `[]`): Report only on the databases (schemas) matching one of these patterns. Empty reports on every database.
+- `exclude_databases` (default = `[]`): Do not report on the databases matching one of these patterns. A database matching both lists is excluded.
+
+### Filtering databases
+
+```yaml
+receivers:
+  mysql:
+    databases: [sales*, hr]
+    exclude_databases: ["*_test"]
+```
+
+Names match case-insensitively. In a pattern, `*` matches any run of characters, including none, and
+`?` matches exactly one character; every other character, including `%`, `_` and `\`, matches only
+itself, so a name without `*` or `?` matches that one database. The `database` setting only picks the
+connection's default database and does not filter.
+
+The filter applies to:
+- the `db.server.top_query` and `db.server.query_sample` events, and the `db.server.query_plan` events
+  collected for them. It is applied in the query, so `max_query_sample_count` and `max_rows_per_query`
+  count only rows of the allowed databases. `db.server.top_query` is matched on the schema the digest
+  was summarized under and `db.server.query_sample` on the session's current database, the database
+  each reports as `db.namespace`. A statement run without a current database has an empty database
+  name, which `exclude_databases` keeps and `databases` drops unless one of its patterns is `*`.
+  Such a statement is explained in the `database` setting's database, so it has no query plan when
+  the filter leaves that database out.
+  When a session of an allowed database is blocked, every session in its chain of blockers is also
+  sampled, up to the root and at most 10 blockers deep, whatever their own database. When the
+  database of a blocker is not allowed, the sample reports its obfuscated statement and digest but
+  not a query plan: the receiver runs no `EXPLAIN` against a database the filter leaves out. For an
+  idle blocker the statement is the last one it ran, which may not be the one that took the lock.
+- the `mysql.statement_event.count` and `mysql.statement_event.wait.time` metrics. These are also
+  filtered in the query, so `statement_events.limit` counts only digests of the allowed databases.
+- the table and index metrics: `mysql.table.rows`, `mysql.table.average_row_length`, `mysql.table.size`,
+  `mysql.table.auto_increment.limit`, `mysql.table.auto_increment.usage`,
+  `mysql.table.auto_increment.utilization`, `mysql.table.io.wait.count`, `mysql.table.io.wait.time`,
+  `mysql.index.io.wait.count`, `mysql.index.io.wait.time`, `mysql.table.lock_wait.read.count`,
+  `mysql.table.lock_wait.read.time`, `mysql.table.lock_wait.write.count` and
+  `mysql.table.lock_wait.write.time`.
+
+Metrics of the whole server, such as the buffer pool, InnoDB, connection, command, replica,
+`mysql.query.execution.time` and `mysql.session.active.count` metrics, are reported regardless of the
+filter.
 
 ### Example Configuration
 
@@ -196,6 +240,46 @@ that statement on all versions. Truncation is controlled by
 [`performance_schema_max_sql_text_length`](https://dev.mysql.com/doc/refman/8.0/en/performance-schema-system-variables.html#sysvar_performance_schema_max_sql_text_length)
 (default 1024). Setting it to `4096` is recommended — see the requirements table below.
 
+### Collecting query plans with a stored procedure
+
+Set `explain_procedure: explain_plan` to collect plans for top queries and query samples
+through a custom procedure. For example, a procedure using `SQL SECURITY DEFINER` can be
+used to allow a read-only Collector account to collect plans for statements such as 
+`UPDATE` and `DELETE`.
+
+Use an unqualified procedure name. Install the procedure in each database you want to
+monitor. The receiver uses the sampled statement's database, then the receiver's
+`database` setting if needed. If both are empty, it uses direct `EXPLAIN`.
+
+The procedure takes the sampled SQL as one input and returns one row with a single
+`EXPLAIN FORMAT=JSON` column. If it returns no rows, the query has no plan. A failed
+call also leaves the query without a plan. The procedure runs with the `sql_mode` it was
+created with, not the `sql_mode` of the Collector's session.
+Use a dedicated definer with only the required privileges. This example allows one
+approved statement on `app.orders`.
+
+```sql
+CREATE USER 'plan_definer'@'localhost' ACCOUNT LOCK;
+GRANT SELECT, UPDATE ON app.orders TO 'plan_definer'@'localhost';
+
+DELIMITER //
+CREATE DEFINER = 'plan_definer'@'localhost' PROCEDURE app.explain_plan(IN statement_text LONGTEXT)
+SQL SECURITY DEFINER
+BEGIN
+  IF CAST(statement_text AS BINARY) = 'UPDATE orders SET status = ''shipped'' WHERE id = 42' THEN
+    EXPLAIN FORMAT=JSON UPDATE orders SET status = 'shipped' WHERE id = 42;
+  END IF;
+END//
+DELIMITER ;
+
+GRANT EXECUTE ON PROCEDURE app.explain_plan TO 'plan_definer'@'localhost';
+GRANT EXECUTE ON PROCEDURE app.explain_plan TO 'monitor'@'localhost';
+```
+
+Keep the procedure restricted to approved statements. MySQL can
+[invoke stored functions during `EXPLAIN`](https://dev.mysql.com/doc/refman/8.4/en/derived-tables.html)
+and those functions can change data.
+
 ### Splitting the execution plan onto its own event
 
 `db.server.top_query` and `db.server.query_sample` each carry the statement's execution plan in their
@@ -247,6 +331,44 @@ On MySQL 5.7 and MariaDB there is no `query_sample_text` to explain, so `db.serv
 plan to report on those versions (see the table under [Supported database
 versions](#supported-database-versions)) and enabling `db.server.query_plan` there reports sample
 plans only.
+
+### Blocking sessions
+
+`db.server.query_sample` reports which sessions a blocked session is waiting on, through
+`mysql.blocking.blocker.details`, `mysql.blocking.blocker.count` and the `mysql.blocking.lock.*` /
+`mysql.blocking.object.*` attributes. Only InnoDB row locks are covered.
+
+This requires **MySQL 8.0.14 or later**. It is never available on MariaDB, or on MySQL before
+8.0.14. On those versions the receiver reports blocking as *not measured* rather than as *not
+blocked*, and the two are distinguishable:
+
+| `mysql.blocking.blocker.details` | Meaning |
+|---|---|
+| `[{"thread_id":…,"session_id":…}, …]` | Blocked, by these sessions |
+| `[]` | Measured, and not blocked |
+| `""` (empty string) | Blocking is not measured on this engine/version |
+
+`mysql.blocking.blocker.count` is `0` for both of the latter two cases, since an integer cannot
+carry the distinction — check `mysql.blocking.blocker.details` to tell them apart. The
+`mysql.blocking.lock.*` and `mysql.blocking.object.*` attributes are empty strings when the session
+is not blocked and when blocking is not measured. See
+[COMPATIBILITY.md](./COMPATIBILITY.md#blocking-sessions) for the full matrix.
+
+A session that is idle inside an open transaction while holding a lock someone else wants fails
+every ordinary activity predicate, so it would never be sampled and the blocked session would name
+a blocker that resolves to nothing. Such sessions are therefore sampled as
+`mysql.session.status: idle_blocker`. They are not executing work, so consumers counting active
+sessions should exclude them. Their `db.query.text` is the last statement the session ran, which can
+be empty: Performance Schema records no statement text for some protocol commands, including the
+`COM_STMT_CLOSE` that ends every server-side prepared statement.
+
+Blocking needs no privilege beyond the `SELECT` on `performance_schema` above. The exact moment a
+lock wait began is only available from `information_schema.INNODB_TRX`, which requires the global
+`PROCESS` privilege, so `mysql.blocking.start_time` reports the start of the waiting *statement*
+instead — at or before the lock wait itself began. For elapsed wait time use
+`mysql.events_statements_current.timer_wait` on the same event, which is populated for blocked
+sessions without any extra consumer; `mysql.events_waits_current.timer_wait` is `0` for row-lock
+waits unless the consumer below is enabled.
 
 ### MySQL Requirements to enable log collection
 

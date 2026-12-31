@@ -6,7 +6,8 @@ $defs:
         type: integer
         x-customType: uint64
   top_query_collection:
-    description: TopQueryCollection holds configuration for the db.server.top_query log event collection.
+    description: TopQueryCollection holds configuration for the db.server.top_query
+      log event collection.
     type: object
     properties:
       collection_interval:

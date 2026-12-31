@@ -24,11 +24,11 @@ The authenticator type has to be set to `bearertokenauth`.
 
 - `scheme`: Specifies the auth scheme name. Defaults to "Bearer". Optional.
 
-- `token`: Static authorization token that needs to be sent on every gRPC client call as metadata.
+- `token`: Static authorization token that needs to be sent on every gRPC client call as metadata. Like each entry in `tokens`, the whole value is the token. Leading and trailing whitespace is removed.
 
-- `tokens`: A list of static authorization tokens, one of which needs to be sent on every gRPC client call as metadata.
+- `tokens`: A list of static authorization tokens, one of which needs to be sent on every gRPC client call as metadata. Leading and trailing whitespace is removed from each entry, and blank entries are ignored.
 
-- `filename`: Name of file that contains authorization tokens. The file is parsed line by line. On each line, the first whitespace-delimited string is treated as the token. Any text following the first whitespace is ignored and can be used for comments (e.g., `my-token # comment` or `my-token // comment`).
+- `filename`: Name of file that contains authorization tokens. For information on the expected format of the file, see [Token File Format](#token-file-format).
 
 - `retry_on_failure`: Optional. Controls retry behaviour during startup when the file referenced by `filename` is not yet available (e.g., the secret is mounted shortly after the collector starts).
   - `enabled`: When true, startup waits for the file to appear instead of failing immediately. Defaults to `false`.
@@ -36,7 +36,7 @@ The authenticator type has to be set to `bearertokenauth`.
   - `interval`: Interval between retry attempts (e.g., `1s`, `500ms`). Defaults to `0` seconds.
 - `wait_for_token_file`: (Optional) When true, startup blocks until the token file is read successfully (respecting `retry_on_failure`) instead of retrying in the background. If the file cannot be read within the retry budget, the collector fails to start. Requires `retry_on_failure.enabled` and `filename` to be set. Defaults to `false`.
 
-Either one of `token` or `filename` field is required. If both are specified, then the `token` field value is **ignored**. In any case, the value of the token will be prepended by `${scheme}` before being sent as a value of "authorization" key in the request header in case of HTTP and metadata in case of gRPC.
+One of the `token`, `tokens` or `filename` fields is required. `token` and `tokens` cannot be used together. If `filename` is specified together with `token` or `tokens`, then the `token` or `tokens` value is **ignored** and only the tokens in the file are used. In any case, the value of the token will be prepended by `${scheme}` before being sent as a value of "authorization" key in the request header in case of HTTP and metadata in case of gRPC.
 
 **Note**: bearertokenauth requires transport layer security enabled on the exporter.
 
@@ -83,6 +83,19 @@ service:
       processors: []
       exporters: [otlp_grpc/withauth, otlp_http/withauth]
 ```
+
+
+## Token File Format
+
+Due to a lack of specific standard or RFC for bearer token files, we parse the provided file with the following set of rules:
+* The token file is a text file with any extension containing any number of Bearer Authorization tokens in either JWT or Opaque format
+* Each token MUST be specified on its own line as the first whitespace-delimited string, all other contents of the line are ignored
+  - You may opt to use any remaining whitespace-delmited text after the first for comments, i.e. `my-token # this is my comment`
+  - Empty lines are ignored
+* If a line begins with a Bash comment token (`#`) the entire line is treated as a comment and skipped in parsing
+  - As a consequence of this, an opaque token of `#` is impossible to specify in a bearer token file
+* A UTF-8 byte order mark (BOM) at the start of a line is ignored
+* The file is reloaded when it changes. If the file is emptied while the collector is running, no tokens are accepted until tokens are added back to it
 
 ## Use as an OAuth2 token source
 

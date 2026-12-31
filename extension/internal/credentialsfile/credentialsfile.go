@@ -62,14 +62,21 @@ func (rfg *RetryOnFailureConfig) Validate() error {
 type Option func(*options)
 
 type options struct {
-	onChange func(string)
-	retryCfg RetryOnFailureConfig
+	onChange     func(string)
+	retryCfg     RetryOnFailureConfig
+	clearOnEmpty bool
 }
 
 // WithOnChange registers a callback invoked with the new value after each
 // successful file reload. Not called for static values.
 func WithOnChange(fn func(string)) Option {
 	return func(o *options) { o.onChange = fn }
+}
+
+// WithClearOnEmpty makes a file that is emptied after start clear the value
+// instead of keeping the last one. An empty file at start is still an error.
+func WithClearOnEmpty() Option {
+	return func(o *options) { o.clearOnEmpty = true }
 }
 
 // WithRetry enables retrying to read a credentials file.
@@ -89,7 +96,7 @@ func NewValueResolver(inlineValue, filePath string, logger *zap.Logger, opts ...
 		opt(&o)
 	}
 	if filePath != "" {
-		return newFileWatcher(filePath, logger, o.onChange, o.retryCfg), nil
+		return newFileWatcher(filePath, logger, o.onChange, o.retryCfg, o.clearOnEmpty), nil
 	}
 	if inlineValue == "" {
 		return nil, errNoValueProvided

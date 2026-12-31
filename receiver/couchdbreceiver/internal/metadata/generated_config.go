@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // CouchdbAverageRequestTimeMetricConfig provides config for the couchdb.average_request_time metric.
@@ -84,7 +84,7 @@ func (ms *CouchdbDatabaseOperationsMetricConfig) Validate() error {
 		switch val {
 		case CouchdbDatabaseOperationsMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric couchdb.database.operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "couchdb.database.operations", val, "operation")
 		}
 	}
 
@@ -172,7 +172,7 @@ func (ms *CouchdbHttpdRequestsMetricConfig) Validate() error {
 		switch val {
 		case CouchdbHttpdRequestsMetricAttributeKeyHTTPMethod:
 		default:
-			return fmt.Errorf("metric couchdb.httpd.requests doesn't have an attribute %v, valid attributes: [http.method]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "couchdb.httpd.requests", val, "http.method")
 		}
 	}
 
@@ -220,7 +220,7 @@ func (ms *CouchdbHttpdResponsesMetricConfig) Validate() error {
 		switch val {
 		case CouchdbHttpdResponsesMetricAttributeKeyHTTPStatusCode:
 		default:
-			return fmt.Errorf("metric couchdb.httpd.responses doesn't have an attribute %v, valid attributes: [http.status_code]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "couchdb.httpd.responses", val, "http.status_code")
 		}
 	}
 
@@ -268,7 +268,7 @@ func (ms *CouchdbHttpdViewsMetricConfig) Validate() error {
 		switch val {
 		case CouchdbHttpdViewsMetricAttributeKeyView:
 		default:
-			return fmt.Errorf("metric couchdb.httpd.views doesn't have an attribute %v, valid attributes: [view]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "couchdb.httpd.views", val, "view")
 		}
 	}
 
@@ -335,11 +335,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

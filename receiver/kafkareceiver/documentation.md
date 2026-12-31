@@ -14,7 +14,7 @@ Only produced when franz-go is enabled.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {connection} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -30,7 +30,7 @@ Only produced when franz-go is enabled.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {connection} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -151,7 +151,7 @@ Deprecated in favor of kafka_receiver_records.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Deprecated |
+| {message} | Sum | Int | true | Deprecated |
 
 #### Attributes
 
@@ -170,7 +170,7 @@ Reported only for currently assigned partitions after processing at least one re
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {record} | Gauge | Int | Development |
 
 #### Attributes
 
@@ -185,7 +185,7 @@ Number of finished partitions
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {partition} | Sum | Int | true | Development |
 
 ### otelcol_kafka_receiver_partition_data_wait
 
@@ -212,7 +212,24 @@ Only produced with independent partition processing. Excludes queued records, co
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | false | Development |
+| {record} | Sum | Int | false | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| topic | The Kafka topic. | Any Str | - |
+| partition | The Kafka topic partition. | Any Int | - |
+
+### otelcol_kafka_receiver_partition_paused
+
+Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise.
+
+Reported for every currently assigned partition. Set when message_marking.after is true, the failure is not marked, and no rewind applies because error_backoff is disabled or the error is permanent. The series ends when the partition is revoked or lost, and a reassignment starts at 0. Pauses for rewind or backpressure are not reported.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Int | Development |
 
 #### Attributes
 
@@ -227,7 +244,7 @@ Number of started partitions
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {partition} | Sum | Int | true | Development |
 
 ### otelcol_kafka_receiver_read_latency
 
@@ -272,7 +289,7 @@ The number of received records.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -303,13 +320,30 @@ This metric is reported with an assumption that the exporter and the receiver cl
 | topic | The Kafka topic. | Any Str | - |
 | partition | The Kafka topic partition. | Any Int | - |
 
-### otelcol_kafka_receiver_unmarshal_failed_log_records
+### otelcol_kafka_receiver_records_dropped
 
-Number of log records failed to be unmarshaled
+Number of records skipped because message marking advanced the offset past a record the pipeline did not accept.
+
+Counted once per Kafka record when processing fails and message_marking commits past it. This is enabled when message_marking.after is false, and also when after is true and on_error or on_permanent_error marks that failure. Records left unmarked for rewind, pause, or rebalance are not counted. With max_in_flight.records above 1 a skipped record is counted when the contiguous mark passes it, so one held behind an earlier unmarked failure at a pause or revoke is left to the next owner uncounted.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| topic | The Kafka topic. | Any Str | - |
+| partition | The Kafka topic partition. | Any Int | - |
+
+### otelcol_kafka_receiver_unmarshal_failed_log_records
+
+Number of Kafka records that failed to decode as logs
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -320,11 +354,11 @@ Number of log records failed to be unmarshaled
 
 ### otelcol_kafka_receiver_unmarshal_failed_metric_points
 
-Number of metric points failed to be unmarshaled
+Number of Kafka records that failed to decode as metrics
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -335,11 +369,11 @@ Number of metric points failed to be unmarshaled
 
 ### otelcol_kafka_receiver_unmarshal_failed_profiles
 
-Number of profiles failed to be unmarshaled
+Number of Kafka records that failed to decode as profiles
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -350,11 +384,11 @@ Number of profiles failed to be unmarshaled
 
 ### otelcol_kafka_receiver_unmarshal_failed_spans
 
-Number of spans failed to be unmarshaled
+Number of Kafka records that failed to decode as traces
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 

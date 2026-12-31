@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 const (
@@ -252,6 +252,36 @@ var MapAttributePostgresqlDistanceFunctionName = map[string]AttributePostgresqlD
 	"jaccard":       AttributePostgresqlDistanceFunctionNameJaccard,
 }
 
+// AttributePostgresqlSessionTerminationReason specifies the value postgresql.session.termination_reason attribute.
+type AttributePostgresqlSessionTerminationReason int
+
+const (
+	_ AttributePostgresqlSessionTerminationReason = iota
+	AttributePostgresqlSessionTerminationReasonAbandoned
+	AttributePostgresqlSessionTerminationReasonFatal
+	AttributePostgresqlSessionTerminationReasonKilled
+)
+
+// String returns the string representation of the AttributePostgresqlSessionTerminationReason.
+func (av AttributePostgresqlSessionTerminationReason) String() string {
+	switch av {
+	case AttributePostgresqlSessionTerminationReasonAbandoned:
+		return "abandoned"
+	case AttributePostgresqlSessionTerminationReasonFatal:
+		return "fatal"
+	case AttributePostgresqlSessionTerminationReasonKilled:
+		return "killed"
+	}
+	return ""
+}
+
+// MapAttributePostgresqlSessionTerminationReason is a helper map of string to AttributePostgresqlSessionTerminationReason attribute value.
+var MapAttributePostgresqlSessionTerminationReason = map[string]AttributePostgresqlSessionTerminationReason{
+	"abandoned": AttributePostgresqlSessionTerminationReasonAbandoned,
+	"fatal":     AttributePostgresqlSessionTerminationReasonFatal,
+	"killed":    AttributePostgresqlSessionTerminationReasonKilled,
+}
+
 // AttributeSource specifies the value source attribute.
 type AttributeSource int
 
@@ -359,9 +389,15 @@ var MapAttributeWalOperationLag = map[string]AttributeWalOperationLag{
 }
 
 var MetricsInfo = metricsInfo{
+	PostgresqlArchiverArchived: metricInfo{
+		Name: "postgresql.archiver.archived",
+	},
+	PostgresqlArchiverFailed: metricInfo{
+		Name: "postgresql.archiver.failed",
+	},
 	PostgresqlBackends: metricInfo{
 		Name:       "postgresql.backends",
-		Attributes: []string{"db.namespace"},
+		Attributes: []string{"db.namespace", "postgresql.backend.type", "postgresql.backend.state", "postgresql.backend.wait_event.type"},
 	},
 	PostgresqlBgwriterBuffersAllocated: metricInfo{
 		Name: "postgresql.bgwriter.buffers.allocated",
@@ -392,6 +428,10 @@ var MetricsInfo = metricsInfo{
 	PostgresqlBlocksRead: metricInfo{
 		Name:       "postgresql.blocks_read",
 		Attributes: []string{"source", "db.namespace", "db.collection.name"},
+	},
+	PostgresqlChecksumFailures: metricInfo{
+		Name:       "postgresql.checksum.failures",
+		Attributes: []string{"db.namespace"},
 	},
 	PostgresqlCommits: metricInfo{
 		Name:       "postgresql.commits",
@@ -454,6 +494,26 @@ var MetricsInfo = metricsInfo{
 	PostgresqlSequentialScans: metricInfo{
 		Name:       "postgresql.sequential_scans",
 		Attributes: []string{"db.namespace", "db.collection.name"},
+	},
+	PostgresqlSessionActiveTime: metricInfo{
+		Name:       "postgresql.session.active.time",
+		Attributes: []string{"db.namespace"},
+	},
+	PostgresqlSessionCount: metricInfo{
+		Name:       "postgresql.session.count",
+		Attributes: []string{"db.namespace"},
+	},
+	PostgresqlSessionIdleInTransactionTime: metricInfo{
+		Name:       "postgresql.session.idle_in_transaction.time",
+		Attributes: []string{"db.namespace"},
+	},
+	PostgresqlSessionTerminated: metricInfo{
+		Name:       "postgresql.session.terminated",
+		Attributes: []string{"db.namespace", "postgresql.session.termination_reason"},
+	},
+	PostgresqlSessionTime: metricInfo{
+		Name:       "postgresql.session.time",
+		Attributes: []string{"db.namespace"},
 	},
 	PostgresqlTableCount: metricInfo{
 		Name:       "postgresql.table.count",
@@ -529,54 +589,166 @@ var MetricsInfo = metricsInfo{
 }
 
 type metricsInfo struct {
-	PostgresqlBackends                 metricInfo
-	PostgresqlBgwriterBuffersAllocated metricInfo
-	PostgresqlBgwriterBuffersWrites    metricInfo
-	PostgresqlBgwriterCheckpointCount  metricInfo
-	PostgresqlBgwriterDuration         metricInfo
-	PostgresqlBgwriterMaxwritten       metricInfo
-	PostgresqlBlksHit                  metricInfo
-	PostgresqlBlksRead                 metricInfo
-	PostgresqlBlocksRead               metricInfo
-	PostgresqlCommits                  metricInfo
-	PostgresqlConnectionMax            metricInfo
-	PostgresqlDatabaseCount            metricInfo
-	PostgresqlDatabaseLocks            metricInfo
-	PostgresqlDbSize                   metricInfo
-	PostgresqlDeadlocks                metricInfo
-	PostgresqlFunctionCalls            metricInfo
-	PostgresqlIndexScans               metricInfo
-	PostgresqlIndexSize                metricInfo
-	PostgresqlOperations               metricInfo
-	PostgresqlQueryConflicts           metricInfo
-	PostgresqlQueryExecutionTime       metricInfo
-	PostgresqlReplicationDataDelay     metricInfo
-	PostgresqlRollbacks                metricInfo
-	PostgresqlRows                     metricInfo
-	PostgresqlSequentialScans          metricInfo
-	PostgresqlTableCount               metricInfo
-	PostgresqlTableSize                metricInfo
-	PostgresqlTableVacuumCount         metricInfo
-	PostgresqlTempIo                   metricInfo
-	PostgresqlTempFiles                metricInfo
-	PostgresqlTupDeleted               metricInfo
-	PostgresqlTupFetched               metricInfo
-	PostgresqlTupInserted              metricInfo
-	PostgresqlTupReturned              metricInfo
-	PostgresqlTupUpdated               metricInfo
-	PostgresqlVectorInsertDuration     metricInfo
-	PostgresqlVectorInsertRows         metricInfo
-	PostgresqlVectorSearchCalls        metricInfo
-	PostgresqlVectorSearchDuration     metricInfo
-	PostgresqlVectorSearchRowsReturned metricInfo
-	PostgresqlWalAge                   metricInfo
-	PostgresqlWalDelay                 metricInfo
-	PostgresqlWalLag                   metricInfo
+	PostgresqlArchiverArchived             metricInfo
+	PostgresqlArchiverFailed               metricInfo
+	PostgresqlBackends                     metricInfo
+	PostgresqlBgwriterBuffersAllocated     metricInfo
+	PostgresqlBgwriterBuffersWrites        metricInfo
+	PostgresqlBgwriterCheckpointCount      metricInfo
+	PostgresqlBgwriterDuration             metricInfo
+	PostgresqlBgwriterMaxwritten           metricInfo
+	PostgresqlBlksHit                      metricInfo
+	PostgresqlBlksRead                     metricInfo
+	PostgresqlBlocksRead                   metricInfo
+	PostgresqlChecksumFailures             metricInfo
+	PostgresqlCommits                      metricInfo
+	PostgresqlConnectionMax                metricInfo
+	PostgresqlDatabaseCount                metricInfo
+	PostgresqlDatabaseLocks                metricInfo
+	PostgresqlDbSize                       metricInfo
+	PostgresqlDeadlocks                    metricInfo
+	PostgresqlFunctionCalls                metricInfo
+	PostgresqlIndexScans                   metricInfo
+	PostgresqlIndexSize                    metricInfo
+	PostgresqlOperations                   metricInfo
+	PostgresqlQueryConflicts               metricInfo
+	PostgresqlQueryExecutionTime           metricInfo
+	PostgresqlReplicationDataDelay         metricInfo
+	PostgresqlRollbacks                    metricInfo
+	PostgresqlRows                         metricInfo
+	PostgresqlSequentialScans              metricInfo
+	PostgresqlSessionActiveTime            metricInfo
+	PostgresqlSessionCount                 metricInfo
+	PostgresqlSessionIdleInTransactionTime metricInfo
+	PostgresqlSessionTerminated            metricInfo
+	PostgresqlSessionTime                  metricInfo
+	PostgresqlTableCount                   metricInfo
+	PostgresqlTableSize                    metricInfo
+	PostgresqlTableVacuumCount             metricInfo
+	PostgresqlTempIo                       metricInfo
+	PostgresqlTempFiles                    metricInfo
+	PostgresqlTupDeleted                   metricInfo
+	PostgresqlTupFetched                   metricInfo
+	PostgresqlTupInserted                  metricInfo
+	PostgresqlTupReturned                  metricInfo
+	PostgresqlTupUpdated                   metricInfo
+	PostgresqlVectorInsertDuration         metricInfo
+	PostgresqlVectorInsertRows             metricInfo
+	PostgresqlVectorSearchCalls            metricInfo
+	PostgresqlVectorSearchDuration         metricInfo
+	PostgresqlVectorSearchRowsReturned     metricInfo
+	PostgresqlWalAge                       metricInfo
+	PostgresqlWalDelay                     metricInfo
+	PostgresqlWalLag                       metricInfo
 }
 
 type metricInfo struct {
 	Name       string
 	Attributes []string
+}
+
+type metricPostgresqlArchiverArchived struct {
+	data     pmetric.Metric                         // data buffer for generated metric.
+	config   PostgresqlArchiverArchivedMetricConfig // metric config provided by user.
+	capacity int                                    // max observed number of data points added to the metric.
+}
+
+// init fills postgresql.archiver.archived metric with initial data.
+func (m *metricPostgresqlArchiverArchived) init() {
+	m.data.SetName("postgresql.archiver.archived")
+	m.data.SetDescription("The number of WAL files that have been successfully archived.")
+	m.data.SetUnit("{file}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricPostgresqlArchiverArchived) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlArchiverArchived) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlArchiverArchived) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlArchiverArchived(cfg PostgresqlArchiverArchivedMetricConfig) metricPostgresqlArchiverArchived {
+	m := metricPostgresqlArchiverArchived{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlArchiverFailed struct {
+	data     pmetric.Metric                       // data buffer for generated metric.
+	config   PostgresqlArchiverFailedMetricConfig // metric config provided by user.
+	capacity int                                  // max observed number of data points added to the metric.
+}
+
+// init fills postgresql.archiver.failed metric with initial data.
+func (m *metricPostgresqlArchiverFailed) init() {
+	m.data.SetName("postgresql.archiver.failed")
+	m.data.SetDescription("The number of failed attempts to archive WAL files.")
+	m.data.SetUnit("{attempt}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricPostgresqlArchiverFailed) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlArchiverFailed) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlArchiverFailed) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlArchiverFailed(cfg PostgresqlArchiverFailedMetricConfig) metricPostgresqlArchiverFailed {
+	m := metricPostgresqlArchiverFailed{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
 }
 
 type metricPostgresqlBackends struct {
@@ -590,8 +762,8 @@ type metricPostgresqlBackends struct {
 // init fills postgresql.backends metric with initial data.
 func (m *metricPostgresqlBackends) init() {
 	m.data.SetName("postgresql.backends")
-	m.data.SetDescription("The number of backend processes associated with each database. Counts backends across all connection states (active, idle, idle-in-transaction) and all backend types, including non-client backends such as autovacuum and parallel workers.")
-	m.data.SetUnit("1")
+	m.data.SetDescription("The number of backend processes associated with each database, optionally broken down by backend type, connection state and wait event type. Counts all backend types, including non-client backends such as autovacuum and parallel workers.")
+	m.data.SetUnit("{process}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -600,7 +772,7 @@ func (m *metricPostgresqlBackends) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricPostgresqlBackends) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string) {
+func (m *metricPostgresqlBackends) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string, postgresqlBackendTypeAttributeValue string, postgresqlBackendStateAttributeValue string, postgresqlBackendWaitEventTypeAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -610,6 +782,15 @@ func (m *metricPostgresqlBackends) recordDataPoint(start pcommon.Timestamp, ts p
 	dp.SetTimestamp(ts)
 	if slices.Contains(m.config.EnabledAttributes, PostgresqlBackendsMetricAttributeKeyDbNamespace) {
 		dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendType) {
+		dp.Attributes().PutStr("postgresql.backend.type", postgresqlBackendTypeAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendState) {
+		dp.Attributes().PutStr("postgresql.backend.state", postgresqlBackendStateAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlBackendsMetricAttributeKeyPostgresqlBackendWaitEventType) {
+		dp.Attributes().PutStr("postgresql.backend.wait_event.type", postgresqlBackendWaitEventTypeAttributeValue)
 	}
 
 	var s string
@@ -1013,7 +1194,7 @@ type metricPostgresqlBgwriterMaxwritten struct {
 func (m *metricPostgresqlBgwriterMaxwritten) init() {
 	m.data.SetName("postgresql.bgwriter.maxwritten")
 	m.data.SetDescription("Number of times the background writer stopped a cleaning scan because it had written too many buffers.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{event}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1253,7 +1434,7 @@ type metricPostgresqlBlocksRead struct {
 func (m *metricPostgresqlBlocksRead) init() {
 	m.data.SetName("postgresql.blocks_read")
 	m.data.SetDescription("The number of blocks read.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{block}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1340,6 +1521,99 @@ func newMetricPostgresqlBlocksRead(cfg PostgresqlBlocksReadMetricConfig) metricP
 	return m
 }
 
+type metricPostgresqlChecksumFailures struct {
+	data          pmetric.Metric                         // data buffer for generated metric.
+	config        PostgresqlChecksumFailuresMetricConfig // metric config provided by user.
+	capacity      int                                    // max observed number of data points added to the metric.
+	aggDataPoints []int64                                // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                         // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.checksum.failures metric with initial data.
+func (m *metricPostgresqlChecksumFailures) init() {
+	m.data.SetName("postgresql.checksum.failures")
+	m.data.SetDescription("The number of data page checksum failures detected in the database.")
+	m.data.SetUnit("{failure}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlChecksumFailures) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlChecksumFailuresMetricAttributeKeyDbNamespace) {
+		dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlChecksumFailures) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlChecksumFailures) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetIntValue(m.data.Sum().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlChecksumFailures(cfg PostgresqlChecksumFailuresMetricConfig) metricPostgresqlChecksumFailures {
+	m := metricPostgresqlChecksumFailures{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricPostgresqlCommits struct {
 	data          pmetric.Metric                // data buffer for generated metric.
 	config        PostgresqlCommitsMetricConfig // metric config provided by user.
@@ -1352,7 +1626,7 @@ type metricPostgresqlCommits struct {
 func (m *metricPostgresqlCommits) init() {
 	m.data.SetName("postgresql.commits")
 	m.data.SetDescription("The number of commits.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{commit}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2125,7 +2399,7 @@ type metricPostgresqlOperations struct {
 func (m *metricPostgresqlOperations) init() {
 	m.data.SetName("postgresql.operations")
 	m.data.SetDescription("The number of db row operations.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{operation}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2504,7 +2778,7 @@ type metricPostgresqlRollbacks struct {
 func (m *metricPostgresqlRollbacks) init() {
 	m.data.SetName("postgresql.rollbacks")
 	m.data.SetDescription("The number of rollbacks.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{rollback}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2597,7 +2871,7 @@ type metricPostgresqlRows struct {
 func (m *metricPostgresqlRows) init() {
 	m.data.SetName("postgresql.rows")
 	m.data.SetDescription("The number of rows in the database.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{row}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2772,6 +3046,474 @@ func (m *metricPostgresqlSequentialScans) emit(metrics pmetric.MetricSlice) {
 
 func newMetricPostgresqlSequentialScans(cfg PostgresqlSequentialScansMetricConfig) metricPostgresqlSequentialScans {
 	m := metricPostgresqlSequentialScans{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlSessionActiveTime struct {
+	data          pmetric.Metric                          // data buffer for generated metric.
+	config        PostgresqlSessionActiveTimeMetricConfig // metric config provided by user.
+	capacity      int                                     // max observed number of data points added to the metric.
+	aggDataPoints []float64                               // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                          // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.session.active.time metric with initial data.
+func (m *metricPostgresqlSessionActiveTime) init() {
+	m.data.SetName("postgresql.session.active.time")
+	m.data.SetDescription("The time sessions spent executing SQL statements in the database.")
+	m.data.SetUnit("s")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlSessionActiveTime) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, dbNamespaceAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlSessionActiveTimeMetricAttributeKeyDbNamespace) {
+		dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetDoubleValue(dpi.DoubleValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.DoubleValue() > val {
+				dpi.SetDoubleValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.DoubleValue() < val {
+				dpi.SetDoubleValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetDoubleValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlSessionActiveTime) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlSessionActiveTime) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetDoubleValue(m.data.Sum().DataPoints().At(i).DoubleValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlSessionActiveTime(cfg PostgresqlSessionActiveTimeMetricConfig) metricPostgresqlSessionActiveTime {
+	m := metricPostgresqlSessionActiveTime{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlSessionCount struct {
+	data          pmetric.Metric                     // data buffer for generated metric.
+	config        PostgresqlSessionCountMetricConfig // metric config provided by user.
+	capacity      int                                // max observed number of data points added to the metric.
+	aggDataPoints []int64                            // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                     // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.session.count metric with initial data.
+func (m *metricPostgresqlSessionCount) init() {
+	m.data.SetName("postgresql.session.count")
+	m.data.SetDescription("The number of sessions established to the database.")
+	m.data.SetUnit("{session}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlSessionCount) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlSessionCountMetricAttributeKeyDbNamespace) {
+		dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlSessionCount) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlSessionCount) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetIntValue(m.data.Sum().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlSessionCount(cfg PostgresqlSessionCountMetricConfig) metricPostgresqlSessionCount {
+	m := metricPostgresqlSessionCount{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlSessionIdleInTransactionTime struct {
+	data          pmetric.Metric                                     // data buffer for generated metric.
+	config        PostgresqlSessionIdleInTransactionTimeMetricConfig // metric config provided by user.
+	capacity      int                                                // max observed number of data points added to the metric.
+	aggDataPoints []float64                                          // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                                     // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.session.idle_in_transaction.time metric with initial data.
+func (m *metricPostgresqlSessionIdleInTransactionTime) init() {
+	m.data.SetName("postgresql.session.idle_in_transaction.time")
+	m.data.SetDescription("The time sessions spent idle in a transaction in the database.")
+	m.data.SetUnit("s")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlSessionIdleInTransactionTime) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, dbNamespaceAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlSessionIdleInTransactionTimeMetricAttributeKeyDbNamespace) {
+		dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetDoubleValue(dpi.DoubleValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.DoubleValue() > val {
+				dpi.SetDoubleValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.DoubleValue() < val {
+				dpi.SetDoubleValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetDoubleValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlSessionIdleInTransactionTime) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlSessionIdleInTransactionTime) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetDoubleValue(m.data.Sum().DataPoints().At(i).DoubleValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlSessionIdleInTransactionTime(cfg PostgresqlSessionIdleInTransactionTimeMetricConfig) metricPostgresqlSessionIdleInTransactionTime {
+	m := metricPostgresqlSessionIdleInTransactionTime{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlSessionTerminated struct {
+	data          pmetric.Metric                          // data buffer for generated metric.
+	config        PostgresqlSessionTerminatedMetricConfig // metric config provided by user.
+	capacity      int                                     // max observed number of data points added to the metric.
+	aggDataPoints []int64                                 // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                          // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.session.terminated metric with initial data.
+func (m *metricPostgresqlSessionTerminated) init() {
+	m.data.SetName("postgresql.session.terminated")
+	m.data.SetDescription("The number of sessions that ended for the given reason.")
+	m.data.SetUnit("{session}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlSessionTerminated) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string, postgresqlSessionTerminationReasonAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlSessionTerminatedMetricAttributeKeyDbNamespace) {
+		dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlSessionTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason) {
+		dp.Attributes().PutStr("postgresql.session.termination_reason", postgresqlSessionTerminationReasonAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlSessionTerminated) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlSessionTerminated) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetIntValue(m.data.Sum().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlSessionTerminated(cfg PostgresqlSessionTerminatedMetricConfig) metricPostgresqlSessionTerminated {
+	m := metricPostgresqlSessionTerminated{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlSessionTime struct {
+	data          pmetric.Metric                    // data buffer for generated metric.
+	config        PostgresqlSessionTimeMetricConfig // metric config provided by user.
+	capacity      int                               // max observed number of data points added to the metric.
+	aggDataPoints []float64                         // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                    // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.session.time metric with initial data.
+func (m *metricPostgresqlSessionTime) init() {
+	m.data.SetName("postgresql.session.time")
+	m.data.SetDescription("The total time sessions spent connected to the database, including idle time.")
+	m.data.SetUnit("s")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlSessionTime) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, dbNamespaceAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlSessionTimeMetricAttributeKeyDbNamespace) {
+		dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetDoubleValue(dpi.DoubleValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.DoubleValue() > val {
+				dpi.SetDoubleValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.DoubleValue() < val {
+				dpi.SetDoubleValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetDoubleValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlSessionTime) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlSessionTime) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetDoubleValue(m.data.Sum().DataPoints().At(i).DoubleValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlSessionTime(cfg PostgresqlSessionTimeMetricConfig) metricPostgresqlSessionTime {
+	m := metricPostgresqlSessionTime{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -4431,56 +5173,64 @@ func newMetricPostgresqlWalLag(cfg PostgresqlWalLagMetricConfig) metricPostgresq
 // MetricsBuilder provides an interface for scrapers to report metrics while taking care of all the transformations
 // required to produce metric representation defined in metadata and user config.
 type MetricsBuilder struct {
-	config                                   MetricsBuilderConfig // config of the metrics builder.
-	startTime                                pcommon.Timestamp    // start time that will be applied to all recorded data points.
-	metricsCapacity                          int                  // maximum observed number of metrics per resource.
-	metricsBuffer                            pmetric.Metrics      // accumulates metrics data before emitting.
-	buildInfo                                component.BuildInfo  // contains version information.
-	resourceAttributeIncludeFilter           map[string]filter.Filter
-	resourceAttributeExcludeFilter           map[string]filter.Filter
-	metricPostgresqlBackends                 metricPostgresqlBackends
-	metricPostgresqlBgwriterBuffersAllocated metricPostgresqlBgwriterBuffersAllocated
-	metricPostgresqlBgwriterBuffersWrites    metricPostgresqlBgwriterBuffersWrites
-	metricPostgresqlBgwriterCheckpointCount  metricPostgresqlBgwriterCheckpointCount
-	metricPostgresqlBgwriterDuration         metricPostgresqlBgwriterDuration
-	metricPostgresqlBgwriterMaxwritten       metricPostgresqlBgwriterMaxwritten
-	metricPostgresqlBlksHit                  metricPostgresqlBlksHit
-	metricPostgresqlBlksRead                 metricPostgresqlBlksRead
-	metricPostgresqlBlocksRead               metricPostgresqlBlocksRead
-	metricPostgresqlCommits                  metricPostgresqlCommits
-	metricPostgresqlConnectionMax            metricPostgresqlConnectionMax
-	metricPostgresqlDatabaseCount            metricPostgresqlDatabaseCount
-	metricPostgresqlDatabaseLocks            metricPostgresqlDatabaseLocks
-	metricPostgresqlDbSize                   metricPostgresqlDbSize
-	metricPostgresqlDeadlocks                metricPostgresqlDeadlocks
-	metricPostgresqlFunctionCalls            metricPostgresqlFunctionCalls
-	metricPostgresqlIndexScans               metricPostgresqlIndexScans
-	metricPostgresqlIndexSize                metricPostgresqlIndexSize
-	metricPostgresqlOperations               metricPostgresqlOperations
-	metricPostgresqlQueryConflicts           metricPostgresqlQueryConflicts
-	metricPostgresqlQueryExecutionTime       metricPostgresqlQueryExecutionTime
-	metricPostgresqlReplicationDataDelay     metricPostgresqlReplicationDataDelay
-	metricPostgresqlRollbacks                metricPostgresqlRollbacks
-	metricPostgresqlRows                     metricPostgresqlRows
-	metricPostgresqlSequentialScans          metricPostgresqlSequentialScans
-	metricPostgresqlTableCount               metricPostgresqlTableCount
-	metricPostgresqlTableSize                metricPostgresqlTableSize
-	metricPostgresqlTableVacuumCount         metricPostgresqlTableVacuumCount
-	metricPostgresqlTempIo                   metricPostgresqlTempIo
-	metricPostgresqlTempFiles                metricPostgresqlTempFiles
-	metricPostgresqlTupDeleted               metricPostgresqlTupDeleted
-	metricPostgresqlTupFetched               metricPostgresqlTupFetched
-	metricPostgresqlTupInserted              metricPostgresqlTupInserted
-	metricPostgresqlTupReturned              metricPostgresqlTupReturned
-	metricPostgresqlTupUpdated               metricPostgresqlTupUpdated
-	metricPostgresqlVectorInsertDuration     metricPostgresqlVectorInsertDuration
-	metricPostgresqlVectorInsertRows         metricPostgresqlVectorInsertRows
-	metricPostgresqlVectorSearchCalls        metricPostgresqlVectorSearchCalls
-	metricPostgresqlVectorSearchDuration     metricPostgresqlVectorSearchDuration
-	metricPostgresqlVectorSearchRowsReturned metricPostgresqlVectorSearchRowsReturned
-	metricPostgresqlWalAge                   metricPostgresqlWalAge
-	metricPostgresqlWalDelay                 metricPostgresqlWalDelay
-	metricPostgresqlWalLag                   metricPostgresqlWalLag
+	config                                       MetricsBuilderConfig // config of the metrics builder.
+	startTime                                    pcommon.Timestamp    // start time that will be applied to all recorded data points.
+	metricsCapacity                              int                  // maximum observed number of metrics per resource.
+	metricsBuffer                                pmetric.Metrics      // accumulates metrics data before emitting.
+	buildInfo                                    component.BuildInfo  // contains version information.
+	resourceAttributeIncludeFilter               map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter               map[string]strmatch.Matcher
+	metricPostgresqlArchiverArchived             metricPostgresqlArchiverArchived
+	metricPostgresqlArchiverFailed               metricPostgresqlArchiverFailed
+	metricPostgresqlBackends                     metricPostgresqlBackends
+	metricPostgresqlBgwriterBuffersAllocated     metricPostgresqlBgwriterBuffersAllocated
+	metricPostgresqlBgwriterBuffersWrites        metricPostgresqlBgwriterBuffersWrites
+	metricPostgresqlBgwriterCheckpointCount      metricPostgresqlBgwriterCheckpointCount
+	metricPostgresqlBgwriterDuration             metricPostgresqlBgwriterDuration
+	metricPostgresqlBgwriterMaxwritten           metricPostgresqlBgwriterMaxwritten
+	metricPostgresqlBlksHit                      metricPostgresqlBlksHit
+	metricPostgresqlBlksRead                     metricPostgresqlBlksRead
+	metricPostgresqlBlocksRead                   metricPostgresqlBlocksRead
+	metricPostgresqlChecksumFailures             metricPostgresqlChecksumFailures
+	metricPostgresqlCommits                      metricPostgresqlCommits
+	metricPostgresqlConnectionMax                metricPostgresqlConnectionMax
+	metricPostgresqlDatabaseCount                metricPostgresqlDatabaseCount
+	metricPostgresqlDatabaseLocks                metricPostgresqlDatabaseLocks
+	metricPostgresqlDbSize                       metricPostgresqlDbSize
+	metricPostgresqlDeadlocks                    metricPostgresqlDeadlocks
+	metricPostgresqlFunctionCalls                metricPostgresqlFunctionCalls
+	metricPostgresqlIndexScans                   metricPostgresqlIndexScans
+	metricPostgresqlIndexSize                    metricPostgresqlIndexSize
+	metricPostgresqlOperations                   metricPostgresqlOperations
+	metricPostgresqlQueryConflicts               metricPostgresqlQueryConflicts
+	metricPostgresqlQueryExecutionTime           metricPostgresqlQueryExecutionTime
+	metricPostgresqlReplicationDataDelay         metricPostgresqlReplicationDataDelay
+	metricPostgresqlRollbacks                    metricPostgresqlRollbacks
+	metricPostgresqlRows                         metricPostgresqlRows
+	metricPostgresqlSequentialScans              metricPostgresqlSequentialScans
+	metricPostgresqlSessionActiveTime            metricPostgresqlSessionActiveTime
+	metricPostgresqlSessionCount                 metricPostgresqlSessionCount
+	metricPostgresqlSessionIdleInTransactionTime metricPostgresqlSessionIdleInTransactionTime
+	metricPostgresqlSessionTerminated            metricPostgresqlSessionTerminated
+	metricPostgresqlSessionTime                  metricPostgresqlSessionTime
+	metricPostgresqlTableCount                   metricPostgresqlTableCount
+	metricPostgresqlTableSize                    metricPostgresqlTableSize
+	metricPostgresqlTableVacuumCount             metricPostgresqlTableVacuumCount
+	metricPostgresqlTempIo                       metricPostgresqlTempIo
+	metricPostgresqlTempFiles                    metricPostgresqlTempFiles
+	metricPostgresqlTupDeleted                   metricPostgresqlTupDeleted
+	metricPostgresqlTupFetched                   metricPostgresqlTupFetched
+	metricPostgresqlTupInserted                  metricPostgresqlTupInserted
+	metricPostgresqlTupReturned                  metricPostgresqlTupReturned
+	metricPostgresqlTupUpdated                   metricPostgresqlTupUpdated
+	metricPostgresqlVectorInsertDuration         metricPostgresqlVectorInsertDuration
+	metricPostgresqlVectorInsertRows             metricPostgresqlVectorInsertRows
+	metricPostgresqlVectorSearchCalls            metricPostgresqlVectorSearchCalls
+	metricPostgresqlVectorSearchDuration         metricPostgresqlVectorSearchDuration
+	metricPostgresqlVectorSearchRowsReturned     metricPostgresqlVectorSearchRowsReturned
+	metricPostgresqlWalAge                       metricPostgresqlWalAge
+	metricPostgresqlWalDelay                     metricPostgresqlWalDelay
+	metricPostgresqlWalLag                       metricPostgresqlWalLag
 }
 
 // MetricBuilderOption applies changes to default metrics builder.
@@ -4502,115 +5252,123 @@ func WithStartTime(startTime pcommon.Timestamp) MetricBuilderOption {
 }
 func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, options ...MetricBuilderOption) *MetricsBuilder {
 	mb := &MetricsBuilder{
-		config:                                   mbc,
-		startTime:                                pcommon.NewTimestampFromTime(time.Now()),
-		metricsBuffer:                            pmetric.NewMetrics(),
-		buildInfo:                                settings.BuildInfo,
-		metricPostgresqlBackends:                 newMetricPostgresqlBackends(mbc.Metrics.PostgresqlBackends),
-		metricPostgresqlBgwriterBuffersAllocated: newMetricPostgresqlBgwriterBuffersAllocated(mbc.Metrics.PostgresqlBgwriterBuffersAllocated),
-		metricPostgresqlBgwriterBuffersWrites:    newMetricPostgresqlBgwriterBuffersWrites(mbc.Metrics.PostgresqlBgwriterBuffersWrites),
-		metricPostgresqlBgwriterCheckpointCount:  newMetricPostgresqlBgwriterCheckpointCount(mbc.Metrics.PostgresqlBgwriterCheckpointCount),
-		metricPostgresqlBgwriterDuration:         newMetricPostgresqlBgwriterDuration(mbc.Metrics.PostgresqlBgwriterDuration),
-		metricPostgresqlBgwriterMaxwritten:       newMetricPostgresqlBgwriterMaxwritten(mbc.Metrics.PostgresqlBgwriterMaxwritten),
-		metricPostgresqlBlksHit:                  newMetricPostgresqlBlksHit(mbc.Metrics.PostgresqlBlksHit),
-		metricPostgresqlBlksRead:                 newMetricPostgresqlBlksRead(mbc.Metrics.PostgresqlBlksRead),
-		metricPostgresqlBlocksRead:               newMetricPostgresqlBlocksRead(mbc.Metrics.PostgresqlBlocksRead),
-		metricPostgresqlCommits:                  newMetricPostgresqlCommits(mbc.Metrics.PostgresqlCommits),
-		metricPostgresqlConnectionMax:            newMetricPostgresqlConnectionMax(mbc.Metrics.PostgresqlConnectionMax),
-		metricPostgresqlDatabaseCount:            newMetricPostgresqlDatabaseCount(mbc.Metrics.PostgresqlDatabaseCount),
-		metricPostgresqlDatabaseLocks:            newMetricPostgresqlDatabaseLocks(mbc.Metrics.PostgresqlDatabaseLocks),
-		metricPostgresqlDbSize:                   newMetricPostgresqlDbSize(mbc.Metrics.PostgresqlDbSize),
-		metricPostgresqlDeadlocks:                newMetricPostgresqlDeadlocks(mbc.Metrics.PostgresqlDeadlocks),
-		metricPostgresqlFunctionCalls:            newMetricPostgresqlFunctionCalls(mbc.Metrics.PostgresqlFunctionCalls),
-		metricPostgresqlIndexScans:               newMetricPostgresqlIndexScans(mbc.Metrics.PostgresqlIndexScans),
-		metricPostgresqlIndexSize:                newMetricPostgresqlIndexSize(mbc.Metrics.PostgresqlIndexSize),
-		metricPostgresqlOperations:               newMetricPostgresqlOperations(mbc.Metrics.PostgresqlOperations),
-		metricPostgresqlQueryConflicts:           newMetricPostgresqlQueryConflicts(mbc.Metrics.PostgresqlQueryConflicts),
-		metricPostgresqlQueryExecutionTime:       newMetricPostgresqlQueryExecutionTime(mbc.Metrics.PostgresqlQueryExecutionTime),
-		metricPostgresqlReplicationDataDelay:     newMetricPostgresqlReplicationDataDelay(mbc.Metrics.PostgresqlReplicationDataDelay),
-		metricPostgresqlRollbacks:                newMetricPostgresqlRollbacks(mbc.Metrics.PostgresqlRollbacks),
-		metricPostgresqlRows:                     newMetricPostgresqlRows(mbc.Metrics.PostgresqlRows),
-		metricPostgresqlSequentialScans:          newMetricPostgresqlSequentialScans(mbc.Metrics.PostgresqlSequentialScans),
-		metricPostgresqlTableCount:               newMetricPostgresqlTableCount(mbc.Metrics.PostgresqlTableCount),
-		metricPostgresqlTableSize:                newMetricPostgresqlTableSize(mbc.Metrics.PostgresqlTableSize),
-		metricPostgresqlTableVacuumCount:         newMetricPostgresqlTableVacuumCount(mbc.Metrics.PostgresqlTableVacuumCount),
-		metricPostgresqlTempIo:                   newMetricPostgresqlTempIo(mbc.Metrics.PostgresqlTempIo),
-		metricPostgresqlTempFiles:                newMetricPostgresqlTempFiles(mbc.Metrics.PostgresqlTempFiles),
-		metricPostgresqlTupDeleted:               newMetricPostgresqlTupDeleted(mbc.Metrics.PostgresqlTupDeleted),
-		metricPostgresqlTupFetched:               newMetricPostgresqlTupFetched(mbc.Metrics.PostgresqlTupFetched),
-		metricPostgresqlTupInserted:              newMetricPostgresqlTupInserted(mbc.Metrics.PostgresqlTupInserted),
-		metricPostgresqlTupReturned:              newMetricPostgresqlTupReturned(mbc.Metrics.PostgresqlTupReturned),
-		metricPostgresqlTupUpdated:               newMetricPostgresqlTupUpdated(mbc.Metrics.PostgresqlTupUpdated),
-		metricPostgresqlVectorInsertDuration:     newMetricPostgresqlVectorInsertDuration(mbc.Metrics.PostgresqlVectorInsertDuration),
-		metricPostgresqlVectorInsertRows:         newMetricPostgresqlVectorInsertRows(mbc.Metrics.PostgresqlVectorInsertRows),
-		metricPostgresqlVectorSearchCalls:        newMetricPostgresqlVectorSearchCalls(mbc.Metrics.PostgresqlVectorSearchCalls),
-		metricPostgresqlVectorSearchDuration:     newMetricPostgresqlVectorSearchDuration(mbc.Metrics.PostgresqlVectorSearchDuration),
-		metricPostgresqlVectorSearchRowsReturned: newMetricPostgresqlVectorSearchRowsReturned(mbc.Metrics.PostgresqlVectorSearchRowsReturned),
-		metricPostgresqlWalAge:                   newMetricPostgresqlWalAge(mbc.Metrics.PostgresqlWalAge),
-		metricPostgresqlWalDelay:                 newMetricPostgresqlWalDelay(mbc.Metrics.PostgresqlWalDelay),
-		metricPostgresqlWalLag:                   newMetricPostgresqlWalLag(mbc.Metrics.PostgresqlWalLag),
-		resourceAttributeIncludeFilter:           make(map[string]filter.Filter),
-		resourceAttributeExcludeFilter:           make(map[string]filter.Filter),
+		config:                                       mbc,
+		startTime:                                    pcommon.NewTimestampFromTime(time.Now()),
+		metricsBuffer:                                pmetric.NewMetrics(),
+		buildInfo:                                    settings.BuildInfo,
+		metricPostgresqlArchiverArchived:             newMetricPostgresqlArchiverArchived(mbc.Metrics.PostgresqlArchiverArchived),
+		metricPostgresqlArchiverFailed:               newMetricPostgresqlArchiverFailed(mbc.Metrics.PostgresqlArchiverFailed),
+		metricPostgresqlBackends:                     newMetricPostgresqlBackends(mbc.Metrics.PostgresqlBackends),
+		metricPostgresqlBgwriterBuffersAllocated:     newMetricPostgresqlBgwriterBuffersAllocated(mbc.Metrics.PostgresqlBgwriterBuffersAllocated),
+		metricPostgresqlBgwriterBuffersWrites:        newMetricPostgresqlBgwriterBuffersWrites(mbc.Metrics.PostgresqlBgwriterBuffersWrites),
+		metricPostgresqlBgwriterCheckpointCount:      newMetricPostgresqlBgwriterCheckpointCount(mbc.Metrics.PostgresqlBgwriterCheckpointCount),
+		metricPostgresqlBgwriterDuration:             newMetricPostgresqlBgwriterDuration(mbc.Metrics.PostgresqlBgwriterDuration),
+		metricPostgresqlBgwriterMaxwritten:           newMetricPostgresqlBgwriterMaxwritten(mbc.Metrics.PostgresqlBgwriterMaxwritten),
+		metricPostgresqlBlksHit:                      newMetricPostgresqlBlksHit(mbc.Metrics.PostgresqlBlksHit),
+		metricPostgresqlBlksRead:                     newMetricPostgresqlBlksRead(mbc.Metrics.PostgresqlBlksRead),
+		metricPostgresqlBlocksRead:                   newMetricPostgresqlBlocksRead(mbc.Metrics.PostgresqlBlocksRead),
+		metricPostgresqlChecksumFailures:             newMetricPostgresqlChecksumFailures(mbc.Metrics.PostgresqlChecksumFailures),
+		metricPostgresqlCommits:                      newMetricPostgresqlCommits(mbc.Metrics.PostgresqlCommits),
+		metricPostgresqlConnectionMax:                newMetricPostgresqlConnectionMax(mbc.Metrics.PostgresqlConnectionMax),
+		metricPostgresqlDatabaseCount:                newMetricPostgresqlDatabaseCount(mbc.Metrics.PostgresqlDatabaseCount),
+		metricPostgresqlDatabaseLocks:                newMetricPostgresqlDatabaseLocks(mbc.Metrics.PostgresqlDatabaseLocks),
+		metricPostgresqlDbSize:                       newMetricPostgresqlDbSize(mbc.Metrics.PostgresqlDbSize),
+		metricPostgresqlDeadlocks:                    newMetricPostgresqlDeadlocks(mbc.Metrics.PostgresqlDeadlocks),
+		metricPostgresqlFunctionCalls:                newMetricPostgresqlFunctionCalls(mbc.Metrics.PostgresqlFunctionCalls),
+		metricPostgresqlIndexScans:                   newMetricPostgresqlIndexScans(mbc.Metrics.PostgresqlIndexScans),
+		metricPostgresqlIndexSize:                    newMetricPostgresqlIndexSize(mbc.Metrics.PostgresqlIndexSize),
+		metricPostgresqlOperations:                   newMetricPostgresqlOperations(mbc.Metrics.PostgresqlOperations),
+		metricPostgresqlQueryConflicts:               newMetricPostgresqlQueryConflicts(mbc.Metrics.PostgresqlQueryConflicts),
+		metricPostgresqlQueryExecutionTime:           newMetricPostgresqlQueryExecutionTime(mbc.Metrics.PostgresqlQueryExecutionTime),
+		metricPostgresqlReplicationDataDelay:         newMetricPostgresqlReplicationDataDelay(mbc.Metrics.PostgresqlReplicationDataDelay),
+		metricPostgresqlRollbacks:                    newMetricPostgresqlRollbacks(mbc.Metrics.PostgresqlRollbacks),
+		metricPostgresqlRows:                         newMetricPostgresqlRows(mbc.Metrics.PostgresqlRows),
+		metricPostgresqlSequentialScans:              newMetricPostgresqlSequentialScans(mbc.Metrics.PostgresqlSequentialScans),
+		metricPostgresqlSessionActiveTime:            newMetricPostgresqlSessionActiveTime(mbc.Metrics.PostgresqlSessionActiveTime),
+		metricPostgresqlSessionCount:                 newMetricPostgresqlSessionCount(mbc.Metrics.PostgresqlSessionCount),
+		metricPostgresqlSessionIdleInTransactionTime: newMetricPostgresqlSessionIdleInTransactionTime(mbc.Metrics.PostgresqlSessionIdleInTransactionTime),
+		metricPostgresqlSessionTerminated:            newMetricPostgresqlSessionTerminated(mbc.Metrics.PostgresqlSessionTerminated),
+		metricPostgresqlSessionTime:                  newMetricPostgresqlSessionTime(mbc.Metrics.PostgresqlSessionTime),
+		metricPostgresqlTableCount:                   newMetricPostgresqlTableCount(mbc.Metrics.PostgresqlTableCount),
+		metricPostgresqlTableSize:                    newMetricPostgresqlTableSize(mbc.Metrics.PostgresqlTableSize),
+		metricPostgresqlTableVacuumCount:             newMetricPostgresqlTableVacuumCount(mbc.Metrics.PostgresqlTableVacuumCount),
+		metricPostgresqlTempIo:                       newMetricPostgresqlTempIo(mbc.Metrics.PostgresqlTempIo),
+		metricPostgresqlTempFiles:                    newMetricPostgresqlTempFiles(mbc.Metrics.PostgresqlTempFiles),
+		metricPostgresqlTupDeleted:                   newMetricPostgresqlTupDeleted(mbc.Metrics.PostgresqlTupDeleted),
+		metricPostgresqlTupFetched:                   newMetricPostgresqlTupFetched(mbc.Metrics.PostgresqlTupFetched),
+		metricPostgresqlTupInserted:                  newMetricPostgresqlTupInserted(mbc.Metrics.PostgresqlTupInserted),
+		metricPostgresqlTupReturned:                  newMetricPostgresqlTupReturned(mbc.Metrics.PostgresqlTupReturned),
+		metricPostgresqlTupUpdated:                   newMetricPostgresqlTupUpdated(mbc.Metrics.PostgresqlTupUpdated),
+		metricPostgresqlVectorInsertDuration:         newMetricPostgresqlVectorInsertDuration(mbc.Metrics.PostgresqlVectorInsertDuration),
+		metricPostgresqlVectorInsertRows:             newMetricPostgresqlVectorInsertRows(mbc.Metrics.PostgresqlVectorInsertRows),
+		metricPostgresqlVectorSearchCalls:            newMetricPostgresqlVectorSearchCalls(mbc.Metrics.PostgresqlVectorSearchCalls),
+		metricPostgresqlVectorSearchDuration:         newMetricPostgresqlVectorSearchDuration(mbc.Metrics.PostgresqlVectorSearchDuration),
+		metricPostgresqlVectorSearchRowsReturned:     newMetricPostgresqlVectorSearchRowsReturned(mbc.Metrics.PostgresqlVectorSearchRowsReturned),
+		metricPostgresqlWalAge:                       newMetricPostgresqlWalAge(mbc.Metrics.PostgresqlWalAge),
+		metricPostgresqlWalDelay:                     newMetricPostgresqlWalDelay(mbc.Metrics.PostgresqlWalDelay),
+		metricPostgresqlWalLag:                       newMetricPostgresqlWalLag(mbc.Metrics.PostgresqlWalLag),
+		resourceAttributeIncludeFilter:               make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter:               make(map[string]strmatch.Matcher),
 	}
 	if mbc.ResourceAttributes.DbSystemVersion.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["db.system.version"] = filter.CreateFilter(mbc.ResourceAttributes.DbSystemVersion.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["db.system.version"] = strmatch.New(mbc.ResourceAttributes.DbSystemVersion.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.DbSystemVersion.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["db.system.version"] = filter.CreateFilter(mbc.ResourceAttributes.DbSystemVersion.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["db.system.version"] = strmatch.New(mbc.ResourceAttributes.DbSystemVersion.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.PostgresqlDatabaseName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["postgresql.database.name"] = filter.CreateFilter(mbc.ResourceAttributes.PostgresqlDatabaseName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["postgresql.database.name"] = strmatch.New(mbc.ResourceAttributes.PostgresqlDatabaseName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.PostgresqlDatabaseName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["postgresql.database.name"] = filter.CreateFilter(mbc.ResourceAttributes.PostgresqlDatabaseName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["postgresql.database.name"] = strmatch.New(mbc.ResourceAttributes.PostgresqlDatabaseName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.PostgresqlIndexName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["postgresql.index.name"] = filter.CreateFilter(mbc.ResourceAttributes.PostgresqlIndexName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["postgresql.index.name"] = strmatch.New(mbc.ResourceAttributes.PostgresqlIndexName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.PostgresqlIndexName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["postgresql.index.name"] = filter.CreateFilter(mbc.ResourceAttributes.PostgresqlIndexName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["postgresql.index.name"] = strmatch.New(mbc.ResourceAttributes.PostgresqlIndexName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.PostgresqlSchemaName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["postgresql.schema.name"] = filter.CreateFilter(mbc.ResourceAttributes.PostgresqlSchemaName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["postgresql.schema.name"] = strmatch.New(mbc.ResourceAttributes.PostgresqlSchemaName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.PostgresqlSchemaName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["postgresql.schema.name"] = filter.CreateFilter(mbc.ResourceAttributes.PostgresqlSchemaName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["postgresql.schema.name"] = strmatch.New(mbc.ResourceAttributes.PostgresqlSchemaName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.PostgresqlTableName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["postgresql.table.name"] = filter.CreateFilter(mbc.ResourceAttributes.PostgresqlTableName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["postgresql.table.name"] = strmatch.New(mbc.ResourceAttributes.PostgresqlTableName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.PostgresqlTableName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["postgresql.table.name"] = filter.CreateFilter(mbc.ResourceAttributes.PostgresqlTableName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["postgresql.table.name"] = strmatch.New(mbc.ResourceAttributes.PostgresqlTableName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServerAddress.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["server.address"] = filter.CreateFilter(mbc.ResourceAttributes.ServerAddress.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["server.address"] = strmatch.New(mbc.ResourceAttributes.ServerAddress.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServerAddress.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["server.address"] = filter.CreateFilter(mbc.ResourceAttributes.ServerAddress.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["server.address"] = strmatch.New(mbc.ResourceAttributes.ServerAddress.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServerPort.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["server.port"] = filter.CreateFilter(mbc.ResourceAttributes.ServerPort.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["server.port"] = strmatch.New(mbc.ResourceAttributes.ServerPort.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServerPort.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["server.port"] = filter.CreateFilter(mbc.ResourceAttributes.ServerPort.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["server.port"] = strmatch.New(mbc.ResourceAttributes.ServerPort.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.instance.id"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.instance.id"] = strmatch.New(mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.instance.id"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.instance.id"] = strmatch.New(mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.name"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.name"] = strmatch.New(mbc.ResourceAttributes.ServiceName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.name"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.name"] = strmatch.New(mbc.ResourceAttributes.ServiceName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceNamespace.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.namespace"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceNamespace.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.namespace"] = strmatch.New(mbc.ResourceAttributes.ServiceNamespace.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceNamespace.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.namespace"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceNamespace.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.namespace"] = strmatch.New(mbc.ResourceAttributes.ServiceNamespace.MetricsExclude)
 	}
 
 	for _, op := range options {
@@ -4681,6 +5439,8 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	ils.Scope().SetName(ScopeName)
 	ils.Scope().SetVersion(mb.buildInfo.Version)
 	ils.Metrics().EnsureCapacity(mb.metricsCapacity)
+	mb.metricPostgresqlArchiverArchived.emit(ils.Metrics())
+	mb.metricPostgresqlArchiverFailed.emit(ils.Metrics())
 	mb.metricPostgresqlBackends.emit(ils.Metrics())
 	mb.metricPostgresqlBgwriterBuffersAllocated.emit(ils.Metrics())
 	mb.metricPostgresqlBgwriterBuffersWrites.emit(ils.Metrics())
@@ -4690,6 +5450,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricPostgresqlBlksHit.emit(ils.Metrics())
 	mb.metricPostgresqlBlksRead.emit(ils.Metrics())
 	mb.metricPostgresqlBlocksRead.emit(ils.Metrics())
+	mb.metricPostgresqlChecksumFailures.emit(ils.Metrics())
 	mb.metricPostgresqlCommits.emit(ils.Metrics())
 	mb.metricPostgresqlConnectionMax.emit(ils.Metrics())
 	mb.metricPostgresqlDatabaseCount.emit(ils.Metrics())
@@ -4706,6 +5467,11 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricPostgresqlRollbacks.emit(ils.Metrics())
 	mb.metricPostgresqlRows.emit(ils.Metrics())
 	mb.metricPostgresqlSequentialScans.emit(ils.Metrics())
+	mb.metricPostgresqlSessionActiveTime.emit(ils.Metrics())
+	mb.metricPostgresqlSessionCount.emit(ils.Metrics())
+	mb.metricPostgresqlSessionIdleInTransactionTime.emit(ils.Metrics())
+	mb.metricPostgresqlSessionTerminated.emit(ils.Metrics())
+	mb.metricPostgresqlSessionTime.emit(ils.Metrics())
 	mb.metricPostgresqlTableCount.emit(ils.Metrics())
 	mb.metricPostgresqlTableSize.emit(ils.Metrics())
 	mb.metricPostgresqlTableVacuumCount.emit(ils.Metrics())
@@ -4755,9 +5521,19 @@ func (mb *MetricsBuilder) Emit(options ...ResourceMetricsOption) pmetric.Metrics
 	return metrics
 }
 
+// RecordPostgresqlArchiverArchivedDataPoint adds a data point to postgresql.archiver.archived metric.
+func (mb *MetricsBuilder) RecordPostgresqlArchiverArchivedDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricPostgresqlArchiverArchived.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordPostgresqlArchiverFailedDataPoint adds a data point to postgresql.archiver.failed metric.
+func (mb *MetricsBuilder) RecordPostgresqlArchiverFailedDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricPostgresqlArchiverFailed.recordDataPoint(mb.startTime, ts, val)
+}
+
 // RecordPostgresqlBackendsDataPoint adds a data point to postgresql.backends metric.
-func (mb *MetricsBuilder) RecordPostgresqlBackendsDataPoint(ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string) {
-	mb.metricPostgresqlBackends.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue)
+func (mb *MetricsBuilder) RecordPostgresqlBackendsDataPoint(ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string, postgresqlBackendTypeAttributeValue string, postgresqlBackendStateAttributeValue string, postgresqlBackendWaitEventTypeAttributeValue string) {
+	mb.metricPostgresqlBackends.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue, postgresqlBackendTypeAttributeValue, postgresqlBackendStateAttributeValue, postgresqlBackendWaitEventTypeAttributeValue)
 }
 
 // RecordPostgresqlBgwriterBuffersAllocatedDataPoint adds a data point to postgresql.bgwriter.buffers.allocated metric.
@@ -4798,6 +5574,11 @@ func (mb *MetricsBuilder) RecordPostgresqlBlksReadDataPoint(ts pcommon.Timestamp
 // RecordPostgresqlBlocksReadDataPoint adds a data point to postgresql.blocks_read metric.
 func (mb *MetricsBuilder) RecordPostgresqlBlocksReadDataPoint(ts pcommon.Timestamp, val int64, sourceAttributeValue AttributeSource, dbNamespaceAttributeValue string, dbCollectionNameAttributeValue string) {
 	mb.metricPostgresqlBlocksRead.recordDataPoint(mb.startTime, ts, val, sourceAttributeValue.String(), dbNamespaceAttributeValue, dbCollectionNameAttributeValue)
+}
+
+// RecordPostgresqlChecksumFailuresDataPoint adds a data point to postgresql.checksum.failures metric.
+func (mb *MetricsBuilder) RecordPostgresqlChecksumFailuresDataPoint(ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string) {
+	mb.metricPostgresqlChecksumFailures.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue)
 }
 
 // RecordPostgresqlCommitsDataPoint adds a data point to postgresql.commits metric.
@@ -4878,6 +5659,31 @@ func (mb *MetricsBuilder) RecordPostgresqlRowsDataPoint(ts pcommon.Timestamp, va
 // RecordPostgresqlSequentialScansDataPoint adds a data point to postgresql.sequential_scans metric.
 func (mb *MetricsBuilder) RecordPostgresqlSequentialScansDataPoint(ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string, dbCollectionNameAttributeValue string) {
 	mb.metricPostgresqlSequentialScans.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue, dbCollectionNameAttributeValue)
+}
+
+// RecordPostgresqlSessionActiveTimeDataPoint adds a data point to postgresql.session.active.time metric.
+func (mb *MetricsBuilder) RecordPostgresqlSessionActiveTimeDataPoint(ts pcommon.Timestamp, val float64, dbNamespaceAttributeValue string) {
+	mb.metricPostgresqlSessionActiveTime.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue)
+}
+
+// RecordPostgresqlSessionCountDataPoint adds a data point to postgresql.session.count metric.
+func (mb *MetricsBuilder) RecordPostgresqlSessionCountDataPoint(ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string) {
+	mb.metricPostgresqlSessionCount.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue)
+}
+
+// RecordPostgresqlSessionIdleInTransactionTimeDataPoint adds a data point to postgresql.session.idle_in_transaction.time metric.
+func (mb *MetricsBuilder) RecordPostgresqlSessionIdleInTransactionTimeDataPoint(ts pcommon.Timestamp, val float64, dbNamespaceAttributeValue string) {
+	mb.metricPostgresqlSessionIdleInTransactionTime.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue)
+}
+
+// RecordPostgresqlSessionTerminatedDataPoint adds a data point to postgresql.session.terminated metric.
+func (mb *MetricsBuilder) RecordPostgresqlSessionTerminatedDataPoint(ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string, postgresqlSessionTerminationReasonAttributeValue AttributePostgresqlSessionTerminationReason) {
+	mb.metricPostgresqlSessionTerminated.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue, postgresqlSessionTerminationReasonAttributeValue.String())
+}
+
+// RecordPostgresqlSessionTimeDataPoint adds a data point to postgresql.session.time metric.
+func (mb *MetricsBuilder) RecordPostgresqlSessionTimeDataPoint(ts pcommon.Timestamp, val float64, dbNamespaceAttributeValue string) {
+	mb.metricPostgresqlSessionTime.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue)
 }
 
 // RecordPostgresqlTableCountDataPoint adds a data point to postgresql.table.count metric.

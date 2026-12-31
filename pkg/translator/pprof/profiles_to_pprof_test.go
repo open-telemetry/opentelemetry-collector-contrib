@@ -136,8 +136,10 @@ func TestSampleValueTimestampShapes(t *testing.T) {
 		// checker, which would otherwise prevent this invalid state from being
 		// constructed.
 		dict := &otlpprofiles.ProfilesDictionary{
-			StringTable:  []string{"", "cpu", "nanoseconds"},
-			MappingTable: []*otlpprofiles.Mapping{{}},
+			StringTable:    []string{"", "cpu", "nanoseconds"},
+			MappingTable:   []*otlpprofiles.Mapping{{}},
+			AttributeTable: []*otlpprofiles.KeyValueAndUnit{{}},
+			LinkTable:      []*otlpprofiles.Link{{}},
 			FunctionTable: []*otlpprofiles.Function{
 				{},
 				{NameStrindex: 1, SystemNameStrindex: 1, FilenameStrindex: 1},

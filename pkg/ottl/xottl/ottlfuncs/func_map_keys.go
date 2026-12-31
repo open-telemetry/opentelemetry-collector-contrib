@@ -61,7 +61,7 @@ func mapKeys[K any](source ottl.PMapGetter[K], keyMapper *xottl.LambdaExpression
 		for k, v := range sourceVal.All() {
 			newKey, err := funcutil.EvaluateBiFunction[K, string](tCtx, lb, k, v)
 			if err != nil {
-				return pcommon.Map{}, fmt.Errorf("error while evaluating lambda function on map item (%s, %v): %w", k, v, err)
+				return pcommon.Map{}, fmt.Errorf("error while evaluating lambda function on map item (%s, %s): %w", k, v.AsString(), err)
 			}
 			if seenValue, ok := seenKeys[newKey]; ok {
 				v.CopyTo(seenValue)
