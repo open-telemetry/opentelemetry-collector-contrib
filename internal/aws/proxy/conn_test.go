@@ -6,11 +6,14 @@ package proxy
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -165,6 +168,36 @@ func TestRegionFromECSInvalidArn(t *testing.T) {
 	}
 	assert.True(t, foundECSError, "expected ECS metadata error log")
 	assert.True(t, foundEC2Fallback, "expected EC2 metadata fallback log")
+}
+
+func TestRegionFromECSWithoutTaskARN(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+	}{
+		{name: "missing", content: `{"Cluster": "default"}`},
+		{name: "null", content: `{"TaskARN": null}`},
+		{name: "number", content: `{"TaskARN": 123}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "metadata.json")
+			require.NoError(t, os.WriteFile(path, []byte(tt.content), 0o600))
+			t.Setenv(awsDefaultRegionEnvVar, "")
+			t.Setenv(awsRegionEnvVar, "")
+			t.Setenv(ecsContainerMetadataEnabledEnvVar, "true")
+			t.Setenv(ecsMetadataFileEnvVar, path)
+
+			_, err := getRegionFromECSMetadata()
+			assert.EqualError(t, err, "TaskARN is missing or not a string in ECS metadata file, path: "+path)
+
+			setupMock(t, aws.Config{})
+			awsCfg, err := getAWSConfigSession(t.Context(), DefaultConfig(), zap.NewNop())
+			require.NoError(t, err)
+			assert.Equal(t, ec2Region, awsCfg.Region, "region falls back to EC2 metadata")
+		})
+	}
 }
 
 // fetch region value from ec2 meta data service
