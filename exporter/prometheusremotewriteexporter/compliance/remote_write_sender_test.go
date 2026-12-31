@@ -48,6 +48,12 @@ exporters:
 {{- end}}
     remote_write_queue:
       num_consumers: 1
+    retry_on_failure:
+      # Use deterministic backoff with a wide enough margin (100ms -> 200ms) so
+      # retry_on_5xx/rw2/backoff_between_retries is not flaky under parallel CI load.
+      initial_interval: 100ms
+      multiplier: 2
+      randomization_factor: 0
 
 service:
   telemetry:
@@ -137,16 +143,16 @@ func TestMain(m *testing.M) {
 	flag.Parse()
 
 	// Skip known compliance gaps:
-	// - samples_sorted (MUST): receiver/prometheus deduplicates multiple samples for the same series in one scrape.
-	// - start_timestamp_* (SHOULD): receiver/prometheus truncates float64 _created timestamps by up to 1ms.
-	// - float_histogram (MUST): pmetric exponential histograms store bucket counts as uint64.
-	// - type_info_and_stateset (SHOULD): OpenTelemetry does not support INFO/STATESET, those are gauges.
+	// - samples_sorted and native_histograms_ordering/rw2/histograms_sorted (MUST): receiver/prometheus deduplicates multiple samples/histograms for the same series in one scrape.
+	// - samples/rw2/start_timestamp_for_.* and native_histograms/rw2/start_timestamp_before_timestamp (SHOULD): receiver/prometheus truncates float64 _created timestamps by up to 1ms (and start_timestamp_for_histograms expects classic _count series while convert_explicit_histograms_to_nhcb is enabled).
+	// - native_histograms/rw2/float_histogram (MUST): pmetric exponential histograms store bucket counts as uint64.
+	// - metadata/rw2/type_info_and_stateset (SHOULD): OpenTelemetry does not support INFO/STATESET, those are gauges.
 	skip := strings.Join([]string{
 		"TestRemoteWriteSender/otelcol-contrib/samples_sorted",
 		"TestRemoteWriteSender/otelcol-contrib/samples/rw2/start_timestamp_for_.*",
-		"TestRemoteWriteSender/otelcol-contrib/native_histograms/rw2/(float_histogram|start_timestamp_before_timestamp|histograms_sorted)",
+		"TestRemoteWriteSender/otelcol-contrib/native_histograms/rw2/(float_histogram|start_timestamp_before_timestamp)",
+		"TestRemoteWriteSender/otelcol-contrib/native_histograms_ordering/rw2/histograms_sorted",
 		"TestRemoteWriteSender/otelcol-contrib/metadata/rw2/type_info_and_stateset",
-		"TestRemoteWriteSender/otelcol-contrib/retry_on_5xx/rw2/backoff_between_retries",
 	}, "|")
 	if existing := flag.Lookup("test.skip").Value.String(); existing != "" {
 		skip = existing + "|" + skip
