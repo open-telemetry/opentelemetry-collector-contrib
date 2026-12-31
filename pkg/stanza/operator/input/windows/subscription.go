@@ -8,7 +8,9 @@ package windows // import "github.com/open-telemetry/opentelemetry-collector-con
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"syscall"
+	"unsafe"
 
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
@@ -26,7 +28,9 @@ type Subscription struct {
 // Open will open the subscription handle.
 // It returns an error if the subscription handle is already open or if any step in the process fails.
 // If the remote server is not reachable, it returns an error indicating the failure.
-func (s *Subscription) Open(startAt string, sessionHandle uintptr, channel string, query, path *string, bookmark Bookmark) error {
+// If tolerateQueryErrors is set and the query can not be subscribed to because of some of its channels,
+// those channels are skipped with a warning instead of failing the whole subscription, unless every channel fails.
+func (s *Subscription) Open(startAt string, sessionHandle uintptr, channel string, query, path *string, bookmark Bookmark, tolerateQueryErrors bool) error {
 	if s.handle != 0 {
 		return errors.New("subscription handle is already open")
 	}
@@ -87,6 +91,9 @@ func (s *Subscription) Open(startAt string, sessionHandle uintptr, channel strin
 	} else {
 		flags := s.createFlags(startAt, bookmark)
 		subscriptionHandle, err = evtSubscribe(sessionHandle, signalEvent, channelPtr, queryPtr, bookmark.handle, 0, 0, flags)
+		if tolerateQueryErrors && query != nil && isNonTransientError(err) {
+			subscriptionHandle, err = s.subscribeSkippingChannels(sessionHandle, signalEvent, channelPtr, queryPtr, bookmark.handle, flags, err)
+		}
 		if err != nil {
 			return fmt.Errorf("failed to subscribe to %s channel: %w", channel, err)
 		}
@@ -97,6 +104,76 @@ func (s *Subscription) Open(startAt string, sessionHandle uintptr, channel strin
 	s.handle = subscriptionHandle
 	s.signalEvent = signalEvent
 	return nil
+}
+
+// subscribeSkippingChannels subscribes to the query with EvtSubscribeTolerateQueryErrors and logs a warning for each
+// channel of the query that is skipped. The flag also lets a query succeed when every one of its channels fails, so
+// in that case it returns strictErr, the error of the subscription without the flag.
+func (s *Subscription) subscribeSkippingChannels(sessionHandle uintptr, signalEvent windows.Handle, channelPtr, queryPtr *uint16, bookmarkHandle uintptr, flags uint32, strictErr error) (uintptr, error) {
+	handle, err := evtSubscribe(sessionHandle, signalEvent, channelPtr, queryPtr, bookmarkHandle, 0, 0, flags|EvtSubscribeTolerateQueryErrors)
+	if err != nil {
+		return 0, err
+	}
+
+	names, statuses, err := queryChannelStatuses(handle)
+	if err != nil {
+		return 0, multierr.Append(fmt.Errorf("failed to get the status of the channels of the query: %w", err), evtClose(handle))
+	}
+	var skipped []int
+	for i, status := range statuses {
+		if status != 0 {
+			skipped = append(skipped, i)
+		}
+	}
+	if len(skipped) == len(names) {
+		return 0, multierr.Append(strictErr, evtClose(handle))
+	}
+	if s.logger != nil {
+		for _, i := range skipped {
+			s.logger.Warn("Skipping a channel of the query that can not be subscribed to", zap.String("channel", names[i]), zap.Error(syscall.Errno(statuses[i])))
+		}
+	}
+	return handle, nil
+}
+
+// queryChannelStatuses returns the channels of a query or subscription, and the Win32 error code of each (0 on success).
+var queryChannelStatuses = func(handle uintptr) ([]string, []uint32, error) {
+	names, err := getQueryInfo(handle, evtQueryNames, evtVarTypeString)
+	if err != nil {
+		return nil, nil, err
+	}
+	statuses, err := getQueryInfo(handle, evtQueryStatuses, evtVarTypeUInt32)
+	if err != nil {
+		return nil, nil, err
+	}
+	if names.count != statuses.count {
+		return nil, nil, fmt.Errorf("got %d statuses for %d channels", statuses.count, names.count)
+	}
+
+	channels := make([]string, names.count)
+	for i, name := range unsafe.Slice((**uint16)(names.array), names.count) {
+		channels[i] = windows.UTF16PtrToString(name)
+	}
+	return channels, slices.Clone(unsafe.Slice((*uint32)(statuses.array), statuses.count)), nil
+}
+
+// getQueryInfo returns an array property of a query or subscription. The array lives in the returned variant's buffer.
+func getQueryInfo(handle uintptr, propertyID, elementType uint32) (*evtVariant, error) {
+	size, err := evtGetQueryInfo(handle, propertyID, 0, nil)
+	if !errors.Is(err, ErrorInsufficientBuffer) {
+		return nil, fmt.Errorf("failed to get the size of query property %d: %w", propertyID, err)
+	}
+
+	size = max(size, uint32(unsafe.Sizeof(evtVariant{})))
+	buffer := make([]uint64, (size+7)/8) // uint64 keeps the EVT_VARIANT 8-byte aligned
+	if _, err = evtGetQueryInfo(handle, propertyID, size, (*byte)(unsafe.Pointer(&buffer[0]))); err != nil {
+		return nil, fmt.Errorf("failed to get query property %d: %w", propertyID, err)
+	}
+	variant := (*evtVariant)(unsafe.Pointer(&buffer[0]))
+	if variant.typ != elementType|evtVariantTypeArray {
+		return nil, fmt.Errorf("query property %d has type %d, expected an array of %d", propertyID, variant.typ, elementType)
+	}
+	return variant, nil
 }
 
 // Close will close the subscription.
