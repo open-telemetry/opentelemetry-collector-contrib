@@ -114,6 +114,8 @@ func (d dimensions) Metric() pmetric.Metric {
 		metric.SetEmptyGauge()
 	case pmetric.MetricTypeExponentialHistogram:
 		metric.SetEmptyExponentialHistogram()
+	default:
+		// Datadog payloads never produce histograms or summaries.
 	}
 	return metric
 }

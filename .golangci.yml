@@ -703,9 +703,6 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^receiver/datadogreceiver/
-      - linters:
-          - exhaustive
         path: ^receiver/yanggrpcreceiver/
       - linters:
           - forcetypeassert
