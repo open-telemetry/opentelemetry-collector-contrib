@@ -6,7 +6,9 @@ package kafkaclient
 import (
 	"context"
 	"errors"
+	"math/rand"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -156,42 +158,73 @@ func TestStatusReporter_ComponentStatus(t *testing.T) {
 	}
 }
 
+func TestExportData_GroupsProduceErrors(t *testing.T) {
+	client, err := kgo.NewClient(kgo.SeedBrokers("127.0.0.1:1"))
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+	producer := NewFranzSyncProducer(client, nil, nil, 512, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = producer.ExportData(ctx, []*kgo.Record{
+		{Topic: "logs"},
+		{Topic: "logs"},
+		{Topic: "metrics"},
+	})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), `error exporting to topic "logs": context canceled (2 records)`)
+	assert.Contains(t, err.Error(), `error exporting to topic "metrics": context canceled`)
+	assert.Len(t, strings.Split(err.Error(), "\n"), 2)
+}
+
 func TestExportData_MessageTooLarge(t *testing.T) {
 	const (
 		topic           = "test-topic"
 		maxMessageBytes = 512
 	)
-	cluster, err := kfake.NewCluster(kfake.SeedTopics(1, topic))
+	cluster, err := kfake.NewCluster(
+		kfake.SeedTopics(1, topic),
+		kfake.BrokerConfigs(map[string]string{"message.max.bytes": strconv.Itoa(maxMessageBytes)}),
+	)
 	require.NoError(t, err)
 	t.Cleanup(cluster.Close)
 
 	client, err := kgo.NewClient(
 		kgo.SeedBrokers(cluster.ListenAddrs()...),
-		kgo.ProducerBatchMaxBytes(int32(maxMessageBytes)),
+		kgo.ProducerBatchMaxBytes(4096),
 	)
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
 	producer := NewFranzSyncProducer(client, nil, nil, maxMessageBytes, nil)
-
-	// Create a message larger than maxMessageBytes to trigger MessageTooLarge.
-	largeValue := []byte(strings.Repeat("x", maxMessageBytes*2))
-	records := []*kgo.Record{{Topic: topic, Value: largeValue}}
+	// The records have different sizes, but together exceed the broker's batch
+	// limit. The broker rejects the batch with the same reason for each record.
+	randomValue := func(size int, seed int64) []byte {
+		value := make([]byte, size)
+		_, err := rand.New(rand.NewSource(seed)).Read(value)
+		require.NoError(t, err)
+		return value
+	}
+	records := []*kgo.Record{
+		{Topic: topic, Value: randomValue(128, 1)},
+		{Topic: topic, Value: randomValue(192, 2)},
+		{Topic: topic, Value: randomValue(256, 3)},
+	}
 
 	err = producer.ExportData(t.Context(), records)
 	require.Error(t, err)
 
-	// Verify the error is permanent and wraps MessageTooLarge.
+	// Verify the grouped error is permanent, wraps MessageTooLarge, and counts
+	// all records rejected for the same broker reason.
 	assert.True(t, consumererror.IsPermanent(err), "expected permanent error")
 	require.ErrorIs(t, err, kerr.MessageTooLarge, "expected MessageTooLarge error")
+	assert.Contains(t, err.Error(), "(3 records)")
+	assert.Len(t, strings.Split(err.Error(), "\n"), 1, "expected one grouped error")
 
-	// Verify the error wraps MessageTooLargeError with correct sizes.
 	var msgTooLarge *MessageTooLargeError
 	require.ErrorAs(t, err, &msgTooLarge)
-	assert.Equal(t, len(largeValue), msgTooLarge.RecordBytes)
+	assert.Equal(t, len(records[0].Value), msgTooLarge.RecordBytes)
 	assert.Equal(t, maxMessageBytes, msgTooLarge.MaxMessageBytes)
-
-	// Verify sizes appear in the error string for pipeline-level visibility.
 	assert.Contains(t, err.Error(), "record size")
 	assert.Contains(t, err.Error(), "exceeds max")
 }

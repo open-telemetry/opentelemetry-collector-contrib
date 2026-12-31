@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: exporter/kafka
+note: Summarize repeated Kafka produce failures by topic and reason, including the affected record count.
+issues: [54899]
+change_logs: [user]
