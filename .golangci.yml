@@ -885,9 +885,6 @@ linters:
         path: ^receiver/k8seventsreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/libhoneyreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/mongodbatlasreceiver/
       - linters:
           - forcetypeassert
