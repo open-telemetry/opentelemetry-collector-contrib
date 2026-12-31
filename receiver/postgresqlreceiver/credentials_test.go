@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -14,9 +15,14 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/confmap"
+	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/config/configdbauth"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/postgresqlreceiver/internal/metadata"
 )
 
 // staticProvider is a test credentials provider that returns a fixed credential.
@@ -126,6 +132,28 @@ func TestConfigValidate_DBAuthWithoutPasswordIsValid(t *testing.T) {
 	cfg.DBAuth = configdbauth.ID(component.MustNewID("aws_iam_dbauth"))
 
 	require.NoError(t, cfg.Validate(), "a db_auth block satisfies the credential requirement without a password")
+}
+
+func TestConfigValidate_DBAuthRequiresTLS(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.AddrConfig.Endpoint = "localhost:5432"
+	cfg.Username = "u"
+	cfg.DBAuth = configdbauth.ID(component.MustNewID("aws_iam_dbauth"))
+	cfg.ClientConfig.Insecure = true
+
+	err := cfg.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), ErrDBAuthRequiresTLS)
+}
+
+func TestConfigValidate_PasswordWithInsecureTLSIsValid(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.AddrConfig.Endpoint = "localhost:5432"
+	cfg.Username = "u"
+	cfg.Password = "static"
+	cfg.ClientConfig.Insecure = true
+
+	require.NoError(t, cfg.Validate(), "tls.insecure is still allowed with a static password")
 }
 
 // fakeCredExtension is a minimal credentials-provider extension for tests: it
@@ -313,4 +341,42 @@ func TestConfigUnmarshal_DBAuthNamedInstance(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, provider)
+}
+
+func TestStart_WarnsWhenDBAuthSkipsCertVerification(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		skipVerify bool
+		dbAuth     bool
+		unix       bool
+		wantWarn   int
+	}{
+		{"db_auth with skip verify warns", true, true, false, 1},
+		{"db_auth with verification is quiet", false, true, false, 0},
+		{"password with skip verify is quiet", true, false, false, 0},
+		{"db_auth over unix socket is quiet", true, true, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.AddrConfig.Endpoint = "localhost:5432"
+			if tc.unix {
+				cfg.AddrConfig.Transport = confignet.TransportTypeUnix
+			}
+			cfg.Username = "u"
+			cfg.ClientConfig.InsecureSkipVerify = tc.skipVerify
+			if tc.dbAuth {
+				cfg.DBAuth = configdbauth.ID(component.MustNewID("aws_iam_dbauth"))
+			} else {
+				cfg.Password = "pw"
+			}
+			core, logs := observer.New(zapcore.WarnLevel)
+			settings := receivertest.NewNopSettings(metadata.Type)
+			settings.Logger = zap.New(core)
+			scraper, err := newPostgreSQLScraper(settings, cfg, new(mockClientFactory), newCache(1), newTTLCache[string](1, time.Second))
+			require.NoError(t, err)
+
+			require.NoError(t, scraper.start(t.Context(), extensionsHost(credExtMap())))
+			assert.Equal(t, tc.wantWarn, logs.FilterMessageSnippet("db_auth is configured with tls.insecure_skip_verify").Len())
+		})
+	}
 }
