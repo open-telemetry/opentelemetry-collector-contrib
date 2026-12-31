@@ -563,10 +563,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/faroreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/fluentforwardreceiver/
         text: (NewReader|NewReaderSize)
       - linters:
