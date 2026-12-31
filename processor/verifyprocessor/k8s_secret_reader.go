@@ -5,10 +5,11 @@ package verifyprocessor // import "github.com/open-telemetry/opentelemetry-colle
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
-	"time"
 
 	"go.uber.org/zap"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -57,90 +58,93 @@ func getK8sClient() (kubernetes.Interface, error) {
 	return clientset, nil
 }
 
-const (
-	// TODO: add maxRetries and retryDelay as configurable values.
-	defaultSecretMaxRetries = 30
-	defaultSecretRetryDelay = 2 * time.Second
-	// TODO: add maxRetryDelayS as a configurable value.
-	maxRetryDelayS = 10
-)
+// isTransientK8sError reports whether reading a Secret may succeed on a later
+// attempt. A Secret that does not exist yet is transient because it is often
+// created by another workload (for example cert-manager) shortly after the
+// collector starts. Authorization and validation failures are permanent.
+func isTransientK8sError(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if apierrors.IsNotFound(err) ||
+		apierrors.IsTimeout(err) ||
+		apierrors.IsServerTimeout(err) ||
+		apierrors.IsTooManyRequests(err) ||
+		apierrors.IsServiceUnavailable(err) ||
+		apierrors.IsInternalError(err) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
+}
 
+func logK8sTransientError(logger *zap.Logger, err error, secretRef, namespace, secretName string) {
+	if apierrors.IsNotFound(err) {
+		logger.Warn("Secret not found; will retry in case it is created later. If this persists, check the secret name and namespace in key_source.k8s_secret",
+			zap.String("secret", secretRef),
+			zap.String("namespace", namespace),
+			zap.String("name", secretName),
+			zap.Error(err),
+		)
+		return
+	}
+	logger.Warn("Transient error reading secret",
+		zap.String("secret", secretRef),
+		zap.Error(err),
+	)
+}
+
+// fetchSecretDataWithClient reads one key of a Kubernetes Secret in a single
+// attempt. Transient API failures are marked so that loadWithRetry can retry them.
 func fetchSecretDataWithClient(ctx context.Context, client kubernetes.Interface, secretName, namespace, key string, logger *zap.Logger) ([]byte, error) {
+	secretRef := fmt.Sprintf("%s/%s", namespace, secretName)
 	if logger != nil {
 		logger.Info("Fetching secret data",
-			zap.String("secret", fmt.Sprintf("%s/%s", namespace, secretName)),
+			zap.String("secret", secretRef),
 			zap.String("key", key),
 		)
 	}
 
-	maxRetries := defaultSecretMaxRetries
-	retryDelay := defaultSecretRetryDelay
-	var lastErr error
-
-	for attempt := range maxRetries {
-		secret, err := client.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
-		if err != nil {
-			if apierrors.IsNotFound(err) || apierrors.IsTimeout(err) {
-				if attempt < maxRetries-1 {
-					if logger != nil {
-						logger.Info("Secret not available, retrying...",
-							zap.String("secret", fmt.Sprintf("%s/%s", namespace, secretName)),
-							zap.Int("attempt", attempt+1),
-							zap.Int("max_attempts", maxRetries),
-							zap.Duration("retry_delay", retryDelay),
-						)
-					}
-					select {
-					case <-ctx.Done():
-						return nil, fmt.Errorf("context cancelled while waiting to retry secret %s/%s: %w", namespace, secretName, ctx.Err())
-					case <-time.After(retryDelay):
-					}
-					retryDelay = min(time.Duration(float64(retryDelay)*1.5), maxRetryDelayS*time.Second)
-					continue
-				}
-				lastErr = fmt.Errorf("secret %s/%s not available after %d attempts: %w", namespace, secretName, maxRetries, err)
-				continue
-			}
+	secret, err := client.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil {
+		getErr := fmt.Errorf("failed to get secret %s: %w", secretRef, err)
+		if isTransientK8sError(err) {
 			if logger != nil {
-				logger.Error("Failed to get secret",
-					zap.Error(err),
-					zap.String("secret", fmt.Sprintf("%s/%s", namespace, secretName)),
-					zap.Int("attempt", attempt+1),
-				)
+				logK8sTransientError(logger, err, secretRef, namespace, secretName)
 			}
-			return nil, fmt.Errorf("failed to get secret %s/%s: %w", namespace, secretName, err)
-		}
-		if logger != nil && attempt > 0 {
-			logger.Info("Secret found successfully",
-				zap.String("secret", fmt.Sprintf("%s/%s", namespace, secretName)),
-				zap.Int("attempts", attempt+1),
-			)
-		}
-		data, exists := secret.Data[key]
-		if !exists {
-			availableKeys := make([]string, 0, len(secret.Data))
-			for k := range secret.Data {
-				availableKeys = append(availableKeys, k)
-			}
-			keyErr := fmt.Errorf("key %s not found in secret %s/%s (available keys: %v)", key, namespace, secretName, availableKeys)
-			if logger != nil {
-				logger.Error("Key not found in secret",
-					zap.String("key", key),
-					zap.String("secret", fmt.Sprintf("%s/%s", namespace, secretName)),
-					zap.Strings("available_keys", availableKeys),
-				)
-			}
-			return nil, keyErr
+			return nil, markTransient(getErr)
 		}
 		if logger != nil {
-			logger.Info("Successfully fetched secret data",
-				zap.String("secret", fmt.Sprintf("%s/%s", namespace, secretName)),
-				zap.String("key", key),
-				zap.Int("data_length", len(data)),
+			logger.Error("Failed to get secret",
+				zap.Error(err),
+				zap.String("secret", secretRef),
 			)
 		}
-		return data, nil
+		return nil, getErr
 	}
 
-	return nil, lastErr
+	data, exists := secret.Data[key]
+	if !exists {
+		availableKeys := make([]string, 0, len(secret.Data))
+		for k := range secret.Data {
+			availableKeys = append(availableKeys, k)
+		}
+		keyErr := fmt.Errorf("key %s not found in secret %s (available keys: %v)", key, secretRef, availableKeys)
+		if logger != nil {
+			logger.Error("Key not found in secret",
+				zap.String("key", key),
+				zap.String("secret", secretRef),
+				zap.Strings("available_keys", availableKeys),
+			)
+		}
+		return nil, keyErr
+	}
+	if logger != nil {
+		logger.Info("Successfully fetched secret data",
+			zap.String("secret", secretRef),
+			zap.String("key", key),
+			zap.Int("data_length", len(data)),
+		)
+	}
+	return data, nil
 }

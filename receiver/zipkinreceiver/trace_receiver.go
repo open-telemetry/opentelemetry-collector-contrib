@@ -217,15 +217,29 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	obsrecv := zr.obsrecvrs[transportTag]
 	ctx = obsrecv.StartTracesOp(ctx)
 
+	receiverTagValue := zipkinV2TagValue
+	if asZipkinv1 {
+		receiverTagValue = zipkinV1TagValue
+	}
+
 	pr := processBodyIfNecessary(r)
-	slurp, _ := io.ReadAll(pr)
+	slurp, err := io.ReadAll(pr)
 	if c, ok := pr.(io.Closer); ok {
 		_ = c.Close()
 	}
 	_ = r.Body.Close()
 
+	if err != nil {
+		obsrecv.EndTracesOp(ctx, receiverTagValue, 0, err)
+		status := http.StatusBadRequest
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			status = http.StatusRequestEntityTooLarge
+		}
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+
 	var td ptrace.Traces
-	var err error
 	if asZipkinv1 {
 		td, err = zr.v1ToTraceSpans(slurp, r.Header)
 	} else {
@@ -233,6 +247,7 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
+		obsrecv.EndTracesOp(ctx, receiverTagValue, 0, err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -240,10 +255,6 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	numReceivedSpans := td.SpanCount()
 	consumerErr := zr.nextConsumer.ConsumeTraces(ctx, td)
 
-	receiverTagValue := zipkinV2TagValue
-	if asZipkinv1 {
-		receiverTagValue = zipkinV1TagValue
-	}
 	obsrecv.EndTracesOp(ctx, receiverTagValue, numReceivedSpans, consumerErr)
 	if consumerErr == nil {
 		// Send back the response "Accepted" as
@@ -254,11 +265,11 @@ func (zr *zipkinReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if consumererror.IsPermanent(consumerErr) {
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write(errBadRequestRespBody)
+		_, _ = w.Write(errBadRequestRespBody) //nolint:errcheck // nothing to do if the client is gone
 	} else {
 		// Transient error, due to some internal condition.
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write(errNextConsumerRespBody)
+		_, _ = w.Write(errNextConsumerRespBody) //nolint:errcheck // nothing to do if the client is gone
 	}
 }
 

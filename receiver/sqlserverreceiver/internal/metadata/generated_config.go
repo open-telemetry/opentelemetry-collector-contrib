@@ -87,7 +87,7 @@ func (ms *SqlserverAvailabilityGroupDatabaseReplicaQueueRateMetricConfig) Valida
 		switch val {
 		case SqlserverAvailabilityGroupDatabaseReplicaQueueRateMetricAttributeKeySqlserverAvailabilityGroupName, SqlserverAvailabilityGroupDatabaseReplicaQueueRateMetricAttributeKeySqlserverReplicaName, SqlserverAvailabilityGroupDatabaseReplicaQueueRateMetricAttributeKeySqlserverAvailabilityGroupQueueType:
 		default:
-			return fmt.Errorf("metric sqlserver.availability_group.database_replica.queue.rate doesn't have an attribute %v, valid attributes: [sqlserver.availability_group.name, sqlserver.replica.name, sqlserver.availability_group.queue.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.availability_group.database_replica.queue.rate", val, "sqlserver.availability_group.name, sqlserver.replica.name, sqlserver.availability_group.queue.type")
 		}
 	}
 
@@ -137,7 +137,7 @@ func (ms *SqlserverAvailabilityGroupDatabaseReplicaQueueSizeMetricConfig) Valida
 		switch val {
 		case SqlserverAvailabilityGroupDatabaseReplicaQueueSizeMetricAttributeKeySqlserverAvailabilityGroupName, SqlserverAvailabilityGroupDatabaseReplicaQueueSizeMetricAttributeKeySqlserverReplicaName, SqlserverAvailabilityGroupDatabaseReplicaQueueSizeMetricAttributeKeySqlserverAvailabilityGroupQueueType:
 		default:
-			return fmt.Errorf("metric sqlserver.availability_group.database_replica.queue.size doesn't have an attribute %v, valid attributes: [sqlserver.availability_group.name, sqlserver.replica.name, sqlserver.availability_group.queue.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.availability_group.database_replica.queue.size", val, "sqlserver.availability_group.name, sqlserver.replica.name, sqlserver.availability_group.queue.type")
 		}
 	}
 
@@ -186,7 +186,7 @@ func (ms *SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricConfig) Val
 		switch val {
 		case SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricAttributeKeySqlserverAvailabilityGroupName, SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricAttributeKeySqlserverReplicaName:
 		default:
-			return fmt.Errorf("metric sqlserver.availability_group.database_replica.secondary_lag doesn't have an attribute %v, valid attributes: [sqlserver.availability_group.name, sqlserver.replica.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.availability_group.database_replica.secondary_lag", val, "sqlserver.availability_group.name, sqlserver.replica.name")
 		}
 	}
 
@@ -394,7 +394,7 @@ func (ms *SqlserverCursorCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverCursorCountMetricAttributeKeyCursorState:
 		default:
-			return fmt.Errorf("metric sqlserver.cursor.count doesn't have an attribute %v, valid attributes: [cursor.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.cursor.count", val, "cursor.state")
 		}
 	}
 
@@ -522,7 +522,7 @@ func (ms *SqlserverDatabaseCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverDatabaseCountMetricAttributeKeyDatabaseStatus:
 		default:
-			return fmt.Errorf("metric sqlserver.database.count doesn't have an attribute %v, valid attributes: [database.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.database.count", val, "database.status")
 		}
 	}
 
@@ -590,7 +590,7 @@ func (ms *SqlserverDatabaseFileSizeMetricConfig) Validate() error {
 		switch val {
 		case SqlserverDatabaseFileSizeMetricAttributeKeyFileType:
 		default:
-			return fmt.Errorf("metric sqlserver.database.file.size doesn't have an attribute %v, valid attributes: [file_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.database.file.size", val, "file_type")
 		}
 	}
 
@@ -661,7 +661,7 @@ func (ms *SqlserverDatabaseIoMetricConfig) Validate() error {
 		switch val {
 		case SqlserverDatabaseIoMetricAttributeKeyPhysicalFilename, SqlserverDatabaseIoMetricAttributeKeyLogicalFilename, SqlserverDatabaseIoMetricAttributeKeyFileType, SqlserverDatabaseIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric sqlserver.database.io doesn't have an attribute %v, valid attributes: [physical_filename, logical_filename, file_type, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.database.io", val, "physical_filename, logical_filename, file_type, direction")
 		}
 	}
 
@@ -712,7 +712,7 @@ func (ms *SqlserverDatabaseLatencyMetricConfig) Validate() error {
 		switch val {
 		case SqlserverDatabaseLatencyMetricAttributeKeyPhysicalFilename, SqlserverDatabaseLatencyMetricAttributeKeyLogicalFilename, SqlserverDatabaseLatencyMetricAttributeKeyFileType, SqlserverDatabaseLatencyMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric sqlserver.database.latency doesn't have an attribute %v, valid attributes: [physical_filename, logical_filename, file_type, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.database.latency", val, "physical_filename, logical_filename, file_type, direction")
 		}
 	}
 
@@ -763,7 +763,7 @@ func (ms *SqlserverDatabaseOperationsMetricConfig) Validate() error {
 		switch val {
 		case SqlserverDatabaseOperationsMetricAttributeKeyPhysicalFilename, SqlserverDatabaseOperationsMetricAttributeKeyLogicalFilename, SqlserverDatabaseOperationsMetricAttributeKeyFileType, SqlserverDatabaseOperationsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric sqlserver.database.operations doesn't have an attribute %v, valid attributes: [physical_filename, logical_filename, file_type, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.database.operations", val, "physical_filename, logical_filename, file_type, direction")
 		}
 	}
 
@@ -811,7 +811,7 @@ func (ms *SqlserverDatabaseTempdbSpaceMetricConfig) Validate() error {
 		switch val {
 		case SqlserverDatabaseTempdbSpaceMetricAttributeKeyTempdbState:
 		default:
-			return fmt.Errorf("metric sqlserver.database.tempdb.space doesn't have an attribute %v, valid attributes: [tempdb.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.database.tempdb.space", val, "tempdb.state")
 		}
 	}
 
@@ -960,7 +960,7 @@ func (ms *SqlserverDiskIoMetricConfig) Validate() error {
 		switch val {
 		case SqlserverDiskIoMetricAttributeKeyDiskIoDirection, SqlserverDiskIoMetricAttributeKeySqlserverFilePathPrefix:
 		default:
-			return fmt.Errorf("metric sqlserver.disk.io doesn't have an attribute %v, valid attributes: [disk.io.direction, sqlserver.file.path.prefix]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.disk.io", val, "disk.io.direction, sqlserver.file.path.prefix")
 		}
 	}
 
@@ -1009,7 +1009,7 @@ func (ms *SqlserverDiskOperationsMetricConfig) Validate() error {
 		switch val {
 		case SqlserverDiskOperationsMetricAttributeKeyDiskIoDirection, SqlserverDiskOperationsMetricAttributeKeySqlserverFilePathPrefix:
 		default:
-			return fmt.Errorf("metric sqlserver.disk.operations doesn't have an attribute %v, valid attributes: [disk.io.direction, sqlserver.file.path.prefix]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.disk.operations", val, "disk.io.direction, sqlserver.file.path.prefix")
 		}
 	}
 
@@ -1137,7 +1137,7 @@ func (ms *SqlserverHostMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case SqlserverHostMemoryUsageMetricAttributeKeySystemMemoryState:
 		default:
-			return fmt.Errorf("metric sqlserver.host.memory.usage doesn't have an attribute %v, valid attributes: [system.memory.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.host.memory.usage", val, "system.memory.state")
 		}
 	}
 
@@ -1188,7 +1188,7 @@ func (ms *SqlserverIndexFragmentationMetricConfig) Validate() error {
 		switch val {
 		case SqlserverIndexFragmentationMetricAttributeKeyDbNamespace, SqlserverIndexFragmentationMetricAttributeKeySqlserverIndexID, SqlserverIndexFragmentationMetricAttributeKeySqlserverObjectName, SqlserverIndexFragmentationMetricAttributeKeySqlserverSchemaName:
 		default:
-			return fmt.Errorf("metric sqlserver.index.fragmentation doesn't have an attribute %v, valid attributes: [db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.index.fragmentation", val, "db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name")
 		}
 	}
 
@@ -1239,7 +1239,7 @@ func (ms *SqlserverIndexPageCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverIndexPageCountMetricAttributeKeyDbNamespace, SqlserverIndexPageCountMetricAttributeKeySqlserverIndexID, SqlserverIndexPageCountMetricAttributeKeySqlserverObjectName, SqlserverIndexPageCountMetricAttributeKeySqlserverSchemaName:
 		default:
-			return fmt.Errorf("metric sqlserver.index.page.count doesn't have an attribute %v, valid attributes: [db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.index.page.count", val, "db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name")
 		}
 	}
 
@@ -1290,7 +1290,7 @@ func (ms *SqlserverIndexPageUtilizationMetricConfig) Validate() error {
 		switch val {
 		case SqlserverIndexPageUtilizationMetricAttributeKeyDbNamespace, SqlserverIndexPageUtilizationMetricAttributeKeySqlserverIndexID, SqlserverIndexPageUtilizationMetricAttributeKeySqlserverObjectName, SqlserverIndexPageUtilizationMetricAttributeKeySqlserverSchemaName:
 		default:
-			return fmt.Errorf("metric sqlserver.index.page.utilization doesn't have an attribute %v, valid attributes: [db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.index.page.utilization", val, "db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name")
 		}
 	}
 
@@ -1341,7 +1341,7 @@ func (ms *SqlserverIndexRecordCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverIndexRecordCountMetricAttributeKeyDbNamespace, SqlserverIndexRecordCountMetricAttributeKeySqlserverIndexID, SqlserverIndexRecordCountMetricAttributeKeySqlserverObjectName, SqlserverIndexRecordCountMetricAttributeKeySqlserverSchemaName:
 		default:
-			return fmt.Errorf("metric sqlserver.index.record.count doesn't have an attribute %v, valid attributes: [db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.index.record.count", val, "db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name")
 		}
 	}
 
@@ -1412,7 +1412,7 @@ func (ms *SqlserverIndexSizeMetricConfig) Validate() error {
 		switch val {
 		case SqlserverIndexSizeMetricAttributeKeyDbNamespace, SqlserverIndexSizeMetricAttributeKeySqlserverIndexID, SqlserverIndexSizeMetricAttributeKeySqlserverObjectName, SqlserverIndexSizeMetricAttributeKeySqlserverSchemaName:
 		default:
-			return fmt.Errorf("metric sqlserver.index.size doesn't have an attribute %v, valid attributes: [db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.index.size", val, "db.namespace, sqlserver.index.id, sqlserver.object.name, sqlserver.schema.name")
 		}
 	}
 
@@ -1480,7 +1480,7 @@ func (ms *SqlserverLatchSuperlatchTransitionRateMetricConfig) Validate() error {
 		switch val {
 		case SqlserverLatchSuperlatchTransitionRateMetricAttributeKeyTransitionDirection:
 		default:
-			return fmt.Errorf("metric sqlserver.latch.superlatch.transition.rate doesn't have an attribute %v, valid attributes: [transition.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.latch.superlatch.transition.rate", val, "transition.direction")
 		}
 	}
 
@@ -1688,7 +1688,7 @@ func (ms *SqlserverLockWaitCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverLockWaitCountMetricAttributeKeySqlserverWorkloadGroupName:
 		default:
-			return fmt.Errorf("metric sqlserver.lock.wait.count doesn't have an attribute %v, valid attributes: [sqlserver.workload_group.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.lock.wait.count", val, "sqlserver.workload_group.name")
 		}
 	}
 
@@ -1836,7 +1836,7 @@ func (ms *SqlserverMemoryAreaMetricConfig) Validate() error {
 		switch val {
 		case SqlserverMemoryAreaMetricAttributeKeyMemoryPool:
 		default:
-			return fmt.Errorf("metric sqlserver.memory.area doesn't have an attribute %v, valid attributes: [memory.pool]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.memory.area", val, "memory.pool")
 		}
 	}
 
@@ -1884,7 +1884,7 @@ func (ms *SqlserverMemoryCacheObjectCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverMemoryCacheObjectCountMetricAttributeKeyCacheState:
 		default:
-			return fmt.Errorf("metric sqlserver.memory.cache.object.count doesn't have an attribute %v, valid attributes: [cache.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.memory.cache.object.count", val, "cache.state")
 		}
 	}
 
@@ -1952,7 +1952,7 @@ func (ms *SqlserverMemoryPageCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverMemoryPageCountMetricAttributeKeyPagePool:
 		default:
-			return fmt.Errorf("metric sqlserver.memory.page.count doesn't have an attribute %v, valid attributes: [page.pool]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.memory.page.count", val, "page.pool")
 		}
 	}
 
@@ -2000,7 +2000,7 @@ func (ms *SqlserverMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case SqlserverMemoryUsageMetricAttributeKeySqlserverResourcePoolName:
 		default:
-			return fmt.Errorf("metric sqlserver.memory.usage doesn't have an attribute %v, valid attributes: [sqlserver.resource_pool.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.memory.usage", val, "sqlserver.resource_pool.name")
 		}
 	}
 
@@ -2049,7 +2049,7 @@ func (ms *SqlserverOsWaitDurationMetricConfig) Validate() error {
 		switch val {
 		case SqlserverOsWaitDurationMetricAttributeKeyWaitCategory, SqlserverOsWaitDurationMetricAttributeKeyWaitType:
 		default:
-			return fmt.Errorf("metric sqlserver.os.wait.duration doesn't have an attribute %v, valid attributes: [wait.category, wait.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.os.wait.duration", val, "wait.category, wait.type")
 		}
 	}
 
@@ -2217,7 +2217,7 @@ func (ms *SqlserverPageLifeExpectancyMetricConfig) Validate() error {
 		switch val {
 		case SqlserverPageLifeExpectancyMetricAttributeKeyPerformanceCounterObjectName:
 		default:
-			return fmt.Errorf("metric sqlserver.page.life_expectancy doesn't have an attribute %v, valid attributes: [performance_counter.object_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.page.life_expectancy", val, "performance_counter.object_name")
 		}
 	}
 
@@ -2285,7 +2285,7 @@ func (ms *SqlserverPageOperationRateMetricConfig) Validate() error {
 		switch val {
 		case SqlserverPageOperationRateMetricAttributeKeyPageOperations:
 		default:
-			return fmt.Errorf("metric sqlserver.page.operation.rate doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.page.operation.rate", val, "type")
 		}
 	}
 
@@ -2373,7 +2373,7 @@ func (ms *SqlserverParameterizationRateMetricConfig) Validate() error {
 		switch val {
 		case SqlserverParameterizationRateMetricAttributeKeySqlserverParameterizationResult:
 		default:
-			return fmt.Errorf("metric sqlserver.parameterization.rate doesn't have an attribute %v, valid attributes: [sqlserver.parameterization.result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.parameterization.rate", val, "sqlserver.parameterization.result")
 		}
 	}
 
@@ -2421,7 +2421,7 @@ func (ms *SqlserverPlanExecutionRateMetricConfig) Validate() error {
 		switch val {
 		case SqlserverPlanExecutionRateMetricAttributeKeySqlserverPlanGuidanceResult:
 		default:
-			return fmt.Errorf("metric sqlserver.plan.execution.rate doesn't have an attribute %v, valid attributes: [sqlserver.plan.guidance.result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.plan.execution.rate", val, "sqlserver.plan.guidance.result")
 		}
 	}
 
@@ -2509,7 +2509,7 @@ func (ms *SqlserverReplicaDataRateMetricConfig) Validate() error {
 		switch val {
 		case SqlserverReplicaDataRateMetricAttributeKeyReplicaDirection:
 		default:
-			return fmt.Errorf("metric sqlserver.replica.data.rate doesn't have an attribute %v, valid attributes: [replica.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.replica.data.rate", val, "replica.direction")
 		}
 	}
 
@@ -2557,7 +2557,7 @@ func (ms *SqlserverResourcePoolDiskOperationsMetricConfig) Validate() error {
 		switch val {
 		case SqlserverResourcePoolDiskOperationsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric sqlserver.resource_pool.disk.operations doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.resource_pool.disk.operations", val, "direction")
 		}
 	}
 
@@ -2686,7 +2686,7 @@ func (ms *SqlserverTableCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverTableCountMetricAttributeKeyTableState, SqlserverTableCountMetricAttributeKeyTableStatus:
 		default:
-			return fmt.Errorf("metric sqlserver.table.count doesn't have an attribute %v, valid attributes: [table.state, table.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.table.count", val, "table.state, table.status")
 		}
 	}
 
@@ -2734,7 +2734,7 @@ func (ms *SqlserverTaskCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverTaskCountMetricAttributeKeyTaskState:
 		default:
-			return fmt.Errorf("metric sqlserver.task.count doesn't have an attribute %v, valid attributes: [task.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.task.count", val, "task.state")
 		}
 	}
 
@@ -2782,7 +2782,7 @@ func (ms *SqlserverTaskRateMetricConfig) Validate() error {
 		switch val {
 		case SqlserverTaskRateMetricAttributeKeyTaskResult:
 		default:
-			return fmt.Errorf("metric sqlserver.task.rate doesn't have an attribute %v, valid attributes: [task.result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.task.rate", val, "task.result")
 		}
 	}
 
@@ -2830,7 +2830,7 @@ func (ms *SqlserverTempdbAllocationWaitersCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverTempdbAllocationWaitersCountMetricAttributeKeySqlserverTempdbAllocationPageType:
 		default:
-			return fmt.Errorf("metric sqlserver.tempdb.allocation.waiters.count doesn't have an attribute %v, valid attributes: [sqlserver.tempdb.allocation.page_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.tempdb.allocation.waiters.count", val, "sqlserver.tempdb.allocation.page_type")
 		}
 	}
 
@@ -2879,7 +2879,7 @@ func (ms *SqlserverTempdbFileSizeMetricConfig) Validate() error {
 		switch val {
 		case SqlserverTempdbFileSizeMetricAttributeKeyFileType, SqlserverTempdbFileSizeMetricAttributeKeySqlserverTempdbFileID:
 		default:
-			return fmt.Errorf("metric sqlserver.tempdb.file.size doesn't have an attribute %v, valid attributes: [file_type, sqlserver.tempdb.file.id]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.tempdb.file.size", val, "file_type, sqlserver.tempdb.file.id")
 		}
 	}
 
@@ -3187,7 +3187,7 @@ func (ms *SqlserverWorkerRequestCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverWorkerRequestCountMetricAttributeKeyRequestState:
 		default:
-			return fmt.Errorf("metric sqlserver.worker.request.count doesn't have an attribute %v, valid attributes: [request.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.worker.request.count", val, "request.state")
 		}
 	}
 
@@ -3235,7 +3235,7 @@ func (ms *SqlserverWorkerThreadCountMetricConfig) Validate() error {
 		switch val {
 		case SqlserverWorkerThreadCountMetricAttributeKeyWorkerState:
 		default:
-			return fmt.Errorf("metric sqlserver.worker.thread.count doesn't have an attribute %v, valid attributes: [worker.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "sqlserver.worker.thread.count", val, "worker.state")
 		}
 	}
 
@@ -4189,7 +4189,7 @@ func (rac *SqlserverDbEditionResourceAttributeConfig) Validate() error {
 		switch *rac.OverrideValue {
 		case "standard", "enterprise", "express", "azure_sql_database", "managed_instance", "unknown":
 		default:
-			return fmt.Errorf("override_value for sqlserver.db.edition must be one of [standard, enterprise, express, azure_sql_database, managed_instance, unknown], got %q", *rac.OverrideValue)
+			return fmt.Errorf("override_value for %s must be one of [%s], got %q", "sqlserver.db.edition", "standard, enterprise, express, azure_sql_database, managed_instance, unknown", *rac.OverrideValue)
 		}
 	}
 	return nil

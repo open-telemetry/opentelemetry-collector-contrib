@@ -4,6 +4,7 @@
 package parseutils
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -101,6 +102,34 @@ func Test_ParseCSV(t *testing.T) {
 			delimiter:   ',',
 			lazyQuotes:  false,
 			expectedRow: []string{"fiel\nd1", "fie\nld2", "fie\nld3"},
+		},
+		{
+			name:        "Several newlines in fields",
+			row:         "fi\nel\nd1,fi\nel\nd2,fi\nel\nd3",
+			delimiter:   ',',
+			lazyQuotes:  false,
+			expectedRow: []string{"fi\nel\nd1", "fi\nel\nd2", "fi\nel\nd3"},
+		},
+		{
+			name:        "Many newlines in last field",
+			row:         "field1," + strings.Repeat("x\n", 1000) + "x",
+			delimiter:   ',',
+			lazyQuotes:  false,
+			expectedRow: []string{"field1", strings.Repeat("x\n", 1000) + "x"},
+		},
+		{
+			name:        "Many newlines in middle field",
+			row:         "field1," + strings.Repeat("x\n", 1000) + "x,field3",
+			delimiter:   ',',
+			lazyQuotes:  false,
+			expectedRow: []string{"field1", strings.Repeat("x\n", 1000) + "x", "field3"},
+		},
+		{
+			name:        "Newlines in fields with lazy quotes",
+			row:         "fi\"el\nd1,fi\nel\"d2,field3",
+			delimiter:   ',',
+			lazyQuotes:  true,
+			expectedRow: []string{"fi\"el\nd1", "fi\nel\"d2", "field3"},
 		},
 	}
 

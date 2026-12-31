@@ -93,3 +93,21 @@ func generateKeys(mapSize, numKeys int) []string {
 	}
 	return keys
 }
+
+// BenchmarkYAMLSourceLoad measures parsing a 100k-entry table shaped like a
+// typical host-to-datacenter lookup file.
+func BenchmarkYAMLSourceLoad(b *testing.B) {
+	var content strings.Builder
+	for i := range 100_000 {
+		fmt.Fprintf(&content, "\"host-%07d.internal.example.com\": dc-%d\n", i, i%5)
+	}
+	data := []byte(content.String())
+
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for b.Loop() {
+		_, err := parse(data)
+		require.NoError(b, err)
+	}
+}

@@ -1,0 +1,35 @@
+name: build-and-test-windows-release
+
+on:
+  push:
+    branches:
+      - "release/**"
+
+permissions:
+  contents: read
+
+jobs:
+  full-matrix:
+    if: ${{ github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-slim
+    outputs:
+      matrix: ${{ steps.groups.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compute full test matrix
+        id: groups
+        shell: bash
+        run: |
+          matrix=$(make -s ci-groups | jq -eRsc 'split("\n") | map(select(length > 0)) | select(length > 0)')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: [full-matrix]
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/build-and-test-windows.yml
+    with:
+      matrix: ${{ needs.full-matrix.outputs.matrix }}

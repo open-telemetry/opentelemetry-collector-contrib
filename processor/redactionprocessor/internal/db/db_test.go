@@ -246,6 +246,18 @@ func TestObfuscateWithSystem(t *testing.T) {
 		assert.Equal(t, "SELECT * FROM users WHERE id = ?", result)
 	})
 
+	for _, system := range []string{"microsoft.sql_server", "mssql", "oracle.db", "oracle", "ibm.db2", "db2"} {
+		t.Run("sql system "+system, func(t *testing.T) {
+			result, err := o.ObfuscateWithSystem("SELECT * FROM users WHERE id = 1", system)
+			require.NoError(t, err)
+			assert.Equal(t, "SELECT * FROM users WHERE id = ?", result)
+
+			result, err = o.ObfuscateAttribute("SELECT * FROM users WHERE id = 1", "db.statement", system)
+			require.NoError(t, err)
+			assert.Equal(t, "SELECT * FROM users WHERE id = ?", result)
+		})
+	}
+
 	t.Run("redis system", func(t *testing.T) {
 		result, err := o.ObfuscateWithSystem("SET user:1 top-secret", "redis")
 		require.NoError(t, err)
@@ -275,6 +287,28 @@ func TestObfuscateWithSystem(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, result, `"title":"?"`)
 	})
+
+	t.Run("mariadb system uses mysql dialect", func(t *testing.T) {
+		result, err := o.ObfuscateWithSystem(`SELECT * FROM users WHERE email = "john@example.com"`, "mariadb")
+		require.NoError(t, err)
+		assert.Equal(t, "SELECT * FROM users WHERE email = ?", result)
+	})
+
+	for _, system := range []string{"microsoft.sql_server", "mssql"} {
+		t.Run(system+" system uses sql server dialect", func(t *testing.T) {
+			result, err := o.ObfuscateWithSystem("SELECT [col 'name'] FROM users WHERE id = 1", system)
+			require.NoError(t, err)
+			assert.Equal(t, "SELECT [col 'name'] FROM users WHERE id = ?", result)
+		})
+	}
+
+	for _, system := range []string{"oracle.db", "oracle"} {
+		t.Run(system+" system uses oracle dialect", func(t *testing.T) {
+			result, err := o.ObfuscateWithSystem("SELECT * FROM users WHERE name = q'[john]'", system)
+			require.NoError(t, err)
+			assert.Equal(t, "SELECT * FROM users WHERE name = ?", result)
+		})
+	}
 
 	t.Run("missing system leaves value unchanged", func(t *testing.T) {
 		result, err := o.ObfuscateWithSystem("SELECT * FROM users WHERE id = 1", "")
@@ -377,6 +411,48 @@ func TestObfuscateAttribute(t *testing.T) {
 			key:      "db.statement",
 			dbSystem: "mariadb",
 			expected: "UPDATE accounts SET balance = ? WHERE id = ?",
+			wantErr:  false,
+		},
+		{
+			name: "sql statement uses mysql dialect",
+			config: DBSanitizerConfig{
+				SQLConfig: SQLConfig{
+					Enabled:    true,
+					Attributes: []string{"db.statement"},
+				},
+			},
+			value:    `SELECT * FROM users WHERE email = "john@example.com"`,
+			key:      "db.statement",
+			dbSystem: "mysql",
+			expected: `SELECT * FROM users WHERE email = ?`,
+			wantErr:  false,
+		},
+		{
+			name: "sql statement uses mysql dialect for mariadb",
+			config: DBSanitizerConfig{
+				SQLConfig: SQLConfig{
+					Enabled:    true,
+					Attributes: []string{"db.statement"},
+				},
+			},
+			value:    `SELECT * FROM users WHERE email = "john@example.com"`,
+			key:      "db.statement",
+			dbSystem: "MariaDB",
+			expected: `SELECT * FROM users WHERE email = ?`,
+			wantErr:  false,
+		},
+		{
+			name: "sql statement uses postgresql dialect",
+			config: DBSanitizerConfig{
+				SQLConfig: SQLConfig{
+					Enabled:    true,
+					Attributes: []string{"db.statement"},
+				},
+			},
+			value:    `SELECT "email" FROM users WHERE id = 123`,
+			key:      "db.statement",
+			dbSystem: "postgresql",
+			expected: `SELECT "email" FROM users WHERE id = ?`,
 			wantErr:  false,
 		},
 		{
@@ -509,6 +585,56 @@ func TestObfuscateAttribute(t *testing.T) {
 			}
 			assert.NoError(t, err)
 			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestObfuscateDoesNotKeepDialect(t *testing.T) {
+	config := DBSanitizerConfig{
+		SQLConfig: SQLConfig{
+			Enabled:    true,
+			Attributes: []string{"db.statement"},
+		},
+		AllowFallbackWithoutSystem: true,
+	}
+	o := NewObfuscator(config, zaptest.NewLogger(t))
+
+	// Double quotes are a string in MySQL and an identifier elsewhere.
+	const statement = `SELECT "email" FROM users WHERE id = 123`
+
+	tests := []struct {
+		name      string
+		obfuscate func() (string, error)
+	}{
+		{
+			name: "attribute with another system",
+			obfuscate: func() (string, error) {
+				return o.ObfuscateAttribute(statement, "db.statement", "postgresql")
+			},
+		},
+		{
+			name: "attribute without system",
+			obfuscate: func() (string, error) {
+				return o.ObfuscateAttribute(statement, "db.statement", "")
+			},
+		},
+		{
+			name: "value without system",
+			obfuscate: func() (string, error) {
+				return o.Obfuscate(statement)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := o.ObfuscateWithSystem(statement, "mysql")
+			require.NoError(t, err)
+			require.Equal(t, "SELECT ? FROM users WHERE id = ?", result)
+
+			result, err = tt.obfuscate()
+			require.NoError(t, err)
+			assert.Equal(t, `SELECT "email" FROM users WHERE id = ?`, result)
 		})
 	}
 }
