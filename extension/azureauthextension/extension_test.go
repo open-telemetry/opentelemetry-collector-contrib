@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.uber.org/zap"
+	"google.golang.org/grpc/credentials"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth"
 )
@@ -486,6 +487,104 @@ func TestRoundTrip(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestPerRPCCredentials(t *testing.T) {
+	t.Parallel()
+
+	secureCtx := credentials.NewContextWithRequestInfo(t.Context(), credentials.RequestInfo{
+		AuthInfo: credentials.TLSInfo{CommonAuthInfo: credentials.CommonAuthInfo{SecurityLevel: credentials.PrivacyAndIntegrity}},
+	})
+
+	tests := map[string]struct {
+		scopes         []string
+		uri            []string
+		ctx            context.Context
+		credentialErr  error
+		expectedScopes []string
+		expectedHeader string
+		expectedErr    string
+	}{
+		"host_derived_scope": {
+			uri:            []string{"https://management.azure.com/v1/traces"},
+			ctx:            secureCtx,
+			expectedScopes: []string{"https://management.azure.com/.default"},
+			expectedHeader: "Bearer test",
+		},
+		"host_with_port": {
+			uri:            []string{"https://example.azure.com:8443/v1/traces"},
+			ctx:            secureCtx,
+			expectedScopes: []string{"https://example.azure.com/.default"},
+			expectedHeader: "Bearer test",
+		},
+		"audience_without_scheme": {
+			uri:            []string{"management.azure.com/v1/traces"},
+			ctx:            secureCtx,
+			expectedScopes: []string{"https://management.azure.com/.default"},
+			expectedHeader: "Bearer test",
+		},
+		"configured_scopes_override_host": {
+			scopes:         []string{"https://monitor.azure.com/.default"},
+			uri:            []string{"https://custom.azure.com/v1/traces"},
+			ctx:            secureCtx,
+			expectedScopes: []string{"https://monitor.azure.com/.default"},
+			expectedHeader: "Bearer test",
+		},
+		"missing_audience": {
+			ctx:         secureCtx,
+			expectedErr: "gRPC request has no audience URI",
+		},
+		"insecure_connection": {
+			uri:         []string{"https://management.azure.com/v1/traces"},
+			ctx:         t.Context(),
+			expectedErr: "unable to transfer PerRPCCredentials",
+		},
+		"credential_error": {
+			uri:           []string{"https://management.azure.com/v1/traces"},
+			ctx:           secureCtx,
+			credentialErr: errors.New("token fetch failed"),
+			expectedErr:   "azure_auth: failed to get token",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := &mockTokenCredential{}
+			m.On("GetToken", mock.Anything, mock.Anything).Return(azcore.AccessToken{Token: "test"}, tc.credentialErr)
+
+			auth := authenticator{credential: m, scopes: tc.scopes}
+			creds, err := auth.PerRPCCredentials()
+			require.NoError(t, err)
+			require.True(t, creds.RequireTransportSecurity())
+
+			metadata, err := creds.GetRequestMetadata(tc.ctx, tc.uri...)
+			if tc.expectedErr != "" {
+				require.ErrorContains(t, err, tc.expectedErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, map[string]string{"authorization": tc.expectedHeader}, metadata)
+			m.AssertCalled(t, "GetToken", mock.Anything, policy.TokenRequestOptions{Scopes: tc.expectedScopes})
+		})
+	}
+}
+
+func TestHostFromAudienceInvalid(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string][]string{
+		"empty":   {""},
+		"invalid": {"https://[::1"},
+		"no_host": {"https:///v1/traces"},
+	}
+	for name, uri := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := hostFromAudience(uri)
+			require.Error(t, err)
 		})
 	}
 }

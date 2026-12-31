@@ -21,6 +21,8 @@ This extension can be used in two directions:
 
 Additionally, the extension also implements `azcore.TokenCredential` so that Azure components can get the token by running the function `GetToken`. If the component supports HTTP client, then this should not be necessary, as the token will be placed in the authorization header.
 
+The extension implements `extensionauth.HTTPClient` and `extensionauth.GRPCClient` for exporter authentication. HTTP requests use the request host to select the token scope, and gRPC requests use the host from the audience that gRPC passes to the per-RPC credentials. Configured `scopes` override the host-derived scope in both cases.
+
 The extension also implements `dbauth.Provider` for database receivers that use
 `db_auth`. It requests tokens with the configured `scopes`, or defaults to
 `https://database.windows.net/.default` for Azure Public SQL. Configure the
