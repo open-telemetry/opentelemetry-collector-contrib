@@ -1659,6 +1659,7 @@ func isQueryExplainable(query string) bool {
 		"insert",
 		"replace",
 		"update",
+		"with",
 	}
 
 	trimmedQuery := strings.TrimSpace(query)
