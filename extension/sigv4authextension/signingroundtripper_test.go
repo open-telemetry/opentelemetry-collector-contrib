@@ -5,6 +5,8 @@ package sigv4authextension
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -13,7 +15,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	sigv4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
 
@@ -240,6 +246,32 @@ func TestHashPayload(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestSignRequestSendsPayloadHash(t *testing.T) {
+	var provider aws.CredentialsProvider = credentials.NewStaticCredentialsProvider("id", "secret", "")
+	si := &signingRoundTripper{
+		signer:        sigv4.NewSigner(),
+		region:        "us-east-1",
+		service:       "aoss",
+		credsProvider: &provider,
+		logger:        zap.NewNop(),
+	}
+
+	for name, body := range map[string]string{"body": `{"index":{}}`, "no body": ""} {
+		t.Run(name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodPost, "https://example.aoss.amazonaws.com/_bulk", strings.NewReader(body))
+			require.NoError(t, err)
+
+			signed, err := si.signRequest(req)
+			require.NoError(t, err)
+
+			hash := sha256.Sum256([]byte(body))
+			assert.Equal(t, hex.EncodeToString(hash[:]), signed.Header.Get("X-Amz-Content-Sha256"))
+			assert.Contains(t, signed.Header.Get("Authorization"), "x-amz-content-sha256")
+			assert.Empty(t, req.Header.Get("X-Amz-Content-Sha256"))
 		})
 	}
 }

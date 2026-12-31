@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: extension/sigv4auth
+
+note: Send the `X-Amz-Content-Sha256` header with signed requests, so that Amazon OpenSearch Serverless accepts them.
+
+issues: [55011]
+
+subtext:
+
+change_logs: [user]

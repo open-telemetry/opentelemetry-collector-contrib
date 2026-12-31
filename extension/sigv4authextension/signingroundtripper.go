@@ -77,6 +77,10 @@ func (si *signingRoundTripper) signRequest(req *http.Request) (*http.Request, er
 		return nil, fmt.Errorf("error retrieving credentials: %w", err)
 	}
 
+	// The signer uses the payload hash but does not send it. Some services, such
+	// as OpenSearch Serverless, reject a request without this header.
+	req2.Header.Set("X-Amz-Content-Sha256", payloadHash)
+
 	err = si.signer.SignHTTP(req.Context(), creds, req2, payloadHash, service, region, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("error signing the request: %w", err)
