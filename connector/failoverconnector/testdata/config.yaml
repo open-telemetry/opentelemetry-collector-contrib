@@ -49,3 +49,15 @@ failover/emptyerrorcontains:
   retry_interval: 5m
   condition:
     error: {}
+
+failover/batch:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  failover_mode: batch
+
+failover/invalidmode:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  failover_mode: pipeline

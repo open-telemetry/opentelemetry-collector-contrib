@@ -15,6 +15,7 @@ import (
 var (
 	errNoPipelinePriority    = errors.New("No pipelines are defined in the priority list")
 	errInvalidRetryIntervals = errors.New("Retry interval must be positive")
+	errInvalidFailoverMode   = errors.New("failover_mode must be 'level' or 'batch'")
 )
 
 type Config struct {
@@ -35,6 +36,9 @@ type Config struct {
 	// errors trigger failover. When omitted, all errors trigger failover.
 	Condition configoptional.Optional[ConditionsConfig] `mapstructure:"condition"`
 
+	// FailoverMode decides what moves to the next priority level when an error triggers failover.
+	FailoverMode FailoverMode `mapstructure:"failover_mode"`
+
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
@@ -47,6 +51,19 @@ func (c *Config) Validate() error {
 	if c.RetryInterval <= 0 {
 		return errInvalidRetryIntervals
 	}
+	if c.FailoverMode != FailoverModeLevel && c.FailoverMode != FailoverModeBatch {
+		return errInvalidFailoverMode
+	}
 
 	return nil
 }
+
+// FailoverMode is either "level" or "batch".
+type FailoverMode string
+
+const (
+	// FailoverModeLevel marks the level unhealthy and routes all data to the next level until it recovers.
+	FailoverModeLevel FailoverMode = "level"
+	// FailoverModeBatch sends only the failed batch to the next levels and keeps the level healthy.
+	FailoverModeBatch FailoverMode = "batch"
+)

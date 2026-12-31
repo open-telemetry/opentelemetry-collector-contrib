@@ -45,6 +45,11 @@ The following settings are available:
   Only errors whose message contains any configured string trigger failover. Non-matching errors are returned
   to the upstream caller without failing over, and they do not mark the pipeline level unhealthy during
   retry sampling either. When `condition` is omitted, all errors trigger failover.
+- `failover_mode (optional)`: what moves to the next priority level when an error triggers failover (see `condition`). Default value is `level`.
+    - `level`: the level is marked unhealthy and all data is routed to the next level until a retry (see `retry_interval`) succeeds on it.
+    - `batch`: only the failed batch is sent to the next levels, and no level is marked unhealthy, so the next batch starts
+      at the highest priority level. If every level fails, the error from the last level is returned to the upstream caller.
+      `retry_interval` is not used in this mode.
 
 The connector intakes a list of `priority_levels` each of which can contain multiple pipelines.
 If any pipeline at a stable level fails, the level is considered unhealthy and the connector will move down one priority level and route all data to the new level (assuming it is stable).

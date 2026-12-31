@@ -235,6 +235,43 @@ func TestTracesWithErrorCondition(t *testing.T) {
 	assert.Len(t, sinkSecond.AllTraces(), 2, "subsequent data must reach the second pipeline")
 }
 
+func TestTracesWithBatchFailoverMode(t *testing.T) {
+	var first, second, third consumertest.TracesSink
+	firstID := pipeline.NewIDWithName(pipeline.SignalTraces, "first")
+	secondID := pipeline.NewIDWithName(pipeline.SignalTraces, "second")
+	thirdID := pipeline.NewIDWithName(pipeline.SignalTraces, "third")
+	cfg := &Config{
+		PipelinePriority: [][]pipeline.ID{{firstID}, {secondID}, {thirdID}},
+		Condition:        configoptional.Some(ConditionsConfig{ErrorCond: &ErrorCondition{Contains: []string{"invalid argument"}}}),
+		FailoverMode:     FailoverModeBatch,
+	}
+	router := connector.NewTracesRouter(map[pipeline.ID]consumer.Traces{firstID: &first, secondID: &second, thirdID: &third})
+	conn, err := NewFactory().CreateTracesToTraces(t.Context(), connectortest.NewNopSettings(metadata.Type), cfg, router.(consumer.Traces))
+	require.NoError(t, err)
+	f := conn.(*tracesFailover)
+	defer func() {
+		assert.NoError(t, f.Shutdown(t.Context()))
+	}()
+
+	data := sampleTrace()
+	matching := errors.New("invalid argument")
+	f.failover.ModifyConsumerAtIndex(0, consumertest.NewErr(matching))
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(matching))
+	require.NoError(t, f.ConsumeTraces(t.Context(), data))
+	assert.Len(t, third.AllTraces(), 1)
+
+	third.Reset()
+	nonMatching := errors.New("queue full")
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(nonMatching))
+	require.ErrorIs(t, f.ConsumeTraces(t.Context(), data), nonMatching)
+	assert.Empty(t, third.AllTraces())
+
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(matching))
+	f.failover.ModifyConsumerAtIndex(2, consumertest.NewErr(matching))
+	require.ErrorIs(t, f.ConsumeTraces(t.Context(), data), matching)
+	assert.Equal(t, 0, f.failover.TestGetCurrentConsumerIndex())
+}
+
 func TestTracesRetryWithNonMatchingError(t *testing.T) {
 	var first, second consumertest.TracesSink
 	firstID := pipeline.NewIDWithName(pipeline.SignalTraces, "first")

@@ -55,6 +55,43 @@ func TestLogsWithErrorCondition(t *testing.T) {
 	assert.Len(t, second.AllLogs(), 2)
 }
 
+func TestLogsWithBatchFailoverMode(t *testing.T) {
+	var first, second, third consumertest.LogsSink
+	firstID := pipeline.NewIDWithName(pipeline.SignalLogs, "first")
+	secondID := pipeline.NewIDWithName(pipeline.SignalLogs, "second")
+	thirdID := pipeline.NewIDWithName(pipeline.SignalLogs, "third")
+	cfg := &Config{
+		PipelinePriority: [][]pipeline.ID{{firstID}, {secondID}, {thirdID}},
+		Condition:        configoptional.Some(ConditionsConfig{ErrorCond: &ErrorCondition{Contains: []string{"invalid argument"}}}),
+		FailoverMode:     FailoverModeBatch,
+	}
+	router := connector.NewLogsRouter(map[pipeline.ID]consumer.Logs{firstID: &first, secondID: &second, thirdID: &third})
+	conn, err := NewFactory().CreateLogsToLogs(t.Context(), connectortest.NewNopSettings(metadata.Type), cfg, router.(consumer.Logs))
+	require.NoError(t, err)
+	f := conn.(*logsFailover)
+	defer func() {
+		assert.NoError(t, f.Shutdown(t.Context()))
+	}()
+
+	data := sampleLog()
+	matching := errors.New("invalid argument")
+	f.failover.ModifyConsumerAtIndex(0, consumertest.NewErr(matching))
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(matching))
+	require.NoError(t, f.ConsumeLogs(t.Context(), data))
+	assert.Len(t, third.AllLogs(), 1)
+
+	third.Reset()
+	nonMatching := errors.New("queue full")
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(nonMatching))
+	require.ErrorIs(t, f.ConsumeLogs(t.Context(), data), nonMatching)
+	assert.Empty(t, third.AllLogs())
+
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(matching))
+	f.failover.ModifyConsumerAtIndex(2, consumertest.NewErr(matching))
+	require.ErrorIs(t, f.ConsumeLogs(t.Context(), data), matching)
+	assert.Equal(t, 0, f.failover.TestGetCurrentConsumerIndex())
+}
+
 func TestLogsRegisterConsumers(t *testing.T) {
 	var sinkFirst, sinkSecond, sinkThird consumertest.LogsSink
 	logsFirst := pipeline.NewIDWithName(pipeline.SignalLogs, "logs/first")

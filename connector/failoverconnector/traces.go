@@ -59,6 +59,9 @@ func (f *tracesRouter) consumeByHealthyPipeline(ctx context.Context, td ptrace.T
 		}
 		if err := tc.ConsumeTraces(ctx, data); err != nil {
 			if f.shouldFailoverOnError(err) {
+				if f.cfg.FailoverMode == FailoverModeBatch {
+					return f.failoverBatch(idx, err, consumeTracesFunc(ctx, td))
+				}
 				f.reportConsumerError(idx, err)
 				continue
 			}
@@ -88,6 +91,19 @@ func (f *tracesRouter) sampleRetryConsumers(ctx context.Context, td ptrace.Trace
 		}
 	}
 	return false, nil
+}
+
+// consumeTracesFunc returns a function that sends td to a level, copying it first
+// if the level mutates data.
+func consumeTracesFunc(ctx context.Context, td ptrace.Traces) func(consumer.Traces) error {
+	return func(c consumer.Traces) error {
+		data := td
+		if c.Capabilities().MutatesData {
+			data = ptrace.NewTraces()
+			td.CopyTo(data)
+		}
+		return c.ConsumeTraces(ctx, data)
+	}
 }
 
 type tracesFailover struct {
