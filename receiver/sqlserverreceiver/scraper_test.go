@@ -24,6 +24,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
@@ -2078,6 +2079,31 @@ func TestRecordDatabaseSampleQueryIdleBlockerQueryFailureDoesNotFailScrape(t *te
 	assert.Equal(t, 1, actualLogs.LogRecordCount())
 	assert.Equal(t, 1, idleQueryCalls)
 	assert.Equal(t, 1, observedLogs.FilterMessageSnippet("problems encountered getting idle blocker log rows").Len())
+}
+
+// An idle-blocker lookup cut short by the query sample timeout exports the blockers read
+// before then, and marks the sample as partial instead of only logging the timeout.
+func TestRecordDatabaseSampleQueryIdleBlockerTimeoutIsPartial(t *testing.T) {
+	scraper := setupQuerySampleScraper(t, nil)
+	scraper.db = &sql.DB{}
+	scraper.config.QuerySample.QueryTimeout = 50 * time.Millisecond
+
+	scraper.client = queryRowsFuncClient{queryRowsFunc: func(context.Context, ...any) ([]sqlquery.StringMap, error) {
+		return []sqlquery.StringMap{buildQuerySampleRow("60", "77", "SELECT", "SELECT 2")}, nil
+	}}
+	scraper.clientProviderFunc = withDeadlineCheck(func(sqlquery.Db, string, *zap.Logger, sqlquery.TelemetryConfig) sqlquery.DbClient {
+		return queryRowsFuncClient{queryRowsFunc: func(ctx context.Context, _ ...any) ([]sqlquery.StringMap, error) {
+			if err := awaitDeadline(ctx); err != nil {
+				return nil, err
+			}
+			return []sqlquery.StringMap{buildIdleBlockerRow("77")}, nil
+		}}
+	})
+
+	actualLogs, err := scraper.ScrapeLogs(t.Context())
+	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
+	assert.ErrorContains(t, err, "query_timeout of 50ms")
+	assert.Equal(t, 2, actualLogs.LogRecordCount())
 }
 
 // TestMultiStatementProcNoDuplicateRows validates that a stored procedure
