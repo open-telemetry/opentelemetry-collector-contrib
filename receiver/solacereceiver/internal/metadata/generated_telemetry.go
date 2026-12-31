@@ -72,25 +72,25 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.SolacereceiverDroppedEgressSpans, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_dropped_egress_spans",
 		metric.WithDescription("Number of dropped egress spans [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{span}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverDroppedSpanMessages, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_dropped_span_messages",
 		metric.WithDescription("Number of dropped span messages [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{message}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverFailedReconnections, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_failed_reconnections",
 		metric.WithDescription("Number of failed broker reconnections [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{reconnection}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverFatalUnmarshallingErrors, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_fatal_unmarshalling_errors",
 		metric.WithDescription("Number of fatal message unmarshalling errors [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{error}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverNeedUpgrade, err = builder.meter.Int64Gauge(
@@ -102,13 +102,13 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.SolacereceiverReceivedSpanMessages, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_received_span_messages",
 		metric.WithDescription("Number of received span messages [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{message}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverReceiverFlowControlRecentRetries, err = builder.meter.Int64Gauge(
 		"otelcol_solacereceiver_receiver_flow_control_recent_retries",
 		metric.WithDescription("Most recent/current retry count when flow controlled [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{retry}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverReceiverFlowControlStatus, err = builder.meter.Int64Gauge(
@@ -120,13 +120,13 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.SolacereceiverReceiverFlowControlTotal, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_receiver_flow_control_total",
 		metric.WithDescription("Number of times the receiver instance became flow controlled [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{event}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverReceiverFlowControlWithSingleSuccessfulRetry, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_receiver_flow_control_with_single_successful_retry",
 		metric.WithDescription("Number of times the receiver instance became flow controlled and resolved situations after the first retry [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{event}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverReceiverStatus, err = builder.meter.Int64Gauge(
@@ -138,13 +138,13 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.SolacereceiverRecoverableUnmarshallingErrors, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_recoverable_unmarshalling_errors",
 		metric.WithDescription("Number of recoverable message unmarshalling errors [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{error}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.SolacereceiverReportedSpans, err = builder.meter.Int64Counter(
 		"otelcol_solacereceiver_reported_spans",
 		metric.WithDescription("Number of reported spans [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{span}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs
