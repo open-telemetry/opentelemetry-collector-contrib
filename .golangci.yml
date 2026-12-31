@@ -483,10 +483,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^internal/kubelet/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^internal/otelarrow/
         text: (NewReader)
       - linters:

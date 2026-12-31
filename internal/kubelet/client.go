@@ -8,7 +8,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/transport"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/sanitize"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig"
 )
@@ -348,6 +348,9 @@ type clientImpl struct {
 	tok        []byte
 }
 
+// maxResponseSize bounds a kubelet reply such as /stats/summary or /pods.
+const maxResponseSize = 64 << 20
+
 func (c *clientImpl) Get(path string) ([]byte, error) {
 	return c.GetWithContext(context.Background(), path)
 }
@@ -371,7 +374,7 @@ func (c *clientImpl) GetWithContext(ctx context.Context, path string) ([]byte, e
 		}
 	}()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read Kubelet response body: %w", err)
 	}
