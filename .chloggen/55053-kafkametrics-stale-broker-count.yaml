@@ -1,0 +1,17 @@
+# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix', 'telemetry'
+change_type: bug_fix
+
+# The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
+component: receiver/kafka_metrics
+
+# A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
+note: Fix `kafka.brokers` reporting a stale broker count after a broker or the whole cluster goes down.
+
+# Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
+issues: [55053]
+
+# (Optional) One or more lines of additional information to render under the primary note.
+subtext:
+
+# Default: '[user]'
+change_logs: [user]

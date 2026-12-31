@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -62,7 +63,9 @@ func (s *brokerScraperFranz) scrape(ctx context.Context) (pmetric.Metrics, error
 	rb.SetKafkaClusterAlias(s.config.ClusterAlias)
 
 	// BrokerMetadata returns the broker list and cluster ID in one topic-less request.
-	meta, err := adm.BrokerMetadata(ctx)
+	// WithAuthorizedOps makes it bypass the client's cached broker list, which can be
+	// as old as metadata.refresh_interval and hides unreachable clusters.
+	meta, err := adm.BrokerMetadata(kadm.WithAuthorizedOps(ctx))
 	if err != nil {
 		scrapeErrs.Add(err)
 		return s.mb.Emit(metadata.WithResource(rb.Emit())), scrapeErrs.Combine()
