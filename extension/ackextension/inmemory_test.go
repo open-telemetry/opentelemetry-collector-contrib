@@ -14,7 +14,7 @@ import (
 
 func TestAckPartitionNextAckConcurrency(t *testing.T) {
 	ackSize := 1_000_000
-	ap := newAckPartition(uint64(ackSize))
+	ap := newAckPartition(ackSize)
 	map1 := map[uint64]struct{}{}
 	map2 := map[uint64]struct{}{}
 	wg := sync.WaitGroup{}
@@ -44,7 +44,8 @@ func TestExtensionAck_ProcessEvents_Concurrency(t *testing.T) {
 		MaxNumPartition:               defaultMaxNumPartition,
 		MaxNumPendingAcksPerPartition: defaultMaxNumPendingAcksPerPartition,
 	}
-	ext := newInMemoryAckExtension(&conf)
+	ext, err := newInMemoryAckExtension(&conf)
+	require.NoError(t, err)
 
 	var wg sync.WaitGroup
 	wg.Add(3)
@@ -91,7 +92,8 @@ func TestExtensionAck_ProcessEvents_EventsUnAcked(t *testing.T) {
 		MaxNumPartition:               defaultMaxNumPartition,
 		MaxNumPendingAcksPerPartition: defaultMaxNumPendingAcksPerPartition,
 	}
-	ext := newInMemoryAckExtension(&conf)
+	ext, err := newInMemoryAckExtension(&conf)
+	require.NoError(t, err)
 
 	// send events through different partitions
 	for i := range 100 {
@@ -116,7 +118,8 @@ func TestExtensionAck_ProcessEvents_EventsAcked(t *testing.T) {
 		MaxNumPartition:               defaultMaxNumPartition,
 		MaxNumPendingAcksPerPartition: defaultMaxNumPendingAcksPerPartition,
 	}
-	ext := newInMemoryAckExtension(&conf)
+	ext, err := newInMemoryAckExtension(&conf)
+	require.NoError(t, err)
 
 	// send events through different partitions
 	for i := range 100 {
@@ -159,7 +162,8 @@ func TestExtensionAck_QueryAcks_Unidempotent(t *testing.T) {
 		MaxNumPartition:               defaultMaxNumPartition,
 		MaxNumPendingAcksPerPartition: defaultMaxNumPendingAcksPerPartition,
 	}
-	ext := newInMemoryAckExtension(&conf)
+	ext, err := newInMemoryAckExtension(&conf)
+	require.NoError(t, err)
 
 	// send events through different partitions
 	for i := range 100 {
@@ -211,7 +215,8 @@ func TestExtensionAckAsync(t *testing.T) {
 		MaxNumPartition:               defaultMaxNumPartition,
 		MaxNumPendingAcksPerPartition: defaultMaxNumPendingAcksPerPartition,
 	}
-	ext := newInMemoryAckExtension(&conf)
+	ext, err := newInMemoryAckExtension(&conf)
+	require.NoError(t, err)
 
 	partitionCount := 100
 	var wg sync.WaitGroup

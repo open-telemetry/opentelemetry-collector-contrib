@@ -5,6 +5,8 @@ package ackextension // import "github.com/open-telemetry/opentelemetry-collecto
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"sync/atomic"
 
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -16,15 +18,24 @@ import (
 // When MaxNumPendingAcksPerPartition is reached, the least recently used ack is evicted
 type inMemoryAckExtension struct {
 	partitionMap                  *lru.Cache[string, *ackPartition]
-	maxNumPendingAcksPerPartition uint64
+	maxNumPendingAcksPerPartition int
 }
 
-func newInMemoryAckExtension(conf *Config) *inMemoryAckExtension {
-	cache, _ := lru.New[string, *ackPartition](int(conf.MaxNumPartition))
+func newInMemoryAckExtension(conf *Config) (*inMemoryAckExtension, error) {
+	if conf.MaxNumPartition == 0 || conf.MaxNumPartition > math.MaxInt {
+		return nil, fmt.Errorf("max_number_of_partition must be between 1 and %d", math.MaxInt)
+	}
+	if conf.MaxNumPendingAcksPerPartition == 0 || conf.MaxNumPendingAcksPerPartition > math.MaxInt {
+		return nil, fmt.Errorf("max_number_of_pending_acks_per_partition must be between 1 and %d", math.MaxInt)
+	}
+	cache, err := lru.New[string, *ackPartition](int(conf.MaxNumPartition))
+	if err != nil {
+		return nil, fmt.Errorf("create acknowledgment partition cache: %w", err)
+	}
 	return &inMemoryAckExtension{
 		partitionMap:                  cache,
-		maxNumPendingAcksPerPartition: conf.MaxNumPendingAcksPerPartition,
-	}
+		maxNumPendingAcksPerPartition: int(conf.MaxNumPendingAcksPerPartition),
+	}, nil
 }
 
 type ackPartition struct {
@@ -32,8 +43,8 @@ type ackPartition struct {
 	ackMap *lru.Cache[uint64, bool]
 }
 
-func newAckPartition(maxPendingAcks uint64) *ackPartition {
-	cache, _ := lru.New[uint64, bool](int(maxPendingAcks))
+func newAckPartition(maxPendingAcks int) *ackPartition {
+	cache, _ := lru.New[uint64, bool](maxPendingAcks) //nolint:errcheck // The extension constructor validates that the capacity is a positive int.
 	return &ackPartition{
 		ackMap: cache,
 	}
