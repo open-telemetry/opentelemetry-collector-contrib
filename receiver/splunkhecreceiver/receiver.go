@@ -141,7 +141,11 @@ func (r *splunkReceiver) Start(ctx context.Context, host component.Host) error {
 		if !found {
 			return fmt.Errorf("specified ack extension with id %q could not be found", *r.config.Ack.Extension)
 		}
-		r.ackExt = ext.(ackextension.AckExtension)
+		ackExt, ok := ext.(ackextension.AckExtension)
+		if !ok {
+			return fmt.Errorf("extension %q does not implement ackextension.AckExtension", *r.config.Ack.Extension)
+		}
+		r.ackExt = ackExt
 		mx.HandleFunc(r.config.Ack.Path, r.handleAck)
 	}
 
