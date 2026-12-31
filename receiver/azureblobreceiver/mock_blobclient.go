@@ -9,11 +9,16 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	mock "github.com/stretchr/testify/mock"
 )
 
 type mockBlobClient struct {
 	mock.Mock
+}
+
+func (_m *mockBlobClient) deleteBlobVersion(ctx context.Context, containerName, blobName string, etag azcore.ETag) error {
+	return _m.Called(ctx, containerName, blobName, etag).Error(0)
 }
 
 // ReadBlob provides a mock function with given fields: ctx, containerName, blobName
