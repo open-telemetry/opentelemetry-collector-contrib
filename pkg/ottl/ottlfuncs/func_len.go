@@ -57,8 +57,9 @@ func computeLen[K any](target ottl.Getter[K]) ottl.ExprFunc[K] {
 				return int64(valType.Slice().Len()), nil
 			case pcommon.ValueTypeMap:
 				return int64(valType.Map().Len()), nil
+			default:
+				return nil, fmt.Errorf("Len: unsupported target type %T. %s", val, typeError)
 			}
-			return nil, fmt.Errorf("Len: unsupported target type %T. %s", val, typeError)
 		case pcommon.Map:
 			return int64(valType.Len()), nil
 		case pcommon.Slice:
