@@ -224,9 +224,6 @@ linters:
         path: ^exporter/otelarrowexporter/
       - linters:
           - errcheck
-        path: ^exporter/prometheusremotewriteexporter/
-      - linters:
-          - errcheck
         path: ^exporter/sentryexporter/
       - linters:
           - errcheck
