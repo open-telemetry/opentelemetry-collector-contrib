@@ -5,6 +5,8 @@ package lookupprocessor
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/processor"
@@ -658,4 +661,61 @@ func TestSourceOptionsLaterRegistrationWins(t *testing.T) {
 			assert.True(t, second.Load())
 		})
 	}
+}
+
+func TestFactory_CreateSource_RejectsUnknownSetting(t *testing.T) {
+	f := &lookupProcessorFactory{sources: defaultSources()}
+	tests := map[string]map[string]any{
+		"yaml": {"path": "mappings.yaml"},
+		"csv":  {"path": "mappings.csv", "key_column": "id"},
+		"dns":  {"record_type": "A"},
+	}
+	for typ, raw := range tests {
+		t.Run(typ, func(t *testing.T) {
+			raw["not_a_setting"] = "x"
+			cfg := &Config{Source: SourceConfig{Type: typ, Config: raw}}
+			_, err := f.createSource(t.Context(), processortest.NewNopSettings(metadata.Type), cfg)
+			require.ErrorContains(t, err, fmt.Sprintf("failed to decode config for source %q", typ))
+			require.ErrorContains(t, err, "not_a_setting")
+		})
+	}
+}
+
+// pairList mimics collector config types such as configopaque.MapList that
+// accept a map in YAML through their own confmap Unmarshal.
+type pairList []string
+
+func (p *pairList) Unmarshal(conf *confmap.Conf) error {
+	for _, k := range conf.AllKeys() {
+		*p = append(*p, fmt.Sprintf("%s=%v", k, conf.Get(k)))
+	}
+	slices.Sort(*p)
+	return nil
+}
+
+type unmarshalerSourceConfig struct {
+	Pairs pairList `mapstructure:"pairs"`
+}
+
+func (*unmarshalerSourceConfig) Validate() error { return nil }
+
+func TestFactory_CreateSource_UsesConfmapUnmarshaler(t *testing.T) {
+	var got *unmarshalerSourceConfig
+	f := &lookupProcessorFactory{sources: map[string]lookupsource.SourceFactory{
+		"test": lookupsource.NewSourceFactory(
+			"test",
+			func() lookupsource.SourceConfig { return &unmarshalerSourceConfig{} },
+			func(_ context.Context, _ lookupsource.CreateSettings, cfg lookupsource.SourceConfig) (lookupsource.Source, error) {
+				got = cfg.(*unmarshalerSourceConfig)
+				return lookupsource.NewSource(nil, nil, nil, nil), nil
+			},
+		),
+	}}
+	cfg := &Config{Source: SourceConfig{Type: "test", Config: map[string]any{
+		"pairs": map[string]any{"a": "1", "b": "2"},
+	}}}
+	_, err := f.createSource(t.Context(), processortest.NewNopSettings(metadata.Type), cfg)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, pairList{"a=1", "b=2"}, got.Pairs)
 }

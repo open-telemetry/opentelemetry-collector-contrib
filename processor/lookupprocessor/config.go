@@ -42,8 +42,10 @@ type Config struct {
 // SourceConfig captures the source type and its opaque settings.
 //
 // Source-specific fields are collected into Config via mapstructure's ",remain"
-// tag and decoded later in the factory's createSource using a mapstructure
-// decoder. An alternative would be to implement confmap.Unmarshaler on Config
+// tag and decoded later in the factory's createSource with confmap, so source
+// settings get the same strict decoding as the rest of the collector config
+// (unknown keys are rejected, and types implementing confmap.Unmarshaler, such
+// as configopaque.MapList, decode through it). An alternative would be to implement confmap.Unmarshaler on Config
 // (like geoipprocessor does) to resolve the source config at unmarshal time.
 // We defer decoding to the factory because the set of available source
 // factories is not known until the factory is constructed (custom sources can
