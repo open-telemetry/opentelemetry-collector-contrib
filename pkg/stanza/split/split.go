@@ -253,7 +253,7 @@ func NewlineSplitFunc(enc encoding.Encoding, flushAtEOF bool) (bufio.SplitFunc, 
 			return 0, nil, nil
 		}
 
-		i := bytes.Index(data, newline)
+		i := newlineIndex(data, newline)
 		if i == 0 {
 			return len(newline), []byte{}, nil
 		}
@@ -271,6 +271,21 @@ func NewlineSplitFunc(enc encoding.Encoding, flushAtEOF bool) (bufio.SplitFunc, 
 		// Request more data.
 		return 0, nil, nil
 	}, nil
+}
+
+func newlineIndex(data, newline []byte) int {
+	i := bytes.Index(data, newline)
+	// A UTF-16 newline can also appear across two adjacent code units.
+	// Resume at the next code unit boundary after each unaligned match.
+	for len(newline) == 2 && i >= 0 && i%2 != 0 {
+		start := i + 1
+		next := bytes.Index(data[start:], newline)
+		if next < 0 {
+			return -1
+		}
+		i = start + next
+	}
+	return i
 }
 
 // NoSplitFunc doesn't split any of the bytes, it reads in all of the bytes and returns it all at once. This is for when the encoding is nop

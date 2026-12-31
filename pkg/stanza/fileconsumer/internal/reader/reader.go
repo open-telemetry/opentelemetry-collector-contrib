@@ -80,6 +80,10 @@ type Reader struct {
 	// the gzip file must be decompressed from byte 0, and this value is used to skip
 	// past previously processed content so only new lines are emitted.
 	decompressedBytesToSkip int64
+	// scannerBufCap tracks the current scanner's full buffer capacity across
+	// split callbacks so wholeUTF16Units can distinguish a full buffer
+	// (s.start == 0 && s.end == cap(s.buf)) from a tail slice (s.start > 0).
+	scannerBufCap int
 }
 
 // ReadToEnd will read until the end of the file
@@ -257,6 +261,7 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 		// Usually, expect this to be a rare event so that we don't bother pooling this special buffer size.
 		buf = make([]byte, 0, r.TokenLenState.MinimumLength+1)
 	}
+	r.scannerBufCap = cap(buf)
 	s := scanner.New(r, r.maxLogSize, buf, r.Offset, r.contentSplitFunc, r.FileType == gzipExtension)
 
 	tokenBodies := make([][]byte, r.maxBatchSize)

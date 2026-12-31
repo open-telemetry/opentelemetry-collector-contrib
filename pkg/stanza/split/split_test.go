@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1531,6 +1532,40 @@ func TestUTF16LE_FallbackBehavior(t *testing.T) {
 		require.NoError(t, err)
 		splitFunc := LineEndSplitFunc(re, false, tc.flushAtEOF, utf16le, nil)
 		t.Run(tc.name, splittest.New(splitFunc, tc.input, tc.steps...))
+	}
+}
+
+func TestNewlineSplitFuncUTF16Alignment(t *testing.T) {
+	// The bytes across each pair of code units look like a newline.
+	for _, tc := range []struct {
+		name  string
+		order unicode.Endianness
+		line  string
+	}{
+		{"little endian", unicode.LittleEndian, "a\u0a05\u3000b"},
+		{"big endian", unicode.BigEndian, "a\u3000\u0a05b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			enc := unicode.UTF16(tc.order, unicode.IgnoreBOM)
+			split, err := NewlineSplitFunc(enc, false)
+			require.NoError(t, err)
+			for _, count := range []int{1, 4096} {
+				line := strings.Repeat(tc.line, count)
+				data, err := enc.NewEncoder().Bytes([]byte(line + "\r\nnext\n"))
+				require.NoError(t, err)
+				end := 8 * count // Four UTF-16 code units per repetition.
+
+				advance, token, err := split(data[:end+3], false)
+				require.NoError(t, err)
+				assert.Zero(t, advance)
+				assert.Nil(t, token)
+
+				advance, token, err = split(data, false)
+				require.NoError(t, err)
+				assert.Equal(t, end+4, advance)
+				assert.Equal(t, data[:end], token)
+			}
+		})
 	}
 }
 
