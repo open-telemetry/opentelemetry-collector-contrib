@@ -4,11 +4,11 @@ go 1.26.9
 
 require (
 	github.com/DataDog/agent-payload/v5 v5.0.219
-	github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.3
-	github.com/DataDog/datadog-agent/pkg/proto v0.86.3
-	github.com/DataDog/datadog-agent/pkg/trace v0.84.0-devel.0.20261030015547-4fcf7d423463
-	github.com/DataDog/datadog-agent/pkg/trace/stats v0.84.0-devel.0.20261030015547-4fcf7d423463
-	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.84.0-devel.0.20261030015547-4fcf7d423463
+	github.com/DataDog/datadog-agent/pkg/obfuscate v0.87.0
+	github.com/DataDog/datadog-agent/pkg/proto v0.87.0
+	github.com/DataDog/datadog-agent/pkg/trace v0.87.0
+	github.com/DataDog/datadog-agent/pkg/trace/stats v0.87.0
+	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.87.0
 	github.com/DataDog/datadog-api-client-go/v2 v2.69.0
 	github.com/DataDog/sketches-go v1.4.8
 	github.com/hashicorp/golang-lru/v2 v2.0.7
@@ -45,23 +45,23 @@ require (
 )
 
 require (
-	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/metrics v0.84.0-devel.0.20261201123825-949f1ac28c4c // indirect
-	github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/template v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/trace/log v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/log v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/quantile v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/version v0.85.0 // indirect
+	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/metrics v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/template v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/trace/log v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/hostname/validate v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/log v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/quantile v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.87.0 // indirect
+	github.com/DataDog/datadog-agent/pkg/version v0.87.0 // indirect
 	github.com/DataDog/datadog-go/v5 v5.9.1 // indirect
-	github.com/DataDog/go-sqllexer v0.2.6 // indirect
+	github.com/DataDog/go-sqllexer v0.2.7 // indirect
 	github.com/DataDog/go-tuf v1.1.1-0.5.2 // indirect
 	github.com/DataDog/zstd v1.5.8-0.20260421145859-31a7e515a571 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
-	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
+	github.com/cenkalti/backoff/v7 v7.1.5 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
@@ -139,7 +139,7 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
-	golang.org/x/oauth2 v0.37.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

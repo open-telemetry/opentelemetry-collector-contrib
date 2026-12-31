@@ -265,6 +265,46 @@ func Test_segmentIdToSpanId(t *testing.T) {
 			args: args{segmentID: ".,<>?/-=+MNop", spanID: 2},
 			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
 		},
+		{
+			name: "mock-sw-span-id-single-trailing-dot",
+			args: args{segmentID: "0123456789abcdef0123456789abcdef.", spanID: 2},
+			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			name: "mock-sw-span-id-single-dot-with-mid",
+			args: args{segmentID: "0123456789abcdef0123456789abcdef.12", spanID: 2},
+			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			name: "mock-sw-span-id-trailing-dot-after-pair",
+			args: args{segmentID: "0123456789abcdef0123456789abcdef.12.34.", spanID: 2},
+			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			name: "mock-sw-span-id-empty-mid",
+			args: args{segmentID: "0123456789abcdef0123456789abcdef..34", spanID: 2},
+			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			name: "mock-sw-span-id-non-numeric-mid",
+			args: args{segmentID: "0123456789abcdef0123456789abcdef.ab.34", spanID: 2},
+			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			name: "mock-sw-span-id-oversized-components",
+			args: args{segmentID: "0123456789abcdef0123456789abcdef.99999999999999999999.99999999999999999999", spanID: 2},
+			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			name: "mock-sw-span-id-invalid-hex-prefix",
+			args: args{segmentID: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.12.34", spanID: 2},
+			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			name: "mock-sw-span-id-empty",
+			args: args{segmentID: "", spanID: 2},
+			want: [8]byte{0, 0, 0, 0, 0, 0, 0, 0},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -309,6 +349,42 @@ func Test_segmentIdToSpanId_Unique(t *testing.T) {
 	if len(results) >= 2 {
 		assert.NotEqual(t, results[0], results[1])
 	}
+}
+
+func Test_swStringToUUID_Malformed(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+	}{
+		{"empty", ""},
+		{"short", "0123456789abcdef"},
+		{"single trailing dot", "0123456789abcdef0123456789abcdef."},
+		{"single dot with mid", "0123456789abcdef0123456789abcdef.12"},
+		{"dot pair then trailing dot", "0123456789abcdef0123456789abcdef.12.34."},
+		{"empty mid", "0123456789abcdef0123456789abcdef..34"},
+		{"empty last", "0123456789abcdef0123456789abcdef.12."},
+		{"non-numeric mid", "0123456789abcdef0123456789abcdef.ab.34"},
+		{"non-numeric last", "0123456789abcdef0123456789abcdef.12.xy"},
+		{"oversized components", "0123456789abcdef0123456789abcdef.99999999999999999999.99999999999999999999"},
+		{"invalid hex prefix", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.12.34"},
+		{"leading dot", ".0123456789abcdef0123456789abcdef.12.34"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, [16]byte{}, swStringToUUID(tt.s, 0))
+		})
+	}
+}
+
+func FuzzSwStringToUUID(f *testing.F) {
+	f.Add("0123456789abcdef0123456789abcdef")
+	f.Add("0123456789abcdef0123456789abcdef.12.34")
+	f.Add("0123456789abcdef0123456789abcdef.")
+	f.Add("de5980b8-fce3-4a37-aab9-b4ac3af7eedd")
+	f.Add("de5980b8fce34a37aab9b4ac3af7eedd.12.16563474296430001")
+	f.Fuzz(func(_ *testing.T, s string) {
+		swStringToUUID(s, 1)
+	})
 }
 
 func Test_swSpanToSpan_ParentSpanId(t *testing.T) {
