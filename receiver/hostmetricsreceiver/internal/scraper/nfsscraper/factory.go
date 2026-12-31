@@ -5,19 +5,16 @@ package nfsscraper // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"context"
-	"errors"
 	"runtime"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/scraper"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/nfsscraper/internal/metadata"
 )
 
-var (
-	supportedOS      = runtime.GOOS == "linux"
-	errUnsupportedOS = errors.New("the nfs scraper is only available on Linux")
-)
+var supportedOS = runtime.GOOS == "linux"
 
 // NewFactory for NFS scraper.
 func NewFactory() scraper.Factory {
@@ -38,7 +35,7 @@ func createMetricsScraper(
 	cfg component.Config,
 ) (scraper.Metrics, error) {
 	if !supportedOS {
-		return nil, errUnsupportedOS
+		return internal.NewUnsupportedScraper(settings.Logger, metadata.Type.String())
 	}
 
 	nfsScraper := newNfsScraper(settings, cfg.(*Config))

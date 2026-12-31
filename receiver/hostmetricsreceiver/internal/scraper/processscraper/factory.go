@@ -5,14 +5,13 @@ package processscraper // import "github.com/open-telemetry/opentelemetry-collec
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"runtime"
 	"slices"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/scraper"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/processscraper/internal/metadata"
 )
 
@@ -28,8 +27,6 @@ var (
 		"aix",
 		"android",
 	}
-
-	errUnsupportedPlatform = errors.New("the process scraper is unsupported on this platform")
 
 	ScraperProcessDontEmitV0SystemConventionsFeatureGate = metadata.ScraperProcessDontEmitV0SystemConventionsFeatureGate
 	ScraperProcessEmitV1SystemConventionsFeatureGate     = metadata.ScraperProcessEmitV1SystemConventionsFeatureGate
@@ -54,7 +51,7 @@ func createMetricsScraper(
 	cfg component.Config,
 ) (scraper.Metrics, error) {
 	if !slices.Contains(supportedPlatforms, runtime.GOOS) {
-		return nil, fmt.Errorf("%w: %s", errUnsupportedPlatform, runtime.GOOS)
+		return internal.NewUnsupportedScraper(settings.Logger, metadata.Type.String())
 	}
 
 	pCfg := cfg.(*Config)
