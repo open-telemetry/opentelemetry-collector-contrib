@@ -53,6 +53,8 @@ type TopQueryCollection struct {
 	ExplainFunctionName string `mapstructure:"explain_function_name"`
 	// ExplainFunctionCacheTTL controls how often the function is probed per database.
 	ExplainFunctionCacheTTL time.Duration `mapstructure:"explain_function_cache_ttl"`
+	// ExplainReadOnly skips plans for writes and row-locking reads without excluding their statistics.
+	ExplainReadOnly bool `mapstructure:"explain_read_only"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }

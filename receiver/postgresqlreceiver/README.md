@@ -241,6 +241,10 @@ against `pg_stat_statements`.
 - `max_explain_each_interval`: (optional, default=1000). The maximum number of explain query to be sent in each scrape interval. The top query 
 collection would not get the query plan directly. Instead, we need to mimic the query in the database and get the query plan from database 
 separately. This could lead some resources usage and limit this will reduce the impact on your database.
+- `explain_read_only` (optional, default `false`): Set to `true` to skip `EXPLAIN` for writes, including
+  data-modifying CTEs, and row-locking reads such as `SELECT ... FOR UPDATE`. These statements still
+  contribute top query statistics and do not count toward `max_explain_each_interval`. The receiver
+  checks the statement text and cannot determine the effects of functions or the user's privileges.
 - `query_plan_cache_size`: (optional, default=1000). The query plan cache size. Once we got explain for one query, we will store it in the cache.
 This defines the cache's size for query plan.
 - `query_plan_cache_ttl`: (optional, default=1h). How long before the query plan cache got expired. Example values: `1m`, `1h`. 
@@ -257,6 +261,9 @@ PostgreSQL checks table privileges when planning statements. Direct EXPLAIN of
 `INSERT`, `UPDATE`, `DELETE`, `MERGE`, and locking reads such as `SELECT ... FOR UPDATE`
 can fail even though EXPLAIN does not execute the statement. `pg_monitor` does not
 grant these table privileges.
+
+To skip these plans while retaining query statistics, set `top_query_collection.explain_read_only`
+to `true`. This also skips these plans when a helper function is configured.
 
 To collect these plans without giving the monitoring user write access, a DBA can
 install [explain.sql](./explain.sql) in each monitored database. The function uses
