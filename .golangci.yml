@@ -843,9 +843,6 @@ linters:
         path: ^processor/remotetapprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/schemaprocessor/
-      - linters:
-          - forcetypeassert
         path: ^receiver/activedirectoryinvreceiver/
       - linters:
           - forcetypeassert
