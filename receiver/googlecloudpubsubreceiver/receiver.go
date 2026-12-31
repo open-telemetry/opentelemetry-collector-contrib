@@ -45,6 +45,7 @@ type pubsubReceiver struct {
 	logsUnmarshaler    plog.Unmarshaler
 	handler            *internal.StreamHandler
 	startOnce          sync.Once
+	startErr           error
 	telemetryBuilder   *metadata.TelemetryBuilder
 }
 
@@ -82,6 +83,13 @@ func (receiver *pubsubReceiver) consumerCount() int {
 }
 
 func (receiver *pubsubReceiver) Start(ctx context.Context, host component.Host) error {
+	receiver.startOnce.Do(func() {
+		receiver.startErr = receiver.start(ctx, host)
+	})
+	return receiver.startErr
+}
+
+func (receiver *pubsubReceiver) start(ctx context.Context, host component.Host) error {
 	if receiver.tracesConsumer == nil && receiver.metricsConsumer == nil && receiver.logsConsumer == nil {
 		return errors.New("cannot start receiver: no consumers were specified")
 	}
@@ -113,27 +121,20 @@ func (receiver *pubsubReceiver) Start(ctx context.Context, host component.Host) 
 		createHandlerFn = receiver.createMultiplexingReceiverHandler
 	}
 
-	var startErr error
-	receiver.startOnce.Do(func() {
-		client, err := newSubscriberClient(ctx, receiver.config, receiver.userAgent)
-		if err != nil {
-			startErr = fmt.Errorf("failed creating the gRPC client to Pubsub: %w", err)
-			return
-		}
-		receiver.client = client
-		receiver.telemetryBuilder, err = metadata.NewTelemetryBuilder(receiver.settings.TelemetrySettings)
-		if err != nil {
-			startErr = fmt.Errorf("failed to create telemetry builder: %w", err)
-			return
-		}
+	client, err := newSubscriberClient(ctx, receiver.config, receiver.userAgent)
+	if err != nil {
+		return fmt.Errorf("failed creating the gRPC client to Pubsub: %w", err)
+	}
+	receiver.client = client
+	receiver.telemetryBuilder, err = metadata.NewTelemetryBuilder(receiver.settings.TelemetrySettings)
+	if err != nil {
+		return fmt.Errorf("failed to create telemetry builder: %w", err)
+	}
 
-		err = createHandlerFn(ctx)
-		if err != nil {
-			startErr = fmt.Errorf("failed to create ReceiverHandler: %w", err)
-			return
-		}
-	})
-	return startErr
+	if err := createHandlerFn(ctx); err != nil {
+		return fmt.Errorf("failed to create ReceiverHandler: %w", err)
+	}
+	return nil
 }
 
 func (receiver *pubsubReceiver) setMarshallerFromExtension(host component.Host) error {
