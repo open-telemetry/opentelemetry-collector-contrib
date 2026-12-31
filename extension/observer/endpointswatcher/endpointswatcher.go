@@ -61,8 +61,10 @@ func (ew *EndpointsWatcher) ListAndWatch(notify observer.Notify) {
 					return
 				case <-ticker.C:
 					var toNotify []observer.NotifyID
-					ew.toNotify.Range(func(notifyID, _ any) bool {
-						toNotify = append(toNotify, notifyID.(observer.NotifyID))
+					ew.toNotify.Range(func(key, _ any) bool {
+						if notifyID, ok := key.(observer.NotifyID); ok {
+							toNotify = append(toNotify, notifyID)
+						}
 						return true
 					})
 					ew.notifyOfLatestEndpoints(toNotify...)
