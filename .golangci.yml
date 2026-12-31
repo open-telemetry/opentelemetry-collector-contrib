@@ -611,10 +611,6 @@ linters:
         text: (NewReader|NewScanner|ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/nsxtreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/podmanreceiver/
         text: (NewScanner|ReadAll)
       - linters:
