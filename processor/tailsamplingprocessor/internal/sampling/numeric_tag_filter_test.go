@@ -273,3 +273,150 @@ func newTraceIntAttrs(nodeAttrs map[string]any, spanAttrKey string, spanAttrValu
 		ReceivedBatches: traces,
 	}
 }
+
+func TestNumericTagFilterAttributeTypes(t *testing.T) {
+	tests := []struct {
+		name        string
+		min         *int64
+		max         *int64
+		invertMatch bool
+		resource    map[string]any
+		span        map[string]any
+		want        samplingpolicy.Decision
+	}{
+		{
+			name: "double span attribute in range",
+			min:  new(int64(1000)),
+			span: map[string]any{"example": 1500.5},
+			want: samplingpolicy.Sampled,
+		},
+		{
+			name: "double span attribute below min",
+			min:  new(int64(1000)),
+			span: map[string]any{"example": 999.5},
+			want: samplingpolicy.NotSampled,
+		},
+		{
+			name: "double span attribute above max",
+			max:  new(int64(100)),
+			span: map[string]any{"example": 100.5},
+			want: samplingpolicy.NotSampled,
+		},
+		{
+			name:     "double resource attribute in range",
+			min:      new(int64(10)),
+			max:      new(int64(20)),
+			resource: map[string]any{"example": 15.25},
+			want:     samplingpolicy.Sampled,
+		},
+		{
+			name: "double span attribute equal to a bound",
+			min:  new(int64(50)),
+			max:  new(int64(100)),
+			span: map[string]any{"example": 100.0},
+			want: samplingpolicy.Sampled,
+		},
+		{
+			name: "NaN span attribute",
+			min:  new(int64(0)),
+			max:  new(int64(100)),
+			span: map[string]any{"example": math.NaN()},
+			want: samplingpolicy.NotSampled,
+		},
+		{
+			name: "infinite span attribute",
+			max:  new(int64(math.MaxInt64)),
+			span: map[string]any{"example": math.Inf(1)},
+			want: samplingpolicy.NotSampled,
+		},
+		{
+			name: "string span attribute with only max set",
+			max:  new(int64(399)),
+			span: map[string]any{"example": "500"},
+			want: samplingpolicy.NotSampled,
+		},
+		{
+			name: "string span attribute with a range containing zero",
+			min:  new(int64(0)),
+			max:  new(int64(100)),
+			span: map[string]any{"example": "500"},
+			want: samplingpolicy.NotSampled,
+		},
+		{
+			name:     "string resource attribute with a range containing zero",
+			min:      new(int64(-10)),
+			max:      new(int64(10)),
+			resource: map[string]any{"example": "5"},
+			want:     samplingpolicy.NotSampled,
+		},
+		{
+			name: "bool span attribute with only max set",
+			max:  new(int64(10)),
+			span: map[string]any{"example": false},
+			want: samplingpolicy.NotSampled,
+		},
+		{
+			name: "bytes span attribute with only max set",
+			max:  new(int64(10)),
+			span: map[string]any{"example": []byte{1}},
+			want: samplingpolicy.NotSampled,
+		},
+		{
+			name:        "inverted match - string span attribute is treated as absent",
+			min:         new(int64(0)),
+			max:         new(int64(100)),
+			invertMatch: true,
+			span:        map[string]any{"example": "50"},
+			want:        samplingpolicy.Sampled,
+		},
+		{
+			name:        "inverted match - double span attribute in range",
+			min:         new(int64(0)),
+			max:         new(int64(100)),
+			invertMatch: true,
+			span:        map[string]any{"example": 50.5},
+			want:        samplingpolicy.NotSampled,
+		},
+		{
+			name:        "inverted match - double span attribute out of range",
+			min:         new(int64(0)),
+			max:         new(int64(100)),
+			invertMatch: true,
+			span:        map[string]any{"example": 150.5},
+			want:        samplingpolicy.Sampled,
+		},
+		{
+			name: "int span attribute in range",
+			min:  new(int64(0)),
+			max:  new(int64(100)),
+			span: map[string]any{"example": 50},
+			want: samplingpolicy.Sampled,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filter := NewNumericAttributeFilter(componenttest.NewNopTelemetrySettings(), "example", tt.min, tt.max, tt.invertMatch)
+			require.NotNil(t, filter)
+
+			decision, err := filter.Evaluate(t.Context(), pcommon.TraceID{}, newTraceWithAttrs(tt.resource, tt.span))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, decision)
+		})
+	}
+}
+
+func newTraceWithAttrs(resourceAttrs, spanAttrs map[string]any) *samplingpolicy.TraceData {
+	traces := ptrace.NewTraces()
+	rs := traces.ResourceSpans().AppendEmpty()
+	//nolint:errcheck
+	rs.Resource().Attributes().FromRaw(resourceAttrs)
+	span := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.SetTraceID([16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+	span.SetSpanID([8]byte{1, 2, 3, 4, 5, 6, 7, 8})
+	//nolint:errcheck
+	span.Attributes().FromRaw(spanAttrs)
+	return &samplingpolicy.TraceData{
+		ReceivedBatches: traces,
+	}
+}

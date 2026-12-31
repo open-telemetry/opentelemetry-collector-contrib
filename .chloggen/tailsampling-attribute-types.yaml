@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: processor/tail_sampling
+
+note: "Stop `numeric_attribute` and `boolean_attribute` policies from treating attributes of another type as `0` or `false`, and let `numeric_attribute` match double attributes."
+
+issues: [55152]
+
+subtext:
+
+change_logs: [user]
