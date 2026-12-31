@@ -2562,6 +2562,88 @@ func errorCategoryAttr(instance string) (category metadata.AttributeSqlserverErr
 	}
 }
 
+// maxBlockerChainRounds bounds the follow-up queries fetchMissingBlockers runs per scrape.
+const maxBlockerChainRounds = 10
+
+// fetchMissingBlockers returns the rows of the sessions that block a session of rows, directly or
+// through other blockers, but are not in rows: they run in a filtered-out database, fall outside
+// the row limit, or have no request. Each round fetches the blockers found missing so far, whatever
+// their database, until none are left. A session is fetched at most once, which also ends cycles.
+func (s *sqlServerScraperHelper) fetchMissingBlockers(ctx context.Context, rows []sqlquery.StringMap) []sqlquery.StringMap {
+	const blockingSessionID = "blocking_session_id"
+	const sessionID = "session_id"
+
+	seenSessionIDs := make(map[int64]struct{})
+	for _, row := range rows {
+		if sessionVal, parseErr := retrieveInt(row, sessionID); parseErr == nil {
+			seenSessionIDs[sessionVal.(int64)] = struct{}{}
+		}
+	}
+	missingBlockingSessionIDs := func(rows []sqlquery.StringMap) map[int64]struct{} {
+		missing := make(map[int64]struct{})
+		for _, row := range rows {
+			blockingVal, parseErr := retrieveInt(row, blockingSessionID)
+			if parseErr != nil || blockingVal.(int64) <= 0 {
+				continue
+			}
+			if _, ok := seenSessionIDs[blockingVal.(int64)]; !ok {
+				missing[blockingVal.(int64)] = struct{}{}
+			}
+		}
+		return missing
+	}
+
+	var blockerRows []sqlquery.StringMap
+	missing := missingBlockingSessionIDs(rows)
+	for round := 0; len(missing) > 0 && s.db != nil; round++ {
+		if round == maxBlockerChainRounds {
+			s.logger.Debug("blocking chain longer than the follow-up limit, not fetching remaining blockers",
+				zap.Int("rounds", maxBlockerChainRounds), zap.Int("missing", len(missing)))
+			break
+		}
+		for blockerSessionID := range missing {
+			seenSessionIDs[blockerSessionID] = struct{}{}
+		}
+
+		blockingQuery := fmt.Sprintf(
+			getSQLServerIdleBlockingSessionsQuery(),
+			formatSQLServerSessionIDsParam(missing),
+		)
+		blockingClient := s.clientProviderFunc(
+			sqlquery.DbWrapper{Db: s.db},
+			blockingQuery,
+			s.logger,
+			s.telemetry,
+		)
+
+		fetchedRows, fetchErr := blockingClient.QueryRows(
+			ctx,
+			sql.Named("top", s.config.QuerySample.MaxRowsPerQuery),
+		)
+		if fetchErr != nil {
+			s.logger.Warn("problems encountered getting blocking session log rows", zap.Error(fetchErr))
+			if !errors.Is(fetchErr, sqlquery.ErrNullValueWarning) {
+				break
+			}
+		}
+
+		var roundRows []sqlquery.StringMap
+		for _, fetchedRow := range fetchedRows {
+			fetchedSessionVal, parseErr := retrieveInt(fetchedRow, sessionID)
+			if parseErr != nil {
+				s.logger.Debug("failed to parse blocking session id", zap.String("column", sessionID), zap.String("value", fetchedRow[sessionID]), zap.Error(parseErr))
+				continue
+			}
+			if _, ok := missing[fetchedSessionVal.(int64)]; ok {
+				roundRows = append(roundRows, fetchedRow)
+			}
+		}
+		blockerRows = append(blockerRows, roundRows...)
+		missing = missingBlockingSessionIDs(roundRows)
+	}
+	return blockerRows
+}
+
 func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) (pcommon.Resource, error) {
 	const blockingSessionID = "blocking_session_id"
 	const blockingStartTime = "blocking_start_time"
@@ -2616,59 +2698,8 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 		s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 	}
 
-	activeSessionIDs := make(map[int64]struct{})
-	blockingSessionIDs := make(map[int64]struct{})
-	for _, row := range rows {
-		sessionVal, parseErr := retrieveInt(row, sessionID)
-		if parseErr == nil {
-			activeSessionIDs[sessionVal.(int64)] = struct{}{}
-		}
-
-		blockingVal, parseErr := retrieveInt(row, blockingSessionID)
-		if parseErr == nil && blockingVal.(int64) > 0 {
-			blockingSessionIDs[blockingVal.(int64)] = struct{}{}
-		}
-	}
-
-	missingBlockingSessionIDs := make(map[int64]struct{})
-	for blockerSessionID := range blockingSessionIDs {
-		if _, ok := activeSessionIDs[blockerSessionID]; !ok {
-			missingBlockingSessionIDs[blockerSessionID] = struct{}{}
-		}
-	}
-
-	if len(missingBlockingSessionIDs) > 0 && s.db != nil {
-		idleBlockingQuery := fmt.Sprintf(
-			getSQLServerIdleBlockingSessionsQuery(),
-			formatSQLServerSessionIDsParam(missingBlockingSessionIDs),
-		)
-		idleBlockingClient := s.clientProviderFunc(
-			sqlquery.DbWrapper{Db: s.db},
-			idleBlockingQuery,
-			s.logger,
-			s.telemetry,
-		)
-
-		idleRows, idleErr := idleBlockingClient.QueryRows(
-			ctx,
-			sql.Named("top", s.config.QuerySample.MaxRowsPerQuery),
-		)
-		if idleErr != nil {
-			s.logger.Warn("problems encountered getting idle blocker log rows", zap.Error(idleErr))
-		}
-		if idleErr == nil || errors.Is(idleErr, sqlquery.ErrNullValueWarning) {
-			for _, idleRow := range idleRows {
-				idleSessionVal, parseErr := retrieveInt(idleRow, sessionID)
-				if parseErr == nil {
-					if _, ok := missingBlockingSessionIDs[idleSessionVal.(int64)]; ok {
-						rows = append(rows, idleRow)
-					}
-				} else {
-					s.logger.Debug("failed to parse idle blocker session id", zap.String("column", sessionID), zap.String("value", idleRow[sessionID]), zap.Error(parseErr))
-				}
-			}
-		}
-	}
+	sampleRowCount := len(rows)
+	rows = append(rows, s.fetchMissingBlockers(ctx, rows)...)
 
 	var errs []error
 
@@ -2677,12 +2708,14 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 	timestamp := pcommon.NewTimestampFromTime(time.Now())
 	dbSystemNameVal := "microsoft.sql_server"
 
-	for _, row := range rows {
+	for i, row := range rows {
+		// Blockers of reported samples are reported even without statement text.
+		isBlocker := i >= sampleRowCount
 		queryHashVal := hex.EncodeToString([]byte(row[queryHash]))
 		queryPlanHashVal := hex.EncodeToString([]byte(row[queryPlanHash]))
 
 		trimmedStatementText := strings.TrimSpace(row[statementText])
-		if row[command] != "IDLE_BLOCKER" && (trimmedStatementText == "" || strings.HasPrefix(trimmedStatementText, "--")) {
+		if !isBlocker && (trimmedStatementText == "" || strings.HasPrefix(trimmedStatementText, "--")) {
 			s.logger.Debug(fmt.Sprintf("skipping empty or comment-only SQL statement: %v", row[statementText]))
 			continue
 		}
@@ -2699,7 +2732,7 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 			return obfuscated, nil
 		}).(string)
 
-		if queryTextVal == "" && row[command] != "IDLE_BLOCKER" {
+		if queryTextVal == "" && !isBlocker {
 			continue
 		}
 
