@@ -113,9 +113,13 @@ func unmarshalHTTPToLogProtoEntry(data []byte) (push.Entry, error) {
 				if dataType != jsonparser.String {
 					return jsonparser.MalformedStringError
 				}
+				v, err := jsonparser.ParseString(val)
+				if err != nil {
+					return err
+				}
 				structuredMetadata = append(structuredMetadata, push.LabelAdapter{
 					Name:  string(key),
-					Value: string(val),
+					Value: v,
 				})
 				return nil
 			})
