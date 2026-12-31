@@ -188,6 +188,74 @@ func TestExponentialHistogramValue(t *testing.T) {
 	}
 }
 
+func TestExponentialHistogramDynamicTemplateParams(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		dp       pmetric.ExponentialHistogramDataPoint
+		hm       HistogramMapping
+		mode     DynamicTemplateMode
+		expected DynamicTemplateParam
+		unit     string
+	}{
+		{
+			name: "ESC mode returns nil",
+			dp: func() pmetric.ExponentialHistogramDataPoint {
+				dp := pmetric.NewExponentialHistogramDataPoint()
+				dp.SetSum(123)
+				dp.SetCount(3)
+				return dp
+			}(),
+			hm:       HistogramMappingExponential,
+			mode:     DynamicTemplateModeECS,
+			expected: nil,
+		},
+		{
+			name: "OTel mode with unit returns dynamic template with unit",
+			dp: func() pmetric.ExponentialHistogramDataPoint {
+				dp := pmetric.NewExponentialHistogramDataPoint()
+				dp.SetSum(123)
+				dp.SetCount(3)
+				return dp
+			}(),
+			hm:       HistogramMappingExponential,
+			mode:     DynamicTemplateModeOTel,
+			unit:     "ms",
+			expected: map[string]string{"unit": "ms"},
+		},
+		{
+			name: "OTel mode without unit returns nil",
+			dp: func() pmetric.ExponentialHistogramDataPoint {
+				dp := pmetric.NewExponentialHistogramDataPoint()
+				dp.SetSum(123)
+				dp.SetCount(3)
+				return dp
+			}(),
+			hm:       HistogramMappingExponential,
+			mode:     DynamicTemplateModeOTel,
+			expected: nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := pmetric.NewMetric()
+			m.SetName("test")
+			m.SetUnit(tc.unit)
+			tc.dp.MoveTo(m.SetEmptyExponentialHistogram().DataPoints().AppendEmpty())
+
+			esHist := NewExponentialHistogram(m, m.ExponentialHistogram().DataPoints().At(0), tc.hm)
+
+			_, err := esHist.Value()
+			require.NoError(t, err)
+
+			actual := esHist.DynamicTemplateParams(m, tc.mode)
+			if tc.expected != nil {
+				assert.Equal(t, tc.expected, actual)
+				return
+			}
+			assert.Nil(t, actual)
+		})
+	}
+}
+
 func TestExponentialHistogramDynamicTemplate(t *testing.T) {
 	dynamicTemplateTests := []struct {
 		name     string

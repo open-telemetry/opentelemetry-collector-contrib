@@ -36,11 +36,20 @@ type DataPoint interface {
 	Attributes() pcommon.Map
 	Value() (pcommon.Value, error)
 	DynamicTemplate(metric pmetric.Metric, mode DynamicTemplateMode) string
+	DynamicTemplateParams(metric pmetric.Metric, mode DynamicTemplateMode) DynamicTemplateParam
 	DocCount() uint64
 	HasMappingHint(elasticsearch.MappingHint) bool
 	Metric() pmetric.Metric
 	Temporality() string
 	Exemplars() pmetric.ExemplarSlice
+}
+
+type DynamicTemplateParam map[string]string
+
+const paramUnit = "unit"
+
+func unitParams(unit string) DynamicTemplateParam {
+	return DynamicTemplateParam{paramUnit: unit}
 }
 
 func (hm HistogramMapping) String() string {

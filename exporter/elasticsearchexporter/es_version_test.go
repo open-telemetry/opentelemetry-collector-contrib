@@ -367,3 +367,34 @@ func TestSupportsExemplars(t *testing.T) {
 		})
 	}
 }
+
+func TestSupportsDynamicTemplateParams(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		v               string
+		expectedSupport bool
+	}{
+		{
+			name:            "dynamic template params are supported",
+			v:               "9.3.0",
+			expectedSupport: true,
+		},
+		{
+			name:            "dynamic template params are supported for 9.3.0 SNAPSHOT",
+			v:               "9.3.0-SNAPSHOT",
+			expectedSupport: true,
+		},
+		{
+			name:            "dynamic template params are not supported",
+			v:               "9.2.0",
+			expectedSupport: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := semver.NewVersion(tc.v)
+			require.NoError(t, err)
+			actualSupported := supportsDynamicTemplateParams(v)
+			assert.Equal(t, tc.expectedSupport, actualSupported)
+		})
+	}
+}

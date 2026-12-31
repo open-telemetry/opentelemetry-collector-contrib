@@ -100,6 +100,17 @@ func (dp ExponentialHistogram) DynamicTemplate(_ pmetric.Metric, mode DynamicTem
 	}
 }
 
+func (dp ExponentialHistogram) DynamicTemplateParams(_ pmetric.Metric, mode DynamicTemplateMode) DynamicTemplateParam {
+	if mode == DynamicTemplateModeECS {
+		return nil
+	}
+	unit := dp.Metric().Unit()
+	if unit == "" {
+		return nil
+	}
+	return unitParams(unit)
+}
+
 func (dp ExponentialHistogram) DocCount() uint64 {
 	return dp.Count()
 }

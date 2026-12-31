@@ -45,6 +45,18 @@ func (dp Summary) DocCount() uint64 {
 	return dp.Count()
 }
 
+func (dp Summary) DynamicTemplateParams(_ pmetric.Metric, mode DynamicTemplateMode) DynamicTemplateParam {
+	if mode == DynamicTemplateModeECS {
+		return nil
+	}
+
+	unit := dp.Metric().Unit()
+	if unit == "" {
+		return nil
+	}
+	return unitParams(unit)
+}
+
 // Summary doesn't have Exemplars so here we are just returning an empty slice
 func (Summary) Exemplars() pmetric.ExemplarSlice {
 	return pmetric.NewExemplarSlice()

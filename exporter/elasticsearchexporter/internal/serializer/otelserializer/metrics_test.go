@@ -35,7 +35,7 @@ func TestSerializeMetricsConflict(t *testing.T) {
 	var buf bytes.Buffer
 	ser, err := New()
 	require.NoError(t, err)
-	_, err = ser.SerializeMetrics(resourceMetrics.Resource(), "", scopeMetrics.Scope(), "", dataPoints, &validationErrors, elasticsearch.Index{}, &buf)
+	_, _, err = ser.SerializeMetrics(resourceMetrics.Resource(), "", scopeMetrics.Scope(), "", dataPoints, &validationErrors, elasticsearch.Index{}, &buf)
 	if err != nil {
 		t.Errorf("Metrics() error = %v", err)
 	}
@@ -159,7 +159,7 @@ func TestSerializeMetricsTemporality(t *testing.T) {
 			ser, err := New()
 			require.NoError(t, err)
 
-			_, err = ser.SerializeMetrics(resourceMetrics.Resource(), "", scopeMetrics.Scope(), "", dataPoints, &validationErrors, elasticsearch.Index{}, &buf)
+			_, _, err = ser.SerializeMetrics(resourceMetrics.Resource(), "", scopeMetrics.Scope(), "", dataPoints, &validationErrors, elasticsearch.Index{}, &buf)
 			require.NoError(t, err, "Should not get a serialized error")
 
 			b := buf.Bytes()
@@ -176,4 +176,39 @@ func TestSerializeMetricsTemporality(t *testing.T) {
 			assert.Equal(t, tc.expectedJSON, result, eventAsJSON)
 		})
 	}
+}
+
+func TestDynamicTemplates(t *testing.T) {
+	metrics := pmetric.NewMetrics()
+	resourceMetrics := metrics.ResourceMetrics().AppendEmpty()
+	scopeMetrics := resourceMetrics.ScopeMetrics().AppendEmpty()
+	var dataPoints []datapoints.DataPoint
+	metric := scopeMetrics.Metrics().AppendEmpty()
+
+	metric.SetName("test")
+	metric.SetUnit("ms")
+	dp := metric.SetEmptyHistogram().DataPoints().AppendEmpty()
+	dp.SetCount(10)
+	dp.SetSum(20)
+	dp.SetMax(100)
+	dp.SetMin(10)
+	metric.Histogram().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+
+	dataPoints = append(dataPoints, datapoints.NewHistogram(metric, dp, datapoints.HistogramMappingExponential))
+
+	var validationErrors []error
+	var buf bytes.Buffer
+
+	ser, err := New()
+	require.NoError(t, err)
+
+	dt, dtp, err := ser.SerializeMetrics(resourceMetrics.Resource(), "", scopeMetrics.Scope(), "", dataPoints, &validationErrors, elasticsearch.Index{}, &buf)
+	require.NoError(t, err, "Should not get a serialized error")
+
+	assert.NotEmpty(t, dtp)
+
+	assert.Empty(t, validationErrors)
+
+	assert.Equal(t, map[string]string{"metrics.test": "exponential_histogram"}, dt)
+	assert.Equal(t, map[string]map[string]string{"metrics.test": {"unit": "ms"}}, dtp)
 }

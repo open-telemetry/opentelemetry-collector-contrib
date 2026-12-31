@@ -92,6 +92,17 @@ func (dp Histogram) DynamicTemplate(_ pmetric.Metric, mode DynamicTemplateMode) 
 	}
 }
 
+func (dp Histogram) DynamicTemplateParams(_ pmetric.Metric, mode DynamicTemplateMode) DynamicTemplateParam {
+	if mode == DynamicTemplateModeECS {
+		return nil
+	}
+	unit := dp.Metric().Unit()
+	if unit == "" {
+		return nil
+	}
+	return unitParams(unit)
+}
+
 func (dp Histogram) DocCount() uint64 {
 	return dp.Count()
 }
