@@ -64,9 +64,11 @@ func getElasticsearchVersions(ctx context.Context, cfg *Config, set exporter.Set
 
 	var lowest *semver.Version
 	for _, endpoint := range endpoints {
-		u, err := url.Parse(strings.TrimRight(endpoint, "/"))
+		// The endpoint may have credentials embedded in it, which must not be logged.
+		redactedEndpoint := redactEndpoint(endpoint)
+		u, err := parseEndpoint(strings.TrimRight(endpoint, "/"))
 		if err != nil {
-			set.Logger.Warn("invalid Elasticsearch endpoint", zap.String("endpoint", endpoint), zap.Error(err))
+			set.Logger.Warn("invalid Elasticsearch endpoint", zap.String("endpoint", redactedEndpoint), zap.Error(err))
 			continue
 		}
 		maxRetries := defaultMaxRetries
@@ -103,12 +105,12 @@ func getElasticsearchVersions(ctx context.Context, cfg *Config, set exporter.Set
 			RetryBackoff:  createElasticsearchBackoffFunc(&cfg.Retry),
 		})
 		if err != nil {
-			set.Logger.Warn("version detection: failed to create transport", zap.String("endpoint", endpoint), zap.Error(err))
+			set.Logger.Warn("version detection: failed to create transport", zap.String("endpoint", redactedEndpoint), zap.Error(err))
 			continue
 		}
 		var info esInfo
 		if err = info.fetchESInfo(infoCtx, tp); err != nil {
-			set.Logger.Warn("failed to fetch Elasticsearch info", zap.String("endpoint", endpoint), zap.Error(err))
+			set.Logger.Warn("failed to fetch Elasticsearch info", zap.String("endpoint", redactedEndpoint), zap.Error(err))
 			continue
 		}
 
@@ -120,7 +122,7 @@ func getElasticsearchVersions(ctx context.Context, cfg *Config, set exporter.Set
 				lowest = v
 			}
 			set.Logger.Info("Connected to Elasticsearch",
-				zap.String("endpoint", endpoint),
+				zap.String("endpoint", redactedEndpoint),
 				zap.String("version", info.Version.Number),
 				zap.String("build_flavor", info.Version.BuildFlavor),
 			)

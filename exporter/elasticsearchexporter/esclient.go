@@ -345,7 +345,7 @@ func newElasticsearchClient(
 func addrsToURLs(addrs []string) ([]*url.URL, error) {
 	var urls []*url.URL
 	for _, addr := range addrs {
-		u, err := url.Parse(strings.TrimRight(addr, "/"))
+		u, err := parseEndpoint(strings.TrimRight(addr, "/"))
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse url: %w", err)
 		}

@@ -542,6 +542,56 @@ func TestConfig_Validate_Environment(t *testing.T) {
 	})
 }
 
+func TestConfig_Validate_RedactsEndpointCredentials(t *testing.T) {
+	tests := map[string]struct {
+		endpoint string
+		err      string
+	}{
+		"invalid scheme": {
+			endpoint: "htp://elastic:s3cr3t@test:9200",
+			err:      `invalid endpoint "htp://xxxxx@test:9200": invalid scheme "htp", expected "http" or "https"`,
+		},
+		"missing scheme": {
+			endpoint: "elastic:s3cr3t@test:9200",
+			err:      `invalid endpoint "xxxxx@test:9200": invalid scheme "elastic", expected "http" or "https"`,
+		},
+		"invalid port": {
+			endpoint: "http://elastic:s3cr3t@test:92oo",
+			err:      `invalid endpoint "http://xxxxx@test:92oo": endpoint is not a valid URL`,
+		},
+		"unescaped password": {
+			endpoint: "http://elastic:s3cr3t/%zz@test:9200",
+			err:      `invalid endpoint "http://xxxxx@test:9200": endpoint is not a valid URL`,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := confmap.Validate(withDefaultConfig(func(cfg *Config) {
+				cfg.Endpoints = []string{tt.endpoint}
+			}))
+			require.ErrorContains(t, err, tt.err)
+			assert.NotContains(t, err.Error(), "s3cr3t")
+		})
+	}
+}
+
+func TestRedactEndpoint(t *testing.T) {
+	for endpoint, expected := range map[string]string{
+		"":                                     "",
+		"http://test:9200":                     "http://test:9200",
+		"https://elastic@test:9200/":           "https://xxxxx@test:9200/",
+		"https://elastic:s3cr3t@test:9200":     "https://xxxxx@test:9200",
+		"https://elastic:s3://cr3t@test:9200":  "https://xxxxx@test:9200",
+		"https://elastic:s3cr@3t@test:9200":    "https://xxxxx@test:9200",
+		"https://elastic:123/s3cr3t@test:9200": "https://xxxxx@test:9200",
+		"http:elastic:s3cr3t@test:9200":        "xxxxx@test:9200",
+		"elastic:s3://cr3t@test:9200":          "xxxxx@test:9200",
+	} {
+		assert.Equal(t, expected, redactEndpoint(endpoint), endpoint)
+	}
+}
+
 func TestParseCloudID(t *testing.T) {
 	tests := map[string]struct {
 		input       string
