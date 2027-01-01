@@ -544,9 +544,13 @@ func (v *VPCFlowLogUnmarshaler) warnUnknownParquetColumns(fields []string) {
 	scratchRecord := scratchResLogs.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
 	var scratchAddr address
 	for _, field := range fields {
-		foundStr, _ := v.handleStringField(field, "", scratchResLogs, scratchRecord, &scratchAddr)
-		foundInt, _ := v.handleInt64Field(field, 0, scratchResLogs, scratchRecord, &scratchAddr)
-		if !foundStr && !foundInt {
+		// A validation error for a placeholder value also identifies a known column.
+		foundStr, strErr := v.handleStringField(field, "", scratchResLogs, scratchRecord, &scratchAddr)
+		if foundStr || strErr != nil {
+			continue
+		}
+		foundInt, intErr := v.handleInt64Field(field, 0, scratchResLogs, scratchRecord, &scratchAddr)
+		if !foundInt && intErr == nil {
 			v.logger.Warn("field is not an available field for a flow log record",
 				zap.String("field", field),
 				zap.String("documentation", "https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html"),
