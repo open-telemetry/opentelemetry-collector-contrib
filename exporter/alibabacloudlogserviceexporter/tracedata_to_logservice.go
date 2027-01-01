@@ -10,6 +10,7 @@ import (
 
 	sls "github.com/aliyun/aliyun-log-go-sdk"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/tracetranslator"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/traceutil"
@@ -34,17 +35,17 @@ const (
 )
 
 // traceDataToLogService translates trace data into the LogService format.
-func traceDataToLogServiceData(td ptrace.Traces) []*sls.Log {
+func traceDataToLogServiceData(td ptrace.Traces, logger *zap.Logger) []*sls.Log {
 	var slsLogs []*sls.Log
 	resourceSpansSlice := td.ResourceSpans()
 	for i := 0; i < resourceSpansSlice.Len(); i++ {
-		logs := resourceSpansToLogServiceData(resourceSpansSlice.At(i))
+		logs := resourceSpansToLogServiceData(resourceSpansSlice.At(i), logger)
 		slsLogs = append(slsLogs, logs...)
 	}
 	return slsLogs
 }
 
-func resourceSpansToLogServiceData(resourceSpans ptrace.ResourceSpans) []*sls.Log {
+func resourceSpansToLogServiceData(resourceSpans ptrace.ResourceSpans, logger *zap.Logger) []*sls.Log {
 	resourceContents := resourceToLogContents(resourceSpans.Resource())
 	scopeSpansSlice := resourceSpans.ScopeSpans()
 	var slsLogs []*sls.Log
@@ -53,7 +54,7 @@ func resourceSpansToLogServiceData(resourceSpans ptrace.ResourceSpans) []*sls.Lo
 		instrumentationLibraryContents := instrumentationScopeToLogContents(insLibSpans.Scope())
 		spans := insLibSpans.Spans()
 		for j := 0; j < spans.Len(); j++ {
-			if slsLog := spanToLogServiceData(spans.At(j), resourceContents, instrumentationLibraryContents); slsLog != nil {
+			if slsLog := spanToLogServiceData(spans.At(j), resourceContents, instrumentationLibraryContents, logger); slsLog != nil {
 				slsLogs = append(slsLogs, slsLog)
 			}
 		}
@@ -61,7 +62,7 @@ func resourceSpansToLogServiceData(resourceSpans ptrace.ResourceSpans) []*sls.Lo
 	return slsLogs
 }
 
-func spanToLogServiceData(span ptrace.Span, resourceContents, instrumentationLibraryContents []*sls.LogContent) *sls.Log {
+func spanToLogServiceData(span ptrace.Span, resourceContents, instrumentationLibraryContents []*sls.LogContent, logger *zap.Logger) *sls.Log {
 	timeNano := int64(span.EndTimestamp())
 	if timeNano == 0 {
 		timeNano = time.Now().UnixNano()
@@ -101,11 +102,11 @@ func spanToLogServiceData(span ptrace.Span, resourceContents, instrumentationLib
 		},
 		sls.LogContent{
 			Key:   new(linksField),
-			Value: new(spanLinksToString(span.Links())),
+			Value: new(marshalSpanField(logger, span, linksField, spanLinksToMaps(span.Links()), "[]")),
 		},
 		sls.LogContent{
 			Key:   new(logsField),
-			Value: new(eventsToString(span.Events())),
+			Value: new(marshalSpanField(logger, span, logsField, eventsToMaps(span.Events()), "[]")),
 		},
 		sls.LogContent{
 			Key:   new(traceStateField),
@@ -122,13 +123,10 @@ func spanToLogServiceData(span ptrace.Span, resourceContents, instrumentationLib
 		sls.LogContent{
 			Key:   new(durationField),
 			Value: new(strconv.FormatUint(uint64((span.EndTimestamp()-span.StartTimestamp())/1000), 10)),
-		})
-	attributeMap := span.Attributes().AsRaw()
-	attributeJSONBytes, _ := json.Marshal(attributeMap)
-	contentsBuffer = append(contentsBuffer,
+		},
 		sls.LogContent{
 			Key:   new(attributeField),
-			Value: new(string(attributeJSONBytes)),
+			Value: new(marshalSpanField(logger, span, attributeField, span.Attributes().AsRaw(), "")),
 		},
 		sls.LogContent{
 			Key:   new(statusCodeField),
@@ -173,7 +171,7 @@ func statusCodeToShortString(code ptrace.StatusCode) string {
 	}
 }
 
-func eventsToString(events ptrace.SpanEventSlice) string {
+func eventsToMaps(events ptrace.SpanEventSlice) []map[string]any {
 	eventArray := make([]map[string]any, 0, events.Len())
 	for i := 0; i < events.Len(); i++ {
 		spanEvent := events.At(i)
@@ -183,11 +181,10 @@ func eventsToString(events ptrace.SpanEventSlice) string {
 		event[attributeField] = spanEvent.Attributes().AsRaw()
 		eventArray = append(eventArray, event)
 	}
-	eventArrayBytes, _ := json.Marshal(&eventArray)
-	return string(eventArrayBytes)
+	return eventArray
 }
 
-func spanLinksToString(spanLinkSlice ptrace.SpanLinkSlice) string {
+func spanLinksToMaps(spanLinkSlice ptrace.SpanLinkSlice) []map[string]any {
 	linkArray := make([]map[string]any, 0, spanLinkSlice.Len())
 	for i := 0; i < spanLinkSlice.Len(); i++ {
 		spanLink := spanLinkSlice.At(i)
@@ -197,6 +194,19 @@ func spanLinksToString(spanLinkSlice ptrace.SpanLinkSlice) string {
 		link[attributeField] = spanLink.Attributes().AsRaw()
 		linkArray = append(linkArray, link)
 	}
-	linkArrayBytes, _ := json.Marshal(&linkArray)
-	return string(linkArrayBytes)
+	return linkArray
+}
+
+func marshalSpanField(logger *zap.Logger, span ptrace.Span, field string, value any, fallback string) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		logger.Warn("Failed to marshal span field",
+			zap.String("field", field),
+			zap.String("trace_id", traceutil.TraceIDToHexOrEmptyString(span.TraceID())),
+			zap.String("span_id", traceutil.SpanIDToHexOrEmptyString(span.SpanID())),
+			zap.Error(err),
+		)
+		return fallback
+	}
+	return string(data)
 }

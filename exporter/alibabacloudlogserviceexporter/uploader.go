@@ -63,8 +63,16 @@ func newLogServiceClient(config *Config, logger *zap.Logger) (logServiceClient, 
 	}
 	c.clientInstance.Start()
 	// do not return error if get hostname or ip address fail
-	c.topic, _ = os.Hostname()
-	c.source, _ = getIPAddress()
+	c.topic, err = os.Hostname()
+	if err != nil {
+		logger.Warn("Failed to get hostname", zap.Error(err))
+		c.topic = ""
+	}
+	c.source, err = getIPAddress()
+	if err != nil {
+		logger.Warn("Failed to get IP address", zap.Error(err))
+		c.source = ""
+	}
 	logger.Info("Create LogService client success", zap.String("project", config.Project), zap.String("logstore", config.Logstore))
 	return c, nil
 }
@@ -75,11 +83,11 @@ func newProducerConfig(config *Config) *producer.ProducerConfig {
 	producerConfig.AccessKeyID = config.AccessKeyID
 	producerConfig.AccessKeySecret = string(config.AccessKeySecret)
 	if config.ECSRamRole != "" || config.TokenFilePath != "" {
-		tokenUpdateFunc, _ := slsutil.NewTokenUpdateFunc(config.ECSRamRole, config.TokenFilePath)
+		tokenUpdateFunc, shutdown := slsutil.NewTokenUpdateFunc(config.ECSRamRole, config.TokenFilePath)
 		provider := sls.NewUpdateFuncProviderAdapter(tokenUpdateFunc)
 		producerConfig.CredentialsProvider = provider
 
-		producerConfig.StsTokenShutDown = make(chan struct{})
+		producerConfig.StsTokenShutDown = shutdown
 	} else if config.SecurityToken != "" {
 		producerConfig.CredentialsProvider = sls.NewStaticCredentialsProvider(
 			config.AccessKeyID,
