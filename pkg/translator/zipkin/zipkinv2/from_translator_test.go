@@ -5,6 +5,7 @@ package zipkinv2
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	zipkinmodel "github.com/openzipkin/zipkin-go/model"
@@ -325,4 +326,35 @@ func zipkinOneSpan(status ptrace.StatusCode) *zipkinmodel.SpanModel {
 		Duration:  1000000468,
 		Shared:    false,
 	}
+}
+
+func TestFromTracesNonFiniteEventAndLinkAttributes(t *testing.T) {
+	traces := ptrace.NewTraces()
+	span := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.SetTraceID(pcommon.TraceID{1})
+	span.SetSpanID(pcommon.SpanID{1})
+
+	putAttributes := func(attrs pcommon.Map) {
+		attrs.PutDouble("nan", math.NaN())
+		attrs.PutDouble("finite", 1.5)
+		nested := attrs.PutEmptySlice("slice")
+		nested.AppendEmpty().SetDouble(math.Inf(1))
+		nested.AppendEmpty().SetEmptyMap().PutDouble("negative", math.Inf(-1))
+	}
+	event := span.Events().AppendEmpty()
+	event.SetName("event")
+	putAttributes(event.Attributes())
+	link := span.Links().AppendEmpty()
+	link.SetTraceID(pcommon.TraceID{2})
+	link.SetSpanID(pcommon.SpanID{2})
+	putAttributes(link.Attributes())
+
+	spans, err := FromTranslator{}.FromTraces(traces)
+	require.NoError(t, err)
+	require.Len(t, spans, 1)
+
+	const want = `{"finite":1.5,"nan":"NaN","slice":["Infinity",{"negative":"-Infinity"}]}`
+	require.Len(t, spans[0].Annotations, 1)
+	assert.Contains(t, spans[0].Annotations[0].Value, want)
+	assert.Contains(t, spans[0].Tags["otlp.link.0"], want)
 }

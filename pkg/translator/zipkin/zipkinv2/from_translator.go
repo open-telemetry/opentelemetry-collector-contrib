@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net"
 	"strconv"
 	"time"
@@ -230,7 +231,7 @@ func spanEventsToZipkinAnnotations(events ptrace.SpanEventSlice, zs *zipkinmodel
 					Value:     event.Name(),
 				}
 			} else {
-				jsonStr, err := json.Marshal(event.Attributes().AsRaw())
+				jsonStr, err := marshalAttributes(event.Attributes())
 				if err != nil {
 					return err
 				}
@@ -250,7 +251,7 @@ func spanLinksToZipkinTags(links ptrace.SpanLinkSlice, zTags map[string]string) 
 	for i := 0; i < links.Len(); i++ {
 		link := links.At(i)
 		key := fmt.Sprintf("otlp.link.%d", i)
-		jsonStr, err := json.Marshal(link.Attributes().AsRaw())
+		jsonStr, err := marshalAttributes(link.Attributes())
 		if err != nil {
 			return err
 		}
@@ -258,6 +259,38 @@ func spanLinksToZipkinTags(links ptrace.SpanLinkSlice, zTags map[string]string) 
 			traceutil.SpanIDToHexOrEmptyString(link.SpanID()), link.TraceState().AsRaw(), jsonStr, link.DroppedAttributesCount())
 	}
 	return nil
+}
+
+// marshalAttributes encodes span event and link attributes as JSON. JSON has no
+// representation for NaN and infinity, so they are written as the strings "NaN",
+// "Infinity" and "-Infinity" instead of failing the whole batch.
+func marshalAttributes(attrs pcommon.Map) ([]byte, error) {
+	return json.Marshal(replaceNonFinite(attrs.AsRaw()))
+}
+
+// replaceNonFinite replaces non-finite floats in the value returned by AsRaw,
+// modifying maps and slices in place.
+func replaceNonFinite(value any) any {
+	switch v := value.(type) {
+	case float64:
+		switch {
+		case math.IsNaN(v):
+			return "NaN"
+		case math.IsInf(v, 1):
+			return "Infinity"
+		case math.IsInf(v, -1):
+			return "-Infinity"
+		}
+	case map[string]any:
+		for key, item := range v {
+			v[key] = replaceNonFinite(item)
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = replaceNonFinite(item)
+		}
+	}
+	return value
 }
 
 func attributeMapToStringMap(attrMap pcommon.Map) map[string]string {
