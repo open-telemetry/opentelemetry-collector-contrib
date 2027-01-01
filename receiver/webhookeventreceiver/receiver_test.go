@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,8 @@ import (
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/webhookeventreceiver/internal/metadata"
 )
@@ -576,4 +579,74 @@ func TestHealthCheck(t *testing.T) {
 
 	response := w.Result()
 	require.Equal(t, http.StatusOK, response.StatusCode)
+}
+
+type failingHealthResponseWriter struct {
+	*httptest.ResponseRecorder
+	err error
+}
+
+func (w failingHealthResponseWriter) Write([]byte) (int, error) {
+	return 0, w.err
+}
+
+func TestHealthCheckLogsWriteFailure(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	r := &eventReceiver{settings: settings}
+	writeErr := errors.New("health check write failed")
+	w := failingHealthResponseWriter{ResponseRecorder: httptest.NewRecorder(), err: writeErr}
+
+	r.handleHealthCheck(w, httptest.NewRequest(http.MethodGet, "/health", http.NoBody), nil)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	entries := logs.FilterMessage("Failed to write health check response").All()
+	require.Len(t, entries, 1)
+	require.Equal(t, writeErr.Error(), entries[0].ContextMap()["error"])
+}
+
+type closeErrorBody struct {
+	io.Reader
+	err error
+}
+
+func (b closeErrorBody) Close() error {
+	return b.err
+}
+
+func TestHandleReqLogsBodyCloseFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, encoding string
+		status         int
+	}{
+		{name: "plain body", status: http.StatusOK},
+		{name: "invalid gzip body", encoding: "gzip", status: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			core, logs := observer.New(zap.DebugLevel)
+			settings := receivertest.NewNopSettings(metadata.Type)
+			settings.Logger = zap.New(core)
+			cfg := createDefaultConfig().(*Config)
+			cfg.ServerConfig.NetAddr.Endpoint = "localhost:0"
+			rec, err := newLogsReceiver(settings, *cfg, consumertest.NewNop())
+			require.NoError(t, err)
+			r := rec.(*eventReceiver)
+
+			payload := strings.NewReader(`{"event":"push"}`)
+			req := httptest.NewRequest(http.MethodPost, "/events", payload)
+			req.Header.Set("Content-Encoding", tc.encoding)
+			closeErr := errors.New("request body close failed")
+			req.Body = closeErrorBody{Reader: payload, err: closeErr}
+			w := httptest.NewRecorder()
+
+			r.handleReq(w, req, nil)
+
+			require.Equal(t, tc.status, w.Code)
+			entries := logs.FilterMessage("Failed to close webhook request body").All()
+			require.Len(t, entries, 1)
+			require.Equal(t, zap.DebugLevel, entries[0].Level)
+			require.Equal(t, closeErr.Error(), entries[0].ContextMap()["error"])
+		})
+	}
 }

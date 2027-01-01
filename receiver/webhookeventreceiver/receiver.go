@@ -69,8 +69,11 @@ func newLogsReceiver(params receiver.Settings, cfg Config, consumer consumer.Log
 
 	var includeHeaderRegex *regexp.Regexp
 	if cfg.HeaderAttributeRegex != "" {
-		// Valdiate() call above has already ensured this will compile
-		includeHeaderRegex, _ = regexp.Compile(cfg.HeaderAttributeRegex)
+		var err error
+		includeHeaderRegex, err = regexp.Compile(cfg.HeaderAttributeRegex)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errHeaderAttributeRegexCompile, err)
+		}
 	}
 
 	transport := "http"
@@ -201,7 +204,7 @@ func (er *eventReceiver) handleReq(w http.ResponseWriter, r *http.Request, _ htt
 	if er.cfg.HMACSignature.Secret != "" {
 		limitedBody := io.LimitReader(r.Body, int64(er.maxRequestBodySize)+1)
 		rawBody, readErr := io.ReadAll(limitedBody)
-		_ = r.Body.Close()
+		er.closeRequestBody(r.Body)
 		if readErr != nil {
 			er.failBadReq(ctx, w, http.StatusBadRequest, readErr)
 			er.obsrecv.EndLogsOp(ctx, metadata.Type.String(), 0, readErr)
@@ -233,8 +236,10 @@ func (er *eventReceiver) handleReq(w http.ResponseWriter, r *http.Request, _ htt
 		if err != nil {
 			er.failBadReq(ctx, w, http.StatusBadRequest, err)
 			er.obsrecv.EndLogsOp(ctx, metadata.Type.String(), 0, err)
-			_, _ = io.ReadAll(r.Body)
-			_ = r.Body.Close()
+			if _, drainErr := io.Copy(io.Discard, r.Body); drainErr != nil {
+				er.settings.Logger.Debug("Failed to drain webhook request body", zap.Error(drainErr))
+			}
+			er.closeRequestBody(r.Body)
 			return
 		}
 		bodyReader = reader
@@ -245,7 +250,7 @@ func (er *eventReceiver) handleReq(w http.ResponseWriter, r *http.Request, _ htt
 	sc := bufio.NewScanner(bodyReader)
 	ld, numLogs, err := er.reqToLog(sc, r.Header, r.URL.Query())
 
-	_ = bodyReader.Close()
+	er.closeRequestBody(bodyReader)
 
 	if err != nil {
 		er.failBadReq(ctx, w, http.StatusBadRequest, err)
@@ -262,12 +267,20 @@ func (er *eventReceiver) handleReq(w http.ResponseWriter, r *http.Request, _ htt
 	er.obsrecv.EndLogsOp(ctx, metadata.Type.String(), numLogs, consumerErr)
 }
 
+func (er *eventReceiver) closeRequestBody(body io.Closer) {
+	if err := body.Close(); err != nil {
+		er.settings.Logger.Debug("Failed to close webhook request body", zap.Error(err))
+	}
+}
+
 // Simple healthcheck endpoint.
-func (*eventReceiver) handleHealthCheck(w http.ResponseWriter, _ *http.Request, _ httprouter.Params) {
+func (er *eventReceiver) handleHealthCheck(w http.ResponseWriter, _ *http.Request, _ httprouter.Params) {
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
-	_, _ = w.Write([]byte(healthyResponse))
+	if _, err := w.Write([]byte(healthyResponse)); err != nil {
+		er.settings.Logger.Debug("Failed to write health check response", zap.Error(err))
+	}
 }
 
 // verifyHMACSignature verifies the HMAC-SHA256 hex digest signature of the request body.

@@ -70,7 +70,7 @@ type HMACSignature struct {
 func (cfg *Config) Validate() error {
 	var errs error
 
-	maxReadWriteTimeout, _ := time.ParseDuration("10s")
+	const maxReadWriteTimeout = 10 * time.Second
 
 	if cfg.ServerConfig.NetAddr.Endpoint == "" {
 		errs = multierr.Append(errs, errMissingEndpointFromConfig)
