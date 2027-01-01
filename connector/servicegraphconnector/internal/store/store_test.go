@@ -209,3 +209,71 @@ func TestStore_EvictPendingConsumer_Cleanup(t *testing.T) {
 	assert.Equal(t, 0, s.Len())
 	assert.Empty(t, s.pending, "Pending map should be empty after the pending consumer is evicted")
 }
+
+func TestStoreInvalidEdge(t *testing.T) {
+	producer := NewKey(pcommon.TraceID{1}, pcommon.SpanID{1})
+	consumer := NewKey(pcommon.TraceID{1}, pcommon.SpanID{2})
+	addConsumer := func(e *Edge) {
+		e.ProducerKey = producer
+		e.ServerService = "server"
+	}
+	addProducer := func(e *Edge) { e.ClientService = clientService }
+
+	t.Run("replace invalid entry", func(t *testing.T) {
+		s := NewStore(time.Minute, 1, noopCallback, noopCallback)
+		_, err := s.UpsertEdge(consumer, addConsumer)
+		require.NoError(t, err)
+		s.m[consumer].Value = (*Edge)(nil)
+
+		isNew, err := s.UpsertEdge(consumer, addConsumer)
+		require.NoError(t, err)
+		assert.True(t, isNew)
+		assert.Equal(t, 1, s.Len())
+		assert.Equal(t, []Key{consumer}, s.pending[producer])
+	})
+
+	t.Run("invalid producer leaves consumer pending", func(t *testing.T) {
+		s := NewStore(time.Minute, 1, noopCallback, noopCallback)
+		_, err := s.UpsertEdge(producer, addProducer)
+		require.NoError(t, err)
+		s.m[producer].Value = "invalid"
+
+		_, err = s.UpsertEdge(consumer, addConsumer)
+		require.NoError(t, err)
+		assert.NotContains(t, s.m, producer)
+		assert.Equal(t, []Key{consumer}, s.pending[producer])
+	})
+
+	t.Run("reconcile remaining consumers", func(t *testing.T) {
+		var completed int
+		s := NewStore(time.Minute, 2, countingCallback(&completed), noopCallback)
+		_, err := s.UpsertEdge(consumer, addConsumer)
+		require.NoError(t, err)
+		s.m[consumer].Value = "invalid"
+		_, err = s.UpsertEdge(NewKey(pcommon.TraceID{1}, pcommon.SpanID{3}), addConsumer)
+		require.NoError(t, err)
+
+		_, err = s.UpsertEdge(producer, addProducer)
+		require.NoError(t, err)
+		assert.Equal(t, 1, completed)
+		assert.Equal(t, 1, s.Len())
+		assert.NotContains(t, s.m, consumer)
+		assert.Empty(t, s.pending)
+	})
+
+	t.Run("expiration continues past invalid head", func(t *testing.T) {
+		var expired int
+		s := NewStore(-time.Second, 2, noopCallback, countingCallback(&expired))
+		_, err := s.UpsertEdge(consumer, addConsumer)
+		require.NoError(t, err)
+		s.m[consumer].Value = (*Edge)(nil)
+		_, err = s.UpsertEdge(Key{}, noopCallback)
+		require.NoError(t, err)
+
+		s.Expire()
+		assert.Equal(t, 1, expired)
+		assert.Zero(t, s.Len())
+		assert.Empty(t, s.m)
+		assert.Empty(t, s.pending)
+	})
+}
