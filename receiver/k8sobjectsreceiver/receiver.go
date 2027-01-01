@@ -382,6 +382,8 @@ func (kr *k8sobjectsreceiver) start(ctx context.Context, reg *informer.FactoryRe
 			}
 			compiledRegexes = append(compiledRegexes, re)
 		}
+		// Build a fresh list each leader term so re-election does not append duplicates.
+		namespaces := make([]string, 0, len(allNamespaces.Items))
 		for _, ns := range allNamespaces.Items {
 			excluded := false
 			for _, re := range compiledRegexes {
@@ -391,8 +393,14 @@ func (kr *k8sobjectsreceiver) start(ctx context.Context, reg *informer.FactoryRe
 				}
 			}
 			if !excluded {
-				object.Namespaces = append(object.Namespaces, ns.GetName())
+				namespaces = append(namespaces, ns.GetName())
 			}
+		}
+		object.Namespaces = namespaces
+		// Observers read an empty list as all namespaces, which would include the excluded ones.
+		if len(namespaces) == 0 {
+			kr.setting.Logger.Warn("No namespaces left after exclude_namespaces, skipping object", zap.String("object", object.Name))
+			return nil
 		}
 
 		kr.setting.Logger.Info("Collecting from namespaces", zap.Strings("namespaces", object.Namespaces))
