@@ -484,7 +484,7 @@ processor/resourceprocessor/                                         @open-telem
 processor/resourceprocessor/go.*                                     @open-telemetry/collector-contrib-approvers
 processor/rollingspanlatencyprocessor/                               @open-telemetry/collector-contrib-approvers @atoulme @rnterbush @pavankrish123
 processor/rollingspanlatencyprocessor/go.*                           @open-telemetry/collector-contrib-approvers
-processor/schemaprocessor/                                           @open-telemetry/collector-contrib-approvers @MovieStoreGuy @ankitpatel96 @dineshg13 @MikeGoldsmith
+processor/schemaprocessor/                                           @open-telemetry/collector-contrib-approvers @MovieStoreGuy @dineshg13 @MikeGoldsmith
 processor/schemaprocessor/go.*                                       @open-telemetry/collector-contrib-approvers
 processor/signingprocessor/                                          @open-telemetry/collector-contrib-approvers @hilmarf @jmacd @MJarmo
 processor/signingprocessor/go.*                                      @open-telemetry/collector-contrib-approvers

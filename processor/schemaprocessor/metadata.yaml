@@ -7,7 +7,8 @@ status:
     alpha: [traces, metrics, logs]
   distributions: [contrib]
   codeowners:
-    active: [MovieStoreGuy, ankitpatel96, dineshg13, MikeGoldsmith]
+    active: [MovieStoreGuy, dineshg13, MikeGoldsmith]
+    emeritus: [ankitpatel96]
 
 attributes:
   from_schema_url:
