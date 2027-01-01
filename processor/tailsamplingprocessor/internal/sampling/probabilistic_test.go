@@ -118,10 +118,6 @@ func enableTracestateFeatureGate(t *testing.T) {
 // (the "ot" section's rv and th fields) over its FNV hash fallback,
 // matching the equalizing semantics described by the OpenTelemetry
 // probability sampling specification.
-func TestCalculateThresholdNaN(t *testing.T) {
-	require.Equal(t, uint64(0), calculateThreshold(math.NaN()))
-}
-
 func TestProbabilisticSampling_RespectsTraceState(t *testing.T) {
 	enableTracestateFeatureGate(t)
 
@@ -275,10 +271,6 @@ func TestProbabilisticSampling_RespectsTraceState(t *testing.T) {
 // TestProbabilisticSampling_TraceStateRandomnessConsistentWithProbability
 // verifies that when traces carry explicit R-values in tracestate,
 // the empirical sampling rate matches the configured percentage.
-func TestCalculateThresholdNaN(t *testing.T) {
-	require.Equal(t, uint64(0), calculateThreshold(math.NaN()))
-}
-
 func TestProbabilisticSampling_TraceStateRandomnessConsistentWithProbability(t *testing.T) {
 	enableTracestateFeatureGate(t)
 	const (
@@ -316,10 +308,6 @@ func TestProbabilisticSampling_TraceStateRandomnessConsistentWithProbability(t *
 // legacy FNV trace ID hash even when spans carry OpenTelemetry
 // tracestate sampling info. Tracestate values are chosen so that the
 // gate-enabled path would yield the opposite decision.
-func TestCalculateThresholdNaN(t *testing.T) {
-	require.Equal(t, uint64(0), calculateThreshold(math.NaN()))
-}
-
 func TestProbabilisticSampling_TraceStateIgnoredWhenGateDisabled(t *testing.T) {
 	// Explicitly force the gate off so this test does not depend
 	// on the global default or on other tests restoring it
