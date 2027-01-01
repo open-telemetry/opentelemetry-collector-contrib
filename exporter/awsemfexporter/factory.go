@@ -34,6 +34,7 @@ func createDefaultConfig() component.Config {
 		defaultDimensionRollupOption = "ZeroAndSingleDimensionRollup"
 	}
 	return &Config{
+		TimeoutSettings:                 exporterhelper.NewDefaultTimeoutConfig(),
 		AWSSessionSettings:              awsutil.CreateDefaultSessionConfig(),
 		LogGroupName:                    "",
 		LogStreamName:                   "",
@@ -60,6 +61,7 @@ func createMetricsExporter(ctx context.Context, params exporter.Settings, config
 		params,
 		config,
 		emfExp.pushMetricsData,
+		exporterhelper.WithTimeout(expCfg.TimeoutSettings),
 		exporterhelper.WithShutdown(emfExp.shutdown),
 	)
 	if err != nil {
