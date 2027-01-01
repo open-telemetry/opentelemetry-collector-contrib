@@ -145,3 +145,36 @@ func TestPersistentState_SetLastRemoteConfigStatus(t *testing.T) {
 	}, loadedState.GetLastRemoteConfigStatus())
 	require.FileExists(t, f)
 }
+
+func TestPersistentState_SetServerStateVerifiedWith(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "state.yaml")
+	state, err := createNewPersistentState(f, "", zap.NewNop())
+	require.NoError(t, err)
+
+	require.NoError(t, state.SetServerStateVerifiedWith("tofu"))
+	loadedState, err := loadPersistentState(f, zap.NewNop())
+	require.NoError(t, err)
+	require.Equal(t, "tofu", loadedState.ServerStateVerifiedWith)
+
+	require.NoError(t, state.SetServerStateVerifiedWith(""))
+	content, err := os.ReadFile(f)
+	require.NoError(t, err)
+	require.NotContains(t, string(content), "server_state_verified_with", "an empty value left the field in the file")
+}
+
+func TestPersistentState_DiscardLastRemoteConfigStatus(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "state.yaml")
+	state, err := createNewPersistentState(f, "", zap.NewNop())
+	require.NoError(t, err)
+	require.NoError(t, state.SetLastRemoteConfigStatus(&protobufs.RemoteConfigStatus{
+		Status:               protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED,
+		LastRemoteConfigHash: []byte{1},
+	}))
+
+	require.NoError(t, state.DiscardLastRemoteConfigStatus())
+
+	require.Nil(t, state.GetLastRemoteConfigStatus())
+	loadedState, err := loadPersistentState(f, zap.NewNop())
+	require.NoError(t, err)
+	require.Nil(t, loadedState.GetLastRemoteConfigStatus())
+}
