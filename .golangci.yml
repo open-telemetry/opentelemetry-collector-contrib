@@ -747,9 +747,6 @@ linters:
         path: ^exporter/otelarrowexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/prometheusremotewriteexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/sematextexporter/
       - linters:
           - forcetypeassert
