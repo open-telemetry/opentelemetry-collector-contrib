@@ -86,7 +86,7 @@ func newLokiReceiver(conf *Config, nextConsumer consumer.Logs, settings receiver
 				handleUnmatchedMethod(resp)
 				return
 			}
-			reqContentType, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type"))
+			reqContentType, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type")) //nolint:errcheck // bad parameters keep the type, other failures give "" and are rejected below
 			switch reqContentType {
 			case jsonContentType, pbContentType:
 				handleLogs(resp, req, r)
@@ -215,7 +215,7 @@ func writeResponse(w http.ResponseWriter, contentType string, statusCode int, ms
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(statusCode)
 	// Nothing we can do with the error if we cannot write to the response.
-	_, _ = w.Write(msg)
+	_, _ = w.Write(msg) //nolint:errcheck // see above
 }
 
 func handleLogs(resp http.ResponseWriter, req *http.Request, r *lokiReceiver) {

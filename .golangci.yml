@@ -332,9 +332,6 @@ linters:
         path: ^receiver/libhoneyreceiver/
       - linters:
           - errcheck
-        path: ^receiver/lokireceiver/
-      - linters:
-          - errcheck
         path: ^receiver/mongodbreceiver/
       - linters:
           - errcheck
