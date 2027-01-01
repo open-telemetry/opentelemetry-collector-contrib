@@ -100,8 +100,15 @@ type tracker struct {
 	// needBaseline is set by rotate so the next insert snapshots |window| as
 	// the new baseline before adding to it.
 	needBaseline bool
+	// warming is true while the tracker is collecting its initial baseline
+	// before warmupUntil or its first rotation. Packed beside needBaseline so
+	// steady-state inserts never touch warmupUntil.
+	warming bool
 	// idleEpochs counts consecutive zero-insert rotations; eviction at staleSweepEpochs.
 	idleEpochs int
+	// warmupUntil is the deadline for the initial warmup window; only read
+	// when warming is true.
+	warmupUntil time.Time
 }
 
 // insert feeds a pre-hashed value into both sketches and reports whether this
@@ -109,14 +116,31 @@ type tracker struct {
 // would escape to the heap: the library's `hash` indirection blocks escape
 // analysis.
 //
+// While warming up, values are recorded without enforcing; once warmupUntil
+// elapses, the observed count is snapshotted as the baseline before adding the
+// incoming value.
+//
 // It estimates only when the answer could change: the window grows by
 // at most one per insert, and growth past the limit stays past it for
 // the epoch. Near the limit it estimates at most once per
 // refreshBackoff(limit) inserts.
-func (t *tracker) insert(hashVal, limit uint64) bool {
+func (t *tracker) insert(hashVal, limit uint64, now func() time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.needBaseline {
+	if t.warming {
+		if now().Before(t.warmupUntil) {
+			t.current.InsertHash(hashVal)
+			t.window.InsertHash(hashVal)
+			t.insertCount++
+			t.sinceRefresh++
+			return false
+		}
+		t.cachedPrevEpoch = t.window.Estimate()
+		t.cachedWindow = t.cachedPrevEpoch
+		t.sinceRefresh = 0
+		t.warming = false
+		t.warmupUntil = time.Time{}
+	} else if t.needBaseline {
 		t.cachedPrevEpoch = t.window.Estimate()
 		t.cachedWindow = t.cachedPrevEpoch
 		t.needBaseline = false
@@ -176,6 +200,10 @@ func (t *tracker) rotate() (idle bool) {
 		t.window = mustGetSketch()
 	}
 	t.current, t.window = t.window, t.current
+	// First rotation also completes any active warmup; the next insert
+	// snapshots the rotated window as the baseline via needBaseline.
+	t.warming = false
+	t.warmupUntil = time.Time{}
 	// No growth to report until the next insert takes the new baseline.
 	t.cachedPrevEpoch = t.cachedWindow
 	t.needBaseline = true
@@ -183,10 +211,12 @@ func (t *tracker) rotate() (idle bool) {
 	return idle
 }
 
-func newTracker() *tracker {
+func newTracker(warmupUntil time.Time) *tracker {
 	return &tracker{
-		current: mustGetSketch(),
-		window:  mustGetSketch(),
+		current:     mustGetSketch(),
+		window:      mustGetSketch(),
+		warming:     !warmupUntil.IsZero(),
+		warmupUntil: warmupUntil,
 	}
 }
 
@@ -225,6 +255,10 @@ type cardinalityProcessor struct {
 	// enforcementMode mirrors config.resolvedEnforcementMode() to skip the
 	// method call on every data point.
 	enforcementMode EnforcementMode
+	// warmupDuration mirrors time.Duration(config.WarmupSeconds) * time.Second.
+	warmupDuration time.Duration
+	// now provides the current time for warmup checks; overridden in tests.
+	now func() time.Time
 
 	labelsStripped   atomic.Int64
 	trackerCount     atomic.Int64
@@ -264,6 +298,8 @@ func newCardinalityProcessor(_ context.Context, cfg *Config, set processor.Setti
 		seed:            maphash.MakeSeed(),
 		cancel:          cancel,
 		enforcementMode: cfg.resolvedEnforcementMode(),
+		warmupDuration:  time.Duration(cfg.WarmupSeconds) * time.Second,
+		now:             time.Now,
 	}
 
 	for i := range p.shards {
@@ -673,6 +709,10 @@ func collectShardDeltas(entries []trackerEntry, topBuf []offenderEntry, topN int
 	}
 	for _, e := range entries {
 		e.t.mu.Lock()
+		if e.t.warming {
+			e.t.mu.Unlock()
+			continue
+		}
 		if e.t.sinceRefresh > 0 {
 			// insert refreshes only when the limit is within reach, so the
 			// cache of a label well under its limit may be stale.
@@ -850,7 +890,11 @@ func (p *cardinalityProcessor) shouldDrop(metricName, attrKey string, attrVal pc
 				}
 				return false
 			}
-			t = newTracker()
+			var warmupUntil time.Time
+			if p.warmupDuration > 0 {
+				warmupUntil = p.now().Add(p.warmupDuration)
+			}
+			t = newTracker(warmupUntil)
 			shard.trackers[key] = t
 			p.trackerCount.Add(1)
 		}
@@ -859,7 +903,7 @@ func (p *cardinalityProcessor) shouldDrop(metricName, attrKey string, attrVal pc
 
 	// HLL insert and estimate happen under the per-tracker lock, completely
 	// independent of the shard lock.
-	return t.insert(hashVal, p.getLimit(metricName))
+	return t.insert(hashVal, p.getLimit(metricName), p.now)
 }
 
 // getLimit returns the per-metric cardinality limit for the given metric name,

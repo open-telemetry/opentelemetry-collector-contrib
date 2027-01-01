@@ -27,6 +27,7 @@ func TestCreateDefaultConfig(t *testing.T) {
 	oCfg, ok := cfg.(*Config)
 	require.True(t, ok)
 	assert.NoError(t, oCfg.Validate())
+	assert.Equal(t, 30, oCfg.WarmupSeconds)
 }
 
 func TestCreateMetricsProcessor(t *testing.T) {

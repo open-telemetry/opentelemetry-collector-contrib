@@ -84,6 +84,9 @@ processors:
     # Epoch rotation interval (seconds, minimum 10)
     epoch_duration_seconds: 300
 
+    # Per-tracker warmup period before enforcing new trackers (seconds, 0 = enforce immediately)
+    warmup_seconds: 30
+
     # Enforcement mode: tag_only | overflow_attribute | strip_and_reaggregate
     enforcement_mode: tag_only
 
