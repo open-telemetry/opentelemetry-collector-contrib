@@ -236,9 +236,6 @@ linters:
         path: ^extension/ackextension/
       - linters:
           - errcheck
-        path: ^extension/encoding/awscloudwatchmetricstreamsencodingextension/
-      - linters:
-          - errcheck
         path: ^extension/encoding/awslogsencodingextension/
       - linters:
           - errcheck

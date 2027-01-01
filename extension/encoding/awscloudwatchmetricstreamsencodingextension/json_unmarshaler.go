@@ -160,11 +160,10 @@ func (*formatJSONUnmarshaler) addMetricToResource(
 	maxQ.SetQuantile(1)
 	maxQ.SetValue(cwMetric.Value.Max)
 
-	for key, value := range cwMetric.Value.Percentiles {
-		percentileFloat, _ := strconv.ParseFloat(key[1:], 64)
+	for _, point := range cwMetric.Value.Quantiles {
 		q := dp.QuantileValues().AppendEmpty()
-		q.SetQuantile(percentileFloat / 100) // Convert percentile to quantile
-		q.SetValue(value)
+		q.SetQuantile(point.quantile)
+		q.SetValue(point.value)
 	}
 }
 
@@ -217,6 +216,11 @@ type cloudwatchMetric struct {
 	Unit string `json:"unit"`
 }
 
+type quantileValue struct {
+	quantile float64
+	value    float64
+}
+
 // The cloudwatchMetricValue is the actual values of the CloudWatch metric.
 type cloudwatchMetricValue struct {
 	isSet bool
@@ -229,8 +233,8 @@ type cloudwatchMetricValue struct {
 	Sum float64
 	// Count is the number of data points.
 	Count float64
-	// Percentiles contains percentile fields (e.g., p50, p99, p99.9).
-	Percentiles map[string]float64
+	// Quantiles holds the converted CloudWatch percentiles (e.g., p99 becomes 0.99).
+	Quantiles []quantileValue
 }
 
 func (v *cloudwatchMetricValue) UnmarshalJSON(data []byte) error {
@@ -246,13 +250,16 @@ func (v *cloudwatchMetricValue) UnmarshalJSON(data []byte) error {
 	v.Count = rawFields["count"]
 
 	// Other statistics (TM, WM, TC, TS, PR, IQM) are silently ignored.
-	v.Percentiles = make(map[string]float64)
+	v.Quantiles = v.Quantiles[:0]
 	for key, value := range rawFields {
-		if len(key) > 1 && key[0] == 'p' {
-			if _, err := strconv.ParseFloat(key[1:], 64); err == nil {
-				v.Percentiles[key] = value
-			}
+		if len(key) <= 1 || key[0] != 'p' {
+			continue
 		}
+		percentile, err := strconv.ParseFloat(key[1:], 64)
+		if err != nil {
+			continue
+		}
+		v.Quantiles = append(v.Quantiles, quantileValue{quantile: percentile / 100, value: value})
 	}
 
 	v.isSet = true

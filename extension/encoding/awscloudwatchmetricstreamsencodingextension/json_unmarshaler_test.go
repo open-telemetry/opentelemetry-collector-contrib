@@ -243,3 +243,24 @@ func joinMetricsFromFile(t *testing.T, dir string, files []string) []byte {
 	}
 	return buffer.Bytes()
 }
+
+func TestCloudWatchPercentileConversion(t *testing.T) {
+	var metric cloudwatchMetric
+	require.NoError(t, json.Unmarshal([]byte(`{"value":{"p99.5":1,"p99.50":2,"p101":3,"pbad":4,"p":5}}`), &metric))
+
+	resources := make(map[resourceKey]map[metricKey]pmetric.Metric)
+	decoder := &formatJSONUnmarshaler{}
+	decoder.addMetricToResource(resources, metric)
+	values := resources[resourceKey{}][metricKey{}].Summary().DataPoints().At(0).QuantileValues()
+	require.Equal(t, 5, values.Len())
+	// The first two entries are the minimum and maximum.
+	var got [][2]float64
+	for i := 2; i < values.Len(); i++ {
+		q := values.At(i)
+		got = append(got, [2]float64{q.Quantile(), q.Value()})
+	}
+	require.ElementsMatch(t, [][2]float64{{0.995, 1}, {0.995, 2}, {1.01, 3}}, got)
+
+	require.NoError(t, json.Unmarshal([]byte(`{"count":1}`), &metric.Value))
+	require.Empty(t, metric.Value.Quantiles)
+}
