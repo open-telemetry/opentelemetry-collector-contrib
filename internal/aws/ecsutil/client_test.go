@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 func TestClient(t *testing.T) {
@@ -134,6 +136,25 @@ func TestErrCode(t *testing.T) {
 	require.Nil(t, resp)
 }
 
+func TestGetResponseSizeLimit(t *testing.T) {
+	endpoint, _ := url.Parse("http://localhost:8080")
+	for _, size := range []int{maxResponseSize, maxResponseSize + 1} {
+		tr := &fakeRoundTripper{body: strings.NewReader(strings.Repeat("a", size))}
+		client := &clientImpl{
+			baseURL:    *endpoint,
+			httpClient: http.Client{Transport: tr},
+			settings:   componenttest.NewNopTelemetrySettings(),
+		}
+		resp, err := client.Get("/task")
+		if size > maxResponseSize {
+			require.ErrorIs(t, err, boundedio.ErrTooLarge)
+			continue
+		}
+		require.NoError(t, err)
+		require.Len(t, resp, size)
+	}
+}
+
 var _ http.RoundTripper = (*fakeRoundTripper)(nil)
 
 type fakeRoundTripper struct {
@@ -145,6 +166,7 @@ type fakeRoundTripper struct {
 	errOnClose bool
 	errOnRead  bool
 	errCode    bool
+	body       io.Reader
 }
 
 func (f *fakeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -155,9 +177,12 @@ func (f *fakeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	f.method = req.Method
 	f.url = req.URL.String()
 	var reader io.Reader
-	if f.errOnRead {
+	switch {
+	case f.errOnRead:
 		reader = &failingReader{}
-	} else {
+	case f.body != nil:
+		reader = f.body
+	default:
 		reader = strings.NewReader("hello")
 	}
 	statusCode := 200
