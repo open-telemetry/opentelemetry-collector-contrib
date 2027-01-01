@@ -7,6 +7,7 @@ package spanmetricsconnector // import "github.com/open-telemetry/opentelemetry-
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,7 +64,10 @@ func createTracesToMetricsConnector(ctx context.Context, params connector.Settin
 	// The fallback logic below exists solely for lifecycle tests in generated_component_test.go,
 	// where the mocked telemetry setting does not include the service.instance.id attribute.
 	if !ok {
-		instanceUUID, _ := uuid.NewRandom()
+		instanceUUID, err := uuid.NewRandom()
+		if err != nil {
+			return nil, fmt.Errorf("generate collector instance ID: %w", err)
+		}
 		instanceID = pcommon.NewValueStr(instanceUUID.String())
 	}
 

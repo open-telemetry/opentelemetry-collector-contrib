@@ -837,6 +837,8 @@ func newMetrics(metricType pmetric.MetricType, ts pcommon.Timestamp) pmetric.Met
 		histogramPt.SetSum(23)  //
 		histogramPt.SetCount(7) // sum of distributionBounds
 		histogramPt.SetTimestamp(pcommon.NewTimestampFromTime(ts.AsTime()))
+	default:
+		// The tests only build sums and histograms.
 	}
 	return metrics
 }
