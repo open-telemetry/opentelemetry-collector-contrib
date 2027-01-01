@@ -4,6 +4,7 @@
 package adaptivetailsamplingprocessor
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -58,7 +59,15 @@ func TestConfig_Validate(t *testing.T) {
 			}),
 		},
 		{
-			name:    "missing_trace_timeout",
+			name:    "nan_probabilistic_percentage",
+			cfg: baseCfg(RuleConfig{Name: "rule1", Sampler: SamplerConfig{Type: Probabilistic, SamplingPercentage: math.NaN()}}),
+			wantErr: "sampling_percentage must be in (0, 100]",
+		}, {
+			name: "nan_goal_percentage",
+			cfg: baseCfg(RuleConfig{Name: "rule1", Sampler: SamplerConfig{Type: AdaptivePercentage, GoalPercentage: math.NaN(), FingerprintAttributes: []string{"service.name"}, Weight: 0.5}}),
+			wantErr: "goal_percentage must be in (0, 100]",
+		}, {
+			name: "missing_trace_timeout",
 			cfg:     Config{DecisionDelay: time.Second, NumTraces: 100, Rules: []RuleConfig{{Name: "r"}}},
 			wantErr: "trace_timeout",
 		},
