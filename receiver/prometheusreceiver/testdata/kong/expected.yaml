@@ -12,7 +12,7 @@ resourceMetrics:
             stringValue: kong
         - key: server.port
           value:
-            stringValue: "18001"
+            intValue: "18001"
         - key: url.scheme
           value:
             stringValue: http

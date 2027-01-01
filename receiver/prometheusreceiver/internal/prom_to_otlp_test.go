@@ -302,12 +302,6 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := CreateResource(tt.job, tt.instance, "", "", tt.sdLabels)
-			require.Equal(t, tt.want.Attributes().AsRaw(), got.Attributes().AsRaw())
-		})
-		t.Run(tt.name+"/emit_port_as_int", func(t *testing.T) {
-			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
-
-			got := CreateResource(tt.job, tt.instance, "", "", tt.sdLabels)
 			want := tt.want.Attributes().AsRaw()
 			if tt.wantPortInt > 0 {
 				want["server.port"] = tt.wantPortInt
@@ -323,11 +317,17 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				require.Equal(t, tt.wantPortInt, portVal.Int())
 			}
 		})
+		t.Run(tt.name+"/legacy_string_port", func(t *testing.T) {
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, false))
+
+			got := CreateResource(tt.job, tt.instance, "", "", tt.sdLabels)
+			require.Equal(t, tt.want.Attributes().AsRaw(), got.Attributes().AsRaw())
+		})
 	}
 }
 
 func TestCreateResourceWithTargetURL(t *testing.T) {
-	require.False(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled(), "alpha feature gate must be disabled by default")
+	require.True(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled(), "beta feature gate must be enabled by default")
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, true))
 
 	tests := []struct {
@@ -567,12 +567,6 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
-			require.Equal(t, tt.want, got.Attributes().AsRaw())
-		})
-		t.Run(tt.name+"/emit_port_as_int", func(t *testing.T) {
-			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
-
-			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
 			want := maps.Clone(tt.want)
 			if tt.wantPortInt > 0 {
 				want["server.port"] = tt.wantPortInt
@@ -587,6 +581,12 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
 				require.Equal(t, tt.wantPortInt, portVal.Int())
 			}
+		})
+		t.Run(tt.name+"/legacy_string_port", func(t *testing.T) {
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, false))
+
+			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
+			require.Equal(t, tt.want, got.Attributes().AsRaw())
 		})
 	}
 }

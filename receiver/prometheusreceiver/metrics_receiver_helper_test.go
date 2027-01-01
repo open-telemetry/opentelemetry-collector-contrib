@@ -528,14 +528,7 @@ func doCompareNormalized(t *testing.T, name string, want pcommon.Map, got pmetri
 }
 
 func assertExpectedAttributes(t *testing.T, want pcommon.Map, got pmetric.ResourceMetrics) {
-	assert.Equal(t, want.Len(), got.Resource().Attributes().Len())
-	for k, v := range want.AsRaw() {
-		val, ok := got.Resource().Attributes().Get(k)
-		assert.True(t, ok, "%q attribute is missing", k)
-		if ok {
-			assert.EqualValues(t, v, val.AsString())
-		}
-	}
+	assert.Equal(t, want.AsRaw(), got.Resource().Attributes().AsRaw())
 }
 
 func assertExpectedMetrics(t *testing.T, metricExpectations []metricExpectation, got pmetric.ResourceMetrics, normalizedNames, existsOnly bool) {

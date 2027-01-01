@@ -24,7 +24,7 @@ tests:
 
 feature_gates:
   - id: receiver.prometheus.EmitServerPortAsInt
-    stage: alpha
+    stage: beta
     description: >-
       When enabled, emits the server.port resource attribute as an integer instead of a string when a valid numeric port (1-65535) is present, and omits it otherwise.
     from_version: v0.167.0
