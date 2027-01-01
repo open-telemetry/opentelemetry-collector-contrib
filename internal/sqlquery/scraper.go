@@ -120,6 +120,10 @@ func (s *Scraper) Shutdown(_ context.Context) error {
 }
 
 func BuildDataSourceString(config Config) (string, error) {
+	if config.Driver == DriverDB2 {
+		return buildDB2DataSourceString(config)
+	}
+
 	var auth string
 	if config.Username != "" {
 		// MySQL doesn't need URL escaping

@@ -61,14 +61,9 @@ func newLogsReceiver(
 		return nil, err
 	}
 
-	var dataSource string
-	if config.Config.DataSource != "" {
-		dataSource = string(config.Config.DataSource)
-	} else {
-		dataSource, err = sqlquery.BuildDataSourceString(config.Config)
-		if err != nil {
-			return nil, err
-		}
+	dataSource, err := resolveDataSource(config.Config)
+	if err != nil {
+		return nil, err
 	}
 
 	dbAuth := newDBAuthResolver(config.DBAuth)

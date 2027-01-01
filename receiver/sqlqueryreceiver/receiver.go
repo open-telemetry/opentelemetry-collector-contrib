@@ -42,16 +42,9 @@ func createMetricsReceiverFunc(sqlOpenerFunc sqlquery.SQLOpenerFunc, clientProvi
 		consumer consumer.Metrics,
 	) (receiver.Metrics, error) {
 		sqlCfg := cfg.(*Config)
-		var dataSource string
-		var err error
-
-		if sqlCfg.Config.DataSource != "" {
-			dataSource = string(sqlCfg.Config.DataSource)
-		} else {
-			dataSource, err = sqlquery.BuildDataSourceString(sqlCfg.Config)
-			if err != nil {
-				return nil, err
-			}
+		dataSource, err := resolveDataSource(sqlCfg.Config)
+		if err != nil {
+			return nil, err
 		}
 		var opts []scraperhelper.ControllerOption
 		var pool interface{ DB() (*sql.DB, error) }

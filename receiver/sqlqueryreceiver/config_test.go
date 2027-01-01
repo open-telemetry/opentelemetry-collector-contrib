@@ -465,6 +465,7 @@ func TestIsValidDriver(t *testing.T) {
 		driver   string
 		expected bool
 	}{
+		{"db2 driver", sqlquery.DriverDB2, true},
 		{"hdb driver", sqlquery.DriverHDB, true},
 		{"mysql driver", sqlquery.DriverMySQL, true},
 		{"oracle driver", sqlquery.DriverOracle, true},

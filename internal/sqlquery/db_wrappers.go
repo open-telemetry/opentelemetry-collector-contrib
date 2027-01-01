@@ -19,6 +19,7 @@ type rows interface {
 	Next() bool
 	Scan(dest ...any) error
 	Close() error
+	Err() error
 }
 
 type colType interface {
@@ -70,6 +71,10 @@ func (r rowsWrapper) Scan(dest ...any) error {
 
 func (r rowsWrapper) Close() error {
 	return r.rows.Close()
+}
+
+func (r rowsWrapper) Err() error {
+	return r.rows.Err()
 }
 
 type colWrapper struct {

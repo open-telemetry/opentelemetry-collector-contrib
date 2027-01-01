@@ -58,6 +58,11 @@ func (cl DbSQLClient) QueryRows(ctx context.Context, args ...any) ([]StringMap, 
 		}
 		out = append(out, sm)
 	}
+	// Next also returns false when fetching fails. Without this check a timeout or an
+	// error in the middle of the result would look like a complete result.
+	if err = sqlRows.Err(); err != nil {
+		return nil, err
+	}
 	return out, errors.Join(warnings...)
 }
 
