@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/axiomhq/hyperloglog"
 	"github.com/cespare/xxhash/v2"
@@ -54,7 +55,7 @@ func benchmarkCardinalityProcessorRotate(b *testing.B, dense bool) {
 	}
 
 	for i := range trackers {
-		tracker := newTracker()
+		tracker := newTracker(time.Time{})
 		for value := range valuesPerSketch {
 			hashValue := rotationBenchmarkHash(i, value)
 			tracker.current.InsertHash(hashValue)
@@ -90,7 +91,7 @@ func benchmarkCardinalityProcessorRotate(b *testing.B, dense bool) {
 		// benchmark after two iterations.
 		b.StopTimer()
 		for trackerIndex, tracker := range trackers {
-			tracker.insert(rotationBenchmarkHash(i, trackerIndex), 1_000_000)
+			tracker.insert(rotationBenchmarkHash(i, trackerIndex), 1_000_000, time.Now)
 		}
 		b.StartTimer()
 		p.rotate()

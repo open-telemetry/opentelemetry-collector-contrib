@@ -8,6 +8,7 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -636,9 +637,9 @@ func TestCardinalityProcessor_EpochRotation(t *testing.T) {
 
 func TestTrackerRotateSwapsWindowAndCurrent(t *testing.T) {
 	const noLimit = ^uint64(0)
-	tracker := newTracker()
-	tracker.insert(rotationBenchmarkHash(0, 1), noLimit)
-	tracker.insert(rotationBenchmarkHash(0, 2), noLimit)
+	tracker := newTracker(time.Time{})
+	tracker.insert(rotationBenchmarkHash(0, 1), noLimit, time.Now)
+	tracker.insert(rotationBenchmarkHash(0, 2), noLimit, time.Now)
 
 	oldCurrent, oldWindow := tracker.current, tracker.window
 	require.False(t, tracker.rotate())
@@ -650,9 +651,9 @@ func TestTrackerRotateSwapsWindowAndCurrent(t *testing.T) {
 	// The first insert of the new epoch snapshots the baseline (2) before
 	// adding. A value from the previous epoch adds nothing; a new one grows
 	// the window by one.
-	tracker.insert(rotationBenchmarkHash(0, 1), noLimit)
+	tracker.insert(rotationBenchmarkHash(0, 1), noLimit, time.Now)
 	require.Equal(t, uint64(2), tracker.cachedPrevEpoch)
-	tracker.insert(rotationBenchmarkHash(0, 3), noLimit)
+	tracker.insert(rotationBenchmarkHash(0, 3), noLimit, time.Now)
 	tracker.mu.Lock()
 	window := tracker.window.Estimate()
 	tracker.mu.Unlock()
@@ -674,9 +675,9 @@ func TestTrackerRotateAcrossEpochs(t *testing.T) {
 		{name: "dense", insertCount: 10000, wantDense: true, wantReplacement: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			tracker := newTracker()
+			tracker := newTracker(time.Time{})
 			for value := range test.insertCount {
-				tracker.insert(rotationBenchmarkHash(0, value), noLimit)
+				tracker.insert(rotationBenchmarkHash(0, value), noLimit, time.Now)
 			}
 			verifyRotationBenchmarkSketch(t, tracker.window, test.wantDense)
 			epoch1Window := tracker.window
@@ -690,10 +691,10 @@ func TestTrackerRotateAcrossEpochs(t *testing.T) {
 			verifyRotationBenchmarkSketch(t, tracker.current, false)
 
 			// Epoch 2: one new value, then rotation 2 makes it the baseline.
-			tracker.insert(rotationBenchmarkHash(1, 0), noLimit)
+			tracker.insert(rotationBenchmarkHash(1, 0), noLimit, time.Now)
 			require.InDelta(t, test.insertCount, tracker.cachedPrevEpoch, float64(test.insertCount)/50+1)
 			require.False(t, tracker.rotate())
-			tracker.insert(rotationBenchmarkHash(2, 0), noLimit)
+			tracker.insert(rotationBenchmarkHash(2, 0), noLimit, time.Now)
 			require.Equal(t, uint64(1), tracker.cachedPrevEpoch)
 			verifyRotationBenchmarkSketch(t, tracker.current, false)
 
@@ -867,7 +868,7 @@ func TestSortOffenders(t *testing.T) {
 // when topN is 0 (feature disabled).
 func TestCollectShardDeltas_Disabled(t *testing.T) {
 	entries := []trackerEntry{
-		{key: trackerKey{metricName: "m", attrKey: "k"}, t: newTracker()},
+		{key: trackerKey{metricName: "m", attrKey: "k"}, t: newTracker(time.Time{})},
 	}
 	// Simulate some growth on the tracker.
 	entries[0].t.cachedWindow = 100

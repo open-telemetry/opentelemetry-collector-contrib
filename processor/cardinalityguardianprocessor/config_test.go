@@ -4,9 +4,13 @@
 package cardinalityguardianprocessor
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/confmap/confmaptest"
 )
 
 func TestConfig_Validate(t *testing.T) {
@@ -116,6 +120,33 @@ func TestConfig_Validate(t *testing.T) {
 			},
 			expectedErr: "drop_log_max_per_epoch must be >= 0",
 		},
+		{
+			name: "valid warmup_seconds zero",
+			cfg: &Config{
+				MaxCardinalityDeltaPerEpoch: 50,
+				EpochDurationSeconds:        300,
+				WarmupSeconds:               0,
+			},
+			expectedErr: "",
+		},
+		{
+			name: "valid warmup_seconds positive",
+			cfg: &Config{
+				MaxCardinalityDeltaPerEpoch: 50,
+				EpochDurationSeconds:        300,
+				WarmupSeconds:               30,
+			},
+			expectedErr: "",
+		},
+		{
+			name: "invalid warmup_seconds negative",
+			cfg: &Config{
+				MaxCardinalityDeltaPerEpoch: 50,
+				EpochDurationSeconds:        300,
+				WarmupSeconds:               -1,
+			},
+			expectedErr: "warmup_seconds must be >= 0",
+		},
 	}
 
 	for _, tt := range tests {
@@ -127,6 +158,45 @@ func TestConfig_Validate(t *testing.T) {
 				assert.Error(t, err)
 				assert.Contains(t, err.Error(), tt.expectedErr)
 			}
+		})
+	}
+}
+
+func TestConfig_UnmarshalWarmupSeconds(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+		want int
+	}{
+		{
+			name: "omitted keeps default 30",
+			yaml: "max_cardinality_delta_per_epoch: 50\nepoch_duration_seconds: 300\n",
+			want: 30,
+		},
+		{
+			name: "explicit zero disables warmup",
+			yaml: "max_cardinality_delta_per_epoch: 50\nepoch_duration_seconds: 300\nwarmup_seconds: 0\n",
+			want: 0,
+		},
+		{
+			name: "explicit positive value",
+			yaml: "max_cardinality_delta_per_epoch: 50\nepoch_duration_seconds: 300\nwarmup_seconds: 45\n",
+			want: 45,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(tt.yaml), 0o600))
+
+			cm, err := confmaptest.LoadConf(path)
+			require.NoError(t, err)
+
+			cfg := createDefaultConfig().(*Config)
+			require.NoError(t, cm.Unmarshal(cfg))
+			require.NoError(t, cfg.Validate())
+			assert.Equal(t, tt.want, cfg.WarmupSeconds)
 		})
 	}
 }

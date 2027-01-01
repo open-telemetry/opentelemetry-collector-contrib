@@ -95,3 +95,11 @@ properties:
       The snapshot is computed once per epoch rotation, so it adds no hot-path cost.
       Set to 0 to disable the Top-N gauge entirely. Must be ≥ 0.
     type: integer
+  warmup_seconds:
+    description: WarmupSeconds is the per-tracker warmup period during which a newly
+      created tracker collects label values without enforcing the cardinality limit.
+      A tracker becomes warmed when either WarmupSeconds elapses or its first epoch
+      rotation occurs, whichever comes first; at that point its observed cardinality
+      is snapshotted as the baseline so subsequent growth is measured relative to
+      it. Set to 0 to disable warmup and enforce immediately. Must be ≥ 0.
+    type: integer

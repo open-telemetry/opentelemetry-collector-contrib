@@ -127,6 +127,17 @@ type Config struct {
 	// Set to 0 to disable the cap (log every drop — not recommended at scale).
 	// Must be ≥ 0.
 	DropLogMaxPerEpoch int `mapstructure:"drop_log_max_per_epoch"`
+
+	// WarmupSeconds is the per-tracker warmup period during which a newly
+	// created tracker collects label values without enforcing the cardinality
+	// limit. A tracker becomes warmed when either WarmupSeconds elapses or its
+	// first epoch rotation occurs, whichever comes first; at that point its
+	// observed cardinality is snapshotted as the baseline so subsequent growth
+	// is measured relative to it.
+	//
+	// Set to 0 to disable warmup and enforce immediately.
+	// Must be ≥ 0.
+	WarmupSeconds int `mapstructure:"warmup_seconds"`
 }
 
 // EnforcementMode determines how the processor handles attributes that exceed
@@ -189,6 +200,9 @@ func (c *Config) Validate() error {
 	}
 	if c.DropLogMaxPerEpoch < 0 {
 		return errors.New("drop_log_max_per_epoch must be >= 0")
+	}
+	if c.WarmupSeconds < 0 {
+		return errors.New("warmup_seconds must be >= 0")
 	}
 	if c.EnforcementMode != "" {
 		normalized := EnforcementMode(strings.ToLower(string(c.EnforcementMode)))
