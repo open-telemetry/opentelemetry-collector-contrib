@@ -6,6 +6,7 @@ package sqlserverreceiver // import "github.com/open-telemetry/opentelemetry-col
 import (
 	"bytes"
 	"encoding/xml"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -74,6 +75,7 @@ func (o *obfuscator) obfuscateXMLPlan(rawPlan string) (string, error) {
 	decoder := xml.NewDecoder(strings.NewReader(rawPlan))
 	var buffer bytes.Buffer
 	encoder := xml.NewEncoder(&buffer)
+	var open []writtenElement
 
 	for {
 		token, err := decoder.Token()
@@ -102,6 +104,12 @@ func (o *obfuscator) obfuscateXMLPlan(rawPlan string) (string, error) {
 					}
 				}
 			}
+			parentNamespace := ""
+			if len(open) > 0 {
+				parentNamespace = open[len(open)-1].defaultNamespace
+			}
+			written := writeNamespaceOnce(&elem, parentNamespace)
+			open = append(open, written)
 			err := encoder.EncodeToken(elem)
 			if err != nil {
 				return "", err
@@ -113,6 +121,9 @@ func (o *obfuscator) obfuscateXMLPlan(rawPlan string) (string, error) {
 				return "", err
 			}
 		case xml.EndElement:
+			// The decoder has already matched this tag with its start tag.
+			elem.Name.Space = open[len(open)-1].nameSpace
+			open = open[:len(open)-1]
 			err := encoder.EncodeToken(elem)
 			if err != nil {
 				return "", err
@@ -131,4 +142,34 @@ func (o *obfuscator) obfuscateXMLPlan(rawPlan string) (string, error) {
 	}
 
 	return buffer.String(), nil
+}
+
+// writtenElement describes an open element of the plan as the encoder writes it.
+type writtenElement struct {
+	// nameSpace is the namespace left on the element name, which the encoder declares itself.
+	nameSpace string
+	// defaultNamespace is the default namespace in scope for the children of the element.
+	defaultNamespace string
+}
+
+// writeNamespaceOnce makes sure the default namespace is declared at most once on elem.
+//
+// The decoder resolves the namespace of every element into its name and keeps the xmlns
+// attributes, and the encoder declares the namespace of every name it writes. Writing a
+// decoded element as it is therefore declares the namespace twice where the plan declares
+// it, and once more on every element that only inherits it.
+func writeNamespaceOnce(elem *xml.StartElement, parentNamespace string) writtenElement {
+	// The declaration is left to the encoder, which knows the resolved name only.
+	elem.Attr = slices.DeleteFunc(slices.Clone(elem.Attr), func(attr xml.Attr) bool {
+		return attr.Name.Space == "" && attr.Name.Local == "xmlns"
+	})
+	namespace := elem.Name.Space
+	switch namespace {
+	case parentNamespace:
+		elem.Name.Space = ""
+	case "":
+		// The encoder declares nothing for a name without a namespace.
+		elem.Attr = append(elem.Attr, xml.Attr{Name: xml.Name{Local: "xmlns"}})
+	}
+	return writtenElement{nameSpace: elem.Name.Space, defaultNamespace: namespace}
 }
