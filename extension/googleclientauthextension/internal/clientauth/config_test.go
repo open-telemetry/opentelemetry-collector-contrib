@@ -138,3 +138,25 @@ func TestConfig_Validate_UniverseDomain(t *testing.T) {
 		})
 	}
 }
+
+func TestConfig_Validate_ValidGoogleManagedKafka(t *testing.T) {
+	cfg := &Config{
+		TokenType:   googleManagedKafka,
+		Principal:   "kafka-client@my-project.iam.gserviceaccount.com",
+		TokenHeader: authorizationHeader,
+	}
+
+	err := cfg.Validate()
+	assert.NoError(t, err)
+}
+
+func TestConfig_Validate_PrincipalWithoutGoogleManagedKafka(t *testing.T) {
+	cfg := &Config{
+		TokenType:   accessToken,
+		Principal:   "kafka-client@my-project.iam.gserviceaccount.com",
+		TokenHeader: authorizationHeader,
+	}
+
+	err := cfg.Validate()
+	assert.ErrorContains(t, err, "principal")
+}

@@ -255,6 +255,11 @@ The [`bearertokenauth`](../../extension/bearertokenauthextension/README.md) exte
 as a token source when the token is obtained out of band and made available to the collector as a
 file, such as a Kubernetes projected service account token.
 
+The [`google_client_auth`](../../extension/googleclientauthextension/README.md) extension can also be
+used as a token source with `token_type: google_managed_kafka`, which supports application default
+credentials, including GKE Workload Identity, for authenticating against Google Cloud Managed Service
+for Apache Kafka.
+
 #### Header extraction
 
 In addition to propagating Kafka message metadata as described above in
