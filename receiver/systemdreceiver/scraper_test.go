@@ -257,6 +257,7 @@ func TestScraperScrape(t *testing.T) {
 			},
 			cgroupMode:  cgroups.Legacy,
 			goldenName:  "basic-scrape",
+			expectedErr: nil,
 		},
 		{
 			desc: "With bounded cgroups",
