@@ -367,7 +367,7 @@ func (e *EvictionConfig) validate() error {
 			return errors.New("eviction: sampling_percentage is only used by the probabilistic policy")
 		}
 	case EvictionProbabilistic:
-		if e.SamplingPercentage <= 0 || e.SamplingPercentage > 100 {
+		if !(e.SamplingPercentage > 0 && e.SamplingPercentage <= 100) {
 			return errors.New("eviction: sampling_percentage must be in (0, 100] for the probabilistic policy")
 		}
 	default:
@@ -429,7 +429,7 @@ func (s *SamplerConfig) validate(ruleName string) error {
 	case AlwaysSample:
 		return s.rejectUnusedFields(ruleName, "always_sample", nil)
 	case Probabilistic:
-		if s.SamplingPercentage <= 0 || s.SamplingPercentage > 100 {
+		if !(s.SamplingPercentage > 0 && s.SamplingPercentage <= 100) {
 			return fmt.Errorf("rule %q: sampling_percentage must be in (0, 100]", ruleName)
 		}
 		return s.rejectUnusedFields(ruleName, "probabilistic", map[string]bool{"sampling_percentage": true})
@@ -441,7 +441,7 @@ func (s *SamplerConfig) validate(ruleName string) error {
 		default:
 			return fmt.Errorf("rule %q: unknown algorithm %q (must be %q)", ruleName, s.Algorithm, AlgorithmEMA)
 		}
-		if s.GoalPercentage <= 0 || s.GoalPercentage > 100 {
+		if !(s.GoalPercentage > 0 && s.GoalPercentage <= 100) {
 			return fmt.Errorf("rule %q: goal_percentage must be in (0, 100]", ruleName)
 		}
 		if len(s.FingerprintAttributes) == 0 {
@@ -477,7 +477,7 @@ func (s *SamplerConfig) validate(ruleName string) error {
 		if s.MaxKeys != nil && *s.MaxKeys < 0 {
 			return fmt.Errorf("rule %q: max_keys must be non-negative", ruleName)
 		}
-		if s.InitialSamplingPercentage != nil && (*s.InitialSamplingPercentage <= 0 || *s.InitialSamplingPercentage > 100) {
+		if s.InitialSamplingPercentage != nil && (!(*s.InitialSamplingPercentage > 0 && *s.InitialSamplingPercentage <= 100)) {
 			return fmt.Errorf("rule %q: initial_sampling_percentage must be in (0, 100]", ruleName)
 		}
 		switch s.effectiveAlgorithm() {
