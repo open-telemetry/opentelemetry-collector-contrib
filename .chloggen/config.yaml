@@ -175,6 +175,7 @@ components:
     - pkg/ottl/xottl
     - pkg/pdatatest
     - pkg/prometheus
+    - pkg/prometheusremotewrite
     - pkg/resourcetotelemetry
     - pkg/sampling
     - pkg/semconvtest
@@ -187,7 +188,6 @@ components:
     - pkg/translator/azure
     - pkg/translator/loki
     - pkg/translator/pprof
-    - pkg/translator/prometheusremotewrite
     - pkg/translator/signalfx
     - pkg/translator/splunk
     - pkg/winperfcounters

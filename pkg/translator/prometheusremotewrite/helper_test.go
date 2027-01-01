@@ -1681,6 +1681,115 @@ func findSeriesTS(c *prometheusConverter, name string) *prompb.TimeSeries {
 	return nil
 }
 
+func TestPrometheusConverter_AddHistogramDataPointsFloatLeLabels(t *testing.T) {
+	tests := []struct {
+		name    string
+		enabled bool
+		want    []string
+	}{
+		{
+			name: "gate disabled",
+			want: []string{"0", "0.00001", "0.5", "1", "10", "250", "+Inf"},
+		},
+		{
+			name:    "gate enabled",
+			enabled: true,
+			want:    []string{"0.0", "1e-05", "0.5", "1.0", "10.0", "250.0", "+Inf"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setOpenMetricsFloatLabels(t, tt.enabled)
+			ts := pcommon.Timestamp(time.Now().UnixNano())
+			metric := pmetric.NewMetric()
+			metric.SetName("test_hist")
+			metric.SetEmptyHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+
+			pt := metric.Histogram().DataPoints().AppendEmpty()
+			pt.SetTimestamp(ts)
+			pt.ExplicitBounds().FromRaw([]float64{0, 0.00001, 0.5, 1, 10, 250})
+			pt.BucketCounts().FromRaw([]uint64{1, 1, 1, 1, 2, 3, 4})
+
+			converter := newPrometheusConverter(Settings{})
+			err := converter.addHistogramDataPoints(
+				metric.Histogram().DataPoints(),
+				pcommon.NewResource(),
+				pcommon.NewInstrumentationScope(),
+				"",
+				Settings{},
+				metric.Name(),
+			)
+			require.NoError(t, err)
+
+			var leValues []string
+			for _, series := range converter.unique {
+				for _, label := range series.Labels {
+					if label.Name == model.BucketLabel {
+						leValues = append(leValues, label.Value)
+					}
+				}
+			}
+			assert.ElementsMatch(t, tt.want, leValues)
+			assert.Empty(t, converter.conflicts)
+		})
+	}
+}
+
+func TestPrometheusConverter_AddSummaryDataPointsFloatQuantileLabels(t *testing.T) {
+	tests := []struct {
+		name    string
+		enabled bool
+		want    []string
+	}{
+		{
+			name: "gate disabled",
+			want: []string{"0", "0.00001", "0.5", "0.99", "1"},
+		},
+		{
+			name:    "gate enabled",
+			enabled: true,
+			want:    []string{"0.0", "1e-05", "0.5", "0.99", "1.0"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setOpenMetricsFloatLabels(t, tt.enabled)
+			ts := pcommon.Timestamp(time.Now().UnixNano())
+			metric := pmetric.NewMetric()
+			metric.SetName("test_summary")
+			pt := metric.SetEmptySummary().DataPoints().AppendEmpty()
+			pt.SetTimestamp(ts)
+			for _, q := range []float64{0, 0.00001, 0.5, 0.99, 1} {
+				qv := pt.QuantileValues().AppendEmpty()
+				qv.SetQuantile(q)
+				qv.SetValue(1)
+			}
+
+			converter := newPrometheusConverter(Settings{})
+			err := converter.addSummaryDataPoints(
+				metric.Summary().DataPoints(),
+				pcommon.NewResource(),
+				pcommon.NewInstrumentationScope(),
+				"",
+				Settings{},
+				metric.Name(),
+			)
+			require.NoError(t, err)
+
+			var quantiles []string
+			for _, series := range converter.unique {
+				for _, label := range series.Labels {
+					if label.Name == model.QuantileLabel {
+						quantiles = append(quantiles, label.Value)
+					}
+				}
+			}
+			assert.ElementsMatch(t, tt.want, quantiles)
+			assert.Empty(t, converter.conflicts)
+		})
+	}
+}
+
 func TestPrometheusConverter_getOrCreateTimeSeries(t *testing.T) {
 	converter := newPrometheusConverter(Settings{})
 	lbls := []prompb.Label{
