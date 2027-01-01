@@ -413,3 +413,67 @@ func TestS3ManagerUploadRequestChecksumCalculation(t *testing.T) {
 		})
 	}
 }
+
+func TestS3ManagerUploadSSE(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		opts      []ManagerOpt
+		wantSSE   string
+		wantKeyID string
+		wantNoSSE bool
+	}{
+		{name: "unset", wantNoSSE: true},
+		{
+			name:    "AES256",
+			opts:    []ManagerOpt{WithSSE(s3types.ServerSideEncryptionAes256)},
+			wantSSE: "AES256",
+		},
+		{
+			name: "aws:kms with key",
+			opts: []ManagerOpt{
+				WithSSE(s3types.ServerSideEncryptionAwsKms),
+				WithSSEKMSKeyID("my-key"),
+			},
+			wantSSE:   "aws:kms",
+			wantKeyID: "my-key",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				_ = r.Body.Close()
+				if tc.wantNoSSE {
+					assert.Empty(t, r.Header.Get("x-amz-server-side-encryption"))
+					assert.Empty(t, r.Header.Get("x-amz-server-side-encryption-aws-kms-key-id"))
+					return
+				}
+				assert.Equal(t, tc.wantSSE, r.Header.Get("x-amz-server-side-encryption"))
+				assert.Equal(t, tc.wantKeyID, r.Header.Get("x-amz-server-side-encryption-aws-kms-key-id"))
+			}))
+			t.Cleanup(s.Close)
+
+			sm := NewS3Manager(
+				zap.NewNop(),
+				"my-bucket",
+				&PartitionKeyBuilder{
+					PartitionPrefix: "telemetry",
+					PartitionFormat: "year=%Y/month=%m/day=%d/hour=%H/minute=%M",
+					FilePrefix:      "signal-data-",
+					Metadata:        "noop",
+					FileFormat:      "metrics",
+					UniqueKeyFunc:   func() string { return "random" },
+				},
+				s3.New(s3.Options{BaseEndpoint: aws.String(s.URL), Region: "local"}),
+				"STANDARD",
+				tc.opts...,
+			)
+
+			mc := clock.NewMock(time.Date(2024, 1, 10, 10, 30, 40, 100, time.Local))
+			require.NoError(t, sm.Upload(clock.Context(t.Context(), mc), []byte("hello world"), nil))
+		})
+	}
+}

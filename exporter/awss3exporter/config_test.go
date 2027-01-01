@@ -389,6 +389,74 @@ func TestConfig_Validate(t *testing.T) {
 			errExpected: errors.New("invalid StorageClass"),
 		},
 		{
+			name: "valid sse AES256",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.S3Uploader.SSE = "AES256"
+				return c
+			}(),
+			errExpected: nil,
+		},
+		{
+			name: "valid sse aws:kms with key id",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.S3Uploader.SSE = "aws:kms"
+				c.S3Uploader.SSEKMSKeyID = "arn:aws:kms:us-east-1:111122223333:key/abc"
+				return c
+			}(),
+			errExpected: nil,
+		},
+		{
+			name: "valid sse aws:kms:dsse without key id",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.S3Uploader.SSE = "aws:kms:dsse"
+				return c
+			}(),
+			errExpected: nil,
+		},
+		{
+			name: "invalid sse",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.S3Uploader.SSE = "FAKE"
+				return c
+			}(),
+			errExpected: errors.New("invalid SSE"),
+		},
+		{
+			name: "sse_kms_key_id without sse",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.S3Uploader.SSEKMSKeyID = "key"
+				return c
+			}(),
+			errExpected: errors.New("sse_kms_key_id requires sse to be aws:kms or aws:kms:dsse"),
+		},
+		{
+			name: "sse_kms_key_id with AES256",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.S3Uploader.SSE = "AES256"
+				c.S3Uploader.SSEKMSKeyID = "key"
+				return c
+			}(),
+			errExpected: errors.New("sse_kms_key_id requires sse to be aws:kms or aws:kms:dsse"),
+		},
+		{
 			name: "valid static credentials",
 			config: func() *Config {
 				c := createDefaultConfig().(*Config)
@@ -894,4 +962,21 @@ func TestConfig_ValidateRoutingKeys(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.errMsg)
 		})
 	}
+}
+
+func TestConfigS3SSE(t *testing.T) {
+	factories, err := otelcoltest.NopFactories()
+	assert.NoError(t, err)
+
+	factory := NewFactory()
+	factories.Exporters[factory.Type()] = factory
+	cfg, err := otelcoltest.LoadConfigAndValidate(
+		filepath.Join("testdata", "config-s3_sse.yaml"), factories,
+	)
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+
+	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
+	assert.Equal(t, "aws:kms", e.S3Uploader.SSE)
+	assert.Equal(t, "arn:aws:kms:us-east-1:111122223333:key/abc", e.S3Uploader.SSEKMSKeyID)
 }

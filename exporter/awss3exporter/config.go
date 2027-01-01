@@ -56,6 +56,12 @@ type S3UploaderConfig struct {
 	ACL string `mapstructure:"acl"`
 
 	StorageClass string `mapstructure:"storage_class"`
+	// SSE is the server-side encryption algorithm sent in the x-amz-server-side-encryption header.
+	// Valid values are "AES256", "aws:kms" and "aws:kms:dsse". Unset sends no header.
+	SSE string `mapstructure:"sse"`
+	// SSEKMSKeyID is the KMS key ID, ARN or alias sent in the x-amz-server-side-encryption-aws-kms-key-id header.
+	// Requires SSE to be "aws:kms" or "aws:kms:dsse".
+	SSEKMSKeyID string `mapstructure:"sse_kms_key_id"`
 	// Compression sets the algorithm used before uploading to S3.
 	// Supported values are gzip, zstd, zlib, deflate, snappy, x-snappy-framed, lz4, and none.
 	Compression configcompression.Type `mapstructure:"compression"`
@@ -126,6 +132,11 @@ func (c *Config) Validate() error {
 		validACLs[acl] = true
 	}
 
+	validSSEs := make(map[s3types.ServerSideEncryption]bool)
+	for _, sse := range s3types.ServerSideEncryptionAes256.Values() {
+		validSSEs[sse] = true
+	}
+
 	validUniqueKeyFuncs := map[string]bool{
 		"uuidv7": true,
 	}
@@ -143,6 +154,16 @@ func (c *Config) Validate() error {
 
 	if c.S3Uploader.ACL != "" && !validACLs[s3types.ObjectCannedACL(c.S3Uploader.ACL)] {
 		errs = multierr.Append(errs, errors.New("invalid ACL"))
+	}
+
+	if c.S3Uploader.SSE != "" && !validSSEs[s3types.ServerSideEncryption(c.S3Uploader.SSE)] {
+		errs = multierr.Append(errs, errors.New("invalid SSE"))
+	}
+
+	if c.S3Uploader.SSEKMSKeyID != "" &&
+		c.S3Uploader.SSE != string(s3types.ServerSideEncryptionAwsKms) &&
+		c.S3Uploader.SSE != string(s3types.ServerSideEncryptionAwsKmsDsse) {
+		errs = multierr.Append(errs, errors.New("sse_kms_key_id requires sse to be aws:kms or aws:kms:dsse"))
 	}
 
 	if err := c.S3Uploader.Compression.ValidateParams(c.S3Uploader.CompressionSettings); err != nil {

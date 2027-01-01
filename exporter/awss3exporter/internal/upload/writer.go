@@ -36,10 +36,32 @@ type s3manager struct {
 	uploader     *transfermanager.Client
 	storageClass s3types.StorageClass
 	acl          s3types.ObjectCannedACL
+	sse          s3types.ServerSideEncryption
+	sseKMSKeyID  string
 	writer       xcompression.Writer
 }
 
 var _ Manager = (*s3manager)(nil)
+
+func WithSSE(sse s3types.ServerSideEncryption) ManagerOpt {
+	return func(m Manager) {
+		s3m, ok := m.(*s3manager)
+		if !ok {
+			return
+		}
+		s3m.sse = sse
+	}
+}
+
+func WithSSEKMSKeyID(keyID string) ManagerOpt {
+	return func(m Manager) {
+		s3m, ok := m.(*s3manager)
+		if !ok {
+			return
+		}
+		s3m.sseKMSKeyID = keyID
+	}
+}
 
 func WithACL(acl s3types.ObjectCannedACL) ManagerOpt {
 	return func(m Manager) {
@@ -111,6 +133,13 @@ func (sw *s3manager) Upload(ctx context.Context, data []byte, opts *UploadOption
 		Body:         content,
 		StorageClass: transfermanagertypes.StorageClass(sw.storageClass),
 		ACL:          transfermanagertypes.ObjectCannedACL(sw.acl),
+	}
+
+	if sw.sse != "" {
+		uploadInput.ServerSideEncryption = transfermanagertypes.ServerSideEncryption(sw.sse)
+	}
+	if sw.sseKMSKeyID != "" {
+		uploadInput.SSEKMSKeyID = aws.String(sw.sseKMSKeyID)
 	}
 
 	if encoding := sw.builder.contentEncoding(); encoding != "" {

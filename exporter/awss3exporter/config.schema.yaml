@@ -87,6 +87,15 @@ $defs:
         type: string
       secret_key:
         $ref: go.opentelemetry.io/collector/config/configopaque.string
+      sse:
+        description: SSE is the server-side encryption algorithm sent in the x-amz-server-side-encryption
+          header. Valid values are "AES256", "aws:kms" and "aws:kms:dsse". Unset
+          sends no header.
+        type: string
+      sse_kms_key_id:
+        description: SSEKMSKeyID is the KMS key ID, ARN or alias sent in the x-amz-server-side-encryption-aws-kms-key-id
+          header. Requires SSE to be "aws:kms" or "aws:kms:dsse".
+        type: string
       storage_class:
         type: string
       unique_key_func_name:
