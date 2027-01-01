@@ -1,0 +1,6 @@
+change_type: enhancement
+component: receiver/k8s_objects
+note: Add `receiver.k8s_objects.DontEmitLegacyEventAttributes` feature gate to stop emitting legacy `event.domain` and `event.name` attributes in watch mode.
+issues: [53963]
+subtext: "The object name remains available in the log body at `object.metadata.name`."
+change_logs: [user]

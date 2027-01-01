@@ -33,6 +33,10 @@ func watchObjectsToLogData(event *watch.Event, observedAt time.Time, config *K8s
 		}},
 	}
 
+	if metadata.ReceiverK8sObjectsDontEmitLegacyEventAttributesFeatureGate.IsEnabled() {
+		return unstructuredListToLogData(&ul, observedAt, config, version), nil
+	}
+
 	return unstructuredListToLogData(&ul, observedAt, config, version, func(attrs pcommon.Map) {
 		if name := udata.GetName(); name != "" {
 			attrs.PutStr("event.domain", "k8s")

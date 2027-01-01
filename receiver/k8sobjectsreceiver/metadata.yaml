@@ -15,6 +15,13 @@ status:
     emeritus: [hvaghani221, dmitryax]
 
 feature_gates:
+  - id: receiver.k8s_objects.DontEmitLegacyEventAttributes
+    stage: alpha
+    from_version: v0.168.0
+    description: >-
+      When enabled, watch mode stops emitting the legacy `event.domain` and
+      `event.name` (object `metadata.name`) log record attributes.
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53963
   - id: receiver.k8sobjects.useInformerObserver
     stage: alpha
     from_version: v0.164.0
