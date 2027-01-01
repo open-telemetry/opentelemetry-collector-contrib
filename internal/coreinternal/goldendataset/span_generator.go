@@ -14,7 +14,6 @@ import (
 	conventionsv116 "go.opentelemetry.io/otel/semconv/v1.16.0"
 	conventionsv118 "go.opentelemetry.io/otel/semconv/v1.18.0"
 	conventionsv119 "go.opentelemetry.io/otel/semconv/v1.19.0"
-	conventionsv120 "go.opentelemetry.io/otel/semconv/v1.20.0"
 	conventionsv121 "go.opentelemetry.io/otel/semconv/v1.21.0"
 	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
 	conventionsv126 "go.opentelemetry.io/otel/semconv/v1.26.0"
@@ -257,29 +256,13 @@ func appendFaaSHTTPAttributes(includeStatus bool, attrMap pcommon.Map) {
 	attrMap.PutStr(string(conventionsv125.HTTPSchemeKey), "https")
 	attrMap.PutStr(string(conventions.ServerAddressKey), "api.opentelemetry.io")
 	attrMap.PutStr(string(conventionsv125.HTTPTargetKey), "/blog/posts")
-	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventionsv119.HTTPFlavorKey), "2")
-	}
-	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventions.NetworkProtocolNameKey), "http")
-		attrMap.PutStr(string(conventions.NetworkProtocolVersionKey), "2")
-	}
+	attrMap.PutStr(string(conventions.NetworkProtocolNameKey), "http")
+	attrMap.PutStr(string(conventions.NetworkProtocolVersionKey), "2")
 	if includeStatus {
-		if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-			attrMap.PutInt(string(conventionsv125.HTTPStatusCodeKey), 201)
-		}
-		if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-			attrMap.PutInt(string(conventions.HTTPResponseStatusCodeKey), 201)
-		}
+		attrMap.PutInt(string(conventions.HTTPResponseStatusCodeKey), 201)
 	}
-	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventionsv118.HTTPUserAgentKey),
-			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1 Safari/605.1.15")
-	}
-	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventions.UserAgentOriginalKey),
-			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1 Safari/605.1.15")
-	}
+	attrMap.PutStr(string(conventions.UserAgentOriginalKey),
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1 Safari/605.1.15")
 	attrMap.PutStr(string(conventionsv126.EnduserIDKey), "unittest")
 }
 
@@ -321,12 +304,7 @@ func appendHTTPClientAttributes(includeStatus bool, attrMap pcommon.Map) {
 	attrMap.PutStr(string(conventionsv125.HTTPMethodKey), http.MethodGet)
 	attrMap.PutStr(string(conventionsv125.HTTPURLKey), "https://opentelemetry.io/registry/")
 	if includeStatus {
-		if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-			attrMap.PutInt(string(conventionsv125.HTTPStatusCodeKey), 200)
-		}
-		if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-			attrMap.PutInt(string(conventions.HTTPResponseStatusCodeKey), 200)
-		}
+		attrMap.PutInt(string(conventions.HTTPResponseStatusCodeKey), 200)
 		attrMap.PutStr("http.status_text", "More Than OK")
 	}
 	attrMap.PutStr(string(conventionsv126.EnduserIDKey), "unittest")
@@ -338,36 +316,15 @@ func appendHTTPServerAttributes(includeStatus bool, attrMap pcommon.Map) {
 	attrMap.PutStr(string(conventions.ServerAddressKey), "api22.opentelemetry.io")
 	attrMap.PutInt(string(conventions.ServerPortKey), 443)
 	attrMap.PutStr(string(conventionsv125.HTTPTargetKey), "/blog/posts")
-	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventionsv119.HTTPFlavorKey), "2")
-	}
-	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventions.NetworkProtocolNameKey), "http")
-		attrMap.PutStr(string(conventions.NetworkProtocolVersionKey), "2")
-	}
+	attrMap.PutStr(string(conventions.NetworkProtocolNameKey), "http")
+	attrMap.PutStr(string(conventions.NetworkProtocolVersionKey), "2")
 	if includeStatus {
-		if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-			attrMap.PutInt(string(conventionsv125.HTTPStatusCodeKey), 201)
-		}
-		if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-			attrMap.PutInt(string(conventions.HTTPResponseStatusCodeKey), 201)
-		}
+		attrMap.PutInt(string(conventions.HTTPResponseStatusCodeKey), 201)
 	}
-	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventionsv118.HTTPUserAgentKey),
-			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36")
-	}
-	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventions.UserAgentOriginalKey),
-			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36")
-	}
+	attrMap.PutStr(string(conventions.UserAgentOriginalKey),
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36")
 	attrMap.PutStr(string(conventions.HTTPRouteKey), "/blog/posts")
-	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventionsv120.HTTPClientIPKey), "2001:506:71f0:16e::1")
-	}
-	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventions.ClientAddressKey), "2001:506:71f0:16e::1")
-	}
+	attrMap.PutStr(string(conventions.ClientAddressKey), "2001:506:71f0:16e::1")
 	attrMap.PutStr(string(conventionsv126.EnduserIDKey), "unittest")
 }
 
@@ -425,37 +382,16 @@ func appendMaxCountAttributes(includeStatus bool, attrMap pcommon.Map) {
 	attrMap.PutStr(string(conventions.NetworkLocalAddressKey), "2600:1700:1f00:11c0:1ced:afa5:fd88:9d48")
 	attrMap.PutInt(string(conventions.ServerPortKey), 443)
 	attrMap.PutStr(string(conventionsv125.HTTPTargetKey), "/blog/posts")
-	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventionsv119.HTTPFlavorKey), "2")
-	}
-	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventions.NetworkProtocolNameKey), "http")
-		attrMap.PutStr(string(conventions.NetworkProtocolVersionKey), "2")
-	}
+	attrMap.PutStr(string(conventions.NetworkProtocolNameKey), "http")
+	attrMap.PutStr(string(conventions.NetworkProtocolVersionKey), "2")
 	if includeStatus {
-		if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-			attrMap.PutInt(string(conventionsv125.HTTPStatusCodeKey), 201)
-		}
-		if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-			attrMap.PutInt(string(conventions.HTTPResponseStatusCodeKey), 201)
-		}
+		attrMap.PutInt(string(conventions.HTTPResponseStatusCodeKey), 201)
 		attrMap.PutStr("http.status_text", "Created")
 	}
-	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventionsv118.HTTPUserAgentKey),
-			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36")
-	}
-	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventions.UserAgentOriginalKey),
-			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36")
-	}
+	attrMap.PutStr(string(conventions.UserAgentOriginalKey),
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36")
 	attrMap.PutStr(string(conventions.HTTPRouteKey), "/blog/posts")
-	if !metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventionsv120.HTTPClientIPKey), "2600:1700:1f00:11c0:1ced:afa5:fd77:9d01")
-	}
-	if metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled() {
-		attrMap.PutStr(string(conventions.ClientAddressKey), "2600:1700:1f00:11c0:1ced:afa5:fd77:9d01")
-	}
+	attrMap.PutStr(string(conventions.ClientAddressKey), "2600:1700:1f00:11c0:1ced:afa5:fd77:9d01")
 	attrMap.PutStr(string(conventionsv144.ServicePeerNameKey), "IdentifyImageService")
 	attrMap.PutStr(string(conventions.NetworkPeerAddressKey), "2600:1700:1f00:11c0:1ced:afa5:fd77:9ddc")
 	attrMap.PutInt(string(conventions.ClientPortKey), 39111)

@@ -78,28 +78,79 @@ func TestGenerateSpans(t *testing.T) {
 	assert.Equal(t, count3, spans.Len())
 }
 
-func TestHTTPV1ProtocolVersionAttribute(t *testing.T) {
-	prevDontEmit := metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.IsEnabled()
-	prevEmitV1 := metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.IsEnabled()
-	require.NoError(t, featuregate.GlobalRegistry().Set(metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.ID(), true))
-	require.NoError(t, featuregate.GlobalRegistry().Set(metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.ID(), true))
-	t.Cleanup(func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.InternalCoreinternalGoldendatasetDontEmitV0HTTPConventionsFeatureGate.ID(), prevDontEmit))
-		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.InternalCoreinternalGoldendatasetEmitV1HTTPConventionsFeatureGate.ID(), prevEmitV1))
-	})
-
-	span := ptrace.NewSpan()
-	appendHTTPServerAttributes(true, span.Attributes())
-
-	_, hasLegacy := span.Attributes().Get("http.flavor")
-	assert.False(t, hasLegacy)
-	nameValue, hasName := span.Attributes().Get("network.protocol.name")
-	if assert.True(t, hasName) {
-		assert.Equal(t, "http", nameValue.AsString())
+func TestHTTPV1Attributes(t *testing.T) {
+	testCases := []struct {
+		name            string
+		appendAttrs     func(bool, pcommon.Map)
+		expectedValues  map[string]any
+		expectedPresent []string
+	}{
+		{
+			name:        "faas_http",
+			appendAttrs: appendFaaSHTTPAttributes,
+			expectedValues: map[string]any{
+				"http.response.status_code": int64(201),
+				"network.protocol.name":     "http",
+				"network.protocol.version":  "2",
+			},
+			expectedPresent: []string{"user_agent.original"},
+		},
+		{
+			name:        "http_client",
+			appendAttrs: appendHTTPClientAttributes,
+			expectedValues: map[string]any{
+				"http.response.status_code": int64(200),
+			},
+		},
+		{
+			name:        "http_server",
+			appendAttrs: appendHTTPServerAttributes,
+			expectedValues: map[string]any{
+				"http.response.status_code": int64(201),
+				"network.protocol.name":     "http",
+				"network.protocol.version":  "2",
+				"client.address":            "2001:506:71f0:16e::1",
+			},
+			expectedPresent: []string{"user_agent.original"},
+		},
+		{
+			name:        "max_count_server",
+			appendAttrs: appendMaxCountAttributes,
+			expectedValues: map[string]any{
+				"http.response.status_code": int64(201),
+				"network.protocol.name":     "http",
+				"network.protocol.version":  "2",
+				"client.address":            "2600:1700:1f00:11c0:1ced:afa5:fd77:9d01",
+			},
+			expectedPresent: []string{"user_agent.original"},
+		},
 	}
-	value, hasV1 := span.Attributes().Get("network.protocol.version")
-	if assert.True(t, hasV1) {
-		assert.Equal(t, "2", value.AsString())
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			attrs := pcommon.NewMap()
+			tc.appendAttrs(true, attrs)
+
+			for _, k := range []string{"http.status_code", "http.user_agent", "http.flavor", "http.client_ip"} {
+				_, ok := attrs.Get(k)
+				assert.False(t, ok, "Expected attribute %s to be absent", k)
+			}
+			for _, k := range tc.expectedPresent {
+				_, ok := attrs.Get(k)
+				assert.True(t, ok, "Expected attribute %s to be present", k)
+			}
+			for k, want := range tc.expectedValues {
+				v, ok := attrs.Get(k)
+				if assert.True(t, ok, "Expected attribute %s to be present", k) {
+					switch expected := want.(type) {
+					case int64:
+						assert.Equal(t, expected, v.Int(), "Unexpected value for attribute %s", k)
+					case string:
+						assert.Equal(t, expected, v.Str(), "Unexpected value for attribute %s", k)
+					}
+				}
+			}
+		})
 	}
 }
 
