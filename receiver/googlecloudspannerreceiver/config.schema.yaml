@@ -2,6 +2,8 @@ $defs:
   instance:
     type: object
     properties:
+      database_role:
+        type: string
       databases:
         type: array
         items:

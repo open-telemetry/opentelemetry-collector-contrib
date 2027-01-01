@@ -36,8 +36,9 @@ type Project struct {
 }
 
 type Instance struct {
-	ID        string   `mapstructure:"instance_id"`
-	Databases []string `mapstructure:"databases"`
+	ID           string   `mapstructure:"instance_id"`
+	DatabaseRole string   `mapstructure:"database_role"`
+	Databases    []string `mapstructure:"databases"`
 }
 
 func (config *Config) Validate() error {

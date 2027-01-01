@@ -24,10 +24,11 @@ func NewDatabaseReader(ctx context.Context,
 	parsedMetadata []*metadata.MetricsMetadata,
 	databaseID *datasource.DatabaseID,
 	serviceAccountPath string,
+	databaseRole string,
 	readerConfig ReaderConfig,
 	logger *zap.Logger,
 ) (*DatabaseReader, error) {
-	database, err := datasource.NewDatabase(ctx, databaseID, serviceAccountPath)
+	database, err := datasource.NewDatabase(ctx, databaseID, serviceAccountPath, databaseRole)
 	if err != nil {
 		return nil, fmt.Errorf("error occurred during client instantiation for database %q: %w", databaseID.ID(), err)
 	}

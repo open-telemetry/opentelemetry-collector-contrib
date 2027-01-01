@@ -182,12 +182,13 @@ func newProjectReader(ctx context.Context, logger *zap.Logger, project Project, 
 	for _, instance := range project.Instances {
 		for _, database := range instance.Databases {
 			logger.Debug("Constructing database reader for combination of project, instance, database",
-				zap.String("project id", project.ID), zap.String("instance id", instance.ID), zap.String("database", database))
+				zap.String("project id", project.ID), zap.String("instance id", instance.ID), zap.String("database", database),
+				zap.String("database role", instance.DatabaseRole))
 
 			databaseID := datasource.NewDatabaseID(project.ID, instance.ID, database)
 
 			databaseReader, err := statsreader.NewDatabaseReader(ctx, parsedMetadata, databaseID,
-				project.ServiceAccountKey, readerConfig, logger)
+				project.ServiceAccountKey, instance.DatabaseRole, readerConfig, logger)
 			if err != nil {
 				return nil, err
 			}

@@ -16,6 +16,7 @@ google_cloud_spanner:
             - "db11"
             - "db12"
         - instance_id: "id2"
+          database_role: "instance_role"
           databases:
             - "db21"
             - "db22"
