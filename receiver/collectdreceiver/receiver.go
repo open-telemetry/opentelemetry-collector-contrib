@@ -105,7 +105,7 @@ func (cdr *collectdReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
+	body, err := io.ReadAll(r.Body) //nolint:forbidigo // bounded by confighttp max_request_body_size
 	if err != nil {
 		cdr.obsrecv.EndMetricsOp(ctx, metadata.Type.String(), 0, err)
 		w.WriteHeader(http.StatusBadRequest)

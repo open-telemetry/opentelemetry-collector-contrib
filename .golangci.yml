@@ -538,10 +538,6 @@ linters:
         text: (NewReader|ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/collectdreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/couchdbreceiver/
         text: (ReadAll)
       - linters:
