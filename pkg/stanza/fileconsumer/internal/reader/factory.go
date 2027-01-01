@@ -158,7 +158,15 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 	flushFunc := m.FlushState.Func(tokenLenFunc, f.FlushTimeout)
 	var lengthLimitedFunc bufio.SplitFunc
 	if f.TruncateOnMaxLogSize {
-		lengthLimitedFunc = trim.ToLengthWithTruncate(flushFunc, f.MaxLogSize, &m.TruncateSkipping)
+		truncateSplitFunc := func(data []byte, atEOF bool) (int, []byte, error) {
+			if m.TruncateSkipping {
+				// Only a real boundary ends truncation; the next entry needs a fresh flush timer.
+				m.FlushState.LastDataLength = 0
+				return tokenLenFunc(data, atEOF)
+			}
+			return flushFunc(data, atEOF)
+		}
+		lengthLimitedFunc = trim.ToLengthWithTruncate(truncateSplitFunc, f.MaxLogSize, &m.TruncateSkipping)
 	} else {
 		lengthLimitedFunc = trim.ToLength(flushFunc, f.MaxLogSize)
 	}

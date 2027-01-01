@@ -46,12 +46,13 @@ type Manager struct {
 	// the tracker, so runtime behavior never depends on the global feature-gate registry.
 	keepFilesOpen bool
 
-	pollInterval   time.Duration
-	persister      operator.Persister
-	maxBatches     int
-	maxBatchFiles  int
-	pollsToArchive int
-	onTruncate     string
+	pollInterval      time.Duration
+	persister         operator.Persister
+	maxBatches        int
+	maxRecordsPerPoll int
+	maxBatchFiles     int
+	pollsToArchive    int
+	onTruncate        string
 
 	// skipUnmodifiedFiles, when set via the skip_unmodified_files config
 	// option, skips files whose path+mtime are unchanged since the previous
@@ -61,6 +62,10 @@ type Manager struct {
 	telemetryBuilder *metadata.TelemetryBuilder
 
 	unreadable map[string]struct{}
+
+	pollOffsetsMu sync.Mutex
+	pollOffsets   map[*reader.Metadata]int64
+	pollPaths     map[string]struct{}
 }
 
 func (m *Manager) Start(persister operator.Persister) error {
@@ -165,6 +170,9 @@ func (m *Manager) startPoller(ctx context.Context) {
 
 // poll checks all the watched paths for new entries
 func (m *Manager) poll(ctx context.Context) {
+	if m.maxRecordsPerPoll > 0 {
+		m.pollOffsets = make(map[*reader.Metadata]int64)
+	}
 	// Used to keep track of the number of batches processed in this poll cycle
 	batchesProcessed := 0
 
@@ -174,6 +182,13 @@ func (m *Manager) poll(ctx context.Context) {
 		m.set.Logger.Debug("finding files", zap.Error(err))
 	}
 	m.set.Logger.Debug("matched files", zap.Strings("paths", matches))
+	if m.maxRecordsPerPoll > 0 {
+		m.pollPaths = make(map[string]struct{}, len(matches))
+		for _, path := range matches {
+			normalized, _ := normalizePath(path)
+			m.pollPaths[normalized] = struct{}{}
+		}
+	}
 
 	for len(matches) > m.maxBatchFiles {
 		m.consume(ctx, matches[:m.maxBatchFiles])
@@ -217,6 +232,12 @@ func (m *Manager) readLostFiles(ctx context.Context) {
 	lostReaders := make([]*reader.Reader, 0, len(previousPollFiles))
 OUTER:
 	for _, oldReader := range previousPollFiles {
+		if m.maxRecordsPerPoll > 0 {
+			if _, matched := m.pollPaths[oldReader.GetFileName()]; matched && oldReader.IsOpenAtPath() {
+				// Other batches can reopen this file from its checkpoint.
+				continue
+			}
+		}
 		for _, newReader := range m.tracker.CurrentPollFiles() {
 			if newReader.Fingerprint.StartsWith(oldReader.Fingerprint) {
 				continue OUTER
@@ -242,17 +263,26 @@ OUTER:
 	}
 
 	var lostWG sync.WaitGroup
-	for _, lostReader := range lostReaders {
+	pending := make([]bool, len(lostReaders))
+	for i, lostReader := range lostReaders {
 		lostWG.Add(1)
 		m.set.Logger.Debug("Reading lost file", zap.String("path", lostReader.GetFileName()))
-		go func(r *reader.Reader) {
+		go func(index int, r *reader.Reader) {
 			defer lostWG.Done()
 			m.telemetryBuilder.FileconsumerReadingFiles.Add(ctx, 1)
-			r.ReadToEnd(ctx)
+			pending[index] = m.readFile(ctx, r)
 			m.telemetryBuilder.FileconsumerReadingFiles.Add(ctx, -1)
-		}(lostReader)
+		}(i, lostReader)
 	}
 	lostWG.Wait()
+	for i, r := range lostReaders {
+		if pending[i] {
+			// Keep the open handle: an unlinked file cannot be reopened next poll.
+			if deferred := m.tracker.GetOpenFile(r.Fingerprint); deferred != nil {
+				m.tracker.Add(deferred)
+			}
+		}
+	}
 }
 
 func (m *Manager) consume(ctx context.Context, paths []string) {
@@ -268,13 +298,39 @@ func (m *Manager) consume(ctx context.Context, paths []string) {
 		go func(r *reader.Reader) {
 			defer wg.Done()
 			m.telemetryBuilder.FileconsumerReadingFiles.Add(ctx, 1)
-			r.ReadToEnd(ctx)
+			m.readFile(ctx, r)
 			m.telemetryBuilder.FileconsumerReadingFiles.Add(ctx, -1)
 		}(r)
 	}
 	wg.Wait()
 
 	m.telemetryBuilder.FileconsumerOpenFiles.Add(ctx, int64(0-m.tracker.EndConsume()))
+}
+
+// readFile shares a file's allowance across consume batches and lost-file reads.
+func (m *Manager) readFile(ctx context.Context, r *reader.Reader) bool {
+	if m.maxRecordsPerPoll == 0 {
+		r.ReadToEnd(ctx)
+		return false
+	}
+	m.pollOffsetsMu.Lock()
+	start, seen := m.pollOffsets[r.Metadata]
+	if !seen {
+		start = r.RecordNum
+		m.pollOffsets[r.Metadata] = start
+	}
+	m.pollOffsetsMu.Unlock()
+	remaining := int64(m.maxRecordsPerPoll) - (r.RecordNum - start)
+	if remaining <= 0 {
+		r.LastObservedMtime = time.Time{}
+		return true
+	}
+	pending := r.ReadWithLimit(ctx, int(remaining))
+	if pending || ctx.Err() != nil {
+		// An unchanged mtime does not mean an interrupted file was drained.
+		r.LastObservedMtime = time.Time{}
+	}
+	return pending
 }
 
 // makeReader take a file path, then creates reader,

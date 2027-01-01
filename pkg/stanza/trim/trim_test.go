@@ -285,6 +285,25 @@ func TestToLengthWithTruncate(t *testing.T) {
 	}
 }
 
+func TestToLengthWithTruncatePreservesSkippingAtTemporaryEOF(t *testing.T) {
+	t.Parallel()
+	skipping := true
+	splitFunc := ToLengthWithTruncate(splittest.ScanLinesStrict, 10, &skipping)
+	advance, token, err := splitFunc([]byte("suffix"), true)
+	assert.NoError(t, err)
+	assert.Equal(t, len("suffix"), advance)
+	assert.Nil(t, token)
+	assert.True(t, skipping)
+	advance, token, err = splitFunc([]byte("rest\nnext\n"), false)
+	assert.NoError(t, err)
+	assert.Equal(t, len("rest\n"), advance)
+	assert.Nil(t, token)
+	assert.False(t, skipping)
+	_, token, err = splitFunc([]byte("next\n"), false)
+	assert.NoError(t, err)
+	assert.Equal(t, "next", string(token))
+}
+
 // TestToLengthWithTruncate_Scanner tests the truncation behavior using a real bufio.Scanner
 // This is important because the stateful skip mode requires multiple calls to the split function
 func TestToLengthWithTruncate_Scanner(t *testing.T) {

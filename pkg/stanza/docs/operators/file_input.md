@@ -31,6 +31,7 @@ The `file_input` operator reads logs from files. It will place the lines read in
 | `max_log_size`                  | `1MiB`                               | The maximum size of a log entry to read before failing. Protects against reading large amounts of data into memory.                                                                                                                                              |
 | `max_concurrent_files`          | 1024                                 | The maximum number of log files from which logs will be read concurrently (minimum = 2). If the number of files matched in the `include` pattern exceeds half of this number, then files will be processed in batches.                                           |
 | `max_batches`                   | 0                                    | Only applicable when files must be batched in order to respect `max_concurrent_files`. This value limits the number of batches that will be processed during a single poll interval. A value of 0 indicates no limit.                                            |
+| `max_records_per_poll`          | 0                                    | Maximum content records read per file during one poll. Zero reads to EOF. A positive value lets backlogged files yield between polls; it does not guarantee delivery latency under downstream backpressure. Cannot be combined with `compression`, `delete_after_read`, or disabled file tracking. On Windows, requires the `filelog.windows.keepFilesOpen` feature gate. |
 | `delete_after_read`             | `false`                              | If `true`, each log file will be read and then immediately deleted. Requires that the `filelog.allowFileDeletion` feature gate is enabled.                                                                                                                       |
 | `acquire_fs_lock`               | `false`                              | Whether to attempt to acquire a filesystem lock before reading a file (Unix only).                                                                                                                                                                               |
 | `attributes`                    | {}                                   | A map of `key: value` pairs to add to the entry's attributes. Keys must be strings, values must be strings or [expressions](../types/expression.md) that evaluate to a string.                                                                                   |
@@ -43,6 +44,24 @@ Note that by default, no logs will be read unless the monitored file is actively
 
 `include` and `exclude` fields use `github.com/bmatcuk/doublestar` for expression language.
 For reference documentation see [here](https://github.com/bmatcuk/doublestar#patterns).
+
+#### Per-file polling budget
+
+`max_records_per_poll` counts content records before operators, not header lines
+or physical lines within a multiline record. Zero preserves read-to-EOF behavior.
+A positive budget allows other files and subsequent polls to progress, but does
+not bypass downstream backpressure or `max_batches`.
+
+With a positive budget, files still discoverable at their original paths can be
+closed between batches and resumed from checkpoints. Files rotated out of the
+selected paths or unlinked must remain open until their backlogs and pending
+partial or multiline records are drained. These retained handles can exceed
+`max_concurrent_files` and retain disk space. Unlinked tails cannot be recovered
+after a process restart.
+
+On Windows, a positive budget requires the `filelog.windows.keepFilesOpen`
+feature gate because closing handles between polls can lose unread rotated
+tails. Enabling the gate can affect applications that replace open files.
 
 #### `multiline` configuration
 

@@ -124,9 +124,8 @@ func ToLengthWithTruncate(splitFunc bufio.SplitFunc, maxLength int, skipping *bo
 				return dataLen, nil, nil
 			}
 
-			// At EOF, done skipping
+			// EOF can be temporary; only the underlying splitter can end the entry.
 			if atEOF {
-				*skipping = false
 				return dataLen, nil, nil
 			}
 

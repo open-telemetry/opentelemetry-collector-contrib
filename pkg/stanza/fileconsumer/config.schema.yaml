@@ -35,6 +35,8 @@ $defs:
         $ref: /pkg/stanza/operator/helper.byte_size
       max_log_size_behavior:
         type: string
+      max_records_per_poll:
+        type: integer
       multiline:
         $ref: /pkg/stanza/split.config
       on_truncate:
