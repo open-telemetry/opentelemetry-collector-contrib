@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: receiver/awsecscontainermetrics
+note: "Reject non-positive collection_interval values before the ECS collection ticker starts."
+issues: []
+change_logs: [user]

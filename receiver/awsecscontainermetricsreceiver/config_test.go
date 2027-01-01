@@ -53,3 +53,14 @@ func TestLoadConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestCollectionInterval(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	require.NoError(t, confmap.Validate(cfg))
+	for _, interval := range []time.Duration{0, -time.Second} {
+		cfg.CollectionInterval = interval
+		require.ErrorContains(t, confmap.Validate(cfg), "collection_interval")
+	}
+	cfg.CollectionInterval = time.Millisecond
+	require.NoError(t, confmap.Validate(cfg))
+}

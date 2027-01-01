@@ -34,6 +34,8 @@ receivers:
 
 This receiver collects task metadata and container stats at a fixed interval and emits metrics to the next consumer of the OpenTelemetry pipeline. `collection_interval` determines how often metrics are collected and emitted by this receiver.
 
+The interval must be greater than zero.
+
 default: `20s`
 
 ## Enabling the AWS ECS Container Metrics Receiver
