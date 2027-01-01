@@ -108,6 +108,14 @@ func (s *testDbusConnection) Object(dest string, path dbus.ObjectPath) dbus.BusO
 					"org.freedesktop.systemd1.Manager.ListUnitsByPatterns": {s.units},
 				},
 			}
+		case "/org/freedesktop/systemd1/unit/bounded_2eservice":
+			return &testDbusObject{
+				destination: dest,
+				path:        path,
+				properties: map[string]dbus.Variant{
+					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/system.slice/bounded.service"),
+				},
+			}
 		case "/org/freedesktop/systemd1/unit/nginx_2eservice":
 			return &testDbusObject{
 				destination: dest,
@@ -115,6 +123,22 @@ func (s *testDbusConnection) Object(dest string, path dbus.ObjectPath) dbus.BusO
 				properties: map[string]dbus.Variant{
 					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/system.slice/nginx.service"),
 					"org.freedesktop.systemd1.Service.NRestarts":    dbus.MakeVariant(3),
+				},
+			}
+		case "/org/freedesktop/systemd1/unit/unbounded_2eservice":
+			return &testDbusObject{
+				destination: dest,
+				path:        path,
+				properties: map[string]dbus.Variant{
+					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/system.slice/unbounded.service"),
+				},
+			}
+		case "/org/freedesktop/systemd1/unit/rootless_2eservice":
+			return &testDbusObject{
+				destination: dest,
+				path:        path,
+				properties: map[string]dbus.Variant{
+					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/user.slice/user-1000.slice/user@1000.service/app.slice/rootless.service"),
 				},
 			}
 		}
@@ -182,7 +206,10 @@ func TestScraperScrape(t *testing.T) {
 				cfg := createDefaultDisabledConfig()
 				cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled = true
 				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageLimit.Enabled = true
 				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = true
 				return cfg
 			},
 			units: []unitTuple{
@@ -231,6 +258,75 @@ func TestScraperScrape(t *testing.T) {
 			},
 			cgroupMode:  cgroups.Legacy,
 			goldenName:  "basic-scrape",
+			expectedErr: nil,
+		},
+		{
+			desc: "With bounded cgroups",
+			config: func() *Config {
+				cfg := createDefaultDisabledConfig()
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageLimit.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = true
+				return cfg
+			},
+			units: []unitTuple{
+				{
+					Name:        "bounded.service",
+					Description: "Bounded service",
+					LoadState:   "loaded",
+					ActiveState: "active",
+					SubState:    "running",
+					Path:        "/org/freedesktop/systemd1/unit/bounded_2eservice",
+					JobPath:     "/",
+				},
+			},
+			cgroupMode:  cgroups.Unified,
+			goldenName:  "cgroups-bounded",
+			expectedErr: nil,
+		},
+		{
+			desc: "With unbounded cgroups",
+			config: func() *Config {
+				cfg := createDefaultDisabledConfig()
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageLimit.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = true
+				return cfg
+			},
+			units: []unitTuple{
+				{
+					Name:        "unbounded.service",
+					Description: "Unbounded service",
+					LoadState:   "loaded",
+					ActiveState: "active",
+					SubState:    "running",
+					Path:        "/org/freedesktop/systemd1/unit/unbounded_2eservice",
+					JobPath:     "/",
+				},
+			},
+			cgroupMode:  cgroups.Unified,
+			goldenName:  "cgroups-unbounded",
+			expectedErr: nil,
+		},
+		{
+			desc: "With rootless cgroups",
+			config: func() *Config {
+				cfg := createDefaultDisabledConfig()
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = true
+				return cfg
+			},
+			units: []unitTuple{
+				{
+					Name:        "rootless.service",
+					Description: "Rootless user service",
+					LoadState:   "loaded",
+					ActiveState: "active",
+					SubState:    "running",
+					Path:        "/org/freedesktop/systemd1/unit/rootless_2eservice",
+					JobPath:     "/",
+				},
+			},
+			cgroupMode:  cgroups.Unified,
+			goldenName:  "cgroups-rootless",
 			expectedErr: nil,
 		},
 		{
@@ -292,6 +388,9 @@ func createDefaultDisabledConfig() *Config {
 	cfg.MetricsBuilderConfig.Metrics.SystemdUnitState.Enabled = false
 	cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled = false
 	cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled = false
+	cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageLimit.Enabled = false
 	cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled = false
+	cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled = false
+	cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = false
 	return cfg
 }

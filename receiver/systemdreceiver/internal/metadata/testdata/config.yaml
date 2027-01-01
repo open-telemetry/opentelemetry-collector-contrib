@@ -6,9 +6,15 @@ all_set:
       attributes: ["cpu.mode"]
     systemd.service.memory.usage:
       enabled: true
+    systemd.service.memory.usage.limit:
+      enabled: true
     systemd.service.memory.usage.max:
       enabled: true
     systemd.service.restarts:
+      enabled: true
+    systemd.service.tasks.current:
+      enabled: true
+    systemd.service.tasks.max:
       enabled: true
     systemd.unit.state:
       enabled: true
@@ -23,9 +29,15 @@ reaggregate_set:
       attributes: []
     systemd.service.memory.usage:
       enabled: true
+    systemd.service.memory.usage.limit:
+      enabled: true
     systemd.service.memory.usage.max:
       enabled: true
     systemd.service.restarts:
+      enabled: true
+    systemd.service.tasks.current:
+      enabled: true
+    systemd.service.tasks.max:
       enabled: true
     systemd.unit.state:
       enabled: true
@@ -40,9 +52,15 @@ none_set:
       attributes: ["cpu.mode"]
     systemd.service.memory.usage:
       enabled: false
+    systemd.service.memory.usage.limit:
+      enabled: false
     systemd.service.memory.usage.max:
       enabled: false
     systemd.service.restarts:
+      enabled: false
+    systemd.service.tasks.current:
+      enabled: false
+    systemd.service.tasks.max:
       enabled: false
     systemd.unit.state:
       enabled: false

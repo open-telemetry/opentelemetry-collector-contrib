@@ -34,6 +34,14 @@ Bytes of memory in use by this service.
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | By | Sum | Int | Cumulative | false | Development |
 
+### systemd.service.memory.usage.limit
+
+Maximum memory that can be used by this service (memory usage limit), in bytes.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| By | Sum | Int | Cumulative | false | Development |
+
 ### systemd.service.memory.usage.max
 
 Maximum memory used by this service, in bytes.
@@ -41,6 +49,22 @@ Maximum memory used by this service, in bytes.
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | By | Sum | Int | Cumulative | false | Development |
+
+### systemd.service.tasks.current
+
+Current number of tasks (processes and threads) in the systemd unit's cgroup, sourced from pids.current.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {task} | Gauge | Int | Development |
+
+### systemd.service.tasks.max
+
+Maximum number of tasks (processes and threads) allowed in the systemd unit's cgroup, sourced from pids.max.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {task} | Gauge | Int | Development |
 
 ### systemd.unit.state
 

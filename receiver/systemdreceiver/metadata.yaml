@@ -62,6 +62,16 @@ metrics:
       monotonic: false
     unit: By
 
+  systemd.service.memory.usage.limit:
+    description: Maximum memory that can be used by this service (memory usage limit), in bytes.
+    enabled: true
+    stability: development
+    sum:
+      value_type: int
+      aggregation_temporality: cumulative
+      monotonic: false
+    unit: By
+
   systemd.service.memory.usage.max:
     description: Maximum memory used by this service, in bytes.
     enabled: true
@@ -85,6 +95,22 @@ metrics:
       aggregation_temporality: cumulative
       monotonic: true
     unit: "{restart}"
+
+  systemd.service.tasks.current:
+    enabled: true
+    stability: development
+    description: Current number of tasks (processes and threads) in the systemd unit's cgroup, sourced from pids.current.
+    unit: "{task}"
+    gauge:
+      value_type: int
+
+  systemd.service.tasks.max:
+    enabled: true
+    stability: development
+    description: Maximum number of tasks (processes and threads) allowed in the systemd unit's cgroup, sourced from pids.max.
+    unit: "{task}"
+    gauge:
+      value_type: int
 
   systemd.unit.state:
     description: 1 if the check resulted in active_state matching the current state, otherwise 0.

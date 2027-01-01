@@ -8,6 +8,7 @@ package systemdreceiver // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -126,6 +127,18 @@ func (s *systemdScraper) scrapeServiceCgroup(now pcommon.Timestamp, unit *unitTu
 	if stats.Memory != nil {
 		s.mb.RecordSystemdServiceMemoryUsageDataPoint(now, int64(stats.Memory.Usage))
 		s.mb.RecordSystemdServiceMemoryUsageMaxDataPoint(now, int64(stats.Memory.MaxUsage))
+		// Omit unbounded memory usage limits, as containerd/cgroups/v3/cgroup2 reports "max" as math.MaxUint64
+		if stats.Memory.UsageLimit > 0 && stats.Memory.UsageLimit != math.MaxUint64 {
+			s.mb.RecordSystemdServiceMemoryUsageLimitDataPoint(now, int64(stats.Memory.UsageLimit))
+		}
+	}
+
+	if stats.Pids != nil {
+		s.mb.RecordSystemdServiceTasksCurrentDataPoint(now, int64(stats.Pids.Current))
+		// Omit unbounded pids limits, as containerd/cgroups/v3/cgroup2 reports "max" as math.MaxUint64
+		if stats.Pids.Limit > 0 && stats.Pids.Limit != math.MaxUint64 {
+			s.mb.RecordSystemdServiceTasksMaxDataPoint(now, int64(stats.Pids.Limit))
+		}
 	}
 
 	return nil
@@ -134,7 +147,10 @@ func (s *systemdScraper) scrapeServiceCgroup(now pcommon.Timestamp, unit *unitTu
 // Are any of our cgroup requiring metrics available
 func (s *systemdScraper) hasCgroupMetrics() bool {
 	return (s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled ||
-		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled || s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled)
+		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled ||
+		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled ||
+		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled ||
+		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled)
 }
 
 func (s *systemdScraper) scrapeRestartCount(now pcommon.Timestamp, unit *unitTuple) error {

@@ -34,10 +34,19 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SystemdServiceMemoryUsage: SystemdServiceMemoryUsageMetricConfig{
 						Enabled: true,
 					},
+					SystemdServiceMemoryUsageLimit: SystemdServiceMemoryUsageLimitMetricConfig{
+						Enabled: true,
+					},
 					SystemdServiceMemoryUsageMax: SystemdServiceMemoryUsageMaxMetricConfig{
 						Enabled: true,
 					},
 					SystemdServiceRestarts: SystemdServiceRestartsMetricConfig{
+						Enabled: true,
+					},
+					SystemdServiceTasksCurrent: SystemdServiceTasksCurrentMetricConfig{
+						Enabled: true,
+					},
+					SystemdServiceTasksMax: SystemdServiceTasksMaxMetricConfig{
 						Enabled: true,
 					},
 					SystemdUnitState: SystemdUnitStateMetricConfig{
@@ -63,10 +72,19 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SystemdServiceMemoryUsage: SystemdServiceMemoryUsageMetricConfig{
 						Enabled: false,
 					},
+					SystemdServiceMemoryUsageLimit: SystemdServiceMemoryUsageLimitMetricConfig{
+						Enabled: false,
+					},
 					SystemdServiceMemoryUsageMax: SystemdServiceMemoryUsageMaxMetricConfig{
 						Enabled: false,
 					},
 					SystemdServiceRestarts: SystemdServiceRestartsMetricConfig{
+						Enabled: false,
+					},
+					SystemdServiceTasksCurrent: SystemdServiceTasksCurrentMetricConfig{
+						Enabled: false,
+					},
+					SystemdServiceTasksMax: SystemdServiceTasksMaxMetricConfig{
 						Enabled: false,
 					},
 					SystemdUnitState: SystemdUnitStateMetricConfig{
@@ -84,7 +102,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(SystemdServiceCPUTimeMetricConfig{}, SystemdServiceMemoryUsageMetricConfig{}, SystemdServiceMemoryUsageMaxMetricConfig{}, SystemdServiceRestartsMetricConfig{}, SystemdUnitStateMetricConfig{}, ResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(SystemdServiceCPUTimeMetricConfig{}, SystemdServiceMemoryUsageMetricConfig{}, SystemdServiceMemoryUsageLimitMetricConfig{}, SystemdServiceMemoryUsageMaxMetricConfig{}, SystemdServiceRestartsMetricConfig{}, SystemdServiceTasksCurrentMetricConfig{}, SystemdServiceTasksMaxMetricConfig{}, SystemdUnitStateMetricConfig{}, ResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}

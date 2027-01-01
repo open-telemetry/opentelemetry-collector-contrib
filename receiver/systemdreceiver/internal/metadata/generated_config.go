@@ -77,6 +77,26 @@ func (ms *SystemdServiceMemoryUsageMetricConfig) Unmarshal(parser *confmap.Conf)
 	return nil
 }
 
+// SystemdServiceMemoryUsageLimitMetricConfig provides config for the systemd.service.memory.usage.limit metric.
+type SystemdServiceMemoryUsageLimitMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *SystemdServiceMemoryUsageLimitMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // SystemdServiceMemoryUsageMaxMetricConfig provides config for the systemd.service.memory.usage.max metric.
 type SystemdServiceMemoryUsageMaxMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -104,6 +124,46 @@ type SystemdServiceRestartsMetricConfig struct {
 }
 
 func (ms *SystemdServiceRestartsMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// SystemdServiceTasksCurrentMetricConfig provides config for the systemd.service.tasks.current metric.
+type SystemdServiceTasksCurrentMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *SystemdServiceTasksCurrentMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// SystemdServiceTasksMaxMetricConfig provides config for the systemd.service.tasks.max metric.
+type SystemdServiceTasksMaxMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *SystemdServiceTasksMaxMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -167,11 +227,14 @@ func (ms *SystemdUnitStateMetricConfig) Validate() error {
 
 // MetricsConfig provides config for systemd metrics.
 type MetricsConfig struct {
-	SystemdServiceCPUTime        SystemdServiceCPUTimeMetricConfig        `mapstructure:"systemd.service.cpu.time"`
-	SystemdServiceMemoryUsage    SystemdServiceMemoryUsageMetricConfig    `mapstructure:"systemd.service.memory.usage"`
-	SystemdServiceMemoryUsageMax SystemdServiceMemoryUsageMaxMetricConfig `mapstructure:"systemd.service.memory.usage.max"`
-	SystemdServiceRestarts       SystemdServiceRestartsMetricConfig       `mapstructure:"systemd.service.restarts"`
-	SystemdUnitState             SystemdUnitStateMetricConfig             `mapstructure:"systemd.unit.state"`
+	SystemdServiceCPUTime          SystemdServiceCPUTimeMetricConfig          `mapstructure:"systemd.service.cpu.time"`
+	SystemdServiceMemoryUsage      SystemdServiceMemoryUsageMetricConfig      `mapstructure:"systemd.service.memory.usage"`
+	SystemdServiceMemoryUsageLimit SystemdServiceMemoryUsageLimitMetricConfig `mapstructure:"systemd.service.memory.usage.limit"`
+	SystemdServiceMemoryUsageMax   SystemdServiceMemoryUsageMaxMetricConfig   `mapstructure:"systemd.service.memory.usage.max"`
+	SystemdServiceRestarts         SystemdServiceRestartsMetricConfig         `mapstructure:"systemd.service.restarts"`
+	SystemdServiceTasksCurrent     SystemdServiceTasksCurrentMetricConfig     `mapstructure:"systemd.service.tasks.current"`
+	SystemdServiceTasksMax         SystemdServiceTasksMaxMetricConfig         `mapstructure:"systemd.service.tasks.max"`
+	SystemdUnitState               SystemdUnitStateMetricConfig               `mapstructure:"systemd.unit.state"`
 }
 
 func DefaultMetricsConfig() MetricsConfig {
@@ -184,11 +247,20 @@ func DefaultMetricsConfig() MetricsConfig {
 		SystemdServiceMemoryUsage: SystemdServiceMemoryUsageMetricConfig{
 			Enabled: true,
 		},
+		SystemdServiceMemoryUsageLimit: SystemdServiceMemoryUsageLimitMetricConfig{
+			Enabled: true,
+		},
 		SystemdServiceMemoryUsageMax: SystemdServiceMemoryUsageMaxMetricConfig{
 			Enabled: true,
 		},
 		SystemdServiceRestarts: SystemdServiceRestartsMetricConfig{
 			Enabled: false,
+		},
+		SystemdServiceTasksCurrent: SystemdServiceTasksCurrentMetricConfig{
+			Enabled: true,
+		},
+		SystemdServiceTasksMax: SystemdServiceTasksMaxMetricConfig{
+			Enabled: true,
 		},
 		SystemdUnitState: SystemdUnitStateMetricConfig{
 			Enabled:             true,
