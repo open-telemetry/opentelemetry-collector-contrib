@@ -110,7 +110,9 @@ func (r *awss3Receiver) Start(ctx context.Context, host component.Host) error {
 	var cancelCtx context.Context
 	cancelCtx, r.cancel = context.WithCancel(context.Background())
 	go func() {
-		_ = r.reader.readAll(cancelCtx, r.telemetryType, r.receive)
+		if err := r.reader.readAll(cancelCtx, r.telemetryType, r.receive); err != nil && !errors.Is(err, context.Canceled) {
+			r.logger.Error("S3 object reader stopped unexpectedly", zap.Error(err))
+		}
 	}()
 	return nil
 }

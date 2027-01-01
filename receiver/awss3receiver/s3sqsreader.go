@@ -133,7 +133,11 @@ func (r *s3SQSNotificationReader) readAll(ctx context.Context, _ string, callbac
 	}
 	var workers sync.WaitGroup
 	for range r.clientConcurrency {
-		workers.Go(func() { _ = r.readMessages(ctx, callback) })
+		workers.Go(func() {
+			if err := r.readMessages(ctx, callback); err != nil && !errors.Is(err, context.Canceled) {
+				r.logger.Error("SQS notification reader stopped unexpectedly", zap.Error(err))
+			}
+		})
 	}
 	workers.Wait()
 	return ctx.Err()
@@ -184,17 +188,26 @@ func (r *s3SQSNotificationReader) readMessages(ctx context.Context, callback s3O
 
 func (r *s3SQSNotificationReader) processMessages(ctx context.Context, messages []sqstypes.Message, receivedAt time.Time, callback s3ObjectCallback) {
 	type messageVisibility struct {
-		ctx    context.Context
-		finish func() error
+		ctx      context.Context
+		finish   func() error
+		finished bool
 	}
 	visibility := make([]messageVisibility, len(messages))
 	for i, message := range messages {
 		visibility[i].ctx, visibility[i].finish = r.startVisibilityRenewal(ctx, message, receivedAt)
-		defer func() { _ = visibility[i].finish() }()
+		defer func(i int) {
+			if visibility[i].finished {
+				return
+			}
+			if err := visibility[i].finish(); err != nil && !errors.Is(err, context.Canceled) {
+				r.logger.Warn("Failed to stop SQS visibility renewal", zap.Error(err))
+			}
+		}(i)
 	}
 	for i, message := range messages {
 		success := r.processMessage(visibility[i].ctx, message, callback)
 		renewalErr := visibility[i].finish()
+		visibility[i].finished = true
 		if success && renewalErr == nil && ctx.Err() == nil {
 			_, err := r.sqsClient.DeleteMessage(ctx, &sqs.DeleteMessageInput{
 				QueueUrl: aws.String(r.queueURL), ReceiptHandle: message.ReceiptHandle,
