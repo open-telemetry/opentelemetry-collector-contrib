@@ -107,7 +107,7 @@ func newTracesExporterWithClient(ctx context.Context, cfg *Config, set exporter.
 		}),
 		exporterhelper.WithShutdown(func(context.Context) error {
 			sender.Stop()
-			_ = logger.Sync()
+			_ = logger.Sync() //nolint:errcheck // Flushing the shared logger is best effort during shutdown.
 			return nil
 		}),
 	)

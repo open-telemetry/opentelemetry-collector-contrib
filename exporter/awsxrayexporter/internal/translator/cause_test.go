@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awsxrayexporter/internal/metadata"
+	awsxray "github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray"
 )
 
 func TestCauseWithExceptions(t *testing.T) {
@@ -1505,4 +1506,17 @@ func TestMakeCauseV0HTTPStatusIgnoredWhenDisabled(t *testing.T) {
 	assert.False(t, isError)
 	assert.False(t, isFault)
 	assert.False(t, isThrottle)
+}
+
+func TestParseStackLineNumber(t *testing.T) {
+	assert.Equal(t, 42, parseStackLineNumber("42"))
+	assert.Zero(t, parseStackLineNumber("unknown"))
+	assert.Zero(t, parseStackLineNumber(strings.Repeat("9", 30)))
+}
+
+func TestFillGoStacktraceIncompleteFrame(t *testing.T) {
+	for _, stack := range []string{"panic\ngoroutine 1 [running]:", "panic\nmain.main()"} {
+		exceptions := fillGoStacktrace(stack, []awsxray.Exception{{}})
+		assert.Empty(t, exceptions[0].Stack)
+	}
 }
