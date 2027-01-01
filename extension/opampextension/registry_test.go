@@ -295,7 +295,7 @@ func TestWithServerFlags(t *testing.T) {
 		require.NotNil(t, withFlags.ServerFlags())
 	})
 
-	t.Run("ServerFlags channel is closed after Unregister", func(t *testing.T) {
+	t.Run("ServerFlags channel is not closed after Unregister, matching Message()", func(t *testing.T) {
 		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
 		handler, err := registry.Register("io.opentelemetry.teapot")
 		require.NoError(t, err)
@@ -303,11 +303,18 @@ func TestWithServerFlags(t *testing.T) {
 		withFlags, err := opampcustommessages.WithServerFlags(handler)
 		require.NoError(t, err)
 
+		// Leave an unread value pending; Unregister must drop it.
+		registry.NotifyServerFlags(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+
 		withFlags.Unregister()
 
-		// Channel must be closed so a range or receive-with-ok terminates.
-		_, open := <-withFlags.ServerFlags()
-		require.False(t, open, "flags channel should be closed after Unregister")
+		select {
+		case <-withFlags.ServerFlags():
+			t.Fatal("flags channel should neither be closed nor deliver values after Unregister")
+		case <-withFlags.Message():
+			t.Fatal("message channel should neither be closed nor deliver values after Unregister")
+		default: // OK: both channels behave the same, no spinning select loop.
+		}
 	})
 
 	t.Run("Idempotent: calling twice returns the same channel and preserves unread flags", func(t *testing.T) {
@@ -336,19 +343,23 @@ func TestWithServerFlags(t *testing.T) {
 		}
 	})
 
-	t.Run("After Unregister: returns a closed channel so callers never block", func(t *testing.T) {
+	t.Run("After Unregister: returns a non-nil channel that receives nothing", func(t *testing.T) {
 		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
 		handler, err := registry.Register("io.opentelemetry.teapot")
 		require.NoError(t, err)
 
 		handler.Unregister()
 
-		// Even without a prior WithServerFlags call, the returned channel must be
-		// closed so consumers can detect the dead handler.
 		wf, err := opampcustommessages.WithServerFlags(handler)
 		require.NoError(t, err)
-		_, open := <-wf.ServerFlags()
-		require.False(t, open, "channel should be closed on a dead handler")
+		require.NotNil(t, wf.ServerFlags())
+
+		registry.NotifyServerFlags(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+		select {
+		case <-wf.ServerFlags():
+			t.Fatal("dead handler should not receive flags")
+		default: // OK
+		}
 	})
 }
 
@@ -447,11 +458,13 @@ func TestRegistry_NotifyServerFlags(t *testing.T) {
 
 		withFlags.Unregister()
 
-		// Channel is closed; ensure NotifyServerFlags doesn't panic on a
-		// handler that was removed from the registry.
-		require.NotPanics(t, func() {
-			registry.NotifyServerFlags(reportFull)
-		})
+		registry.NotifyServerFlags(reportFull)
+
+		select {
+		case <-withFlags.ServerFlags():
+			t.Fatal("unregistered handler should not receive flags")
+		default: // OK
+		}
 	})
 
 	t.Run("Coalesces multiple flags via bitwise OR when unread", func(t *testing.T) {
@@ -505,7 +518,7 @@ func TestRegistry_NotifyServerFlags(t *testing.T) {
 
 		go func() {
 			defer wg.Done()
-			// Unregister midway through to exercise the concurrent close path.
+			// Unregister midway through to exercise the concurrent unregister path.
 			for i := 0; i < iterations/2; i++ {
 				registry.NotifyServerFlags(reportFull)
 			}

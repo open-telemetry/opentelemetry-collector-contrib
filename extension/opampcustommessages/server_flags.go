@@ -14,6 +14,7 @@ type CustomCapabilityHandlerWithServerFlags interface {
 
 	// ServerFlags returns a channel that receives ServerToAgentFlags bitmasks
 	// whenever the server sends non-zero flags (such as ServerToAgentFlags_ReportFullState).
+	// Like Message(), the channel is never closed; it stops receiving values after Unregister.
 	ServerFlags() <-chan protobufs.ServerToAgentFlags
 }
 

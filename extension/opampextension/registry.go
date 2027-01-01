@@ -188,12 +188,9 @@ type customMessageHandler struct {
 
 	unregistered bool
 
-	// serverFlagsChan is set by EnableServerFlagsChannel and nilled on Unregister so
-	// that OnServerFlags never sends to a closed channel.
+	// serverFlagsChan is created by EnableServerFlagsChannel. Like the Message()
+	// channel, it is never closed: after Unregister it simply stops receiving values.
 	serverFlagsChan chan protobufs.ServerToAgentFlags
-	// serverFlagsClosedCh holds the same channel but is never nilled, so that
-	// ServerFlags() can return a closed (not nil) channel after Unregister.
-	serverFlagsClosedCh chan protobufs.ServerToAgentFlags
 }
 
 var _ opampcustommessages.CustomCapabilityHandler = (*customMessageHandler)(nil)
@@ -249,12 +246,13 @@ func (c *customMessageHandler) Unregister() {
 	}
 	c.unregistered = true
 
+	// Drop any pending unread flags so a stale value is not observed after
+	// Unregister. The channel is intentionally not closed, matching Message().
 	if c.serverFlagsChan != nil {
-		close(c.serverFlagsChan)
-		// nil serverFlagsChan so OnServerFlags never sends to the closed channel,
-		// but keep serverFlagsClosedCh pointing at it so ServerFlags() returns a
-		// closed (non-nil) channel that callers can drain with ok==false.
-		c.serverFlagsChan = nil
+		select {
+		case <-c.serverFlagsChan:
+		default:
+		}
 	}
 
 	c.unregisterCapabilityFunc()
@@ -264,28 +262,14 @@ func (c *customMessageHandler) Unregister() {
 // It activates server-flags delivery for this handler and returns a wrapper that
 // exposes the flags channel via ServerFlags().
 // Calling it multiple times is idempotent: the same underlying channel is reused.
-// If called after Unregister, a pre-closed channel is returned so callers never
-// block forever on a dead handler.
 func (c *customMessageHandler) EnableServerFlagsChannel() opampcustommessages.CustomCapabilityHandlerWithServerFlags {
 	c.unregisteredMux.Lock()
 	defer c.unregisteredMux.Unlock()
 
-	if c.serverFlagsClosedCh == nil {
-		// First call: create the channel (or a pre-closed one if already unregistered).
-		if c.unregistered {
-			// Handler is gone — give callers a closed channel so ServerFlags()
-			// never blocks.
-			ch := make(chan protobufs.ServerToAgentFlags)
-			close(ch)
-			c.serverFlagsClosedCh = ch
-			// serverFlagsChan stays nil so OnServerFlags remains a no-op.
-		} else {
-			// Size-1 buffer + OR-coalescing in OnServerFlags: no flag bit is ever
-			// dropped, and consumers only need to wake up once per batch.
-			ch := make(chan protobufs.ServerToAgentFlags, 1)
-			c.serverFlagsChan = ch
-			c.serverFlagsClosedCh = ch
-		}
+	if c.serverFlagsChan == nil {
+		// Size-1 buffer + OR-coalescing in OnServerFlags: no flag bit is ever
+		// dropped, and consumers only need to wake up once per batch.
+		c.serverFlagsChan = make(chan protobufs.ServerToAgentFlags, 1)
 	}
 
 	return &customMessageHandlerWithServerFlags{customMessageHandler: c}
@@ -297,15 +281,14 @@ func (c *customMessageHandler) EnableServerFlagsChannel() opampcustommessages.Cu
 // It is a no-op if EnableServerFlagsChannel has not been called or the handler has
 // been unregistered.
 //
-// The lock is held for the entire drain-then-send sequence so that:
-//   - Unregister cannot close the channel between the nil-check and the send.
-//   - Concurrent callers serialize, keeping the OR-coalescing atomic.
+// The lock is held for the entire drain-then-send sequence so that concurrent
+// callers serialize, keeping the OR-coalescing atomic.
 func (c *customMessageHandler) OnServerFlags(flags protobufs.ServerToAgentFlags) {
 	c.unregisteredMux.Lock()
 	defer c.unregisteredMux.Unlock()
 
 	ch := c.serverFlagsChan
-	if ch == nil {
+	if ch == nil || c.unregistered {
 		return
 	}
 
@@ -331,11 +314,11 @@ type customMessageHandlerWithServerFlags struct {
 var _ opampcustommessages.CustomCapabilityHandlerWithServerFlags = (*customMessageHandlerWithServerFlags)(nil)
 
 // ServerFlags implements CustomCapabilityHandlerWithServerFlags.ServerFlags.
-// Returns the flags channel; after Unregister the channel is closed but non-nil,
-// so callers can range over it or check the ok value without blocking forever.
+// Like Message(), the returned channel is never closed; it stops receiving
+// values after Unregister.
 func (c *customMessageHandlerWithServerFlags) ServerFlags() <-chan protobufs.ServerToAgentFlags {
 	c.unregisteredMux.Lock()
 	defer c.unregisteredMux.Unlock()
 
-	return c.serverFlagsClosedCh
+	return c.serverFlagsChan
 }
