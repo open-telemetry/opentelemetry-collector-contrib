@@ -276,6 +276,32 @@ func CreateCases(basicConfig func() *syslog.Config) ([]Case, error) {
 			true,
 		},
 		{
+			"RFC3164SkipPriAbsentAngleBracketsInMessage",
+			func() *syslog.Config {
+				cfg := basicConfig()
+				cfg.Protocol = syslog.RFC3164
+				cfg.Location = location["utc"].String()
+				cfg.AllowSkipPriHeader = true
+				return cfg
+			}(),
+			&entry.Entry{
+				Body: fmt.Sprintf("%s 1.2.3.4 apache_server: read <12> bytes", ts.Format("Jan _2 15:04:05")),
+			},
+			&entry.Entry{
+				Timestamp:    time.Date(ts.Year(), ts.Month(), ts.Day(), ts.Hour(), ts.Minute(), ts.Second(), 0, location["utc"]),
+				Severity:     entry.Default,
+				SeverityText: "",
+				Attributes: map[string]any{
+					"appname":  "apache_server",
+					"hostname": "1.2.3.4",
+					"message":  "read <12> bytes",
+				},
+				Body: fmt.Sprintf("%s 1.2.3.4 apache_server: read <12> bytes", ts.Format("Jan _2 15:04:05")),
+			},
+			true,
+			true,
+		},
+		{
 			"RFC3164",
 			func() *syslog.Config {
 				cfg := basicConfig()
@@ -516,6 +542,34 @@ func CreateCases(basicConfig func() *syslog.Config) ([]Case, error) {
 					"version": 1,
 				},
 				Body: `1 2015-08-05T21:58:59.693Z 192.168.2.132 SecureAuth0 23108 ID52020 [SecureAuth@27389 UserHostAddress="192.168.2.132" Realm="SecureAuth0" UserID="Tester2" PEN="27389"] Found the user for retrieving user's profile`,
+			},
+			true,
+			true,
+		},
+		{
+			"RFC5424SkipPriAbsentAngleBracketsInMessage",
+			func() *syslog.Config {
+				cfg := basicConfig()
+				cfg.Protocol = syslog.RFC5424
+				cfg.AllowSkipPriHeader = true
+				return cfg
+			}(),
+			&entry.Entry{
+				Body: `1 2015-08-05T21:58:59.693Z 192.168.2.132 SecureAuth0 23108 ID52020 - read <12> bytes`,
+			},
+			&entry.Entry{
+				Timestamp:    time.Date(2015, 8, 5, 21, 58, 59, 693000000, time.UTC),
+				Severity:     entry.Default,
+				SeverityText: "",
+				Attributes: map[string]any{
+					"appname":  "SecureAuth0",
+					"hostname": "192.168.2.132",
+					"message":  "read <12> bytes",
+					"msg_id":   "ID52020",
+					"proc_id":  "23108",
+					"version":  1,
+				},
+				Body: `1 2015-08-05T21:58:59.693Z 192.168.2.132 SecureAuth0 23108 ID52020 - read <12> bytes`,
 			},
 			true,
 			true,
