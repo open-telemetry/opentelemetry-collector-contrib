@@ -32,17 +32,14 @@ $defs:
       lag_record_frequency:
         type: string
         format: duration
+      segment_cache_size:
+        type: integer
       truncate_frequency:
         type: string
         format: duration
 description: Config defines configuration for Remote Write exporter.
 type: object
 properties:
-  add_metric_suffixes:
-    description: 'AddMetricSuffixes controls whether unit and type suffixes are added
-      to metrics on export Deprecated: Use TranslationStrategy instead. It will be
-      removed in v0.153.0.'
-    type: boolean
   convert_explicit_histograms_to_nhcb:
     description: ConvertExplicitHistogramsToNHCB converts explicit-bucket histograms
       to NHCB (schema -53) instead of classic series.
@@ -92,7 +89,7 @@ properties:
   resource_constant_labels:
     description: ResourceConstantLabels controls which resource attributes are added
       as constant labels on Prometheus metrics.
-    $ref: /pkg/resourcetotelemetry.settings
+    $ref: /pkg/resourcetotelemetry.config
   resource_to_telemetry_conversion:
     description: 'ResourceToTelemetrySettings is the option for converting resource
       attributes to telemetry attributes. "Enabled" - A boolean field to enable/disable
@@ -102,7 +99,7 @@ properties:
       resource attributes, which are already converted to `job` and `instance` labels
       respectively, will be excluded from the final metrics. Deprecated: Use ResourceConstantLabels
       instead.'
-    $ref: /pkg/resourcetotelemetry.settings
+    $ref: /pkg/resourcetotelemetry.config
   retry_on_failure:
     $ref: go.opentelemetry.io/collector/config/configretry.back_off_config
   send_metadata:
@@ -114,8 +111,7 @@ properties:
     $ref: target_info
   translation_strategy:
     description: TranslationStrategy controls how OTLP metric and attribute names
-      are translated into Prometheus metric and label names. When set, this takes
-      precedence over AddMetricSuffixes.
+      are translated into Prometheus metric and label names.
     type: string
   wal:
     description: WAL enables persisting metrics to a write-ahead-log before sending

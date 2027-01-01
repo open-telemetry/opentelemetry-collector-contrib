@@ -517,7 +517,9 @@ func (rw *resourceWatcher) syncMetadataUpdate(oldMetadata, newMetadata map[exper
 	metadataUpdate := metadata.GetMetadataUpdate(oldMetadata, newMetadata)
 	if len(metadataUpdate) != 0 {
 		for _, consume := range rw.metadataConsumers {
-			_ = consume(metadataUpdate)
+			if err := consume(metadataUpdate); err != nil {
+				rw.logger.Error("Failed to send metadata update", zap.Error(err))
+			}
 		}
 	}
 

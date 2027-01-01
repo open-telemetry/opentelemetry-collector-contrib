@@ -376,3 +376,37 @@ func TestGetSuffixTime(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "logstash.02/12/2023", newOtelLogsIndexWithSpecDataFormat)
 }
+
+// bulkIndexSuccessResponse returns a bulk response body containing n successful
+// "create" items for the given index. go-docappender validates that the number
+// of response items matches the number of documents sent, so test mocks must
+// return one item per document.
+func bulkIndexSuccessResponse(n int, index string) string {
+	item := fmt.Sprintf(`{"create":{"_index":%q,"status":201}}`, index)
+	items := make([]string, n)
+	for i := range items {
+		items[i] = item
+	}
+	return fmt.Sprintf(`{"took":1,"errors":false,"items":[%s]}`, strings.Join(items, ","))
+}
+
+// countBulkRequestDocs returns the number of documents in a bulk request body,
+// handling gzip-encoded bodies. Each document is an action line plus a source
+// line, so the number of JSON values is divided by two.
+func countBulkRequestDocs(t *testing.T, r *http.Request) int {
+	t.Helper()
+	body := r.Body
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		gr, err := gzip.NewReader(r.Body)
+		require.NoError(t, err)
+		body = gr
+	}
+	var values int
+	dec := json.NewDecoder(body)
+	for dec.More() {
+		var raw json.RawMessage
+		require.NoError(t, dec.Decode(&raw))
+		values++
+	}
+	return values / 2
+}

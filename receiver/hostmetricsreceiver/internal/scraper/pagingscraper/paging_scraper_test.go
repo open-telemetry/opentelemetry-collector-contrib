@@ -130,10 +130,10 @@ func assertPagingUsageMetricValid(t *testing.T, hostPagingUsageMetric pmetric.Me
 		return
 	}
 
-	// expect at least used, free & cached datapoint
+	// Expect used and free datapoints, and cached on platforms that support it.
 	expectedDataPoints := 3
-	// windows does not return a cached datapoint
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+	// Windows, Linux, and AIX do not return a cached datapoint.
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "aix" {
 		expectedDataPoints = 2
 	}
 
@@ -142,8 +142,8 @@ func assertPagingUsageMetricValid(t *testing.T, hostPagingUsageMetric pmetric.Me
 		pcommon.NewValueStr(metadata.AttributeStateUsed.String()))
 	internal.AssertSumMetricHasAttributeValue(t, hostPagingUsageMetric, 1, "state",
 		pcommon.NewValueStr(metadata.AttributeStateFree.String()))
-	// Windows and Linux do not support cached state label
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+	// Windows, Linux, and AIX do not support the cached state label.
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "aix" {
 		internal.AssertSumMetricHasAttributeValue(t, hostPagingUsageMetric, 2, "state",
 			pcommon.NewValueStr(metadata.AttributeStateCached.String()))
 	}
@@ -168,10 +168,10 @@ func assertPagingUtilizationMetricValid(t *testing.T, hostPagingUtilizationMetri
 		return
 	}
 
-	// expect at least used, free & cached datapoint
+	// Expect used and free datapoints, and cached on platforms that support it.
 	expectedDataPoints := 3
-	// Windows does not return a cached datapoint
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+	// Windows, Linux, and AIX do not return a cached datapoint.
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "aix" {
 		expectedDataPoints = 2
 	}
 
@@ -180,8 +180,8 @@ func assertPagingUtilizationMetricValid(t *testing.T, hostPagingUtilizationMetri
 		pcommon.NewValueStr(metadata.AttributeStateUsed.String()))
 	internal.AssertGaugeMetricHasAttributeValue(t, hostPagingUtilizationMetric, 1, "state",
 		pcommon.NewValueStr(metadata.AttributeStateFree.String()))
-	// Windows and Linux do not support cached state label
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+	// Windows, Linux, and AIX do not support the cached state label.
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "aix" {
 		internal.AssertGaugeMetricHasAttributeValue(t, hostPagingUtilizationMetric, 2, "state",
 			pcommon.NewValueStr(metadata.AttributeStateCached.String()))
 	}

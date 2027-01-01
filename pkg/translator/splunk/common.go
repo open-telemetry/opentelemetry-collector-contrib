@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
 )
@@ -107,8 +107,8 @@ func getMetricNameFromField(fieldName string) (string, bool) {
 
 // GetMetricValues extracts metric key value pairs from a Splunk HEC metric.
 func (e *Event) GetMetricValues() map[string]any {
-	if v, ok := e.Fields["metric_name"]; ok {
-		return map[string]any{v.(string): e.Fields["_value"]}
+	if name, ok := e.Fields["metric_name"].(string); ok {
+		return map[string]any{name: e.Fields["_value"]}
 	}
 
 	values := map[string]any{}

@@ -41,6 +41,9 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					FlinkJobRestartCount: FlinkJobRestartCountMetricConfig{
 						Enabled: true,
 					},
+					FlinkJobRestartingTime: FlinkJobRestartingTimeMetricConfig{
+						Enabled: true,
+					},
 					FlinkJvmClassLoaderClassesLoaded: FlinkJvmClassLoaderClassesLoadedMetricConfig{
 						Enabled: true,
 					},
@@ -148,6 +151,9 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					FlinkJobRestartCount: FlinkJobRestartCountMetricConfig{
 						Enabled: false,
 					},
+					FlinkJobRestartingTime: FlinkJobRestartingTimeMetricConfig{
+						Enabled: false,
+					},
 					FlinkJvmClassLoaderClassesLoaded: FlinkJvmClassLoaderClassesLoadedMetricConfig{
 						Enabled: false,
 					},
@@ -240,7 +246,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(FlinkJobCheckpointCountMetricConfig{}, FlinkJobCheckpointInProgressMetricConfig{}, FlinkJobLastCheckpointSizeMetricConfig{}, FlinkJobLastCheckpointTimeMetricConfig{}, FlinkJobRestartCountMetricConfig{}, FlinkJvmClassLoaderClassesLoadedMetricConfig{}, FlinkJvmCPULoadMetricConfig{}, FlinkJvmCPUTimeMetricConfig{}, FlinkJvmGcCollectionsCountMetricConfig{}, FlinkJvmGcCollectionsTimeMetricConfig{}, FlinkJvmMemoryDirectTotalCapacityMetricConfig{}, FlinkJvmMemoryDirectUsedMetricConfig{}, FlinkJvmMemoryHeapCommittedMetricConfig{}, FlinkJvmMemoryHeapMaxMetricConfig{}, FlinkJvmMemoryHeapUsedMetricConfig{}, FlinkJvmMemoryMappedTotalCapacityMetricConfig{}, FlinkJvmMemoryMappedUsedMetricConfig{}, FlinkJvmMemoryMetaspaceCommittedMetricConfig{}, FlinkJvmMemoryMetaspaceMaxMetricConfig{}, FlinkJvmMemoryMetaspaceUsedMetricConfig{}, FlinkJvmMemoryNonheapCommittedMetricConfig{}, FlinkJvmMemoryNonheapMaxMetricConfig{}, FlinkJvmMemoryNonheapUsedMetricConfig{}, FlinkJvmThreadsCountMetricConfig{}, FlinkMemoryManagedTotalMetricConfig{}, FlinkMemoryManagedUsedMetricConfig{}, FlinkOperatorRecordCountMetricConfig{}, FlinkOperatorWatermarkOutputMetricConfig{}, FlinkTaskRecordCountMetricConfig{}, ResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(FlinkJobCheckpointCountMetricConfig{}, FlinkJobCheckpointInProgressMetricConfig{}, FlinkJobLastCheckpointSizeMetricConfig{}, FlinkJobLastCheckpointTimeMetricConfig{}, FlinkJobRestartCountMetricConfig{}, FlinkJobRestartingTimeMetricConfig{}, FlinkJvmClassLoaderClassesLoadedMetricConfig{}, FlinkJvmCPULoadMetricConfig{}, FlinkJvmCPUTimeMetricConfig{}, FlinkJvmGcCollectionsCountMetricConfig{}, FlinkJvmGcCollectionsTimeMetricConfig{}, FlinkJvmMemoryDirectTotalCapacityMetricConfig{}, FlinkJvmMemoryDirectUsedMetricConfig{}, FlinkJvmMemoryHeapCommittedMetricConfig{}, FlinkJvmMemoryHeapMaxMetricConfig{}, FlinkJvmMemoryHeapUsedMetricConfig{}, FlinkJvmMemoryMappedTotalCapacityMetricConfig{}, FlinkJvmMemoryMappedUsedMetricConfig{}, FlinkJvmMemoryMetaspaceCommittedMetricConfig{}, FlinkJvmMemoryMetaspaceMaxMetricConfig{}, FlinkJvmMemoryMetaspaceUsedMetricConfig{}, FlinkJvmMemoryNonheapCommittedMetricConfig{}, FlinkJvmMemoryNonheapMaxMetricConfig{}, FlinkJvmMemoryNonheapUsedMetricConfig{}, FlinkJvmThreadsCountMetricConfig{}, FlinkMemoryManagedTotalMetricConfig{}, FlinkMemoryManagedUsedMetricConfig{}, FlinkOperatorRecordCountMetricConfig{}, FlinkOperatorWatermarkOutputMetricConfig{}, FlinkTaskRecordCountMetricConfig{}, ResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}

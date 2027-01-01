@@ -35,6 +35,32 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
+			desc: "database names that are not valid UTF-8",
+			defaultConfigModifier: func(cfg *Config) {
+				cfg.Username = "otel"
+				cfg.Password = "otel"
+				cfg.Databases = []string{"\xff*"}
+				cfg.ExcludeDatabases = []string{"ok", "bad\xfe"}
+			},
+			expected: []error{
+				errors.New(`invalid config: "\xff*" in 'databases' is not valid UTF-8`),
+				errors.New(`invalid config: "bad\xfe" in 'exclude_databases' is not valid UTF-8`),
+			},
+		},
+		{
+			desc: "empty database names",
+			defaultConfigModifier: func(cfg *Config) {
+				cfg.Username = "otel"
+				cfg.Password = "otel"
+				cfg.Databases = []string{"app", ""}
+				cfg.ExcludeDatabases = []string{""}
+			},
+			expected: []error{
+				errors.New("invalid config: 'databases' must not contain an empty name"),
+				errors.New("invalid config: 'exclude_databases' must not contain an empty name"),
+			},
+		},
+		{
 			desc: "missing password",
 			defaultConfigModifier: func(cfg *Config) {
 				cfg.Username = "otel"
@@ -223,6 +249,7 @@ func TestLoadConfig(t *testing.T) {
 		expected.Password = "${env:POSTGRESQL_PASSWORD}"
 		expected.Databases = []string{"otel"}
 		expected.ExcludeDatabases = []string{"template0"}
+		expected.ExcludeUsers = []string{"otel_monitor"}
 		expected.ConnectDatabase = "monitoring"
 		expected.ControllerConfig.CollectionInterval = 10 * time.Second
 		expected.ClientConfig = configtls.ClientConfig{

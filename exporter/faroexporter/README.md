@@ -27,6 +27,7 @@ The following settings can be optionally configured:
 - `write_buffer_size` (default = 512 KiB): Size of the buffer used to write the request body.
 - `headers` (default = `{}`): Additional headers to send with the request.
 - `compression` (default = gzip): Compression method to use for the request body. Supported values: `none`, `gzip`.
+- `response_body` (default: `max_size` = 1 MiB, `max_size_handler` = `truncate`): Limits how much of the response body the exporter reads. Set `response_body::max_size` to change the limit.
 
 Example:
 

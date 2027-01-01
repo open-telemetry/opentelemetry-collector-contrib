@@ -633,6 +633,10 @@ component_management:
     name: processor_filter
     paths:
     - processor/filterprocessor/**
+  - component_id: processor_filterprocessor_xfilter
+    name: processor_filterprocessor_xfilter
+    paths:
+    - processor/filterprocessor/xfilterprocessor/**
   - component_id: processor_genainormalizer
     name: processor_genainormalizer
     paths:

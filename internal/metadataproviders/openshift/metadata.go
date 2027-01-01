@@ -8,10 +8,14 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
+
+// maxResponseSize is above the 1.5 MiB etcd limit on a stored Kubernetes object.
+const maxResponseSize = 2 << 20
 
 // Provider gets cluster metadata from Openshift.
 type Provider interface {
@@ -25,7 +29,7 @@ func NewProvider(address, token string, tlsCfg *tls.Config) Provider {
 	cl := &http.Client{}
 
 	if tlsCfg != nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport := newBaseTransport()
 		transport.TLSClientConfig = tlsCfg
 		cl.Transport = transport
 	}
@@ -35,6 +39,14 @@ func NewProvider(address, token string, tlsCfg *tls.Config) Provider {
 		token:   token,
 		client:  cl,
 	}
+}
+
+// newBaseTransport clones http.DefaultTransport, or starts from a plain transport if it was replaced.
+func newBaseTransport() *http.Transport {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok && t != nil {
+		return t.Clone()
+	}
+	return &http.Transport{Proxy: http.ProxyFromEnvironment}
 }
 
 type openshiftProvider struct {
@@ -68,7 +80,7 @@ func (o *openshiftProvider) OpenShiftClusterVersion(ctx context.Context) (string
 		return "", fmt.Errorf("OpenShift API returned status %s", resp.Status)
 	}
 	res := ocpClusterVersionAPIResponse{}
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+	if err := json.NewDecoder(boundedio.LimitReader(resp.Body, maxResponseSize)).Decode(&res); err != nil {
 		return "", err
 	}
 	return res.Status.Desired.Version, nil
@@ -88,7 +100,7 @@ func (o *openshiftProvider) Infrastructure(ctx context.Context) (*Infrastructure
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("OpenShift API returned status %s", resp.Status)
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +133,7 @@ func (o *openshiftProvider) K8SClusterVersion(ctx context.Context) (string, erro
 		return "", fmt.Errorf("Kubernetes API returned status %s", resp.Status)
 	}
 	res := k8sClusterVersionAPIResponse{}
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+	if err := json.NewDecoder(boundedio.LimitReader(resp.Body, maxResponseSize)).Decode(&res); err != nil {
 		return "", err
 	}
 	version := res.GitVersion

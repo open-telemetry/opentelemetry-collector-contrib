@@ -120,6 +120,32 @@ func TestScrapeFailure(t *testing.T) {
 	require.EqualError(t, log.Context[0].Interface.(error), expectedError)
 }
 
+func TestScrapeWarnsOnlyForNonIgnorableCounterErrors(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	scraper := newIisReceiver(settings, createDefaultConfig().(*Config), consumertest.NewNop())
+
+	transientErr := mockIgnorableError{errors.New("negative denominator")}
+	scrapeErr := errors.New("counter could not be scraped")
+	watchers := []watcherRecorder{
+		{watcher: &mockPerfCounter{watchErr: transientErr}},
+		{watcher: &mockPerfCounter{watchErr: scrapeErr}},
+	}
+	scraper.totalWatcherRecorders = watchers
+	scraper.siteWatcherRecorders = watchers
+
+	metrics, err := scraper.scrape(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, metrics.MetricCount())
+	entries := logs.All()
+	require.Len(t, entries, 2)
+	for _, entry := range entries {
+		require.Equal(t, zap.WarnLevel, entry.Level)
+		require.Equal(t, scrapeErr.Error(), entry.ContextMap()["error"])
+	}
+}
+
 func TestMaxQueueItemAgeScrapeFailure(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 

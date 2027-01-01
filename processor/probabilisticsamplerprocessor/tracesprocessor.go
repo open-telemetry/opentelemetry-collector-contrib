@@ -265,6 +265,8 @@ func parseSpanSamplingPriority(span ptrace.Span) samplingPriority {
 				decision = mustSampleSpan
 			}
 		}
+	default:
+		return deferDecision
 	}
 
 	return decision

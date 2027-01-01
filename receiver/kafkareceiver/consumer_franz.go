@@ -57,7 +57,8 @@ type franzConsumer struct {
 	consumeMessage   consumeMessageFunc
 
 	mu             sync.RWMutex
-	started        chan struct{}
+	startAttempted bool          // set on first Start() call; prevents retry after failure
+	started        chan struct{} // closed when Start() succeeds; signals triggerShutdown
 	consumerClosed chan struct{}
 	closing        chan struct{}
 
@@ -227,11 +228,12 @@ func (c *franzConsumer) Start(ctx context.Context, host component.Host) error {
 	select {
 	case <-c.closing:
 		return errors.New("franz kafka consumer already shut down")
-	case <-c.started:
-		return errors.New("franz kafka consumer already started")
 	default:
-		close(c.started)
 	}
+	if c.startAttempted {
+		return errors.New("franz kafka consumer already started")
+	}
+	c.startAttempted = true
 
 	// Report "Starting" as soon as Start() is called.
 	c.host = host
@@ -299,6 +301,9 @@ func (c *franzConsumer) Start(ctx context.Context, host component.Host) error {
 		return err
 	}
 	c.consumeMessage = cm
+
+	// Signal that Start was successful only after all setup is complete.
+	close(c.started)
 
 	go c.consumeLoop(context.Background())
 	return nil
@@ -592,8 +597,15 @@ func (c *franzConsumer) triggerShutdown() bool {
 	c.mu.Lock()
 	select {
 	case <-c.started:
-	default: // Return immediately if the receiver hasn't started.
+	default:
+		// Start() never completed: close any client it may have created.
+		// This covers every early-return path after c.client is set,
+		// without requiring each caller to track the client separately.
+		client := c.client
 		c.mu.Unlock()
+		if client != nil {
+			client.Close()
+		}
 		return false
 	}
 	select {
@@ -794,19 +806,51 @@ func (c *franzConsumer) deleteStoppingAssignments(stopping map[topicPartition]*p
 // shouldMarkOnError reports whether a record the pipeline rejected may still be
 // marked, following the message_marking on_error and on_permanent_error config.
 //
-// A cancelled partition consumer overrides both. A real rejection and a record
-// that was only cut short look the same here: errors from several exporters get
-// joined, so a permanent one can hide a cancellation. Not marking is the safe
-// side. The record comes back, and the next try marks it if the pipeline
-// rejects it again. That costs one extra delivery per cancellation.
+// A canceled partition consumer overrides both settings. A call can finish
+// with a permanent error during revocation, so leave the record for the next owner.
 func (c *franzConsumer) shouldMarkOnError(pc *pc, err error) bool {
 	if pc.ctx.Err() != nil {
 		return false
 	}
-	if consumererror.IsPermanent(err) {
-		return c.config.MessageMarking.OnPermanentError
+	marking := c.config.MessageMarking
+	switch {
+	case isEntirelyPermanent(err):
+		return marking.OnPermanentError
+	case consumererror.IsPermanent(err):
+		// Mixed permanent and retryable failures.
+		return marking.OnError && marking.OnPermanentError
+	default:
+		return marking.OnError
 	}
-	return c.config.MessageMarking.OnError
+}
+
+// isEntirelyPermanent reports whether every branch of err is permanent.
+// When err is permanent and errors.Unwrap(err) is not, err itself is the
+// permanent wrapper (for example NewPermanent around joined plain errors).
+//
+// TODO: Replace this once consumererror handles joined errors directly,
+// see https://github.com/open-telemetry/opentelemetry-collector/issues/12393.
+func isEntirelyPermanent(err error) bool {
+	if !consumererror.IsPermanent(err) {
+		return false
+	}
+	for err != nil {
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			children := joined.Unwrap()
+			for _, child := range children {
+				if !isEntirelyPermanent(child) {
+					return false
+				}
+			}
+			return len(children) > 0
+		}
+		next := errors.Unwrap(err)
+		if !consumererror.IsPermanent(next) {
+			return true
+		}
+		err = next
+	}
+	return false
 }
 
 // handleMessage processes one record on the sequential path. A record that
@@ -854,7 +898,7 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 		// https://cwiki.apache.org/confluence/display/KAFKA/KIP-932%3A+Queues+for+Kafka.
 		// One possible exception is if the OTel collector is used for analytics
 		// pipelines, where it may make sense to make share groups opt-in.
-		if backOff != nil && !consumererror.IsPermanent(err) {
+		if backOff != nil && !isEntirelyPermanent(err) {
 			backOffDelay := backOff.NextBackOff()
 			if backOffDelay != backoff.Stop {
 				pc.logger.Info("Backing off due to error from the next consumer.",

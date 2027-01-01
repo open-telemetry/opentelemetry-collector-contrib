@@ -19,12 +19,10 @@ import (
 var operationNameValues = map[string]string{
 	strings.ToLower(oisemconv.SpanKindLLM):       otelsemconv.GenAIOperationNameChat,
 	strings.ToLower(oisemconv.SpanKindEmbedding): otelsemconv.GenAIOperationNameEmbeddings,
-	strings.ToLower(oisemconv.SpanKindChain):     otelsemconv.GenAIOperationNameInvokeAgent,
 	strings.ToLower(oisemconv.SpanKindRetriever): otelsemconv.GenAIOperationNameRetrieval,
 	strings.ToLower(oisemconv.SpanKindReranker):  otelsemconv.GenAIOperationNameRetrieval,
 	strings.ToLower(oisemconv.SpanKindTool):      otelsemconv.GenAIOperationNameExecuteTool,
 	strings.ToLower(oisemconv.SpanKindAgent):     otelsemconv.GenAIOperationNameInvokeAgent,
-	strings.ToLower(oisemconv.SpanKindPrompt):    otelsemconv.GenAIOperationNameTextCompletion,
 }
 
 // Transform applies OpenInference-specific value-level normalization. It
@@ -39,4 +37,18 @@ func Transform(targetKey string, src, dst pcommon.Value) {
 		}
 	}
 	src.CopyTo(dst)
+}
+
+// ShouldNormalize skips kinds that do not denote a GenAI operation. Generic
+// chains and prompt-template rendering are not agent or inference calls.
+func ShouldNormalize(sourceKey string, attrs pcommon.Map) bool {
+	if sourceKey != oisemconv.OpenInferenceSpanKind {
+		return true
+	}
+	value, ok := attrs.Get(sourceKey)
+	if !ok || value.Type() != pcommon.ValueTypeStr {
+		return false
+	}
+	_, ok = operationNameValues[strings.ToLower(value.Str())]
+	return ok
 }

@@ -330,3 +330,16 @@ func TestResourceLogsUnmarshaler_UnmarshalLogs(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalLogsNDJSONLongLine(t *testing.T) {
+	u := NewAzureResourceLogsUnmarshaler(component.BuildInfo{Version: "test-version"}, zap.NewNop(), LogsConfig{})
+	record := `{"time":"2023-04-18T09:03:00Z","resourceId":"/SUBSCRIPTIONS/S/RESOURCEGROUPS/RG/PROVIDERS/MICROSOFT.WEB/SITES/APP","category":"AppServiceHTTPLogs","operationName":"op","properties":{}}`
+	padded := `{"pad":"` + strings.Repeat("a", 100<<10) + `",` + record[1:]
+
+	plain, err := u.UnmarshalLogs([]byte(record + "\n" + record + "\r\n" + record))
+	require.NoError(t, err)
+	require.Positive(t, plain.LogRecordCount())
+	withLongLine, err := u.UnmarshalLogs([]byte(record + "\n" + padded + "\r\n" + record))
+	require.NoError(t, err)
+	require.Equal(t, plain.LogRecordCount(), withLongLine.LogRecordCount())
+}

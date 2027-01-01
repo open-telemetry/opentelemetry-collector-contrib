@@ -119,6 +119,9 @@ func (cr *customCapabilityRegistry) removeCapabilityFunc(capability string, call
 		defer cr.mux.Unlock()
 
 		msgChanList := cr.capabilityToMsgChannels[capability]
+		if msgChanList == nil {
+			return
+		}
 		msgChanList.Remove(callbackElement)
 
 		if msgChanList.Front() == nil {

@@ -48,13 +48,15 @@ The Following settings are optional:
 
 - `is_monotonic_counter` (default value is false, or true if the `receiver.statsd.monotonicCounterDefault` feature gate is enabled): Set all counter-type metrics the statsd receiver received as monotonic.
 
+- `counter_type` (default value is `int`): How counter values are represented in the exported metrics. `int` truncates values to integers, `float` preserves fractional values, and `stochastic_int` keeps the integer type while rounding probabilistically so that values are statistically accurate over time.
+
 - `timer_histogram_mapping:`(default value is below): Specify what OTLP type to convert received timing/histogram data to.
 
 
 `"statsd_type"` specifies received Statsd data type. Possible values for this setting are `"timing"`, `"timer"`, `"histogram"` and `"distribution"`.
 
 `"observer_type"` specifies OTLP data type to convert to. We support `"gauge"`, `"summary"`, and `"histogram"`. For `"gauge"`, it does not perform any aggregation.
-For `"summary`, the statsD receiver will aggregate to one OTLP summary metric for one metric description (the same metric name with the same tags). By default, it will send percentile 0, 10, 50, 90, 95, 100 to the downstream.  The `"histogram"` setting selects an [auto-scaling exponential histogram configured with only a maximum size](https://github.com/lightstep/go-expohisto#readme), as shown in the example below unless it matches the configured explicit_buckets matcher pattern.
+For `"summary`, the statsD receiver will aggregate to one OTLP summary metric for one metric description (the same metric name with the same tags). By default, it will send percentile 0, 10, 50, 90, 95, 100 to the downstream.  The `"histogram"` setting selects an [auto-scaling exponential histogram configured with only a maximum size](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/expohisto), as shown in the example below unless it matches the configured explicit_buckets matcher pattern.
 TODO: Add a new option to use a smoothed summary like Prometheus: https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/3261 
 
 Example:

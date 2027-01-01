@@ -18,6 +18,7 @@ func TestResourceBuilder(t *testing.T) {
 			rb.SetCloudPlatform("cloud.platform-val")
 			rb.SetCloudProvider("cloud.provider-val")
 			rb.SetCloudRegion("cloud.region-val")
+			rb.SetCloudResourceID("cloud.resource_id-val")
 			rb.SetFaasInstance("faas.instance-val")
 			rb.SetFaasName("faas.name-val")
 			rb.SetFaasVersion("faas.version-val")
@@ -38,9 +39,9 @@ func TestResourceBuilder(t *testing.T) {
 
 			switch tt {
 			case "default":
-				assert.Equal(t, 17, res.Attributes().Len())
+				assert.Equal(t, 18, res.Attributes().Len())
 			case "all_set":
-				assert.Equal(t, 19, res.Attributes().Len())
+				assert.Equal(t, 20, res.Attributes().Len())
 			case "none_set":
 				assert.Equal(t, 0, res.Attributes().Len())
 				return
@@ -71,6 +72,11 @@ func TestResourceBuilder(t *testing.T) {
 			assert.True(t, ok)
 			if ok {
 				assert.Equal(t, "cloud.region-val", cloudRegionAttrVal.Str())
+			}
+			cloudResourceIDAttrVal, ok := res.Attributes().Get("cloud.resource_id")
+			assert.True(t, ok)
+			if ok {
+				assert.Equal(t, "cloud.resource_id-val", cloudResourceIDAttrVal.Str())
 			}
 			faasInstanceAttrVal, ok := res.Attributes().Get("faas.instance")
 			assert.True(t, ok)

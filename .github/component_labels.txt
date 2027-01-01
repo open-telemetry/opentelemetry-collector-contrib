@@ -124,6 +124,7 @@ extension/sumologicextension extension/sumologic
 extension/tailstorage/pebbletailstorageextension extension/tailstorage/pebbletailstorage
 internal/aws internal/aws
 internal/canonicaljson internal/canonicaljson
+internal/clusterscraper internal/clusterscraper
 internal/collectd internal/collectd
 internal/common internal/common
 internal/coreinternal internal/core
@@ -196,6 +197,7 @@ processor/deltatocumulativeprocessor processor/deltatocumulative
 processor/deltatorateprocessor processor/deltatorate
 processor/drainprocessor processor/drain
 processor/filterprocessor processor/filter
+processor/filterprocessor/xfilterprocessor processor/filterprocessor/xfilter
 processor/genainormalizerprocessor processor/genainormalizer
 processor/geoipprocessor processor/geoip
 processor/groupbyattrsprocessor processor/groupbyattrs
@@ -371,10 +373,6 @@ scraper/zookeeperscraper scraper/zookeeper
 testbed testbed
 testbed/integrationtests/elasticsearch testbed/integrationtests/elasticsearch
 testbed/mockdatasenders/mockdatadogagentexporter testbed/mockdatasenders/mockdatadogagentexporter
-reports/distributions/core.yaml reports/distributions/core.yaml
-reports/distributions/contrib.yaml reports/distributions/contrib.yaml
-reports/distributions/k8s.yaml reports/distributions/k8s.yaml
-reports/distributions/otlp.yaml reports/distributions/otlp.yaml
 exporter/logicmonitorexporter exporter/logicmonitor
 exporter/logzioexporter exporter/logzio
 extension/encoding/avrologencodingextension extension/encoding/avrologencoding

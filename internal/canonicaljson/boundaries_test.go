@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/ptrace"
 )
 
 // nestedSliceValue creates a nested slice structure of the given depth.
@@ -157,4 +158,67 @@ func TestKeysAndEventNameAreUTF8Checked(t *testing.T) {
 	lr.SetEventName("evé")
 	_, err = SerializeLogRecord(lr, opts)
 	require.NoError(t, err, "valid non-ASCII UTF-8 in keys and the event name is accepted")
+}
+
+func logRecordFromJSON(t *testing.T, body, attrs string) plog.LogRecord {
+	t.Helper()
+	ld, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(
+		`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":` + body + `,"attributes":[` + attrs + `]}]}]}]}`,
+	))
+	require.NoError(t, err)
+	return ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+}
+
+// TestRepeatedKeysAreRefused verifies that a repeated attribute key or map key
+// is refused. pdata appends every entry of a repeated key that it reads from
+// the wire. pcommon.Map.Get returns the first entry and a JSON object keeps
+// the last one, so a payload over the last entry would not cover the value
+// that readers of the record see.
+func TestRepeatedKeysAreRefused(t *testing.T) {
+	const (
+		viewer = `{"key":"role","value":{"stringValue":"viewer"}}`
+		admin  = `{"key":"role","value":{"stringValue":"admin"}}`
+		text   = `{"stringValue":"role granted"}`
+	)
+	kvlist := func(entries string) string {
+		return `{"kvlistValue":{"values":[` + entries + `]}}`
+	}
+	opts := SerializeOptions{ExcludePrefixes: []string{"audit.integrity."}}
+
+	_, err := SerializeLogRecord(logRecordFromJSON(t, text, admin+","+viewer), opts)
+	require.EqualError(t, err, `duplicate attribute key "role"`)
+
+	_, err = SerializeLogRecord(logRecordFromJSON(t, text, `{"key":"actor","value":`+kvlist(admin+","+viewer)+`}`), opts)
+	require.EqualError(t, err, `duplicate map key "role"`)
+
+	_, err = SerializeLogRecord(logRecordFromJSON(t, kvlist(admin+","+viewer), viewer), opts)
+	require.EqualError(t, err, `log record body: duplicate map key "role"`)
+
+	integrity := `{"key":"audit.integrity.value","value":{"stringValue":"x"}}`
+	_, err = SerializeLogRecord(logRecordFromJSON(t, text, integrity+","+integrity+","+viewer), opts)
+	require.NoError(t, err, "excluded attributes are not part of the payload, repeated or not")
+
+	_, err = SerializeLogRecord(logRecordFromJSON(t, kvlist(viewer), viewer+`,{"key":"actor","value":`+kvlist(viewer)+`}`), opts)
+	require.NoError(t, err, "the same key at different levels is not a repeated key")
+}
+
+func TestSerializeSpanRefusesRepeatedKeys(t *testing.T) {
+	const repeated = `"attributes":[{"key":"role","value":{"stringValue":"admin"}},{"key":"role","value":{"stringValue":"viewer"}}]`
+	tests := []struct {
+		name    string
+		span    string
+		wantErr string
+	}{
+		{name: "span", span: `{` + repeated + `}`, wantErr: `duplicate attribute key "role"`},
+		{name: "event", span: `{"events":[{` + repeated + `}]}`, wantErr: `span event 0: duplicate attribute key "role"`},
+		{name: "link", span: `{"links":[{` + repeated + `}]}`, wantErr: `span link 0: duplicate attribute key "role"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			td, err := (&ptrace.JSONUnmarshaler{}).UnmarshalTraces([]byte(`{"resourceSpans":[{"scopeSpans":[{"spans":[` + tt.span + `]}]}]}`))
+			require.NoError(t, err)
+			_, err = SerializeSpan(td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0), SerializeOptions{})
+			require.EqualError(t, err, tt.wantErr)
+		})
+	}
 }

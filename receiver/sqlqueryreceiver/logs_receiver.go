@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -370,7 +372,13 @@ func (queryReceiver *logsQueryReceiver) storeTrackingValue(ctx context.Context, 
 	if queryReceiver.query.TrackingColumn == "" {
 		return nil
 	}
-	queryReceiver.trackingValue = row[queryReceiver.query.TrackingColumn]
+	trackingValue, found := row[queryReceiver.query.TrackingColumn]
+	if !found {
+		// Keep the previous tracking value. Overwriting it with an empty value
+		// would make the next query re-read already processed rows.
+		return trackingColumnNotFoundError(row, queryReceiver.query.TrackingColumn)
+	}
+	queryReceiver.trackingValue = trackingValue
 	if queryReceiver.storageClient != nil {
 		err := queryReceiver.storageClient.Set(ctx, queryReceiver.trackingValueStorageKey, []byte(queryReceiver.trackingValue))
 		if err != nil {
@@ -378,6 +386,23 @@ func (queryReceiver *logsQueryReceiver) storeTrackingValue(ctx context.Context, 
 		}
 	}
 	return nil
+}
+
+// trackingColumnNotFoundError reports a tracking column that is missing from the row, either because the
+// result set does not contain it or because its value is NULL. Columns whose names differ only in letter
+// case are listed to help fix the configuration, as column names are matched case-sensitively.
+func trackingColumnNotFoundError(row sqlquery.StringMap, trackingColumn string) error {
+	var differentCase []string
+	for columnName := range row {
+		if strings.EqualFold(columnName, trackingColumn) {
+			differentCase = append(differentCase, columnName)
+		}
+	}
+	if len(differentCase) == 0 {
+		return fmt.Errorf("storeTrackingValue: tracking_column '%s' not found in result set or its value is NULL", trackingColumn)
+	}
+	slices.Sort(differentCase)
+	return fmt.Errorf("storeTrackingValue: tracking_column '%s' not found in result set or its value is NULL, column names are case-sensitive and the result set contains %q", trackingColumn, differentCase)
 }
 
 func rowToLog(row sqlquery.StringMap, config sqlquery.LogsCfg, logRecord plog.LogRecord) error {
