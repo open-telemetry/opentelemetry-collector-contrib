@@ -211,19 +211,9 @@ func jsonBinAnnotationsToSpanAttributes(span ptrace.Span, binAnnotations []*bina
 
 func parseAnnotationValue(value string, parseStringTags bool) pcommon.Value {
 	if parseStringTags {
-		switch zipkin.DetermineValueType(value) {
-		case pcommon.ValueTypeInt:
-			iValue, _ := strconv.ParseInt(value, 10, 64)
-			return pcommon.NewValueInt(iValue)
-		case pcommon.ValueTypeDouble:
-			fValue, _ := strconv.ParseFloat(value, 64)
-			return pcommon.NewValueDouble(fValue)
-		case pcommon.ValueTypeBool:
-			bValue, _ := strconv.ParseBool(value)
-			return pcommon.NewValueBool(bValue)
-		default:
-			return pcommon.NewValueStr(value)
-		}
+		val := pcommon.NewValueEmpty()
+		zipkin.SetParsedValue(value, val)
+		return val
 	}
 
 	return pcommon.NewValueStr(value)

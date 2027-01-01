@@ -140,8 +140,9 @@ func attribToStatusCode(attr pcommon.Value) (int32, error) {
 			return 0, err
 		}
 		return toInt32(i)
+	default:
+		return 0, errors.New("invalid attribute type")
 	}
-	return 0, errors.New("invalid attribute type")
 }
 
 func toInt32(i int64) (int32, error) {

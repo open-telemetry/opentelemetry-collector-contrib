@@ -715,3 +715,9 @@ func TestZipkinV1ToSpanAnsEndpointInvalidSpanId(t *testing.T) {
 	_, err := jsonToSpanAndEndpoint(zSpan, false)
 	assert.EqualError(t, err, "zipkinV1 span id: hex Id has wrong length (expected 16)")
 }
+
+func TestParseAnnotationValueIntTooLarge(t *testing.T) {
+	assert.Equal(t, "20261217123456789012", parseAnnotationValue("20261217123456789012", true).AsRaw())
+	assert.Equal(t, int64(42), parseAnnotationValue("42", true).AsRaw())
+	assert.Equal(t, "42", parseAnnotationValue("42", false).AsRaw())
+}

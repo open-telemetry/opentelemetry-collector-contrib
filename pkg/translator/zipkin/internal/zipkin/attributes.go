@@ -5,6 +5,7 @@ package zipkin // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"regexp"
+	"strconv"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 )
@@ -46,4 +47,27 @@ func DetermineValueType(value string) pcommon.ValueType {
 		}
 	}
 	return pcommon.ValueTypeStr
+}
+
+// SetParsedValue sets dest to the native value of the string, or to the string itself if it can't be parsed.
+func SetParsedValue(value string, dest pcommon.Value) {
+	switch DetermineValueType(value) {
+	case pcommon.ValueTypeInt:
+		if i, err := strconv.ParseInt(value, 10, 64); err == nil {
+			dest.SetInt(i)
+			return
+		}
+	case pcommon.ValueTypeDouble:
+		if f, err := strconv.ParseFloat(value, 64); err == nil {
+			dest.SetDouble(f)
+			return
+		}
+	case pcommon.ValueTypeBool:
+		if b, err := strconv.ParseBool(value); err == nil {
+			dest.SetBool(b)
+			return
+		}
+	default:
+	}
+	dest.SetStr(value)
 }
