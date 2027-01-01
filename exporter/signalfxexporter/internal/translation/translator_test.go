@@ -2405,3 +2405,15 @@ func wrapMetric(m pmetric.Metric) pmetric.Metrics {
 	m.CopyTo(out.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty())
 	return out
 }
+
+func TestAggregateRetainsDimensions(t *testing.T) {
+	host := &sfxpb.Dimension{Key: "host", Value: "web01"}
+	zone := &sfxpb.Dimension{Key: "zone", Value: "east"}
+	for _, excluded := range [][]string{{"absent", "zone"}, {"zone", "zone", "other"}} {
+		input := &sfxpb.DataPoint{Dimensions: []*sfxpb.Dimension{host, zone}}
+		points := aggregateDatapoints([]*sfxpb.DataPoint{input}, excluded, AggregationMethodCount)
+		require.Len(t, points, 1)
+		require.Equal(t, []*sfxpb.Dimension{host}, points[0].Dimensions)
+		require.Len(t, input.Dimensions, 2)
+	}
+}
