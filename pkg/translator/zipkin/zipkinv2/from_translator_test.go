@@ -330,7 +330,12 @@ func zipkinOneSpan(status ptrace.StatusCode) *zipkinmodel.SpanModel {
 
 func TestFromTracesNonFiniteEventAndLinkAttributes(t *testing.T) {
 	traces := ptrace.NewTraces()
-	span := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	otlpSpans := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans()
+	valid := otlpSpans.AppendEmpty()
+	valid.SetName("valid")
+	valid.SetTraceID(pcommon.TraceID{1})
+	valid.SetSpanID(pcommon.SpanID{3})
+	span := otlpSpans.AppendEmpty()
 	span.SetTraceID(pcommon.TraceID{1})
 	span.SetSpanID(pcommon.SpanID{1})
 
@@ -351,10 +356,11 @@ func TestFromTracesNonFiniteEventAndLinkAttributes(t *testing.T) {
 
 	spans, err := FromTranslator{}.FromTraces(traces)
 	require.NoError(t, err)
-	require.Len(t, spans, 1)
+	require.Len(t, spans, 2)
+	assert.Equal(t, "valid", spans[0].Name)
 
 	const want = `{"finite":1.5,"nan":"NaN","slice":["Infinity",{"negative":"-Infinity"}]}`
-	require.Len(t, spans[0].Annotations, 1)
-	assert.Contains(t, spans[0].Annotations[0].Value, want)
-	assert.Contains(t, spans[0].Tags["otlp.link.0"], want)
+	require.Len(t, spans[1].Annotations, 1)
+	assert.Contains(t, spans[1].Annotations[0].Value, want)
+	assert.Contains(t, spans[1].Tags["otlp.link.0"], want)
 }
