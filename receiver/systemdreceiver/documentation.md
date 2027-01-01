@@ -66,6 +66,22 @@ metrics:
     enabled: true
 ```
 
+### systemd.service.network.io
+
+Number of IP bytes received and transmitted by this service.
+
+Only reported for services with `IPAccounting=yes`.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| By | Sum | Int | Cumulative | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| network.io.direction | Direction of network traffic. | Str: ``receive``, ``transmit`` | Recommended | - |
+
 ### systemd.service.restarts
 
 Number of automatic restarts for the service.

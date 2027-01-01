@@ -8,6 +8,7 @@ package systemdreceiver // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -153,6 +154,30 @@ func (s *systemdScraper) scrapeRestartCount(now pcommon.Timestamp, unit *unitTup
 	return nil
 }
 
+func (s *systemdScraper) scrapeNetworkIO(now pcommon.Timestamp, unit *unitTuple) error {
+	for property, direction := range map[string]metadata.AttributeNetworkIoDirection{
+		"IPIngressBytes": metadata.AttributeNetworkIoDirectionReceive,
+		"IPEgressBytes":  metadata.AttributeNetworkIoDirectionTransmit,
+	} {
+		variant, err := s.conn.Object("org.freedesktop.systemd1", unit.Path).GetProperty("org.freedesktop.systemd1.Service." + property)
+		if err != nil {
+			return err
+		}
+
+		var bytes uint64
+		if err2 := variant.Store(&bytes); err2 != nil {
+			return err2
+		}
+
+		// systemd reports the maximum value without IPAccounting=yes.
+		if bytes != math.MaxUint64 {
+			s.mb.RecordSystemdServiceNetworkIoDataPoint(now, int64(bytes), direction)
+		}
+	}
+
+	return nil
+}
+
 func (s *systemdScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	now := pcommon.NewTimestampFromTime(time.Now())
 
@@ -182,6 +207,13 @@ func (s *systemdScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 
 			if s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceRestarts.Enabled {
 				err := s.scrapeRestartCount(now, unit)
+				if err != nil {
+					errs.AddPartial(1, err)
+				}
+			}
+
+			if s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceNetworkIo.Enabled {
+				err := s.scrapeNetworkIO(now, unit)
 				if err != nil {
 					errs.AddPartial(1, err)
 				}

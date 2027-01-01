@@ -37,6 +37,11 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SystemdServiceMemoryUsageMax: SystemdServiceMemoryUsageMaxMetricConfig{
 						Enabled: true,
 					},
+					SystemdServiceNetworkIo: SystemdServiceNetworkIoMetricConfig{
+						Enabled:             true,
+						AggregationStrategy: AggregationStrategySum,
+						EnabledAttributes:   []SystemdServiceNetworkIoMetricAttributeKey{SystemdServiceNetworkIoMetricAttributeKeyNetworkIoDirection},
+					},
 					SystemdServiceRestarts: SystemdServiceRestartsMetricConfig{
 						Enabled: true,
 					},
@@ -66,6 +71,11 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SystemdServiceMemoryUsageMax: SystemdServiceMemoryUsageMaxMetricConfig{
 						Enabled: false,
 					},
+					SystemdServiceNetworkIo: SystemdServiceNetworkIoMetricConfig{
+						Enabled:             false,
+						AggregationStrategy: AggregationStrategySum,
+						EnabledAttributes:   []SystemdServiceNetworkIoMetricAttributeKey{SystemdServiceNetworkIoMetricAttributeKeyNetworkIoDirection},
+					},
 					SystemdServiceRestarts: SystemdServiceRestartsMetricConfig{
 						Enabled: false,
 					},
@@ -84,7 +94,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(SystemdServiceCPUTimeMetricConfig{}, SystemdServiceMemoryUsageMetricConfig{}, SystemdServiceMemoryUsageMaxMetricConfig{}, SystemdServiceRestartsMetricConfig{}, SystemdUnitStateMetricConfig{}, ResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(SystemdServiceCPUTimeMetricConfig{}, SystemdServiceMemoryUsageMetricConfig{}, SystemdServiceMemoryUsageMaxMetricConfig{}, SystemdServiceNetworkIoMetricConfig{}, SystemdServiceRestartsMetricConfig{}, SystemdUnitStateMetricConfig{}, ResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -97,6 +107,18 @@ func TestSystemdServiceCPUTimeMetricsConfig_Validate(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "metric systemd.service.cpu.time doesn't have an attribute invalid, valid attributes: [cpu.mode]")
 
 	cfg = DefaultMetricsConfig().SystemdServiceCPUTime
+	cfg.AggregationStrategy = "invalid"
+	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
+}
+
+func TestSystemdServiceNetworkIoMetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().SystemdServiceNetworkIo
+	require.NoError(t, cfg.Validate())
+
+	cfg.EnabledAttributes = []SystemdServiceNetworkIoMetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric systemd.service.network.io doesn't have an attribute invalid, valid attributes: [network.io.direction]")
+
+	cfg = DefaultMetricsConfig().SystemdServiceNetworkIo
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }

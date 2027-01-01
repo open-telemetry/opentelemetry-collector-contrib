@@ -1,0 +1,32 @@
+resourceMetrics:
+  - resource:
+      attributes:
+        - key: systemd.unit.name
+          value:
+            stringValue: nginx.service
+    scopeMetrics:
+      - metrics:
+          - description: Number of IP bytes received and transmitted by this service.
+            name: systemd.service.network.io
+            sum:
+              aggregationTemporality: 2
+              dataPoints:
+                - asInt: "1200"
+                  attributes:
+                    - key: network.io.direction
+                      value:
+                        stringValue: receive
+                  startTimeUnixNano: "1000000"
+                  timeUnixNano: "2000000"
+                - asInt: "3400"
+                  attributes:
+                    - key: network.io.direction
+                      value:
+                        stringValue: transmit
+                  startTimeUnixNano: "1000000"
+                  timeUnixNano: "2000000"
+              isMonotonic: true
+            unit: By
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/systemdreceiver
+          version: latest

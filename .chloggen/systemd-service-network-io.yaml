@@ -1,0 +1,6 @@
+change_type: enhancement
+component: receiver/systemd
+note: Add an optional `systemd.service.network.io` metric for the IP traffic of services with `IPAccounting=yes`.
+issues: [50035]
+subtext:
+change_logs: [user]

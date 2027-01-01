@@ -26,6 +26,12 @@ attributes:
     requirement_level: recommended
     enum: [system, user]
 
+  network.io.direction:
+    description: Direction of network traffic.
+    type: string
+    requirement_level: recommended
+    enum: [receive, transmit]
+
   systemd.unit.active_state:
     description: The active state of the unit (https://www.freedesktop.org/software/systemd/man/latest/systemd.html#Units)
     type: string
@@ -71,6 +77,18 @@ metrics:
       aggregation_temporality: cumulative
       monotonic: false
     unit: By
+
+  systemd.service.network.io:
+    description: Number of IP bytes received and transmitted by this service.
+    extended_documentation: Only reported for services with `IPAccounting=yes`.
+    enabled: false
+    stability: development
+    sum:
+      value_type: int
+      aggregation_temporality: cumulative
+      monotonic: true
+    unit: By
+    attributes: [network.io.direction]
 
   systemd.service.restarts:
     description: Number of automatic restarts for the service.
