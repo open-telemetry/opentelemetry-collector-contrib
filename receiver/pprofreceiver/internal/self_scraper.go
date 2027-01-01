@@ -161,7 +161,9 @@ func (hcs *SelfScraper) ScrapeProfiles(_ context.Context) (pprofile.Profiles, er
 	}
 
 	// Restart CPU profiling before returning
-	_ = pprof.StartCPUProfile(hcs.writer)
+	if err := pprof.StartCPUProfile(hcs.writer); err != nil {
+		scrapeErrors = append(scrapeErrors, fmt.Errorf("failed to restart CPU profiling: %w", err))
+	}
 
 	// Determine error handling
 	if len(scrapeErrors) > 0 {

@@ -353,9 +353,6 @@ linters:
         path: ^receiver/postgresqlreceiver/
       - linters:
           - errcheck
-        path: ^receiver/pprofreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/prometheusreceiver/
       - linters:
           - errcheck
