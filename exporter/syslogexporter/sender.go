@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -51,17 +52,23 @@ type sender struct {
 	conn      net.Conn
 }
 
-func connect(ctx context.Context, logger *zap.Logger, cfg *Config, tlsConfig *tls.Config) (*sender, error) {
-	var addr string
+func (cfg *Config) address() string {
 	if cfg.Network == string(confignet.TransportTypeUnix) || cfg.Network == string(confignet.TransportTypeUnixgram) {
-		addr = cfg.Endpoint
-	} else {
-		addr = fmt.Sprintf("%s:%d", cfg.Endpoint, cfg.Port)
+		return cfg.Endpoint
 	}
+	host := cfg.Endpoint
+	// Accept IPv6 literals both with and without brackets.
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	return net.JoinHostPort(host, strconv.Itoa(cfg.Port))
+}
+
+func connect(ctx context.Context, logger *zap.Logger, cfg *Config, tlsConfig *tls.Config) (*sender, error) {
 	s := &sender{
 		logger:    logger,
 		network:   cfg.Network,
-		addr:      addr,
+		addr:      cfg.address(),
 		protocol:  cfg.Protocol,
 		tlsConfig: tlsConfig,
 	}
