@@ -69,8 +69,9 @@ func ToPdata(dataset string, lhes []libhoneyevent.LibhoneyEvent, cfg libhoneyeve
 	}
 
 	for i, lhe := range lhes {
-		parentID, err := lhe.GetParentID(cfg.Attributes.ParentID)
-		if err != nil {
+		// Span events and links are attached to the span whose span ID their parent id refers to.
+		parentID, ok := lhe.ParentSpanID(cfg.Attributes.ParentID)
+		if !ok {
 			logger.Debug("parent id not found")
 		}
 

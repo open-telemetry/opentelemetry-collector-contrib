@@ -506,9 +506,8 @@ func TestParentIDHandlingDifference(t *testing.T) {
 	assert.Equal(t, trc.SpanID(expectedBytes), newApproachResult,
 		"New approach should correctly decode hex parent ID")
 
-	// For invalid hex, both approaches should produce the same result (hash)
+	// For invalid hex, the parent ID falls back to a hash
 	invalidParentID := "invalid-hex-string"
-	oldInvalidResult := spanIDFrom(invalidParentID)
 
 	eventInvalid := LibhoneyEvent{
 		Data: map[string]any{
@@ -530,9 +529,38 @@ func TestParentIDHandlingDifference(t *testing.T) {
 	err = eventInvalid.ToPTraceSpan(&span, &[]string{}, cfg, *zap.NewNop())
 	require.NoError(t, err)
 
-	// Should fall back to hash for invalid hex
-	assert.Equal(t, pcommon.SpanID(oldInvalidResult), span.ParentSpanID(),
-		"Invalid hex should fall back to hash in new approach")
+	// The hash is the same as for a span with that span ID, so the parent ID refers to that span
+	parent := ptrace.NewSpan()
+	parentEvent := LibhoneyEvent{
+		Data:             map[string]any{"trace.span_id": invalidParentID},
+		MsgPackTimestamp: &time.Time{},
+	}
+	require.NoError(t, parentEvent.ToPTraceSpan(&parent, &[]string{}, FieldMapConfig{Attributes: AttributesConfig{SpanID: "trace.span_id"}}, *zap.NewNop()))
+	assert.Equal(t, parent.SpanID(), span.ParentSpanID(),
+		"Invalid hex should fall back to the same hash as the span ID")
+}
+
+func TestSpanIDFromString(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in   string
+		want trc.SpanID
+	}{
+		"8 bytes of hex":           {in: "1234567890abcdef", want: trc.SpanID{0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef}},
+		"8 bytes of hex, dashes":   {in: "12345678-90ab-cdef", want: trc.SpanID{0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef}},
+		"UUID uses the last bytes": {in: "5e1c4a1f-3d2b-4c8a-9e7f-0a1b2c3d4e5f", want: trc.SpanID{0x9e, 0x7f, 0x0a, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f}},
+		"12 bytes of hex":          {in: "0123456789abcdef00000001", want: spanIDFrom("0123456789abcdef00000001")},
+		"20 bytes of hex":          {in: "0123456789abcdef0123456789abcdef01234567", want: spanIDFrom("0123456789abcdef0123456789abcdef01234567")},
+		"4 bytes of hex":           {in: "12345678", want: spanIDFrom("12345678")},
+		"not hex":                  {in: "parent-span", want: spanIDFrom("parentspan")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, SpanIDFromString(tc.in))
+		})
+	}
+
+	// Hex IDs that are not 8 or 16 bytes are hashed in full, so IDs that only differ after the first 8 bytes stay
+	// different.
+	assert.NotEqual(t, SpanIDFromString("0123456789abcdef00000001"), SpanIDFromString("0123456789abcdef00000002"))
 }
 
 func TestGetParentID(t *testing.T) {
