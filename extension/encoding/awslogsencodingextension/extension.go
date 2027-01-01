@@ -164,8 +164,7 @@ func (e *encodingExtension) UnmarshalLogs(buf []byte) (plog.Logs, error) {
 	}
 
 	defer func() {
-		if encodingReader == gzipEncoding {
-			r := reader.(*gzip.Reader)
+		if r, ok := reader.(*gzip.Reader); ok && encodingReader == gzipEncoding {
 			_ = r.Close()
 			e.gzipPool.Put(r)
 		}

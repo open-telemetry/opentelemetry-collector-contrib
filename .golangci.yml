@@ -768,9 +768,6 @@ linters:
         path: ^extension/bearertokenauthextension/
       - linters:
           - forcetypeassert
-        path: ^extension/encoding/awslogsencodingextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/healthcheckextension/
       - linters:
           - forcetypeassert
