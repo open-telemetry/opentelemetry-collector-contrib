@@ -5,6 +5,7 @@ package opampextension
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/open-telemetry/opamp-go/protobufs"
@@ -331,6 +332,270 @@ func TestCustomCapability_Unregister(t *testing.T) {
 			sender2.Unregister()
 			sender2.Unregister()
 		})
+	})
+}
+
+func TestWithServerFlags(t *testing.T) {
+	t.Run("Returns error for nil handler", func(t *testing.T) {
+		h, err := opampcustommessages.WithServerFlags(nil)
+		require.Nil(t, h)
+		require.ErrorContains(t, err, "handler cannot be nil")
+	})
+
+	t.Run("Returns error for non-subscriber handler", func(t *testing.T) {
+		// A plain mock that implements CustomCapabilityHandler but NOT
+		// the internal serverFlagsSubscriber interface.
+		type plainHandler struct {
+			opampcustommessages.CustomCapabilityHandler
+		}
+		h, err := opampcustommessages.WithServerFlags(plainHandler{})
+		require.Nil(t, h)
+		require.ErrorContains(t, err, "does not support server flags notifications")
+	})
+
+	t.Run("Returns CustomCapabilityHandlerWithServerFlags for a registered handler", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+		require.NotNil(t, withFlags)
+		require.NotNil(t, withFlags.ServerFlags())
+	})
+
+	t.Run("ServerFlags channel is not closed after Unregister, matching Message()", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		// Leave an unread value pending; Unregister must drop it.
+		registry.NotifyServerFlags(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+
+		withFlags.Unregister()
+
+		select {
+		case <-withFlags.ServerFlags():
+			t.Fatal("flags channel should neither be closed nor deliver values after Unregister")
+		case <-withFlags.Message():
+			t.Fatal("message channel should neither be closed nor deliver values after Unregister")
+		default: // OK: both channels behave the same, no spinning select loop.
+		}
+	})
+
+	t.Run("Idempotent: calling twice returns the same channel and preserves unread flags", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		wf1, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		// Put an unread flag in the channel before the second call.
+		registry.NotifyServerFlags(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+
+		wf2, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		// Both wrappers must expose the same underlying channel.
+		require.Equal(t, wf1.ServerFlags(), wf2.ServerFlags(), "second call should reuse the same channel")
+
+		// The unread flag must still be there, not reset by the second call.
+		select {
+		case got := <-wf1.ServerFlags():
+			require.Equal(t, protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState, got)
+		default:
+			t.Fatal("unread flag was dropped by the second WithServerFlags call")
+		}
+	})
+
+	t.Run("After Unregister: returns a non-nil channel that receives nothing", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		handler.Unregister()
+
+		wf, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+		require.NotNil(t, wf.ServerFlags())
+
+		registry.NotifyServerFlags(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+		select {
+		case <-wf.ServerFlags():
+			t.Fatal("dead handler should not receive flags")
+		default: // OK
+		}
+	})
+}
+
+func TestRegistry_NotifyServerFlags(t *testing.T) {
+	reportFull := protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState
+
+	t.Run("Delivers flags to an opted-in handler", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		registry.NotifyServerFlags(reportFull)
+
+		select {
+		case got := <-withFlags.ServerFlags():
+			require.Equal(t, reportFull, got)
+		default:
+			t.Fatal("expected flags on channel but got none")
+		}
+	})
+
+	t.Run("Is a no-op for handlers that did not opt in", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		registry.NotifyServerFlags(reportFull)
+
+		select {
+		case <-handler.Message():
+			t.Fatal("non-opted-in handler should not receive anything on Message()")
+		default: // OK
+		}
+	})
+
+	t.Run("Is a no-op for ServerToAgentFlags_Unspecified", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		registry.NotifyServerFlags(protobufs.ServerToAgentFlags_ServerToAgentFlags_Unspecified)
+
+		select {
+		case <-withFlags.ServerFlags():
+			t.Fatal("Unspecified flags should not be delivered")
+		default: // OK
+		}
+	})
+
+	t.Run("Delivers flags to multiple opted-in handlers", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+
+		h1, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+		wf1, err := opampcustommessages.WithServerFlags(h1)
+		require.NoError(t, err)
+
+		h2, err := registry.Register("io.opentelemetry.coffeeMaker")
+		require.NoError(t, err)
+		wf2, err := opampcustommessages.WithServerFlags(h2)
+		require.NoError(t, err)
+
+		// h3 is registered but does not opt in.
+		_, err = registry.Register("io.opentelemetry.juicer")
+		require.NoError(t, err)
+
+		registry.NotifyServerFlags(reportFull)
+
+		select {
+		case got := <-wf1.ServerFlags():
+			require.Equal(t, reportFull, got)
+		default:
+			t.Fatal("h1 expected flags")
+		}
+		select {
+		case got := <-wf2.ServerFlags():
+			require.Equal(t, reportFull, got)
+		default:
+			t.Fatal("h2 expected flags")
+		}
+	})
+
+	t.Run("Does not deliver to unregistered handlers", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		withFlags.Unregister()
+
+		registry.NotifyServerFlags(reportFull)
+
+		select {
+		case <-withFlags.ServerFlags():
+			t.Fatal("unregistered handler should not receive flags")
+		default: // OK
+		}
+	})
+
+	t.Run("Coalesces multiple flags via bitwise OR when unread", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		f1 := protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState
+		f2 := protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportAvailableComponents
+
+		// Two sends while the consumer is not reading — must coalesce, not drop.
+		registry.NotifyServerFlags(f1)
+		registry.NotifyServerFlags(f2)
+
+		select {
+		case got := <-withFlags.ServerFlags():
+			require.Equal(t, f1|f2, got, "both flag bits must be present in the coalesced value")
+		default:
+			t.Fatal("expected coalesced flags on channel")
+		}
+
+		// Channel must be empty now — no duplicate wakeup.
+		select {
+		case <-withFlags.ServerFlags():
+			t.Fatal("unexpected second value: should have been coalesced into one")
+		default: // OK
+		}
+	})
+
+	t.Run("Concurrent NotifyServerFlags and Unregister do not race", func(t *testing.T) {
+		registry := newCustomCapabilityRegistry(zap.NewNop(), mockCustomCapabilityClient{})
+		handler, err := registry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		const iterations = 1000
+		var wg sync.WaitGroup
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+			for range iterations {
+				registry.NotifyServerFlags(reportFull)
+			}
+		}()
+
+		go func() {
+			defer wg.Done()
+			// Unregister midway through to exercise the concurrent unregister path.
+			for range iterations / 2 {
+				registry.NotifyServerFlags(reportFull)
+			}
+			withFlags.Unregister()
+		}()
+
+		wg.Wait()
+		// No panic and no data-race report from the race detector — that's the pass condition.
 	})
 }
 
