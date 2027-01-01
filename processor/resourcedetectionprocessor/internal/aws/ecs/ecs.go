@@ -103,9 +103,11 @@ func (d *Detector) Detect(ctx context.Context) (resource pcommon.Resource, schem
 		d.rb.SetAwsEcsLaunchtype("ec2")
 	case "fargate":
 		d.rb.SetAwsEcsLaunchtype("fargate")
+	case "managed_instances":
+		d.rb.SetAwsEcsLaunchtype("managed_instances")
 	}
 
-	if d.hostLookup && strings.EqualFold(tmdeResp.LaunchType, "EC2") {
+	if d.hostLookup && (strings.EqualFold(tmdeResp.LaunchType, "EC2") || strings.EqualFold(tmdeResp.LaunchType, "MANAGED_INSTANCES")) {
 		if enrichmentErr := d.enrichEC2(ctx, tmdeResp); enrichmentErr != nil {
 			if d.failOnMissingMetadata {
 				// Discard partial attributes before a retry can observe a different task.

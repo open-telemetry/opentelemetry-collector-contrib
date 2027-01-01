@@ -240,6 +240,19 @@ func TestEC2MetadataSuccess(t *testing.T) {
 	}
 }
 
+func TestEC2MetadataManagedInstances(t *testing.T) {
+	d, a, p, logs := newEnrichmentDetector(t)
+	p.task.LaunchType = "MANAGED_INSTANCES"
+	resource, _, err := d.Detect(t.Context())
+	require.NoError(t, err)
+	attrs := resource.Attributes().AsRaw()
+	for key, want := range map[string]string{"host.id": enrichmentInstance, "host.name": "ip-10-0-0-1.us-west-2.compute.internal", "host.type": "t3.micro", "host.image.id": "ami-123", "cloud.availability_zone": "us-west-2a", "aws.ecs.launchtype": "managed_instances"} {
+		assert.Equal(t, want, attrs[key], key)
+	}
+	assert.Equal(t, []string{"tasks", "containers", "instances"}, a.calls)
+	assert.Zero(t, logs.Len())
+}
+
 func TestEC2MetadataSkippedForOtherLaunchTypes(t *testing.T) {
 	for _, launch := range []string{"FARGATE", "", "other"} {
 		t.Run("launch_"+launch, func(t *testing.T) {
