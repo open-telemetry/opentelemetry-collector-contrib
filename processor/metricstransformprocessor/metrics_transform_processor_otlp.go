@@ -270,12 +270,15 @@ func (mtp *metricsTransformProcessor) processMetrics(_ context.Context, md pmetr
 						mtp.logger.Warn(err.Error())
 						continue
 					}
-					if transactional {
-						extractAndRemoveMatchedMetrics(pmetric.NewMetricSlice(), transform.MetricIncludeFilter, metrics)
-					}
 					valid, err := transformMetric(combinedMetric, transform)
 					if err != nil {
 						mtp.logger.Warn(err.Error())
+					}
+					if transactional {
+						if err != nil {
+							continue
+						}
+						extractAndRemoveMatchedMetrics(pmetric.NewMetricSlice(), transform.MetricIncludeFilter, metrics)
 					}
 					if valid {
 						combinedMetric.MoveTo(metrics.AppendEmpty())
