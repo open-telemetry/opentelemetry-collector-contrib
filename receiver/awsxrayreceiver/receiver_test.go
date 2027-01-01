@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/consumer"
@@ -226,6 +228,37 @@ func TestBothPollerAndProxyCloseError(t *testing.T) {
 	assert.ErrorIs(t, err, mProxy.closeErr, "expected error")
 }
 
+func TestProxyServerFailureReportsFatalStatus(t *testing.T) {
+	listenErr := errors.New("proxy server failed")
+	host := &statusRecordingHost{
+		Host:   componenttest.NewNopHost(),
+		events: make(chan *componentstatus.Event, 1),
+	}
+	rcvr := &xrayReceiver{server: &mockProxy{listenErr: listenErr}}
+
+	rcvr.serveProxy(host)
+
+	select {
+	case event := <-host.events:
+		assert.Equal(t, componentstatus.StatusFatalError, event.Status())
+		assert.ErrorIs(t, event.Err(), listenErr)
+	case <-time.After(time.Second):
+		t.Fatal("expected fatal component status event")
+	}
+}
+
+func TestProxyServerShutdownDoesNotReportFatalStatus(t *testing.T) {
+	host := &statusRecordingHost{
+		Host:   componenttest.NewNopHost(),
+		events: make(chan *componentstatus.Event, 1),
+	}
+	rcvr := &xrayReceiver{server: &mockProxy{listenErr: http.ErrServerClosed}}
+
+	rcvr.serveProxy(host)
+
+	assert.Empty(t, host.events)
+}
+
 type mockPoller struct {
 	closeErr error
 }
@@ -244,10 +277,14 @@ func (m *mockPoller) Close() error {
 }
 
 type mockProxy struct {
-	closeErr error
+	closeErr  error
+	listenErr error
 }
 
-func (*mockProxy) ListenAndServe() error {
+func (m *mockProxy) ListenAndServe() error {
+	if m.listenErr != nil {
+		return m.listenErr
+	}
 	return errors.New("returning from ListenAndServe() always errors out")
 }
 
@@ -256,6 +293,15 @@ func (m *mockProxy) Shutdown(_ context.Context) error {
 		return m.closeErr
 	}
 	return nil
+}
+
+type statusRecordingHost struct {
+	component.Host
+	events chan *componentstatus.Event
+}
+
+func (h *statusRecordingHost) Report(event *componentstatus.Event) {
+	h.events <- event
 }
 
 func createAndOptionallyStartReceiver(
