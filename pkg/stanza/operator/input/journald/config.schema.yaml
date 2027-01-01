@@ -14,6 +14,11 @@ $defs:
         type: string
       dmesg:
         type: boolean
+      export_parser:
+        description: ExportParser makes the operator read the journal using the journal
+          export format instead of JSON. It is meant for development and testing and
+          will be removed once the JSON parser has been replaced.
+        type: boolean
       files:
         type: array
         items:

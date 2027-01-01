@@ -39,6 +39,7 @@ type Input struct {
 	wg                           sync.WaitGroup
 	errChan                      chan error
 	includeLogRecordOriginal     bool
+	exportParser                 bool
 }
 
 type cmd interface {
@@ -52,6 +53,8 @@ type journalctl struct {
 	cmd    cmd
 	stdout io.ReadCloser
 	stderr io.ReadCloser
+	// stop kills the journalctl process, it is safe to call more than once.
+	stop context.CancelFunc
 }
 
 var lastReadCursorKey = "lastReadCursor"
@@ -127,21 +130,28 @@ func (operator *Input) newJournalctl(ctx context.Context) (*journalctl, error) {
 		return nil, fmt.Errorf("failed to get journalctl state: %w", err)
 	}
 
-	journal := operator.newCmd(ctx, cursor)
+	// The command gets its own context so the process can be killed when its
+	// output can no longer be parsed, without stopping the whole operator.
+	cmdCtx, stop := context.WithCancel(ctx)
+	journal := operator.newCmd(cmdCtx, cursor)
 	jctl := &journalctl{
-		cmd: journal,
+		cmd:  journal,
+		stop: stop,
 	}
 
 	jctl.stdout, err = journal.StdoutPipe()
 	if err != nil {
+		stop()
 		return nil, fmt.Errorf("failed to get journalctl stdout: %w", err)
 	}
 	jctl.stderr, err = journal.StderrPipe()
 	if err != nil {
+		stop()
 		return nil, fmt.Errorf("failed to get journalctl stderr: %w", err)
 	}
 
 	if err = journal.Start(); err != nil {
+		stop()
 		return nil, fmt.Errorf("start journalctl: %w", err)
 	}
 
@@ -184,19 +194,22 @@ func (operator *Input) runJournalctl(ctx context.Context, jctl *journalctl) erro
 		stdoutBuf := bufio.NewReader(jctl.stdout)
 
 		for {
-			line, err := stdoutBuf.ReadBytes('\n')
+			entry, cursor, err := operator.readEntry(stdoutBuf)
 			if err != nil {
 				if !errors.Is(err, io.EOF) {
 					operator.Logger().Error("Received error reading from journalctl stdout", zap.Error(err))
 				}
+				// An unreadable export stream cannot be resynchronized. Stop
+				// journalctl so it is restarted from the last saved cursor.
+				if errors.Is(err, errUnreadableStream) {
+					jctl.stop()
+				}
 				return
 			}
-
-			entry, cursor, err := operator.parseJournalEntry(line)
-			if err != nil {
-				operator.Logger().Warn("Failed to parse journal entry", zap.Error(err))
+			if entry == nil {
 				continue
 			}
+
 			if err = operator.Write(ctx, entry); err != nil {
 				operator.Logger().Error("failed to write entry", zap.Error(err))
 			}
@@ -216,9 +229,48 @@ func (operator *Input) runJournalctl(ctx context.Context, jctl *journalctl) erro
 	// As per documentation states, "It is thus incorrect to call Wait before all reads from the pipe have completed".
 	readers.Wait()
 
-	return jctl.cmd.Wait()
+	err := jctl.cmd.Wait()
+	jctl.stop()
+	return err
 }
 
+// errUnreadableStream marks an error after which no more entries can be read
+// from journalctl's output.
+var errUnreadableStream = errors.New("unreadable journalctl output")
+
+// readEntry reads the next entry from journalctl's output. It returns a nil
+// entry and a nil error when the data read cannot be parsed and the entry has
+// been skipped.
+func (operator *Input) readEntry(r *bufio.Reader) (*entry.Entry, string, error) {
+	if operator.exportParser {
+		fields, err := readExportEntry(r)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil, "", err
+			}
+			return nil, "", fmt.Errorf("%w: %w", errUnreadableStream, err)
+		}
+		e, cursor, err := operator.parseExportEntry(fields)
+		if err != nil {
+			operator.Logger().Warn("Failed to parse journal entry", zap.Error(err))
+			return nil, "", nil
+		}
+		return e, cursor, nil
+	}
+
+	line, err := r.ReadBytes('\n')
+	if err != nil {
+		return nil, "", err
+	}
+	e, cursor, err := operator.parseJournalEntry(line)
+	if err != nil {
+		operator.Logger().Warn("Failed to parse journal entry", zap.Error(err))
+		return nil, "", nil
+	}
+	return e, cursor, nil
+}
+
+// parseJournalEntry parses one line of `journalctl --output=json`.
 func (operator *Input) parseJournalEntry(line []byte) (*entry.Entry, string, error) {
 	var body map[string]any
 	err := gojson.Unmarshal(line, &body)
@@ -226,6 +278,31 @@ func (operator *Input) parseJournalEntry(line []byte) (*entry.Entry, string, err
 		return nil, "", err
 	}
 
+	return operator.newEntry(body, strings.TrimSpace(string(line)))
+}
+
+// parseExportEntry builds an entry from the fields read from
+// `journalctl --output=export`. The export format is not usable as the original
+// record: it can contain binary data. So the original record is the entry as JSON,
+// which is what `journalctl --output=json` would have written.
+func (operator *Input) parseExportEntry(fields map[string]any) (*entry.Entry, string, error) {
+	original := ""
+	if operator.includeLogRecordOriginal {
+		// This has to be done first, newEntry changes the fields.
+		raw, err := gojson.Marshal(fields)
+		if err != nil {
+			return nil, "", fmt.Errorf("convert entry to JSON: %w", err)
+		}
+		original = string(raw)
+	}
+
+	return operator.newEntry(fields, original)
+}
+
+// newEntry creates an entry from the fields of a journal entry, no matter which
+// output format they were read from. original is added as
+// log.record.original if the operator is configured to do so.
+func (operator *Input) newEntry(body map[string]any, original string) (*entry.Entry, string, error) {
 	timestamp, ok := body["__REALTIME_TIMESTAMP"]
 	if !ok {
 		return nil, "", errors.New("journald body missing __REALTIME_TIMESTAMP field")
@@ -280,7 +357,7 @@ func (operator *Input) parseJournalEntry(line []byte) (*entry.Entry, string, err
 	e.Timestamp = time.Unix(0, timestampInt*1000) // in microseconds
 
 	if operator.includeLogRecordOriginal {
-		e.AddAttribute(string(conventions.LogRecordOriginalKey), strings.TrimSpace(string(line)))
+		e.AddAttribute(string(conventions.LogRecordOriginalKey), original)
 	}
 
 	return e, cursorString, nil
