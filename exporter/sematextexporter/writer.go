@@ -51,12 +51,7 @@ func newSematextHTTPWriter(logger common.Logger, config *Config, telemetrySettin
 
 	return &sematextHTTPWriter{
 		encoderPool: sync.Pool{
-			New: func() any {
-				e := new(lineprotocol.Encoder)
-				e.SetLax(false)
-				e.SetPrecision(lineprotocol.Nanosecond)
-				return e
-			},
+			New: func() any { return newEncoder() },
 		},
 		telemetrySettings: telemetrySettings,
 		writeURL:          writeURL,
@@ -104,6 +99,13 @@ func (w *sematextHTTPWriter) Shutdown(_ context.Context) error {
 	return nil
 }
 
+func newEncoder() *lineprotocol.Encoder {
+	e := new(lineprotocol.Encoder)
+	e.SetLax(false)
+	e.SetPrecision(lineprotocol.Nanosecond)
+	return e
+}
+
 func (w *sematextHTTPWriter) NewBatch() otel2influx.InfluxWriterBatch {
 	return newSematextHTTPWriterBatch(w)
 }
@@ -127,7 +129,11 @@ func newSematextHTTPWriterBatch(w *sematextHTTPWriter) *sematextHTTPWriterBatch 
 // If the buffer is full, it will be flushed by calling WriteBatch.
 func (b *sematextHTTPWriterBatch) EnqueuePoint(ctx context.Context, measurement string, tags map[string]string, fields map[string]any, ts time.Time, _ common.InfluxMetricValueType) error {
 	if b.encoder == nil {
-		b.encoder = b.encoderPool.Get().(*lineprotocol.Encoder)
+		encoder, ok := b.encoderPool.Get().(*lineprotocol.Encoder)
+		if !ok {
+			encoder = newEncoder()
+		}
+		b.encoder = encoder
 	}
 	// Add token and os.host tags
 	if tags == nil {
