@@ -2175,47 +2175,89 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 	}
 	var errs []error
 
-	totalElapsedTimeDiffsMicrosecond := make([]int64, len(rows))
+	type queryHit struct {
+		row                     sqlquery.StringMap
+		queryHashVal            string
+		queryPlanHashVal        string
+		elapsedTimeMicroseconds int64
+		executionCount          int64
+		logicalReads            int64
+		logicalWrites           int64
+		physicalReads           int64
+		rowsReturned            int64
+		totalGrant              int64
+		totalWorkerTimeMicrosec int64
+		procExecCount           int64
+	}
 
-	for i, row := range rows {
+	// Single pass: update the cache and compute deltas for every row so every counter
+	// delta covers the same scrape-to-scrape window as elapsed time. Rows dropped here
+	// (no new executions, or empty/comment-only text) still had their caches refreshed
+	// above, so a later re-entry into top-N emits only the latest scrape's delta.
+	hits := make([]queryHit, 0, len(rows))
+	for _, row := range rows {
 		queryHashVal := hex.EncodeToString([]byte(row[queryHash]))
 		queryPlanHashVal := hex.EncodeToString([]byte(row[queryPlanHash]))
 		procID := row[storedProcedureID] // defaulted to '0' if not present
+
+		hit := queryHit{
+			row:              row,
+			queryHashVal:     queryHashVal,
+			queryPlanHashVal: queryPlanHashVal,
+		}
 
 		elapsedTimeMicrosecond, err := strconv.ParseInt(row[totalElapsedTime], 10, 64)
 		if err != nil {
 			s.logger.Warn(fmt.Sprintf("sqlServerScraperHelper failed getting rows: %s", err))
 			errs = append(errs, err)
-		} else {
-			// we're trying to get the queries that used the most time.
-			// caching the total elapsed time (in microsecond) and compare in the next scrape.
-			if cached, diff := s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, totalElapsedTime, elapsedTimeMicrosecond); cached && diff > 0 {
-				totalElapsedTimeDiffsMicrosecond[i] = diff
+		} else if cached, diff := s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, totalElapsedTime, elapsedTimeMicrosecond); cached && diff > 0 {
+			hit.elapsedTimeMicroseconds = diff
+		}
+
+		cacheMetric := func(colName string, field *int64) {
+			val, parseErr := retrieveInt(row, colName)
+			if parseErr != nil {
+				s.logger.Error(fmt.Sprintf("sqlServerScraperHelper failed parsing %s. original value: %s, err: %s", colName, row[colName], parseErr))
+				errs = append(errs, parseErr)
+				return
+			}
+			if cached, delta := s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, colName, val.(int64)); cached {
+				*field = delta
 			}
 		}
-	}
-	// sort the rows based on the totalElapsedTimeDiffs in descending order,
-	// only report first T(T=topQueryCount) rows.
-	rows = sortRows(rows, totalElapsedTimeDiffsMicrosecond, s.config.TopQueryCollection.TopQueryCount)
-
-	// sort the totalElapsedTimeDiffs in descending order as well
-	sort.Slice(totalElapsedTimeDiffsMicrosecond, func(i, j int) bool { return totalElapsedTimeDiffsMicrosecond[i] > totalElapsedTimeDiffsMicrosecond[j] })
-
-	resourcesAdded := false
-	now := time.Now()
-	timestamp := pcommon.NewTimestampFromTime(now)
-	s.lastExecutionTimestamp = now
-	for i, row := range rows {
-		// reporting human-readable query hash and query hash plan
-		queryHashVal := hex.EncodeToString([]byte(row[queryHash]))
-		queryPlanHashVal := hex.EncodeToString([]byte(row[queryPlanHash]))
-		procID := row[storedProcedureID]
+		cacheMetric(executionCount, &hit.executionCount)
+		cacheMetric(logicalReads, &hit.logicalReads)
+		cacheMetric(logicalWrites, &hit.logicalWrites)
+		cacheMetric(physicalReads, &hit.physicalReads)
+		cacheMetric(rowsReturned, &hit.rowsReturned)
+		cacheMetric(totalGrant, &hit.totalGrant)
+		cacheMetric(totalWorkerTime, &hit.totalWorkerTimeMicrosec)
+		cacheMetric(storedProcedureExecutionCount, &hit.procExecCount)
 
 		trimmedQueryText := strings.TrimSpace(row[queryText])
 		if trimmedQueryText == "" || strings.HasPrefix(trimmedQueryText, "--") {
 			s.logger.Debug(fmt.Sprintf("skipping empty or comment-only SQL statement: %v", row[queryText]))
 			continue
 		}
+		if hit.executionCount == 0 || hit.elapsedTimeMicroseconds == 0 {
+			continue
+		}
+		hits = append(hits, hit)
+	}
+
+	priorities := make([]int64, len(hits))
+	for i, h := range hits {
+		priorities[i] = h.elapsedTimeMicroseconds
+	}
+	hits = sortRows(hits, priorities, s.config.TopQueryCollection.TopQueryCount)
+
+	resourcesAdded := false
+	now := time.Now()
+	timestamp := pcommon.NewTimestampFromTime(now)
+	s.lastExecutionTimestamp = now
+
+	for _, hit := range hits {
+		row := hit.row
 
 		queryTextVal := s.retrieveValue(row, queryText, &errs, func(row sqlquery.StringMap, columnName string) (any, error) {
 			statement := row[columnName]
@@ -2232,72 +2274,15 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 			continue
 		}
 
-		databaseNameVal := row[databaseName]
-
-		var cached bool
-
-		executionCountVal := s.retrieveValue(row, executionCount, &errs, retrieveInt)
-		cached, executionCountVal = s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, executionCount, executionCountVal.(int64))
-		if !cached {
-			executionCountVal = int64(0)
-		}
-
-		logicalReadsVal := s.retrieveValue(row, logicalReads, &errs, retrieveInt)
-		cached, logicalReadsVal = s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, logicalReads, logicalReadsVal.(int64))
-		if !cached {
-			logicalReadsVal = int64(0)
-		}
-
-		logicalWritesVal := s.retrieveValue(row, logicalWrites, &errs, retrieveInt)
-		cached, logicalWritesVal = s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, logicalWrites, logicalWritesVal.(int64))
-		if !cached {
-			logicalWritesVal = int64(0)
-		}
-
-		physicalReadsVal := s.retrieveValue(row, physicalReads, &errs, retrieveInt)
-		cached, physicalReadsVal = s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, physicalReads, physicalReadsVal.(int64))
-		if !cached {
-			physicalReadsVal = int64(0)
-		}
-
 		queryPlanVal := s.retrieveValue(row, queryPlan, &errs, func(row sqlquery.StringMap, columnName string) (any, error) {
 			return s.obfuscator.obfuscateXMLPlan(row[columnName])
 		})
 
-		rowsReturnedVal := s.retrieveValue(row, rowsReturned, &errs, retrieveInt)
-		cached, rowsReturnedVal = s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, rowsReturned, rowsReturnedVal.(int64))
-		if !cached {
-			rowsReturnedVal = int64(0)
-		}
-
-		totalGrantVal := s.retrieveValue(row, totalGrant, &errs, retrieveInt)
-		cached, totalGrantVal = s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, totalGrant, totalGrantVal.(int64))
-		if !cached {
-			totalGrantVal = int64(0)
-		}
-
-		totalWorkerTimeVal := s.retrieveValue(row, totalWorkerTime, &errs, retrieveInt)
-		cached, totalWorkerTimeVal = s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, totalWorkerTime, totalWorkerTimeVal.(int64))
-		totalWorkerTimeInSecVal := float64(0)
-		if cached {
-			totalWorkerTimeInSecVal = float64(totalWorkerTimeVal.(int64)) / 1_000_000
-		}
-
-		procExecCountVal := s.retrieveValue(row, storedProcedureExecutionCount, &errs, retrieveInt)
-		cached, procExecCountVal = s.cacheAndDiff(queryHashVal, queryPlanHashVal, procID, storedProcedureExecutionCount, procExecCountVal.(int64))
-		if !cached {
-			procExecCountVal = int64(0)
-		}
-
+		databaseNameVal := row[databaseName]
 		lastExecutionTimeVal := row[lastExecutionTime]
 		planCreationTimeVal := row[planCreationTime]
 
-		totalElapsedTimeVal := float64(totalElapsedTimeDiffsMicrosecond[i]) / 1_000_000
-		if count, ok := executionCountVal.(int64); !ok || count == 0 || totalElapsedTimeVal == 0 {
-			continue
-		}
-
-		s.logger.Debug(fmt.Sprintf("QueryHash: %v, PlanHash: %v, DataRow: %v", queryHashVal, queryPlanHashVal, row))
+		s.logger.Debug(fmt.Sprintf("QueryHash: %v, PlanHash: %v, DataRow: %v", hit.queryHashVal, hit.queryPlanHashVal, row))
 
 		if !resourcesAdded {
 			resources = s.setupResourceBuilder(s.lb.NewResourceBuilder(), row).Emit()
@@ -2306,21 +2291,21 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 		s.lb.RecordDbServerTopQueryEvent(
 			context.Background(),
 			timestamp,
-			totalWorkerTimeInSecVal,
+			float64(hit.totalWorkerTimeMicrosec)/1_000_000,
 			queryTextVal.(string),
 			databaseNameVal,
-			executionCountVal.(int64),
-			logicalReadsVal.(int64),
-			logicalWritesVal.(int64),
-			physicalReadsVal.(int64),
-			queryHashVal,
+			hit.executionCount,
+			hit.logicalReads,
+			hit.logicalWrites,
+			hit.physicalReads,
+			hit.queryHashVal,
 			queryPlanVal.(string),
-			queryPlanHashVal,
-			rowsReturnedVal.(int64),
-			totalElapsedTimeVal,
-			totalGrantVal.(int64),
+			hit.queryPlanHashVal,
+			hit.rowsReturned,
+			float64(hit.elapsedTimeMicroseconds)/1_000_000,
+			hit.totalGrant,
 			dbSystemNameVal,
-			procExecCountVal.(int64),
+			hit.procExecCount,
 			row[storedProcedureID],
 			row[storedProcedureName],
 			lastExecutionTimeVal,
@@ -2331,9 +2316,9 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 			timestamp,
 			databaseNameVal,
 			dbSystemNameVal,
-			queryHashVal,
+			hit.queryHashVal,
 			queryPlanVal.(string),
-			queryPlanHashVal,
+			hit.queryPlanHashVal,
 		)
 	}
 	return resources, errors.Join(errs...)
@@ -2378,22 +2363,23 @@ func (s *sqlServerScraperHelper) cacheAndDiff(queryHash, queryPlanHash, procedur
 	return true, 0
 }
 
-// sortRows sorts the rows based on the `values` slice in descending order and return the first M(M=maximum) rows
-// Input: (row: [row1, row2, row3], values: [100, 10, 1000], maximum: 2
-// Expected Output: (row: [row3, row1]
-func sortRows(rows []sqlquery.StringMap, values []int64, maximum uint) []sqlquery.StringMap {
-	results := make([]sqlquery.StringMap, 0)
+// sortRows returns the first M (M=maximum) items ordered by the parallel `values`
+// slice in descending order.
+// Input: (items: [row1, row2, row3], values: [100, 10, 1000], maximum: 2)
+// Expected Output: [row3, row1]
+func sortRows[T any](rows []T, values []int64, maximum uint) []T {
+	results := make([]T, 0)
 
 	if len(rows) == 0 ||
 		len(values) == 0 ||
 		len(rows) != len(values) ||
 		maximum <= 0 {
-		return []sqlquery.StringMap{}
+		return []T{}
 	}
-	pq := make(priorityqueue.PriorityQueue[sqlquery.StringMap, int64], len(rows))
+	pq := make(priorityqueue.PriorityQueue[T, int64], len(rows))
 	for i, row := range rows {
 		value := values[i]
-		pq[i] = &priorityqueue.QueueItem[sqlquery.StringMap, int64]{
+		pq[i] = &priorityqueue.QueueItem[T, int64]{
 			Value:    row,
 			Priority: value,
 			Index:    i,
@@ -2402,7 +2388,7 @@ func sortRows(rows []sqlquery.StringMap, values []int64, maximum uint) []sqlquer
 	heap.Init(&pq)
 
 	for pq.Len() > 0 && len(results) < int(maximum) {
-		item := heap.Pop(&pq).(*priorityqueue.QueueItem[sqlquery.StringMap, int64])
+		item := heap.Pop(&pq).(*priorityqueue.QueueItem[T, int64])
 		results = append(results, item.Value)
 	}
 	return results

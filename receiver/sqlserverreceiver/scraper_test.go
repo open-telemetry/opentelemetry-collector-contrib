@@ -1142,7 +1142,7 @@ func TestScrapeCacheAndDiff(t *testing.T) {
 }
 
 func TestSortRows(t *testing.T) {
-	assert.Equal(t, []sqlquery.StringMap{}, sortRows(nil, nil, 0))
+	assert.Equal(t, []sqlquery.StringMap{}, sortRows[sqlquery.StringMap](nil, nil, 0))
 	assert.Equal(t, []sqlquery.StringMap{}, sortRows([]sqlquery.StringMap{}, []int64{}, 0))
 	assert.Equal(t, []sqlquery.StringMap{}, sortRows([]sqlquery.StringMap{
 		{"column": "1"},
@@ -1458,6 +1458,151 @@ func TestQueryTextAndPlanQueryMetricsShouldBeCachedSinceFirstCollection(t *testi
 	pecValue, ok := scraper.cache.Get(keyPrefix + "-" + procedureExecutionCount)
 	assert.True(t, ok, "Expected to find procedureExecutionCount in cache right after the first collection")
 	assert.Equal(t, 0, int(pecValue))
+}
+
+// mockReplayClient returns a different fixed response for each successive QueryRows call.
+// It lets a test simulate several scrapes with controlled per-row metric values.
+type mockReplayClient struct {
+	responses [][]sqlquery.StringMap
+	callIndex int
+}
+
+func (mc *mockReplayClient) QueryRows(context.Context, ...any) ([]sqlquery.StringMap, error) {
+	if mc.callIndex >= len(mc.responses) {
+		return nil, nil
+	}
+	resp := mc.responses[mc.callIndex]
+	mc.callIndex++
+	return resp, nil
+}
+
+// TestQueryTextAndPlanQueryCounterDeltaCoversSingleScrapeWindow is a regression
+// test for an earlier bug where total_elapsed_time was cached for every row of
+// every scrape, but execution_count, total_worker_time, and the other counter
+// metrics were cached only for rows that survived the top-N filter. A query
+// that fell out of top-N for one scrape and then returned would emit counter
+// deltas that covered the whole gap (two or more scrape windows) rather than
+// the latest scrape interval. The fix refreshes every cache entry on every
+// scrape, so this test asserts the returning query's deltas span exactly one
+// scrape interval.
+func TestQueryTextAndPlanQueryCounterDeltaCoversSingleScrapeWindow(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "sa"
+	cfg.Password = "password"
+	cfg.Port = 1433
+	cfg.Server = "0.0.0.0"
+	enableSQLServerResourceAttributesForTests(&cfg.LogsBuilderConfig.ResourceAttributes)
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+	require.NoError(t, cfg.Validate())
+
+	configureAllScraperMetricsAndEvents(cfg, false)
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+	cfg.TopQueryCollection.TopQueryCount = 1
+	cfg.TopQueryCollection.CollectionInterval = cfg.ControllerConfig.CollectionInterval
+
+	scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	require.NotNil(t, scrapers)
+	scraper := scrapers[0]
+
+	const (
+		aHash     = "AAAAAAAAAAAAAAAAAA"
+		aPlanHash = "11111111111111111111"
+		bHash     = "BBBBBBBBBBBBBBBBBB"
+		bPlanHash = "22222222222222222222"
+	)
+
+	rowFor := func(hash, planHash string, elapsed, exec, worker, lReads, lWrites, pReads, rows, grant int) sqlquery.StringMap {
+		return sqlquery.StringMap{
+			"sql_instance":              "sqlserver",
+			"computer_name":             "test-host",
+			"query_plan_handle":         "0x00",
+			"query_hash":                hash,
+			"query_plan_hash":           planHash,
+			"execution_count":           fmt.Sprintf("%d", exec),
+			"total_elapsed_time":        fmt.Sprintf("%d", elapsed),
+			"total_worker_time":         fmt.Sprintf("%d", worker),
+			"total_logical_reads":       fmt.Sprintf("%d", lReads),
+			"total_physical_reads":      fmt.Sprintf("%d", pReads),
+			"total_logical_writes":      fmt.Sprintf("%d", lWrites),
+			"total_rows":                fmt.Sprintf("%d", rows),
+			"total_grant_kb":            fmt.Sprintf("%d", grant),
+			"query_text":                "SELECT 1",
+			"database_name":             "master",
+			"last_execution_time":       "2026-01-15T10:30:00",
+			"plan_creation_time":        "2026-01-10T08:00:00",
+			"query_plan":                "<ShowPlanXML></ShowPlanXML>",
+			"procedure_id":              "0",
+			"procedure_name":            "",
+			"procedure_execution_count": "0",
+		}
+	}
+
+	// Scrape 1 primes the cache. No emission because deltas are zero on first sight.
+	scrape1 := []sqlquery.StringMap{
+		rowFor(aHash, aPlanHash, 1000, 100, 500, 50, 5, 20, 10, 100),
+		rowFor(bHash, bPlanHash, 500, 50, 250, 25, 3, 10, 5, 50),
+	}
+	// Scrape 2: A's elapsed-time delta (500) is smaller than B's (2000), so A
+	// drops out of the top-1. Only B is emitted. Under the buggy code, A's
+	// counter caches would not be refreshed here.
+	scrape2 := []sqlquery.StringMap{
+		rowFor(aHash, aPlanHash, 1500, 150, 750, 75, 8, 30, 15, 150),
+		rowFor(bHash, bPlanHash, 2500, 100, 1250, 100, 10, 40, 20, 200),
+	}
+	// Scrape 3: A dominates again (elapsed delta 1500 vs B's 100). A's
+	// execution_count delta must be 200 - 150 = 50 (scrape 2 -> scrape 3).
+	// Without the fix it would be 200 - 100 = 100 (scrape 1 -> scrape 3,
+	// because scrape 2 never refreshed A's counter cache).
+	scrape3 := []sqlquery.StringMap{
+		rowFor(aHash, aPlanHash, 3000, 200, 1250, 125, 12, 50, 25, 250),
+		rowFor(bHash, bPlanHash, 2600, 150, 1500, 120, 11, 45, 22, 220),
+	}
+
+	scraper.client = &mockReplayClient{
+		responses: [][]sqlquery.StringMap{scrape1, scrape2, scrape3},
+	}
+
+	var lastLogs plog.Logs
+	for i := 1; i <= 3; i++ {
+		scraper.lastExecutionTimestamp = time.Unix(0, 0) // defeat the collection-interval gate
+		logs, err := scraper.ScrapeLogs(t.Context())
+		require.NoError(t, err, "scrape %d returned an error", i)
+		lastLogs = logs
+	}
+
+	expectedAHash := hex.EncodeToString([]byte(aHash))
+
+	var aRecord plog.LogRecord
+	found := false
+	for ri := 0; ri < lastLogs.ResourceLogs().Len(); ri++ {
+		rl := lastLogs.ResourceLogs().At(ri)
+		for si := 0; si < rl.ScopeLogs().Len(); si++ {
+			lrs := rl.ScopeLogs().At(si).LogRecords()
+			for li := 0; li < lrs.Len(); li++ {
+				lr := lrs.At(li)
+				if lr.EventName() != "db.server.top_query" {
+					continue
+				}
+				qh, ok := lr.Attributes().Get("sqlserver.query_hash")
+				if ok && qh.Str() == expectedAHash {
+					aRecord = lr
+					found = true
+				}
+			}
+		}
+	}
+	require.True(t, found, "expected db.server.top_query record for query A on scrape 3")
+
+	execCount, ok := aRecord.Attributes().Get("sqlserver.execution_count")
+	require.True(t, ok, "sqlserver.execution_count attribute missing from scrape 3 record")
+	assert.Equal(t, int64(50), execCount.Int(),
+		"execution_count delta must cover only scrape 2 -> scrape 3 (50); a delta of 100 "+
+			"indicates counter caches were not refreshed while the query was out of top-N")
+
+	workerTime, ok := aRecord.Attributes().Get("sqlserver.total_worker_time")
+	require.True(t, ok, "sqlserver.total_worker_time attribute missing from scrape 3 record")
+	assert.InDelta(t, 0.0005, workerTime.Double(), 1e-9,
+		"total_worker_time delta must cover only scrape 2 -> scrape 3 (500us = 0.0005s)")
 }
 
 func TestQueryTextAndPlanQuery(t *testing.T) {
