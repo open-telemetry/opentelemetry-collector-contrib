@@ -27,6 +27,8 @@ import (
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/vcenterreceiver/internal/metadata"
 )
 
 func TestDatacenters(t *testing.T) {
@@ -198,10 +200,12 @@ func TestVMs(t *testing.T) {
 
 func TestVMsPerDatastoreUsage(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
-		t.Run(fmt.Sprintf("metric enabled %t", enabled), func(t *testing.T) {
+		t.Run(fmt.Sprintf("datastore attribute enabled %t", enabled), func(t *testing.T) {
 			simulator.Test(func(ctx context.Context, c *vim25.Client) {
 				cfg := createDefaultConfig().(*Config)
-				cfg.MetricsBuilderConfig.Metrics.VcenterVMDatastoreUsage.Enabled = enabled
+				if enabled {
+					cfg.MetricsBuilderConfig.Metrics.VcenterVMDiskUsage.EnabledAttributes = append(cfg.MetricsBuilderConfig.Metrics.VcenterVMDiskUsage.EnabledAttributes, metadata.VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName)
+				}
 				finder := find.NewFinder(c)
 				client := vcenterClient{
 					logger:    zap.NewNop(),

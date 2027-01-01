@@ -22,7 +22,8 @@ import (
 
 func TestRecordVMStats_IncompleteDataDoesNotPanic(t *testing.T) {
 	scraper := &vcenterMetricScraper{
-		mb: metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
+		config: &Config{MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig()},
+		mb:     metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
 	}
 	ts := pcommon.NewTimestampFromTime(time.Now())
 
@@ -307,7 +308,8 @@ func TestRecordVMStats_CPUMetricsFollowPowerStateNotUsage(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			scraper := &vcenterMetricScraper{
-				mb: metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
+				config: &Config{MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig()},
+				mb:     metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
 			}
 			vm := &mo.VirtualMachine{
 				Config: &types.VirtualMachineConfigInfo{
@@ -710,7 +712,8 @@ func newStateMetricsScraper() *vcenterMetricScraper {
 	cfg.Metrics.VcenterDatastoreAlarmCount.Enabled = true
 	cfg.Metrics.VcenterVMPowerStatus.Enabled = true
 	return &vcenterMetricScraper{
-		mb: metadata.NewMetricsBuilder(cfg, receivertest.NewNopSettings(metadata.Type)),
+		config: &Config{MetricsBuilderConfig: cfg},
+		mb:     metadata.NewMetricsBuilder(cfg, receivertest.NewNopSettings(metadata.Type)),
 	}
 }
 
@@ -779,7 +782,7 @@ func metricDataPoints(metrics pmetric.Metrics, name string) map[string]float64 {
 	return values
 }
 
-func TestRecordVMDatastoreUsage(t *testing.T) {
+func TestRecordVMDiskUsagePerDatastore(t *testing.T) {
 	testCases := []struct {
 		name    string
 		storage *types.VirtualMachineStorageInfo
@@ -823,7 +826,7 @@ func TestRecordVMDatastoreUsage(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			mbc := metadata.NewDefaultMetricsBuilderConfig()
-			mbc.Metrics.VcenterVMDatastoreUsage.Enabled = true
+			mbc.Metrics.VcenterVMDiskUsage.EnabledAttributes = append(mbc.Metrics.VcenterVMDiskUsage.EnabledAttributes, metadata.VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName)
 			scraper := &vcenterMetricScraper{
 				mb: metadata.NewMetricsBuilder(mbc, receivertest.NewNopSettings(metadata.Type)),
 				scrapeData: &vcenterScrapeData{
@@ -834,14 +837,14 @@ func TestRecordVMDatastoreUsage(t *testing.T) {
 				},
 			}
 
-			scraper.recordVMDatastoreUsage(pcommon.NewTimestampFromTime(time.Now()), &mo.VirtualMachine{Storage: tc.storage})
+			scraper.recordVMDiskUsagePerDatastore(pcommon.NewTimestampFromTime(time.Now()), &mo.VirtualMachine{Storage: tc.storage})
 
 			require.Equal(t, tc.want, datastoreUsageValues(scraper.mb.Emit()))
 		})
 	}
 }
 
-// datastoreUsageValues returns vcenter.vm.datastore.usage values keyed by "<datastore>/<disk_state>"
+// datastoreUsageValues returns vcenter.vm.disk.usage values keyed by "<datastore>/<disk_state>"
 func datastoreUsageValues(metrics pmetric.Metrics) map[string]int64 {
 	values := map[string]int64{}
 	rms := metrics.ResourceMetrics()
@@ -851,7 +854,7 @@ func datastoreUsageValues(metrics pmetric.Metrics) map[string]int64 {
 			ms := sms.At(j).Metrics()
 			for k := 0; k < ms.Len(); k++ {
 				m := ms.At(k)
-				if m.Name() != "vcenter.vm.datastore.usage" {
+				if m.Name() != "vcenter.vm.disk.usage" {
 					continue
 				}
 				dps := m.Sum().DataPoints()

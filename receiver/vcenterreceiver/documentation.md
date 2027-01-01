@@ -635,6 +635,8 @@ As measured over the most recent 20s interval. Requires Performance Level 2.
 
 The amount of storage space used by the virtual machine.
 
+The `used` state is the space vSphere reports as committed, and `available` is uncommitted space the virtual machine can still grow into (for example on thin-provisioned disks), not free space on the datastore.
+
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | By | Sum | Int | Cumulative | false | Development |
@@ -644,6 +646,7 @@ The amount of storage space used by the virtual machine.
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | disk_state | The state of storage and whether it is already allocated or free. | Str: ``available``, ``used`` | Recommended | - |
+| vcenter.datastore.name | The name of the vCenter datastore. | Any Str | Opt-In | - |
 
 ### vcenter.vm.disk.utilization
 
@@ -956,21 +959,6 @@ As measured over the most recent 20s interval.
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | cpu_state | CPU time spent in idle, ready or idle state. | Str: ``idle``, ``ready``, ``wait`` | Recommended | - |
 | object | The object on the virtual machine or host that is being reported on. | Any Str | Recommended | - |
-
-### vcenter.vm.datastore.usage
-
-The amount of storage space used by the virtual machine on each datastore.
-
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Development |
-
-#### Attributes
-
-| Name | Description | Values | Requirement Level | Semantic Convention |
-| ---- | ----------- | ------ | ----------------- | ------------------- |
-| vcenter.datastore.name | The name of the vCenter datastore. | Any Str | Recommended | - |
-| disk_state | The state of storage and whether it is already allocated or free. | Str: ``available``, ``used`` | Recommended | - |
 
 ### vcenter.vm.memory.granted
 

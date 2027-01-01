@@ -293,8 +293,8 @@ func (vc *vcenterClient) VMs(ctx context.Context, containerMoRef vt.ManagedObjec
 		"resourcePool",
 		"parentVApp",
 	}
-	// Only fetch per datastore usage when its metric is enabled
-	if vc.cfg.MetricsBuilderConfig.Metrics.VcenterVMDatastoreUsage.Enabled {
+	// Only fetch per datastore usage when the datastore attribute is enabled
+	if vc.cfg.perDatastoreDiskUsageEnabled() {
 		props = append(props, "storage.perDatastoreUsage")
 	}
 

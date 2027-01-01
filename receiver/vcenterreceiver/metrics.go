@@ -343,8 +343,8 @@ func (v *vcenterMetricScraper) recordHostVSANMetrics(vSANMetrics *vSANMetricResu
 	}
 }
 
-// recordVMDatastoreUsage records the storage used by a vSphere Virtual Machine on each of its datastores
-func (v *vcenterMetricScraper) recordVMDatastoreUsage(ts pcommon.Timestamp, vm *mo.VirtualMachine) {
+// recordVMDiskUsagePerDatastore records the storage used by a vSphere Virtual Machine on each of its datastores
+func (v *vcenterMetricScraper) recordVMDiskUsagePerDatastore(ts pcommon.Timestamp, vm *mo.VirtualMachine) {
 	if vm.Storage == nil {
 		return
 	}
@@ -353,8 +353,8 @@ func (v *vcenterMetricScraper) recordVMDatastoreUsage(ts pcommon.Timestamp, vm *
 		if !ok {
 			continue
 		}
-		v.mb.RecordVcenterVMDatastoreUsageDataPoint(ts, usage.Committed, dsName, metadata.AttributeDiskStateUsed)
-		v.mb.RecordVcenterVMDatastoreUsageDataPoint(ts, usage.Uncommitted, dsName, metadata.AttributeDiskStateAvailable)
+		v.mb.RecordVcenterVMDiskUsageDataPoint(ts, usage.Committed, metadata.AttributeDiskStateUsed, dsName)
+		v.mb.RecordVcenterVMDiskUsageDataPoint(ts, usage.Uncommitted, metadata.AttributeDiskStateAvailable, dsName)
 	}
 }
 
@@ -374,16 +374,18 @@ func (v *vcenterMetricScraper) recordVMStats(
 		})
 	}
 
-	v.recordVMDatastoreUsage(ts, vm)
-
 	if vm.Summary.Storage == nil || vm.Config == nil || hs == nil || hs.Summary.Hardware == nil {
 		return
 	}
 	diskUsed := vm.Summary.Storage.Committed
 	diskFree := vm.Summary.Storage.Uncommitted
 
-	v.mb.RecordVcenterVMDiskUsageDataPoint(ts, diskUsed, metadata.AttributeDiskStateUsed)
-	v.mb.RecordVcenterVMDiskUsageDataPoint(ts, diskFree, metadata.AttributeDiskStateAvailable)
+	if v.config.perDatastoreDiskUsageEnabled() {
+		v.recordVMDiskUsagePerDatastore(ts, vm)
+	} else {
+		v.mb.RecordVcenterVMDiskUsageDataPoint(ts, diskUsed, metadata.AttributeDiskStateUsed, "")
+		v.mb.RecordVcenterVMDiskUsageDataPoint(ts, diskFree, metadata.AttributeDiskStateAvailable, "")
+	}
 
 	if vm.Config.Template {
 		return

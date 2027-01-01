@@ -151,9 +151,6 @@ all_set:
       enabled: true
     vcenter.vm.cpu.utilization:
       enabled: true
-    vcenter.vm.datastore.usage:
-      enabled: true
-      attributes: ["vcenter.datastore.name","disk_state"]
     vcenter.vm.disk.latency.avg:
       enabled: true
       attributes: ["direction","disk_type","object"]
@@ -165,7 +162,7 @@ all_set:
       attributes: ["direction","object"]
     vcenter.vm.disk.usage:
       enabled: true
-      attributes: ["disk_state"]
+      attributes: ["disk_state","vcenter.datastore.name"]
     vcenter.vm.disk.utilization:
       enabled: true
     vcenter.vm.memory.ballooned:
@@ -387,9 +384,6 @@ reaggregate_set:
       enabled: true
     vcenter.vm.cpu.utilization:
       enabled: true
-    vcenter.vm.datastore.usage:
-      enabled: true
-      attributes: []
     vcenter.vm.disk.latency.avg:
       enabled: true
       attributes: []
@@ -623,9 +617,6 @@ none_set:
       enabled: false
     vcenter.vm.cpu.utilization:
       enabled: false
-    vcenter.vm.datastore.usage:
-      enabled: false
-      attributes: ["vcenter.datastore.name","disk_state"]
     vcenter.vm.disk.latency.avg:
       enabled: false
       attributes: ["direction","disk_type","object"]
@@ -637,7 +628,7 @@ none_set:
       attributes: ["direction","object"]
     vcenter.vm.disk.usage:
       enabled: false
-      attributes: ["disk_state"]
+      attributes: ["disk_state","vcenter.datastore.name"]
     vcenter.vm.disk.utilization:
       enabled: false
     vcenter.vm.memory.ballooned:

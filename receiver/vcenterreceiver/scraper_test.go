@@ -57,7 +57,7 @@ func TestScrapeConfigsEnabled(t *testing.T) {
 	optConfigs.Metrics.VcenterDatastoreMaintenanceStatus.Enabled = true
 	optConfigs.Metrics.VcenterDatastoreAlarmCount.Enabled = true
 	optConfigs.Metrics.VcenterVMPowerStatus.Enabled = true
-	optConfigs.Metrics.VcenterVMDatastoreUsage.Enabled = true
+	optConfigs.Metrics.VcenterVMDiskUsage.EnabledAttributes = append(optConfigs.Metrics.VcenterVMDiskUsage.EnabledAttributes, metadata.VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName)
 
 	cfg := &Config{
 		MetricsBuilderConfig: optConfigs,
