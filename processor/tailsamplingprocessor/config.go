@@ -401,6 +401,11 @@ func (cfg *Config) Validate() error {
 		)
 	}
 
+	// With 0 the processor can never hold a trace; block_on_overflow would wait forever.
+	if cfg.NumTraces == 0 {
+		return errors.New("num_traces must be greater than 0")
+	}
+
 	if cfg.NumShards > maxNumShards {
 		return fmt.Errorf("num_shards (%d) must not exceed %d", cfg.NumShards, maxNumShards)
 	}

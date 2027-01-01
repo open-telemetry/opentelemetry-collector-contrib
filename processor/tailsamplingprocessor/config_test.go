@@ -228,6 +228,19 @@ func TestLoadConfig(t *testing.T) {
 		}, cfg)
 }
 
+func TestConfigValidateNumTraces(t *testing.T) {
+	cfg := &Config{
+		SamplingStrategy: samplingStrategyTraceComplete,
+		NumTraces:        0,
+	}
+	err := cfg.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "num_traces")
+
+	cfg.NumTraces = 1
+	require.NoError(t, cfg.Validate())
+}
+
 func TestConfigValidateNumShards(t *testing.T) {
 	tailStorageID := component.MustNewID("tail_storage_pebble")
 
@@ -275,6 +288,7 @@ func TestConfigValidateNumShards(t *testing.T) {
 
 			cfg := &Config{
 				SamplingStrategy: samplingStrategyTraceComplete,
+				NumTraces:        1,
 				NumShards:        tc.numShards,
 				TailStorageID:    tc.tailStorage,
 			}
@@ -331,6 +345,7 @@ func TestConfigValidateTailStorageFeatureGate(t *testing.T) {
 
 			cfg := &Config{
 				SamplingStrategy: samplingStrategyTraceComplete,
+				NumTraces:        1,
 				TailStorageID:    tc.tailStorage,
 			}
 
