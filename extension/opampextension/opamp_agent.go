@@ -134,6 +134,11 @@ func (o *opampAgent) Start(ctx context.Context, host component.Host) error {
 		return err
 	}
 
+	payloadTrustProvider, err := newPayloadTrustProvider(o.cfg.Server, o.logger)
+	if err != nil {
+		return err
+	}
+
 	if o.cfg.PPID != 0 {
 		go monitorPPID(o.lifetimeCtx, o.cfg.PPIDPollInterval, o.cfg.PPID, o.reportFunc)
 	}
@@ -149,6 +154,9 @@ func (o *opampAgent) Start(ctx context.Context, host component.Host) error {
 		TLSConfig:      tls,
 		OpAMPServerURL: o.cfg.Server.GetEndpoint(),
 		InstanceUid:    types.InstanceUid(o.instanceUID),
+		// opamp-go fails Start unless the provider is set exactly when the
+		// advertised capabilities include RequiresPayloadTrustVerification.
+		PayloadTrustProvider: payloadTrustProvider,
 		Callbacks: types.Callbacks{
 			OnConnect: func(_ context.Context) {
 				o.logger.Debug("Connected to the OpAMP server")
@@ -198,7 +206,7 @@ func (o *opampAgent) Start(ctx context.Context, host component.Host) error {
 		}
 	}
 
-	capabilities := o.capabilities.toAgentCapabilities()
+	capabilities := o.advertisedCapabilities()
 	if err := o.opampClient.SetCapabilities(&capabilities); err != nil {
 		return err
 	}

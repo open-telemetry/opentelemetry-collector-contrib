@@ -1,0 +1,7 @@
+server:
+  ws:
+    endpoint: wss://127.0.0.1:4320/v1/opamp
+  message_attestation:
+    tofu:
+      anchor_file: /var/lib/otelcol/opamp-payload-anchor.pem
+instance_uid: 01BX5ZZKBKACTAV9WEVGEMMVRZ

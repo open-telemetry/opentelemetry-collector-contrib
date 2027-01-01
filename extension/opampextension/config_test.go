@@ -4,6 +4,7 @@
 package opampextension
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
@@ -552,5 +554,126 @@ func TestCapabilities_toAgentCapabilities(t *testing.T) {
 			}
 			assert.Equalf(t, tt.want, caps.toAgentCapabilities(), "toAgentCapabilities()")
 		})
+	}
+}
+
+func TestUnmarshalMessageAttestationConfig(t *testing.T) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_message_attestation.yaml"))
+	require.NoError(t, err)
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	require.NoError(t, cm.Unmarshal(cfg))
+	assert.Equal(t,
+		configoptional.Some(MessageAttestation{
+			TOFU: configoptional.Some(TOFU{AnchorFile: "/var/lib/otelcol/opamp-payload-anchor.pem"}),
+		}),
+		cfg.Server.MessageAttestation)
+	assert.NoError(t, confmap.Validate(cfg))
+}
+
+// TestMessageAttestationConfig loads server::message_attestation as the
+// Collector does: unmarshal, then validate every nested struct.
+func TestMessageAttestationConfig(t *testing.T) {
+	tests := []struct {
+		name string
+		// attestation is appended under server: in the YAML.
+		attestation      string
+		expectedLoadErr  string
+		expectedValidErr string
+		// wantEnabled is whether the loaded config verifies server messages.
+		wantEnabled bool
+	}{
+		{name: "not set"},
+		{
+			name: "trust anchor file",
+			attestation: `
+  message_attestation:
+    trust_anchor_file: /etc/otelcol/opamp-payload-ca.pem`,
+			wantEnabled: true,
+		},
+		{
+			name: "tofu",
+			attestation: `
+  message_attestation:
+    tofu:
+      anchor_file: /var/lib/otelcol/opamp-payload-anchor.pem`,
+			wantEnabled: true,
+		},
+		{
+			// configoptional turns enabled: false into an unset block.
+			name: "disabled",
+			attestation: `
+  message_attestation:
+    enabled: false
+    trust_anchor_file: /etc/otelcol/opamp-payload-ca.pem`,
+		},
+		{
+			name: "empty block",
+			attestation: `
+  message_attestation:`,
+			expectedLoadErr: "server::message_attestation is empty",
+		},
+		{
+			name: "empty trust anchor file",
+			attestation: `
+  message_attestation:
+    trust_anchor_file: ""`,
+			expectedValidErr: "one of trust_anchor_file or tofu must be set",
+		},
+		{
+			name: "empty map",
+			attestation: `
+  message_attestation: {}`,
+			expectedValidErr: "one of trust_anchor_file or tofu must be set",
+		},
+		{
+			name: "both trust anchor file and tofu",
+			attestation: `
+  message_attestation:
+    trust_anchor_file: /etc/otelcol/opamp-payload-ca.pem
+    tofu:
+      anchor_file: /var/lib/otelcol/opamp-payload-anchor.pem`,
+			expectedValidErr: "trust_anchor_file and tofu are mutually exclusive",
+		},
+		{
+			name: "tofu without anchor file",
+			attestation: `
+  message_attestation:
+    tofu: {}`,
+			expectedValidErr: "tofu::anchor_file must be set",
+		},
+		{
+			name: "tofu without value",
+			attestation: `
+  message_attestation:
+    tofu:`,
+			expectedValidErr: "one of trust_anchor_file or tofu must be set",
+		},
+	}
+	for _, transport := range []string{"ws", "http"} {
+		for _, tt := range tests {
+			t.Run(transport+"/"+tt.name, func(t *testing.T) {
+				yamlPath := filepath.Join(t.TempDir(), "config.yaml")
+				yamlText := "server:\n  " + transport + ":\n    endpoint: " + transport + "s://127.0.0.1:4320/v1/opamp" + tt.attestation + "\n"
+				require.NoError(t, os.WriteFile(yamlPath, []byte(yamlText), 0o600))
+				cm, err := confmaptest.LoadConf(yamlPath)
+				require.NoError(t, err)
+
+				cfg := NewFactory().CreateDefaultConfig().(*Config)
+				err = cm.Unmarshal(cfg)
+				if tt.expectedLoadErr != "" {
+					require.ErrorContains(t, err, tt.expectedLoadErr)
+					return
+				}
+				require.NoError(t, err)
+
+				err = confmap.Validate(cfg)
+				if tt.expectedValidErr != "" {
+					require.ErrorContains(t, err, tt.expectedValidErr)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantEnabled, cfg.Server.MessageAttestation.HasValue())
+			})
+		}
 	}
 }

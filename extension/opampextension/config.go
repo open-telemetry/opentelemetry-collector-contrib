@@ -17,7 +17,9 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/confmap"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/opampextension/internal/metadata"
@@ -179,6 +181,62 @@ func (h *httpFields) Validate() error {
 type OpAMPServer struct {
 	WS   *commonFields `mapstructure:"ws,omitempty"`
 	HTTP *httpFields   `mapstructure:"http,omitempty"`
+	// MessageAttestation, when set, makes the extension accept only messages
+	// from the OpAMP server that are signed by a trusted key.
+	MessageAttestation configoptional.Optional[MessageAttestation] `mapstructure:"message_attestation,omitempty"`
+}
+
+var _ confmap.Unmarshaler = (*OpAMPServer)(nil)
+
+// Unmarshal rejects an empty message_attestation block. configoptional reads
+// it as unset, which would leave server messages unverified without an error.
+func (s *OpAMPServer) Unmarshal(conf *confmap.Conf) error {
+	if conf.IsSet("message_attestation") && conf.Get("message_attestation") == nil {
+		return errors.New("server::message_attestation is empty: set trust_anchor_file or tofu")
+	}
+	return conf.Unmarshal(s)
+}
+
+// MessageAttestation configures how the extension verifies that messages from
+// the OpAMP server are signed. Exactly one of TrustAnchorFile and TOFU is set.
+type MessageAttestation struct {
+	// TrustAnchorFile is a PEM file with the CA certificates that signing
+	// certificates must chain to.
+	TrustAnchorFile string `mapstructure:"trust_anchor_file"`
+	// TOFU trusts the root CA offered by the server on the first connection and
+	// stores it for later connections.
+	TOFU configoptional.Optional[TOFU] `mapstructure:"tofu"`
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+func (m MessageAttestation) Validate() error {
+	hasTrustAnchorFile := m.TrustAnchorFile != ""
+	hasTOFU := m.TOFU.HasValue()
+	if hasTrustAnchorFile && hasTOFU {
+		return errors.New("trust_anchor_file and tofu are mutually exclusive")
+	}
+	if !hasTrustAnchorFile && !hasTOFU {
+		return errors.New("one of trust_anchor_file or tofu must be set")
+	}
+	return nil
+}
+
+// TOFU configures trust on first use of the root CA that verifies server
+// messages.
+type TOFU struct {
+	// AnchorFile is where the enrolled root CA is stored. It must be on storage
+	// that survives restarts, or every restart enrolls again.
+	AnchorFile string `mapstructure:"anchor_file"`
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+func (t TOFU) Validate() error {
+	if t.AnchorFile == "" {
+		return errors.New("tofu::anchor_file must be set")
+	}
+	return nil
 }
 
 func (s OpAMPServer) GetClient(logger *zap.Logger) client.OpAMPClient {

@@ -15,6 +15,7 @@ require (
 	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/config/confignet v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/config/configtls v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/extension v1.73.1-0.20261218190251-85ffb9cdea48
