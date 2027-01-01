@@ -385,7 +385,7 @@ func (s *Stream) encodeAndSend(wri writeItem, hdrsBuf *bytes.Buffer, hdrsEnc *hp
 
 // read repeatedly reads a batch status and releases the consumers waiting for
 // a response.
-func (s *Stream) read(_ context.Context) error { //nolint:staticcheck
+func (s *Stream) read(_ context.Context) error {
 	// Note we do not use the context, the stream context might
 	// cancel a call to Recv() but the call to processBatchStatus
 	// is non-blocking.
