@@ -403,3 +403,18 @@ func TestApplyRouting(t *testing.T) {
 		})
 	}
 }
+
+func TestRoutingNameUTF8(t *testing.T) {
+	for _, width := range []string{"é", "界", "🌍"} {
+		t.Run(width, func(t *testing.T) {
+			prefix := strings.Repeat("x", maxIndexBytes-1)
+			require.Equal(t, prefix, sanitizeIndexName(prefix+width))
+			prefix = strings.Repeat("x", maxIndexBytes-len(width))
+			require.Equal(t, prefix+width, sanitizeIndexName(prefix+width+"x"))
+			for _, suffix := range []string{"", ".otel"} {
+				prefix = strings.Repeat("x", maxDataStreamBytes-len(suffix)-1)
+				require.Equal(t, prefix+suffix, sanitizeDataStreamField(prefix+width, disallowedDatasetRunes, suffix))
+			}
+		})
+	}
+}
