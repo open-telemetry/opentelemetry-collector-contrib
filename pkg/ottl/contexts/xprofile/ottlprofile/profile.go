@@ -82,7 +82,10 @@ func WithCache(cache *pcommon.Map) TransformContextOption {
 // NewTransformContext returns a new TransformContext with the provided parameters from a pool of contexts.
 // Caller must call TransformContext.Close on the returned TransformContext.
 func NewTransformContext(resourceProfiles pprofile.ResourceProfiles, scopeProfiles pprofile.ScopeProfiles, profile pprofile.Profile, dictionary pprofile.ProfilesDictionary, options ...TransformContextOption) *TransformContext {
-	tCtx := tcPool.Get().(*TransformContext)
+	tCtx, ok := tcPool.Get().(*TransformContext)
+	if !ok {
+		tCtx = &TransformContext{cache: pcommon.NewMap()}
+	}
 	tCtx.profile = profile
 	tCtx.dictionary = dictionary
 	tCtx.instrumentationScope = scopeProfiles.Scope()

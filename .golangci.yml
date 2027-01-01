@@ -810,9 +810,6 @@ linters:
         path: ^internal/otelarrow/
       - linters:
           - forcetypeassert
-        path: ^pkg/ottl/
-      - linters:
-          - forcetypeassert
         path: ^pkg/status/
       - linters:
           - forcetypeassert

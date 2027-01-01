@@ -87,7 +87,10 @@ func WithCache(cache *pcommon.Map) TransformContextOption {
 // dataPoint is the exemplar's parent datapoint and must be one of pmetric.NumberDataPoint,
 // pmetric.HistogramDataPoint, pmetric.ExponentialHistogramDataPoint, or pmetric.SummaryDataPoint.
 func NewTransformContext(resourceMetrics pmetric.ResourceMetrics, scopeMetrics pmetric.ScopeMetrics, metric pmetric.Metric, dataPoint any, exemplar pmetric.Exemplar, options ...TransformContextOption) *TransformContext {
-	tCtx := tcPool.Get().(*TransformContext)
+	tCtx, ok := tcPool.Get().(*TransformContext)
+	if !ok {
+		tCtx = &TransformContext{cache: pcommon.NewMap()}
+	}
 	tCtx.resourceMetrics = resourceMetrics
 	tCtx.scopeMetrics = scopeMetrics
 	tCtx.metric = metric
