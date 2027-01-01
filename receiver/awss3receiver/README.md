@@ -79,7 +79,7 @@ sqs:
   region: "us-east-1"
 ```
 
-**Note:** You must configure your S3 bucket to send event notifications to the SQS queue.
+**Note:** You must configure your S3 bucket to send event notifications to the SQS queue. The receiver accepts direct S3 event notifications, SNS-wrapped S3 notifications, and EventBridge events from `aws.s3` that a rule forwards to SQS.
 Time-based configuration (`starttime`/`endtime`) and SQS configuration cannot be used together.
 
 Use `sqs.client_concurrency` to process multiple S3 objects concurrently in one receiver. Each worker
