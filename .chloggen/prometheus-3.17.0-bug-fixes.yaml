@@ -1,0 +1,8 @@
+change_type: bug_fix
+component: receiver/prometheus
+note: >-
+  The Prometheus 3.17.0 dependency upgrade fixes decoding of escaped OpenMetrics
+  exemplar labels, detection of protobuf float histograms with only zero-bucket
+  observations, and scrape metadata for metrics renamed or dropped by metric relabeling.
+issues: [55131]
+change_logs: [user]

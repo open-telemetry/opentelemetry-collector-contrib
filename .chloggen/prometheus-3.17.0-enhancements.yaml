@@ -1,0 +1,8 @@
+change_type: enhancement
+component: receiver/prometheus
+note: >-
+  Upgrade the Prometheus dependency to 3.17.0, adding Amazon MQ service discovery,
+  Azure VM power-state discovery labels, and the `OpenMetricsText2.0.0-rc` scrape protocol.
+issues: [55131]
+subtext: The `OpenMetricsText2.0.0-rc` protocol requires the `receiver.prometheus.EnableOpenMetrics2` feature gate.
+change_logs: [user]
