@@ -1,3 +1,6 @@
+// Copyright The OpenTelemetry Authors
+// SPDX-License-Identifier: Apache-2.0
+
 package opampcustommessages_test
 
 import (
@@ -22,7 +25,7 @@ func (s *stubSubscriberHandler) EnableServerFlagsChannel() opampcustommessages.C
 	return s
 }
 
-func (s *stubSubscriberHandler) OnServerFlags(_ protobufs.ServerToAgentFlags) {}
+func (*stubSubscriberHandler) OnServerFlags(_ protobufs.ServerToAgentFlags) {}
 
 func (s *stubSubscriberHandler) ServerFlags() <-chan protobufs.ServerToAgentFlags {
 	return s.flagsCh
@@ -47,6 +50,7 @@ func TestWithServerFlags(t *testing.T) {
 
 		got, err := opampcustommessages.WithServerFlags(sub)
 		require.NoError(t, err)
-		require.Equal(t, (<-chan protobufs.ServerToAgentFlags)(ch), got.ServerFlags())
+		var want <-chan protobufs.ServerToAgentFlags = ch
+		require.Equal(t, want, got.ServerFlags())
 	})
 }

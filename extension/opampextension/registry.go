@@ -31,8 +31,10 @@ type customCapabilityRegistry struct {
 	logger                  *zap.Logger
 }
 
-var _ opampcustommessages.CustomCapabilityRegistry = (*customCapabilityRegistry)(nil)
-var _ opampcustommessages.ServerFlagsNotifier = (*customCapabilityRegistry)(nil)
+var (
+	_ opampcustommessages.CustomCapabilityRegistry = (*customCapabilityRegistry)(nil)
+	_ opampcustommessages.ServerFlagsNotifier      = (*customCapabilityRegistry)(nil)
+)
 
 func newCustomCapabilityRegistry(logger *zap.Logger, client customCapabilityClient) *customCapabilityRegistry {
 	return &customCapabilityRegistry{
@@ -113,7 +115,7 @@ func (cr customCapabilityRegistry) ProcessMessage(cm *protobufs.CustomMessage) {
 
 // removeCapabilityFunc returns a func that removes the custom capability with the given msg channel list element and sender,
 // then recalculates and sets the list of custom capabilities on the OpAMP client.
-func (cr *customCapabilityRegistry) removeCapabilityFunc(capability string, callbackElement *list.Element, handlerElement *list.Element) func() {
+func (cr *customCapabilityRegistry) removeCapabilityFunc(capability string, callbackElement, handlerElement *list.Element) func() {
 	return func() {
 		cr.mux.Lock()
 		defer cr.mux.Unlock()

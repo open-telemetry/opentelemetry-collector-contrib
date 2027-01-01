@@ -580,7 +580,7 @@ func TestRegistry_NotifyServerFlags(t *testing.T) {
 
 		go func() {
 			defer wg.Done()
-			for i := 0; i < iterations; i++ {
+			for range iterations {
 				registry.NotifyServerFlags(reportFull)
 			}
 		}()
@@ -588,7 +588,7 @@ func TestRegistry_NotifyServerFlags(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			// Unregister midway through to exercise the concurrent unregister path.
-			for i := 0; i < iterations/2; i++ {
+			for range iterations / 2 {
 				registry.NotifyServerFlags(reportFull)
 			}
 			withFlags.Unregister()

@@ -1363,7 +1363,7 @@ func TestOpAMPAgent_onMessage_propagatesServerFlags(t *testing.T) {
 		require.NoError(t, err)
 
 		// Simulate the OpAMP server sending ReportFullState.
-		agent.onMessage(context.Background(), &types.MessageData{
+		agent.onMessage(t.Context(), &types.MessageData{
 			Flags: protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState,
 		})
 
@@ -1388,7 +1388,7 @@ func TestOpAMPAgent_onMessage_propagatesServerFlags(t *testing.T) {
 		withFlags, err := opampcustommessages.WithServerFlags(handler)
 		require.NoError(t, err)
 
-		agent.onMessage(context.Background(), &types.MessageData{Flags: 0})
+		agent.onMessage(t.Context(), &types.MessageData{Flags: 0})
 
 		select {
 		case <-withFlags.ServerFlags():
