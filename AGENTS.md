@@ -14,6 +14,8 @@ unknowns, discuss these on the issue before starting implementation.
 
 * Never autonomously open a pull request or issue, or post a comment or review on GitHub, without
   first showing the exact full text to the human user and receiving explicit instruction to post it.
+* Open new pull requests as drafts by default so the human author can review the PR and mark it
+  ready for review.
 * Never check the `I have reviewed this pull request and its description, understand its contents, and can answer questions about it.`
   checkbox on the user's behalf. The human author must check it themselves before the PR is ready
   for review.
