@@ -50,26 +50,20 @@ func AggregateOnAttributeValue(aggregationType aggregateutil.AggregationType, at
 			return nil, errors.New("aggregate_on_attribute_value does not support aggregating Summary metrics")
 		}
 
-		aggregateutil.RangeDataPointAttributes(metric, func(attrs pcommon.Map) bool {
-			val, ok := attrs.Get(attribute)
-			if !ok {
-				return true
-			}
-
-			for _, v := range values {
-				if val.Str() == v {
-					val.SetStr(newValue)
+		return nil, aggregateutil.AggregateMetric(metric, aggregationType, func(input pmetric.Metric) {
+			aggregateutil.RangeDataPointAttributes(input, func(attrs pcommon.Map) bool {
+				val, ok := attrs.Get(attribute)
+				if !ok {
+					return true
 				}
-			}
-			return true
-		})
-		ag := aggregateutil.AggGroups{}
-		newMetric := pmetric.NewMetric()
-		aggregateutil.CopyMetricDetails(metric, newMetric)
-		aggregateutil.GroupDataPoints(metric, &ag)
-		aggregateutil.MergeDataPoints(newMetric, aggregationType, ag)
-		newMetric.MoveTo(metric)
 
-		return nil, nil
+				for _, v := range values {
+					if val.Str() == v {
+						val.SetStr(newValue)
+					}
+				}
+				return true
+			})
+		})
 	}, nil
 }

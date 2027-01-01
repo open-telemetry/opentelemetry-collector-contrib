@@ -631,6 +631,8 @@ Supported aggregation functions are:
 
 **NOTE:** Only the `sum` aggregation function is supported for histogram and exponential histogram datatypes.
 
+Exponential histogram aggregation returns an error without changing the input metric when bucket indexes or counts overflow, or the combined encoded bucket range on either side exceeds the greater of 16384 buckets and the largest input range on that side.
+
 Examples:
 
 - `aggregate_on_attributes("sum", ["attr1", "attr2"]) where metric.name == "system.memory.usage"`
@@ -676,6 +678,8 @@ Supported aggregation functions are:
 - count
 
 **NOTE:** Only the `sum` aggregation function is supported for histogram and exponential histogram datatypes.
+
+Exponential histogram aggregation returns an error without changing the input metric when bucket indexes or counts overflow, or the combined encoded bucket range on either side exceeds the greater of 16384 buckets and the largest input range on that side.
 
 Examples:
 

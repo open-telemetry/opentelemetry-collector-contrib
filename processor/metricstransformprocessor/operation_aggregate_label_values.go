@@ -17,23 +17,18 @@ func aggregateLabelValuesOp(metric pmetric.Metric, mtpOp *internalOperation) err
 	if metric.Type() == pmetric.MetricTypeSummary {
 		return fmt.Errorf("aggregate_label_values is not supported for Summary metrics: %v", metric.Name())
 	}
-	rangeDataPointAttributes(metric, func(attrs pcommon.Map) bool {
-		val, ok := attrs.Get(mtpOp.configOperation.Label)
-		if !ok {
+	return aggregateutil.AggregateMetric(metric, mtpOp.configOperation.AggregationType, func(input pmetric.Metric) {
+		rangeDataPointAttributes(input, func(attrs pcommon.Map) bool {
+			val, ok := attrs.Get(mtpOp.configOperation.Label)
+			if !ok {
+				return true
+			}
+
+			if _, ok := mtpOp.aggregatedValuesSet[val.Str()]; ok {
+				val.SetStr(mtpOp.configOperation.NewValue)
+			}
 			return true
-		}
+		})
 
-		if _, ok := mtpOp.aggregatedValuesSet[val.Str()]; ok {
-			val.SetStr(mtpOp.configOperation.NewValue)
-		}
-		return true
 	})
-
-	ag := aggregateutil.AggGroups{}
-	newMetric := pmetric.NewMetric()
-	copyMetricDetails(metric, newMetric)
-	aggregateutil.GroupDataPoints(metric, &ag)
-	aggregateutil.MergeDataPoints(newMetric, mtpOp.configOperation.AggregationType, ag)
-	newMetric.MoveTo(metric)
-	return nil
 }

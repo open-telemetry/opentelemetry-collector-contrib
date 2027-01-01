@@ -54,6 +54,8 @@ In addition to the above:
 - When adding or updating a label value, `{{version}}` will be replaced with
   this collector's version number
 
+Exponential histogram aggregation rejects bucket index or count overflow and combined encoded bucket ranges exceeding the greater of 16384 buckets and the largest input range on that side. A rejected aggregation logs a warning and preserves its input metrics.
+
 ## Configuration
 
 Configuration is specified through a list of transformations and operations.
