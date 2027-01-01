@@ -1028,6 +1028,33 @@ func TestSourceBatchDelete(t *testing.T) {
 	require.NoError(t, op.Stop())
 }
 
+func TestRemoveBatchReleasesPooledResources(t *testing.T) {
+	t.Parallel()
+
+	cfg := NewConfig()
+	cfg.CombineField = entry.NewBodyField()
+	cfg.IsLastEntry = "body == 'end'"
+	set := componenttest.NewNopTelemetrySettings()
+	op, err := cfg.Build(set)
+	require.NoError(t, err)
+	recombine := op.(*Transformer)
+
+	e := entry.New()
+	e.Body = strings.Repeat("a", 64*1024)
+	batch := recombine.addNewBatch("file1", e)
+	_, err = batch.recombined.WriteString(e.Body.(string))
+	require.NoError(t, err)
+	require.Positive(t, batch.recombined.Cap())
+
+	recombine.removeBatch("file1")
+	require.Empty(t, recombine.batchMap)
+
+	pooled, ok := recombine.batchPool.Get().(*sourceBatch)
+	require.True(t, ok)
+	require.Nil(t, pooled.baseEntry)
+	require.Zero(t, pooled.recombined.Cap())
+}
+
 func TestProcessBatchPreservesBatching(t *testing.T) {
 	t.Parallel()
 
