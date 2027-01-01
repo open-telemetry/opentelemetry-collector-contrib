@@ -7,6 +7,8 @@ package kubeadm
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -46,6 +48,7 @@ func withFakeClient(t *testing.T, objs ...runtime.Object) {
 	t.Helper()
 	t.Setenv("KUBERNETES_SERVICE_HOST", "127.0.0.1")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "6443")
+	mountServiceAccountToken(t)
 	orig := makeClient
 	makeClient = func(k8sconfig.APIConfig) (k8s.Interface, error) {
 		return fake.NewClientset(objs...), nil
@@ -165,6 +168,7 @@ func TestDetectConcurrent(t *testing.T) {
 	})
 	t.Setenv("KUBERNETES_SERVICE_HOST", "127.0.0.1")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "6443")
+	mountServiceAccountToken(t)
 
 	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), true)
 	require.NoError(t, err)
@@ -231,6 +235,7 @@ func TestDetectPreservesAPIConfig(t *testing.T) {
 func TestDetectRetriesClientCreation(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "127.0.0.1")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "6443")
+	mountServiceAccountToken(t)
 	clientErr := errors.New("failed to read service account token")
 
 	for _, failOnMissingMetadata := range []bool{false, true} {
@@ -265,4 +270,13 @@ func stubMakeClient(t *testing.T, fn func(k8sconfig.APIConfig) (k8s.Interface, e
 	orig := makeClient
 	makeClient = fn
 	t.Cleanup(func() { makeClient = orig })
+}
+
+// mountServiceAccountToken mounts a service account token for the in-cluster check.
+func mountServiceAccountToken(t *testing.T) {
+	t.Helper()
+	original := internal.ServiceAccountTokenPath
+	internal.ServiceAccountTokenPath = filepath.Join(t.TempDir(), "token")
+	t.Cleanup(func() { internal.ServiceAccountTokenPath = original })
+	require.NoError(t, os.WriteFile(internal.ServiceAccountTokenPath, []byte("token"), 0o600))
 }

@@ -7,6 +7,7 @@ package k8sapi
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -81,6 +82,7 @@ func inCluster(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "127.0.0.1")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "6443")
 	t.Setenv("K8S_NODE_NAME", nodeName)
+	mountServiceAccountToken(t)
 }
 
 func newTestDetector(t *testing.T, cfg Config, failOnMissingMetadata bool) internal.Detector {
@@ -395,4 +397,13 @@ func TestNewDeprecatedDetectorOutsideKubernetes(t *testing.T) {
 	res, _, err := d.Detect(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 0, res.Attributes().Len())
+}
+
+// mountServiceAccountToken mounts a service account token for the in-cluster check.
+func mountServiceAccountToken(t *testing.T) {
+	t.Helper()
+	original := internal.ServiceAccountTokenPath
+	internal.ServiceAccountTokenPath = filepath.Join(t.TempDir(), "token")
+	t.Cleanup(func() { internal.ServiceAccountTokenPath = original })
+	require.NoError(t, os.WriteFile(internal.ServiceAccountTokenPath, []byte("token"), 0o600))
 }

@@ -67,7 +67,7 @@ func (d *detector) initDetector() error {
 	if d.sdkDetector != nil {
 		return nil
 	}
-	if err := internal.CheckInClusterEnv(d.cfg.APIConfig); err != nil {
+	if err := internal.CheckInCluster(d.cfg.APIConfig); err != nil {
 		return fmt.Errorf("%w: %w", errMetadataUnavailable, err)
 	}
 	if err := d.cfg.UpdateDefaults(); err != nil {

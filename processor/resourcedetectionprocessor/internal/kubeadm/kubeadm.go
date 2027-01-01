@@ -68,7 +68,7 @@ func (d *detector) getDetector() (sdkresource.Detector, error) {
 		return d.detector, nil
 	}
 
-	if err := internal.CheckInClusterEnv(d.apiConfig); err != nil {
+	if err := internal.CheckInCluster(d.apiConfig); err != nil {
 		return nil, err
 	}
 
