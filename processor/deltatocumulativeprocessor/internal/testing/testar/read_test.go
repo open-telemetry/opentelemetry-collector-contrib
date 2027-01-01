@@ -62,6 +62,20 @@ func ExampleParser() {
 	// foobar: int(377927)
 }
 
+func TestReadRejectsParserDestinationTypeMismatch(t *testing.T) {
+	data := []byte("-- value --\n42\n")
+	var into struct {
+		Value string `testar:"value,atoi"`
+	}
+	parser := Parser("atoi", func([]byte, *int) error {
+		t.Fatal("parser called with an incompatible destination")
+		return nil
+	})
+
+	err := Read(data, &into, parser)
+	require.ErrorContains(t, err, `value: parser "atoi" expects *int, got *string`)
+}
+
 func TestCRLF(t *testing.T) {
 	data := crlf.Join(
 		"-- string --",
