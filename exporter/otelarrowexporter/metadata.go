@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/multierr"
+	"go.uber.org/zap"
 	"google.golang.org/grpc/metadata"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/compression/zstd"
@@ -60,8 +61,9 @@ func newMetadataExporter(cfg component.Config, set exporter.Settings, streamClie
 		set.BuildInfo.Description, set.BuildInfo.Version, runtime.GOOS, runtime.GOARCH)
 
 	if !oCfg.Arrow.Disabled {
-		// Ignoring an error because Validate() was called.
-		_ = zstd.SetEncoderConfig(oCfg.Arrow.Zstd)
+		if err := zstd.SetEncoderConfig(oCfg.Arrow.Zstd); err != nil {
+			set.Logger.Debug("Could not configure Arrow Zstd encoder", zap.Error(err))
+		}
 
 		userAgent += fmt.Sprintf(" OTAP (NumStreams/%d)", oCfg.Arrow.NumStreams)
 	}

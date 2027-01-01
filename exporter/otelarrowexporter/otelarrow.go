@@ -156,8 +156,9 @@ func (e *baseExporter) start(ctx context.Context, host component.Host) (err erro
 		arrowCallOpts := e.callOptions
 
 		if e.config.ClientConfig.Compression == configcompression.TypeZstd {
-			// ignore the error below b/c Validate() was called
-			_ = zstd.SetEncoderConfig(e.config.Arrow.Zstd)
+			if err := zstd.SetEncoderConfig(e.config.Arrow.Zstd); err != nil {
+				e.settings.Logger.Debug("Could not configure Arrow Zstd encoder", zap.Error(err))
+			}
 			// use the configured compressor.
 			arrowCallOpts = append(arrowCallOpts, e.config.Arrow.Zstd.CallOption())
 		}

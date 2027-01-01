@@ -275,7 +275,10 @@ func (s *Stream) run(ctx context.Context, dc doneCancel, streamClient StreamClie
 // the caller waiting on its error channel.
 func (s *Stream) write(ctx context.Context) (retErr error) {
 	// always close the send channel when this function returns.
-	defer func() { _ = s.client.CloseSend() }()
+	defer func() {
+		// The receive side reports the final RPC status.
+		_ = s.client.CloseSend() //nolint:errcheck // Closing the send side is best effort.
+	}()
 
 	// headers are encoding using hpack, reusing a buffer on each call.
 	var hdrsBuf bytes.Buffer

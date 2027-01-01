@@ -221,9 +221,6 @@ linters:
         path: ^exporter/opensearchexporter/
       - linters:
           - errcheck
-        path: ^exporter/otelarrowexporter/
-      - linters:
-          - errcheck
         path: ^exporter/prometheusremotewriteexporter/
       - linters:
           - errcheck
