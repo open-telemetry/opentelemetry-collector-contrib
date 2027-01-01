@@ -6,4 +6,5 @@ status:
     alpha: [provider]
   distributions: [contrib]
   codeowners:
-    active: [aabmass, dashpole, jsuereth, psx95, braydonk,ridwanmsharif]
+    active: [aabmass, dashpole, jsuereth, psx95, braydonk]
+    emeritus: [ridwanmsharif]

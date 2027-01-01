@@ -15,7 +15,8 @@ status:
     beta: [metrics]
   distributions: [contrib]
   codeowners:
-    active: [dashpole, ridwanmsharif]
+    active: [dashpole]
+    emeritus: [ridwanmsharif]
 
 tests:
   config:

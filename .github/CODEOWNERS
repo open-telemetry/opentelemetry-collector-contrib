@@ -36,7 +36,7 @@ config/xconfigunit/                                                  @open-telem
 config/xconfigunit/go.*                                              @open-telemetry/collector-contrib-approvers
 confmap/provider/aesprovider/                                        @open-telemetry/collector-contrib-approvers @kuiperda
 confmap/provider/aesprovider/go.*                                    @open-telemetry/collector-contrib-approvers
-confmap/provider/googlesecretmanagerprovider/                        @open-telemetry/collector-contrib-approvers @aabmass @dashpole @jsuereth @psx95 @braydonk @ridwanmsharif
+confmap/provider/googlesecretmanagerprovider/                        @open-telemetry/collector-contrib-approvers @aabmass @dashpole @jsuereth @psx95 @braydonk
 confmap/provider/googlesecretmanagerprovider/go.*                    @open-telemetry/collector-contrib-approvers
 confmap/provider/s3provider/                                         @open-telemetry/collector-contrib-approvers @Aneurysm9
 confmap/provider/s3provider/go.*                                     @open-telemetry/collector-contrib-approvers
@@ -110,13 +110,13 @@ exporter/faroexporter/                                               @open-telem
 exporter/faroexporter/go.*                                           @open-telemetry/collector-contrib-approvers
 exporter/fileexporter/                                               @open-telemetry/collector-contrib-approvers @paulojmdias
 exporter/fileexporter/go.*                                           @open-telemetry/collector-contrib-approvers
-exporter/googlecloudexporter/                                        @open-telemetry/collector-contrib-approvers @aabmass @dashpole @braydonk @jsuereth @psx95 @ridwanmsharif
+exporter/googlecloudexporter/                                        @open-telemetry/collector-contrib-approvers @aabmass @dashpole @braydonk @jsuereth @psx95
 exporter/googlecloudexporter/go.*                                    @open-telemetry/collector-contrib-approvers
 exporter/googlecloudpubsubexporter/                                  @open-telemetry/collector-contrib-approvers @alexvanboxel @braydonk @dpaasman00
 exporter/googlecloudpubsubexporter/go.*                              @open-telemetry/collector-contrib-approvers
 exporter/googlecloudstorageexporter/                                 @open-telemetry/collector-contrib-approvers @constanca-m @braydonk
 exporter/googlecloudstorageexporter/go.*                             @open-telemetry/collector-contrib-approvers
-exporter/googlemanagedprometheusexporter/                            @open-telemetry/collector-contrib-approvers @aabmass @dashpole @braydonk @jsuereth @psx95 @ridwanmsharif
+exporter/googlemanagedprometheusexporter/                            @open-telemetry/collector-contrib-approvers @aabmass @dashpole @braydonk @jsuereth @psx95
 exporter/googlemanagedprometheusexporter/go.*                        @open-telemetry/collector-contrib-approvers
 exporter/honeycombmarkerexporter/                                    @open-telemetry/collector-contrib-approvers @robbkidd @MikeGoldsmith
 exporter/honeycombmarkerexporter/go.*                                @open-telemetry/collector-contrib-approvers
@@ -206,7 +206,7 @@ extension/filetelemetrypolicyextension/                              @open-telem
 extension/filetelemetrypolicyextension/go.*                          @open-telemetry/collector-contrib-approvers
 extension/fleettracker/redisfleettrackerextension/                   @open-telemetry/collector-contrib-approvers @MikeGoldsmith @jmacd
 extension/fleettracker/redisfleettrackerextension/go.*               @open-telemetry/collector-contrib-approvers
-extension/googleclientauthextension/                                 @open-telemetry/collector-contrib-approvers @dashpole @aabmass @braydonk @jsuereth @psx95 @ridwanmsharif
+extension/googleclientauthextension/                                 @open-telemetry/collector-contrib-approvers @dashpole @aabmass @braydonk @jsuereth @psx95
 extension/googleclientauthextension/go.*                             @open-telemetry/collector-contrib-approvers
 extension/headerssetterextension/                                    @open-telemetry/collector-contrib-approvers @VihasMakwana
 extension/headerssetterextension/go.*                                @open-telemetry/collector-contrib-approvers
@@ -438,7 +438,7 @@ processor/lookupprocessor/                                           @open-telem
 processor/lookupprocessor/go.*                                       @open-telemetry/collector-contrib-approvers
 processor/metricsgenerationprocessor/                                @open-telemetry/collector-contrib-approvers @Aneurysm9 @crobert-1
 processor/metricsgenerationprocessor/go.*                            @open-telemetry/collector-contrib-approvers
-processor/metricstarttimeprocessor/                                  @open-telemetry/collector-contrib-approvers @dashpole @ridwanmsharif
+processor/metricstarttimeprocessor/                                  @open-telemetry/collector-contrib-approvers @dashpole
 processor/metricstarttimeprocessor/go.*                              @open-telemetry/collector-contrib-approvers
 processor/metricstransformprocessor/                                 @open-telemetry/collector-contrib-approvers @himanshu130700
 processor/metricstransformprocessor/go.*                             @open-telemetry/collector-contrib-approvers
