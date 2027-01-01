@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: pkg/zipkin
+note: Write NaN and infinite values in span event and link attributes as strings instead of failing the whole batch.
+issues: [55208]
+subtext:
+change_logs: [user]
