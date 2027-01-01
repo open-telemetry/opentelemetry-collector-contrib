@@ -20,6 +20,8 @@ import (
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/exporter/otlpexporter"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/loadbalancingexporter/internal/metadata"
@@ -398,6 +400,35 @@ func TestRemoveExtraExporters(t *testing.T) {
 	// verify
 	assert.Len(t, p.exporters, 1)
 	assert.NotContains(t, p.exporters, endpointWithPort("endpoint-2"))
+}
+
+func TestRemoveExtraExportersLogsShutdownError(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	removed := endpointWithPort("endpoint-2")
+	kept := endpointWithPort("endpoint-1")
+	shutdownErr := errors.New("backend shutdown failed")
+	failing := struct {
+		component.StartFunc
+		component.ShutdownFunc
+	}{ShutdownFunc: func(context.Context) error { return shutdownErr }}
+	lb := &loadBalancer{
+		logger: zap.New(core),
+		exporters: map[string]*wrappedExporter{
+			kept:    newWrappedExporter(newNopMockExporter(), kept),
+			removed: newWrappedExporter(failing, removed),
+		},
+	}
+
+	lb.removeExtraExporters(t.Context(), []string{kept})
+	lb.exportersShutdownWG.Wait()
+
+	require.Contains(t, lb.exporters, kept)
+	require.NotContains(t, lb.exporters, removed)
+	entries := logs.FilterMessage("Failed to shut down removed backend exporter").All()
+	require.Len(t, entries, 1)
+	require.Equal(t, zap.WarnLevel, entries[0].Level)
+	require.Equal(t, removed, entries[0].ContextMap()["endpoint"])
+	require.Equal(t, shutdownErr.Error(), entries[0].ContextMap()["error"])
 }
 
 func TestAddMissingExporters(t *testing.T) {

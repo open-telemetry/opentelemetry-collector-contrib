@@ -260,7 +260,9 @@ func (lb *loadBalancer) removeExtraExporters(ctx context.Context, endpoints []st
 			exp := lb.exporters[existing]
 			// Shutdown the exporter asynchronously to avoid blocking the resolver
 			lb.exportersShutdownWG.Go(func() {
-				_ = exp.Shutdown(ctx)
+				if err := exp.Shutdown(ctx); err != nil {
+					lb.logger.Warn("Failed to shut down removed backend exporter", zap.String("endpoint", existing), zap.Error(err))
+				}
 			})
 			delete(lb.exporters, existing)
 		}
