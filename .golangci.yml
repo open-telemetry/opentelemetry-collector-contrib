@@ -380,9 +380,6 @@ linters:
         path: ^receiver/vcenterreceiver/
       - linters:
           - errcheck
-        path: ^receiver/webhookeventreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/windowseventlogreceiver/
       - linters:
           - errcheck
