@@ -438,10 +438,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^extension/bearertokenauthextension/
-        text: (NewScanner)
-      - linters:
-          - forbidigo
         path: ^extension/encoding/awscloudwatchmetricstreamsencodingextension/
         text: (ReadFrom)
       - linters:

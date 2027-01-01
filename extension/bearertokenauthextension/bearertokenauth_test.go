@@ -703,6 +703,28 @@ func TestBearerTokenFileWithByteOrderMark(t *testing.T) {
 	}
 }
 
+func TestBearerTokenFileWithLongLines(t *testing.T) {
+	long := strings.Repeat("x", 100*1024)
+	filename := filepath.Join(t.TempDir(), "tokens")
+	require.NoError(t, os.WriteFile(filename, []byte("token1\n# "+long+"\r\ntoken2\r\n"+long+"\ntoken3"), 0o600))
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.Filename = filename
+	cfg.RetryOnFailure.Enabled = true
+	cfg.WaitForTokenFile = true
+
+	bauth := newBearerTokenAuth(cfg, zaptest.NewLogger(t))
+	require.NotNil(t, bauth)
+	require.NoError(t, bauth.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { assert.NoError(t, bauth.Shutdown(t.Context())) }()
+
+	assert.Len(t, bauth.authorizationValues(), 4)
+	for _, token := range []string{"token1", "token2", long, "token3"} {
+		_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + token}})
+		assert.NoError(t, err, "token of %d bytes must be accepted", len(token))
+	}
+}
+
 func TestBearerTokensTrimmedAndBlankEntriesIgnored(t *testing.T) {
 	for _, scheme := range []string{"Bearer", ""} {
 		t.Run("scheme="+scheme, func(t *testing.T) {
