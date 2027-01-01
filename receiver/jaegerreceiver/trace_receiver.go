@@ -267,7 +267,7 @@ func (jr *jReceiver) buildProcessor(address string, cfg ServerConfigUDP, factory
 }
 
 func (*jReceiver) decodeThriftHTTPBody(r *http.Request) (*jaeger.Batch, *httpError) {
-	bodyBytes, err := io.ReadAll(r.Body)
+	bodyBytes, err := io.ReadAll(r.Body) //nolint:forbidigo // bounded by confighttp max_request_body_size
 	r.Body.Close()
 	if err != nil {
 		return nil, &httpError{
