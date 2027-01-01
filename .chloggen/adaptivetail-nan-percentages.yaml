@@ -1,0 +1,10 @@
+change_type: bug_fix
+component: processor/adaptivetailsampling
+note: Reject NaN sampling percentages in adaptive tail sampling validation.
+issues: [55204]
+subtext:
+
+
+
+
+
