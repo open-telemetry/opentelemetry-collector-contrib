@@ -358,7 +358,7 @@ func (p *StatsDParser) Aggregate(line string, addr net.Addr) error {
 	}
 
 	if len(parsedMetric.values) == 0 {
-		if err := validateValue(parsedMetric.description.name, parsedMetric.asFloat); err != nil {
+		if err := p.validateMetric(parsedMetric); err != nil {
 			return err
 		}
 		p.aggregateMetric(parsedMetric, p.instrumentsFor(addr))
@@ -367,7 +367,8 @@ func (p *StatsDParser) Aggregate(line string, addr net.Addr) error {
 
 	// Validate every value first so a bad value never leaves the line partially aggregated.
 	for _, v := range parsedMetric.values {
-		if err := validateValue(parsedMetric.description.name, v.value); err != nil {
+		parsedMetric.asFloat = v.value
+		if err := p.validateMetric(parsedMetric); err != nil {
 			return err
 		}
 	}
@@ -403,6 +404,46 @@ func validateValue(name string, v float64) error {
 	}
 	if math.IsInf(v, 0) {
 		return fmt.Errorf("discarding metric %q: invalid infinite value", name)
+	}
+	return nil
+}
+
+// maxIntExclusive is 2^63, the smallest float64 that no longer fits in an int64.
+const maxIntExclusive = 0x1p63
+
+// validateMetric rejects a value that is invalid as sent, or that becomes invalid once the
+// sample rate is applied. A tiny sample rate such as @1e-300 can otherwise scale a counter to
+// an infinite value, or a histogram count past what fits in an integer.
+func (p *StatsDParser) validateMetric(m statsDMetric) error {
+	name := m.description.name
+	if err := validateValue(name, m.asFloat); err != nil {
+		return err
+	}
+
+	switch m.description.metricType {
+	case CounterType:
+		v := m.counterValue()
+		if math.IsInf(v, 0) {
+			return fmt.Errorf("discarding metric %q: invalid infinite value after applying the sample rate", name)
+		}
+		if p.counterType != protocol.CounterTypeFloat && (v >= maxIntExclusive || v < -maxIntExclusive) {
+			return fmt.Errorf("discarding metric %q: value %g does not fit in an integer counter", name, v)
+		}
+	case TimingType, HistogramType, DistributionType:
+		switch p.observerCategoryFor(m.description.metricType).method {
+		case protocol.HistogramObserver, protocol.SummaryObserver:
+			s := m.sampleValue()
+			if s.count >= maxIntExclusive {
+				return fmt.Errorf("discarding metric %q: sample count %g does not fit in an integer", name, s.count)
+			}
+			if math.IsInf(s.value*s.count, 0) {
+				return fmt.Errorf("discarding metric %q: invalid infinite sum after applying the sample rate", name)
+			}
+		case protocol.GaugeObserver, protocol.DisableObserver:
+			// The sample rate is not applied.
+		}
+	case GaugeType:
+		// The sample rate is not applied.
 	}
 	return nil
 }
