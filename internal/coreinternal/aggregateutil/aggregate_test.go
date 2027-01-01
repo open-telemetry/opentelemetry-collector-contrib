@@ -730,3 +730,29 @@ func testDataExpHistogramWithDifferentOffsets() pmetric.ExponentialHistogramData
 
 	return dataWant
 }
+
+func Test_MergeDataPoints_MixedNumberTypes(t *testing.T) {
+	tests := []struct {
+		name   string
+		typ    AggregationType
+		first  int64
+		second float64
+		want   int64
+	}{
+		{name: "sum", typ: Sum, first: 1, second: 2, want: 3},
+		{name: "mean", typ: Mean, first: 2, second: 4, want: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dps := pmetric.NewNumberDataPointSlice()
+			dps.AppendEmpty().SetIntValue(tt.first)
+			dps.AppendEmpty().SetDoubleValue(tt.second)
+			m := pmetric.NewMetric()
+			m.SetEmptyGauge()
+			MergeDataPoints(m, tt.typ, AggGroups{gauge: map[string]pmetric.NumberDataPointSlice{"k": dps}})
+
+			require.Equal(t, 1, m.Gauge().DataPoints().Len())
+			require.Equal(t, tt.want, m.Gauge().DataPoints().At(0).IntValue())
+		})
+	}
+}

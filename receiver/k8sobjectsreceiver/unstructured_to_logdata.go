@@ -9,7 +9,7 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/watch"
 
@@ -34,9 +34,7 @@ func watchObjectsToLogData(event *watch.Event, observedAt time.Time, config *K8s
 	}
 
 	return unstructuredListToLogData(&ul, observedAt, config, version, func(attrs pcommon.Map) {
-		objectMeta := udata.Object["metadata"].(map[string]any)
-		name := objectMeta["name"].(string)
-		if name != "" {
+		if name := udata.GetName(); name != "" {
 			attrs.PutStr("event.domain", "k8s")
 			attrs.PutStr("event.name", name)
 		}

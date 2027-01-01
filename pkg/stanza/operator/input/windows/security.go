@@ -59,7 +59,7 @@ func parseSecurity(message string) (string, map[string]any) {
 }
 
 type messageProcessor struct {
-	lines []*parsedLine
+	lines []parsedLine
 	ptr   int
 }
 
@@ -123,41 +123,42 @@ const (
 
 func newMessageProcessor(message string) *messageProcessor {
 	unparsedLines := strings.Split(strings.TrimSpace(message), "\n")
-	parsedLines := make([]*parsedLine, len(unparsedLines))
+	parsedLines := make([]parsedLine, len(unparsedLines))
 	for i, unparsedLine := range unparsedLines {
 		parsedLines[i] = parse(unparsedLine)
 	}
 	return &messageProcessor{lines: parsedLines}
 }
 
-func parse(line string) *parsedLine {
+func parse(line string) parsedLine {
 	i := countIndent(line)
 	l := strings.TrimSpace(line)
 	if l == "" {
-		return &parsedLine{t: emptyType, i: i}
+		return parsedLine{t: emptyType, i: i}
 	}
 
 	if strings.Contains(l, ":\t") {
 		k, v := parseKeyValue(l)
-		return &parsedLine{t: pairType, i: i, k: k, v: v}
+		return parsedLine{t: pairType, i: i, k: k, v: v}
 	}
 
 	if strings.HasSuffix(l, ":") {
-		return &parsedLine{t: keyType, i: i, k: l[:len(l)-1]}
+		return parsedLine{t: keyType, i: i, k: l[:len(l)-1]}
 	}
 
-	return &parsedLine{t: valueType, i: i, v: l}
+	return parsedLine{t: valueType, i: i, v: l}
 }
 
 // return next line and increment position
 func (mp *messageProcessor) next() *parsedLine {
-	defer mp.step()
-	return mp.lines[mp.ptr]
+	l := &mp.lines[mp.ptr]
+	mp.step()
+	return l
 }
 
 // return next line but do not increment position
 func (mp *messageProcessor) peek() *parsedLine {
-	return mp.lines[mp.ptr]
+	return &mp.lines[mp.ptr]
 }
 
 // just increment position
@@ -183,14 +184,14 @@ func (mp *messageProcessor) hasNextIndented(minDepth int) bool {
 }
 
 func countIndent(line string) int {
-	i := 1
-	for pre := strings.Repeat("\t", i); strings.HasPrefix(line, pre); pre = strings.Repeat("\t", i) {
+	i := 0
+	for i < len(line) && line[i] == '\t' {
 		i++
 	}
-	return i - 1
+	return i
 }
 
 func parseKeyValue(line string) (string, string) {
-	kv := strings.SplitN(line, ":\t", 2)
-	return strings.TrimSpace(kv[0]), strings.TrimSpace(kv[1])
+	k, v, _ := strings.Cut(line, ":\t")
+	return strings.TrimSpace(k), strings.TrimSpace(v)
 }

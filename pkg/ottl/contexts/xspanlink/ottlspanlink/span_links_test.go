@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.uber.org/zap/zapcore"
@@ -225,7 +226,7 @@ func Test_newPathGetSetter(t *testing.T) {
 				return testCache
 			}
 
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			rs, _, _, spanLink := createTelemetry()
@@ -257,12 +258,12 @@ func Test_newPathGetSetter(t *testing.T) {
 var spanID2Trace = [16]byte{16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1}
 
 func Test_newPathGetSetter_InvalidPath(t *testing.T) {
-	_, err := pathExpressionParser(getCache)(&pathtest.Path[*TransformContext]{N: "unknown_field"})
+	_, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(&pathtest.Path[*TransformContext]{N: "unknown_field"})
 	assert.Error(t, err)
 }
 
 func Test_newPathGetSetter_NilPath(t *testing.T) {
-	_, err := pathExpressionParser(getCache)(nil)
+	_, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(nil)
 	assert.Error(t, err)
 }
 
@@ -315,7 +316,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(getCache)(tt.path)
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), ctx)
@@ -345,7 +346,7 @@ func TestHigherContextCacheAccessError(t *testing.T) {
 				FullPath: fmt.Sprintf("%s.cache[key]", higherContext),
 			}
 
-			_, err := pathExpressionParser(getCache)(path)
+			_, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(path)
 			require.Error(t, err)
 			expectError := fmt.Sprintf(`replace "%s.cache[key]" with "spanlink.cache[key]"`, higherContext)
 			require.ErrorContains(t, err, expectError)
@@ -396,7 +397,7 @@ func Test_ParseEnum_False(t *testing.T) {
 func Test_WithCache(t *testing.T) {
 	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
 		Name:                 ContextName,
-		PathExpressionParser: pathExpressionParser(getCache),
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
 		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
 			return NewTransformContext(ptrace.NewResourceSpans(), ptrace.NewScopeSpans(), ptrace.NewSpan(), ptrace.NewSpanLink(), options...)
 		},

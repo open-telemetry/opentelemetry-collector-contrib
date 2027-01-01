@@ -61,6 +61,11 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 		return nil, fmt.Errorf("failed to resolve syslog config: %w", err)
 	}
 
+	parser, ok := syslogParser.(*syslog.Parser)
+	if !ok || parser == nil {
+		return nil, fmt.Errorf("expected a syslog parser, got %T", syslogParser)
+	}
+
 	if c.TCP != nil {
 		tcpInputCfg := tcp.NewConfigWithID(inputBase.ID() + "_internal_tcp")
 		tcpInputCfg.AttributerConfig = c.AttributerConfig
@@ -75,6 +80,11 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 			return nil, fmt.Errorf("failed to resolve tcp config: %w", err)
 		}
 
+		input, ok := tcpInput.(*tcp.Input)
+		if !ok || input == nil {
+			return nil, fmt.Errorf("expected a TCP input, got %T", tcpInput)
+		}
+
 		tcpInput.SetOutputIDs([]string{syslogParser.ID()})
 		if err := tcpInput.SetOutputs([]operator.Operator{syslogParser}); err != nil {
 			return nil, errors.New("failed to set outputs")
@@ -82,8 +92,8 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 
 		return &Input{
 			InputOperator: inputBase,
-			tcp:           tcpInput.(*tcp.Input),
-			parser:        syslogParser.(*syslog.Parser),
+			tcp:           input,
+			parser:        parser,
 		}, nil
 	}
 
@@ -103,6 +113,11 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 			return nil, fmt.Errorf("failed to resolve udp config: %w", err)
 		}
 
+		input, ok := udpInput.(*udp.Input)
+		if !ok || input == nil {
+			return nil, fmt.Errorf("expected a UDP input, got %T", udpInput)
+		}
+
 		udpInput.SetOutputIDs([]string{syslogParser.ID()})
 		if err := udpInput.SetOutputs([]operator.Operator{syslogParser}); err != nil {
 			return nil, errors.New("failed to set outputs")
@@ -110,8 +125,8 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 
 		return &Input{
 			InputOperator: inputBase,
-			udp:           udpInput.(*udp.Input),
-			parser:        syslogParser.(*syslog.Parser),
+			udp:           input,
+			parser:        parser,
 		}, nil
 	}
 

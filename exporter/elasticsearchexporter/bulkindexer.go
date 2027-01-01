@@ -27,7 +27,7 @@ import (
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/logging"
@@ -126,6 +126,7 @@ func getQueryParamsFromEndpoint(config *Config, logger *zap.Logger) (queryParams
 		parsedURL, err := url.Parse(endpoints[0])
 		if err != nil {
 			logger.Warn("Failed to parse URL from endpoint", zap.Error(err))
+			return nil
 		}
 
 		rawQuery := parsedURL.RawQuery
@@ -253,12 +254,13 @@ func (*syncBulkIndexerSession) End() {
 
 // Flush flushes documents added to the bulk indexer session.
 func (s *syncBulkIndexerSession) Flush(ctx context.Context) error {
+	var retryableDocs int
 	var retryBackoff func(int) time.Duration
 	for attempts := 0; ; attempts++ {
-		if err := flushBulkIndexer(
+		failedDocs, err := flushBulkIndexer(
 			ctx,
 			s.bi,
-			s.s.retryConfig.RetryOnStatus,
+			s.s.retryConfig,
 			s.s.metadataKeys,
 			s.s.telemetryBuilder,
 			s.s.logger,
@@ -266,12 +268,17 @@ func (s *syncBulkIndexerSession) Flush(ctx context.Context) error {
 			s.s.getErrorHintFunc,
 			s.s.suppressConflictErrors,
 			s.s.config.PopulateIndexStats,
-		); err != nil {
+		)
+		retryableDocs += failedDocs
+		if err != nil || s.bi.Items() == 0 {
+			if retryableDocs > 0 && (err == nil || consumererror.IsPermanent(err)) {
+				if err != nil {
+					// Format as text so the permanent error is not wrapped and the result stays retryable.
+					return fmt.Errorf("failed to index documents with retryable status: %d (%s)", retryableDocs, err.Error())
+				}
+				return fmt.Errorf("failed to index documents with retryable status: %d", retryableDocs)
+			}
 			return err
-		}
-		if s.bi.Items() == 0 {
-			// No documents in buffer waiting for per-document retry, exit retry loop.
-			return nil
 		}
 		if retryBackoff == nil {
 			retryBackoff = createElasticsearchBackoffFunc(&s.s.retryConfig)
@@ -293,10 +300,12 @@ func (s *syncBulkIndexerSession) Flush(ctx context.Context) error {
 	}
 }
 
+// flushBulkIndexer returns the number of failed documents that still have a
+// retryable status, because docappender reached its document retry limit.
 func flushBulkIndexer(
 	ctx context.Context,
 	bi *docappender.BulkIndexer,
-	retryOnStatus []int,
+	retryConfig RetrySettings,
 	tMetaKeys []string,
 	tb *metadata.TelemetryBuilder,
 	logger *zap.Logger,
@@ -304,10 +313,10 @@ func flushBulkIndexer(
 	getErrorHintFunc func(index, errorType string) string,
 	suppressConflictErrors bool,
 	includeDestinationIndex bool,
-) error {
+) (retryableDocs int, requestErr error) {
 	itemsCount := bi.Items()
 	if itemsCount == 0 {
-		return nil
+		return 0, nil
 	}
 
 	// Create context with attempt counter to track http requests
@@ -400,6 +409,11 @@ func flushBulkIndexer(
 		tb.ElasticsearchDocsProcessed.Add(ctx, count, metric.WithAttributeSet(attribute.NewSet(kvs...)))
 	}
 	for _, resp := range stat.FailedDocs {
+		// docappender only leaves a retryable status here after its retry limit.
+		if retryableStatusCode(resp.Status, retryConfig.RetryOnDocumentStatus) {
+			retryableDocs++
+		}
+
 		// Collect telemetry
 		addDocsProcessed(1, resp.Index,
 			withOutcome(statusToOutcome(resp.Status)),
@@ -473,10 +487,10 @@ func flushBulkIndexer(
 		)
 	}
 	var bulkFailedErr docappender.ErrorFlushFailed
-	if errors.As(err, &bulkFailedErr) && !retryableStatusCode(bulkFailedErr.StatusCode(), retryOnStatus) {
-		return consumererror.NewPermanent(err)
+	if errors.As(err, &bulkFailedErr) && !retryableStatusCode(bulkFailedErr.StatusCode(), retryConfig.RetryOnStatus) {
+		return retryableDocs, consumererror.NewPermanent(err)
 	}
-	return err
+	return retryableDocs, err
 }
 
 func retryableStatusCode(statusCode int, retryOnStatus []int) bool {
@@ -537,6 +551,8 @@ type bulkIndexers struct {
 	profilingExecutables bulkIndexer // For profiling-executables
 
 	telemetryBuilder *metadata.TelemetryBuilder
+
+	client elastictransport.Interface
 }
 
 func (b *bulkIndexers) start(
@@ -554,7 +570,8 @@ func (b *bulkIndexers) start(
 		runtime.GOARCH,
 	)
 
-	esClient, err := newElasticsearchClient(ctx, cfg, host, set.TelemetrySettings, userAgent)
+	var err error
+	b.client, err = newElasticsearchClient(ctx, cfg, host, set.TelemetrySettings, userAgent)
 	if err != nil {
 		return err
 	}
@@ -564,7 +581,7 @@ func (b *bulkIndexers) start(
 		modeSpecificErrorHintFunc := func(index, errorType string) string {
 			return getErrorHint(mode, index, errorType)
 		}
-		bi := newBulkIndexer(esClient, cfg, requireDataStream, b.telemetryBuilder, set.Logger, modeSpecificErrorHintFunc)
+		bi := newBulkIndexer(b.client, cfg, requireDataStream, b.telemetryBuilder, set.Logger, modeSpecificErrorHintFunc)
 		b.modes[mode] = &wgTrackingBulkIndexer{bulkIndexer: bi, wg: &b.wg}
 	}
 
@@ -572,16 +589,16 @@ func (b *bulkIndexers) start(
 		return getErrorHint(MappingNone, index, errorType)
 	}
 
-	profilingEvents := newBulkIndexer(esClient, cfg, true, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
+	profilingEvents := newBulkIndexer(b.client, cfg, true, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
 	b.profilingEvents = &wgTrackingBulkIndexer{bulkIndexer: profilingEvents, wg: &b.wg}
 
-	profilingStackTraces := newBulkIndexer(esClient, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
+	profilingStackTraces := newBulkIndexer(b.client, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
 	b.profilingStackTraces = &wgTrackingBulkIndexer{bulkIndexer: profilingStackTraces, wg: &b.wg}
 
-	profilingStackFrames := newBulkIndexer(esClient, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
+	profilingStackFrames := newBulkIndexer(b.client, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
 	b.profilingStackFrames = &wgTrackingBulkIndexer{bulkIndexer: profilingStackFrames, wg: &b.wg}
 
-	profilingExecutables := newBulkIndexer(esClient, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
+	profilingExecutables := newBulkIndexer(b.client, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
 	b.profilingExecutables = &wgTrackingBulkIndexer{bulkIndexer: profilingExecutables, wg: &b.wg}
 	return nil
 }
@@ -621,12 +638,21 @@ func (b *bulkIndexers) shutdown(ctx context.Context) error {
 		b.wg.Wait()
 		close(doneCh)
 	}()
+
+	// The transport rejects new attempts once closed, so wait for in-flight requests first.
+	var err error
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		err = ctx.Err()
 	case <-doneCh:
 	}
-	return nil
+
+	if c, ok := b.client.(elastictransport.Closeable); ok {
+		if closeErr := c.Close(ctx); closeErr != nil && !errors.Is(closeErr, ctx.Err()) {
+			err = errors.Join(err, closeErr)
+		}
+	}
+	return err
 }
 
 type wgTrackingBulkIndexer struct {

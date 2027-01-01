@@ -59,7 +59,6 @@ beta_modules=(
   "go.opentelemetry.io/collector/receiver/receiverhelper"
   "go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper"
   "go.opentelemetry.io/collector/receiver/nopreceiver"
-  "go.opentelemetry.io/collector/receiver/otlpreceiver"
   "go.opentelemetry.io/collector/receiver/receivertest"
   "go.opentelemetry.io/collector/receiver/xreceiver"
   "go.opentelemetry.io/collector/scraper"
@@ -71,8 +70,7 @@ beta_modules=(
   "go.opentelemetry.io/collector/service/hostcapabilities"
   "go.opentelemetry.io/collector/service/telemetry/telemetrytest"
   "go.opentelemetry.io/collector/filter"
-  # TODO: enable after v0.167.0 release
-  # "go.opentelemetry.io/collector/strmatch"
+  "go.opentelemetry.io/collector/strmatch"
 )
 
 stable_modules=(
@@ -103,4 +101,5 @@ stable_modules=(
   "go.opentelemetry.io/collector/pipeline"
   "go.opentelemetry.io/collector/processor"
   "go.opentelemetry.io/collector/receiver"
+  "go.opentelemetry.io/collector/receiver/otlpreceiver"
 )

@@ -20,6 +20,10 @@ import (
 // dst. A nil transformer falls back to a plain src.CopyTo(dst).
 type valueTransformer func(targetKey string, src, dst pcommon.Value)
 
+// mappingFilter decides whether a source attribute has a meaningful target
+// in the destination semantic conventions.
+type mappingFilter func(sourceKey string, attrs pcommon.Map) bool
+
 // attributeAggregator reconstructs structured attributes from multiple
 // flat keys (e.g. flattened OpenInference messages → JSON string).
 type attributeAggregator interface {
@@ -30,6 +34,7 @@ type attributeAggregator interface {
 type sourceNormalizer struct {
 	lookupTable     map[string]string
 	transformValue  valueTransformer
+	shouldNormalize mappingFilter
 	aggregators     []attributeAggregator
 	removeOriginals bool
 	overwrite       bool
@@ -48,10 +53,12 @@ func newSourceNormalizer(src Source) sourceNormalizer {
 	case SourceOpenInference:
 		sn.lookupTable = openinference.LookupTable
 		sn.transformValue = openinference.Transform
+		sn.shouldNormalize = openinference.ShouldNormalize
 		sn.aggregators = []attributeAggregator{openinference.MessageAggregator{}}
 	case SourceOpenLLMetry:
 		sn.lookupTable = openllmetry.LookupTable
 		sn.transformValue = openllmetry.Transform
+		sn.shouldNormalize = openllmetry.ShouldNormalize
 	case SourceSpringAI:
 		sn.lookupTable = springai.LookupTable
 		sn.aggregators = []attributeAggregator{springai.Aggregator{}}
@@ -125,7 +132,7 @@ func (sn *sourceNormalizer) normalizeAttributes(attrs pcommon.Map) bool {
 	var renames []rename
 
 	attrs.Range(func(k string, _ pcommon.Value) bool {
-		if target, ok := sn.lookupTable[k]; ok {
+		if target, ok := sn.lookupTable[k]; ok && (sn.shouldNormalize == nil || sn.shouldNormalize(k, attrs)) {
 			renames = append(renames, rename{k, target})
 		}
 		return true

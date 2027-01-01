@@ -6,8 +6,8 @@ package flinkmetricsreceiver // import "github.com/open-telemetry/opentelemetry-
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver/internal/models"
 )
 
@@ -39,6 +40,13 @@ const (
 	verticesEndpoint = "/jobs/%s/vertices/%s"
 	// subtaskMetricEndpoint gets subtask metrics using a job ID, vertex ID and subtask index.
 	subtaskMetricEndpoint = "/jobs/%s/vertices/%s/subtasks/%v/metrics"
+)
+
+const (
+	// maxErrorBodySize bounds the error reply that is logged.
+	maxErrorBodySize = 64 * 1024
+	// maxResponseSize bounds a Flink REST API reply; metric replies are a few KiB.
+	maxResponseSize = 16 << 20
 )
 
 type client interface {
@@ -100,8 +108,8 @@ func (c *flinkClient) get(ctx context.Context, path string) ([]byte, error) {
 		c.logger.Debug("flink API non-200", zap.Error(err), zap.Int("status_code", resp.StatusCode))
 
 		// Attempt to extract the error payload
-		payloadData, err := io.ReadAll(resp.Body)
-		if err != nil {
+		payloadData, err := boundedio.ReadAll(resp.Body, maxErrorBodySize)
+		if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 			c.logger.Debug("failed to read payload error message", zap.Error(err))
 		} else {
 			c.logger.Debug("flink API Error", zap.ByteString("api_error", payloadData))
@@ -110,7 +118,7 @@ func (c *flinkClient) get(ctx context.Context, path string) ([]byte, error) {
 		return nil, fmt.Errorf("non 200 code returned %d", resp.StatusCode)
 	}
 
-	return io.ReadAll(resp.Body)
+	return boundedio.ReadAll(resp.Body, maxResponseSize)
 }
 
 // getMetrics makes a request to a metric endpoint to get the metric names, the another request building a query to get the metric values.

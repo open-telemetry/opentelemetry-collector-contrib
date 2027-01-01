@@ -85,7 +85,7 @@ func (dp Number) DynamicTemplate(metric pmetric.Metric, mode DynamicTemplateMode
 	switch metric.Type() {
 	case pmetric.MetricTypeSum:
 		sum := metric.Sum()
-		isCounter := sum.IsMonotonic() && sum.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
+		isCounter := sum.IsMonotonic()
 		switch dp.ValueType() {
 		case pmetric.NumberDataPointValueTypeDouble:
 			if isCounter {

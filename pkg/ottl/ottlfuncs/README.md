@@ -1142,6 +1142,10 @@ If `target` is not a string, nil, or is not valid xml, `GetXML` will return an e
 `x_path` is a string that specifies an [XPath](https://www.w3.org/TR/1999/REC-xpath-19991116/) expression that
 selects one or more elements. Currently, this converter only supports selecting elements.
 
+`GetXML` will return an error if the result is larger than 16 times the size of `target`.
+For a `target` smaller than 64 KiB, the limit is 1 MiB instead.
+This can only happen when many selected elements are nested inside each other.
+
 Examples:
 
 Get all elements at the root of the document with tag "a"

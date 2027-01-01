@@ -33,7 +33,7 @@ type HtpasswdSettings struct {
 	// Path to the htpasswd file.
 	File string `mapstructure:"file"`
 	// Inline contents of the htpasswd file.
-	Inline string `mapstructure:"inline"`
+	Inline configopaque.String `mapstructure:"inline"`
 	// SecretProvider references an external extension that supplies the htpasswd content.
 	SecretProvider *SecretProviderConfig `mapstructure:"secret_provider,omitempty"`
 	// prevent unkeyed literal initialization

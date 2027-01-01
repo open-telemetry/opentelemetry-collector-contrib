@@ -100,6 +100,16 @@ Number of times the resolver has triggered new resolutions.
 | success | Whether an outcome was successful | Any Bool | - |
 | resolver | Resolver used | Str: ``aws``, ``dns``, ``k8s``, ``static`` | - |
 
+### otelcol_loadbalancer_permanently_rejected_spans
+
+Number of spans whose gateway send failed with a permanent error.
+
+Only produced when routing_key is traceID or randomness.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {spans} | Sum | Int | true | Development |
+
 ### otelcol_loadbalancer_randomness_tracestate_unparseable
 
 Number of traces that fell back to trace ID randomness because their tracestate carried an explicit randomness value (rv) that was lost to a parse error. Counted once per trace per batch (the first span resolved for the trace), not per span. Parse errors where a valid rv survives are not counted (routing still uses the rv), and neither are unparseable tracestates that never carried an rv (the trace would have routed by trace ID regardless).
@@ -109,3 +119,13 @@ Only produced when routing_key is "randomness".
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
 | {traces} | Sum | Int | true | Development |
+
+### otelcol_loadbalancer_retry_failed_spans
+
+Number of spans still pending when top-level retries end with an error.
+
+Only produced when top-level retries are enabled and routing_key is traceID or randomness. Counts the final failed subset once, including when cancellation or shutdown stops retries.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {spans} | Sum | Int | true | Development |

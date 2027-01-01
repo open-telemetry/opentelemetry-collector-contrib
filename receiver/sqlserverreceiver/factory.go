@@ -132,6 +132,10 @@ func setupQueries(cfg *Config) []string {
 		queries = append(queries, getSQLServerDatabaseSizeQuery())
 	}
 
+	if cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLongestRunningTime.Enabled {
+		queries = append(queries, getSQLServerLongestRunningTransactionQuery())
+	}
+
 	return queries
 }
 
@@ -693,6 +697,8 @@ func isPerfCounterQueryEnabled(metrics *metadata.MetricsConfig) bool {
 		metrics.SqlserverTaskRate.Enabled ||
 		metrics.SqlserverTransactionDelay.Enabled ||
 		metrics.SqlserverTransactionMirrorWriteRate.Enabled ||
+		metrics.SqlserverDatabaseTempdbVersionStoreCleanupRate.Enabled ||
+		metrics.SqlserverDatabaseTempdbVersionStoreGenerationRate.Enabled ||
 		metrics.SqlserverUserConnectionCount.Enabled ||
 		metrics.SqlserverWorktableCacheHitRatio.Enabled
 }

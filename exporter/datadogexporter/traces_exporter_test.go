@@ -8,12 +8,14 @@ package datadogexporter
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -165,6 +167,7 @@ func testTracesSource(t *testing.T, enableReceiveResourceSpansV2 bool) {
 	ctx := t.Context()
 	exporter, err := f.CreateTraces(ctx, params, &cfg)
 	assert.NoError(err)
+	defer func() { assert.NoError(exporter.Shutdown(ctx)) }()
 
 	// getHostTagsV2 extracts the host and tags from the native DatadogV2 metrics series payload
 	// body found in data.
@@ -297,6 +300,76 @@ func testTraceExporter(t *testing.T, enableReceiveResourceSpansV2 bool) {
 	require.NoError(t, exporter.Shutdown(t.Context()))
 }
 
+func TestTraceExporterShutdownFlushesTraces(t *testing.T) {
+	tracesRec := &testutil.HTTPRequestRecorderWithChan{Pattern: testutil.TraceEndpoint, ReqChan: make(chan []byte, 1)}
+	server := testutil.DatadogServerMock(tracesRec.HandlerFunc)
+	defer server.Close()
+	cfg := &datadogconfig.Config{
+		API: datadogconfig.APIConfig{
+			Key: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+		TagsConfig: datadogconfig.TagsConfig{
+			Hostname: "test-host",
+		},
+		Metrics: datadogconfig.MetricsConfig{
+			TCPAddrConfig: confignet.TCPAddrConfig{Endpoint: server.URL},
+		},
+		Traces: datadogconfig.TracesExporterConfig{
+			TCPAddrConfig: confignet.TCPAddrConfig{Endpoint: server.URL},
+		},
+	}
+
+	params := exportertest.NewNopSettings(metadata.Type)
+	f := NewFactory()
+	exp, err := f.CreateTraces(t.Context(), params, cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.ConsumeTraces(t.Context(), simpleTraces(nil, nil, ptrace.SpanKindInternal)))
+	require.NoError(t, exp.Shutdown(t.Context()))
+
+	select {
+	case <-tracesRec.ReqChan:
+	default:
+		t.Fatal("Shutdown returned before the trace agent flushed")
+	}
+}
+
+func TestTraceExporterShutdownRespectsContext(t *testing.T) {
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	server := testutil.DatadogServerMock(func() (string, http.HandlerFunc) {
+		return testutil.TraceEndpoint, func(http.ResponseWriter, *http.Request) { <-release }
+	})
+	defer server.Close()
+	defer unblock()
+	cfg := &datadogconfig.Config{
+		API: datadogconfig.APIConfig{
+			Key: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+		TagsConfig: datadogconfig.TagsConfig{
+			Hostname: "test-host",
+		},
+		Metrics: datadogconfig.MetricsConfig{
+			TCPAddrConfig: confignet.TCPAddrConfig{Endpoint: server.URL},
+		},
+		Traces: datadogconfig.TracesExporterConfig{
+			TCPAddrConfig: confignet.TCPAddrConfig{Endpoint: server.URL},
+		},
+	}
+
+	params := exportertest.NewNopSettings(metadata.Type)
+	f := NewFactory()
+	exp, err := f.CreateTraces(t.Context(), params, cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.ConsumeTraces(t.Context(), simpleTraces(nil, nil, ptrace.SpanKindInternal)))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, exp.Shutdown(ctx), context.DeadlineExceeded)
+
+	unblock()
+	require.NoError(t, exp.Shutdown(t.Context()))
+}
+
 func TestNewTracesExporter(t *testing.T) {
 	metricsServer := testutil.DatadogServerMock()
 	defer metricsServer.Close()
@@ -311,6 +384,7 @@ func TestNewTracesExporter(t *testing.T) {
 	exp, err := f.CreateTraces(t.Context(), params, cfg)
 	assert.NoError(t, err)
 	assert.NotNil(t, exp)
+	assert.NoError(t, exp.Shutdown(t.Context()))
 }
 
 func TestPushTraceData(t *testing.T) {
@@ -354,6 +428,7 @@ func testPushTraceData(t *testing.T, enableReceiveResourceSpansV2 bool) {
 	f := NewFactory()
 	exp, err := f.CreateTraces(t.Context(), params, cfg)
 	assert.NoError(t, err)
+	defer func() { assert.NoError(t, exp.Shutdown(t.Context())) }()
 
 	testTraces := ptrace.NewTraces()
 	testutil.TestTraces.CopyTo(testTraces)
@@ -404,6 +479,7 @@ func testPushTraceDataNewEnvConvention(t *testing.T, enableReceiveResourceSpansV
 	f := NewFactory()
 	exp, err := f.CreateTraces(t.Context(), params, cfg)
 	assert.NoError(t, err)
+	defer func() { assert.NoError(t, exp.Shutdown(t.Context())) }()
 
 	err = exp.ConsumeTraces(t.Context(), simpleTraces(map[string]any{"deployment.environment.name": "new_env"}, nil, ptrace.SpanKindInternal))
 	assert.NoError(t, err)
@@ -462,6 +538,7 @@ func subtestPushTraceDataOperationAndResourceName(t *testing.T, enableOperationA
 	f := NewFactory()
 	exp, err := f.CreateTraces(t.Context(), params, cfg)
 	assert.NoError(t, err)
+	defer func() { assert.NoError(t, exp.Shutdown(t.Context())) }()
 
 	err = exp.ConsumeTraces(t.Context(), simpleTraces(map[string]any{"deployment.environment.name": "new_env"}, nil, ptrace.SpanKindServer))
 	assert.NoError(t, err)
@@ -513,6 +590,7 @@ func TestResRelatedAttributesInSpanAttributes_ReceiveResourceSpansV2Enabled(t *t
 	f := NewFactory()
 	exp, err := f.CreateTraces(t.Context(), params, cfg)
 	assert.NoError(t, err)
+	defer func() { assert.NoError(t, exp.Shutdown(t.Context())) }()
 
 	sattr := map[string]any{
 		"datadog.host.name":           "do-not-use",

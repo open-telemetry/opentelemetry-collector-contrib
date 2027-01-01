@@ -83,7 +83,9 @@ func (hec *defaultHecWorker) send(ctx context.Context, buf buffer, headers map[s
 	}
 
 	if resp.StatusCode == http.StatusRequestEntityTooLarge {
-		_, _ = io.Copy(io.Discard, resp.Body)
+		if _, drainErr := io.Copy(io.Discard, resp.Body); drainErr != nil {
+			hec.logger.Debug("Failed to drain Splunk HEC response body", zap.Error(drainErr))
+		}
 		return consumererror.NewPermanent(fmt.Errorf("%w: HTTP %q %d %q", errPayloadTooLarge,
 			resp.Request.URL.Path, resp.StatusCode, http.StatusText(resp.StatusCode)))
 	}
@@ -95,8 +97,13 @@ func (hec *defaultHecWorker) send(ctx context.Context, buf buffer, headers map[s
 
 	// Data was accepted (200), so codes 24/25 warn rather than retry (a retry would duplicate it).
 	// Read enough to find the code, then drain the rest so the connection can be reused.
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-	_, _ = io.Copy(io.Discard, resp.Body)
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if readErr != nil {
+		hec.logger.Debug("Failed to read Splunk HEC response body", zap.Error(readErr))
+	}
+	if _, drainErr := io.Copy(io.Discard, resp.Body); drainErr != nil {
+		hec.logger.Debug("Failed to drain Splunk HEC response body", zap.Error(drainErr))
+	}
 	var splunkResp struct {
 		Code int `json:"code"`
 	}

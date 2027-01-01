@@ -254,6 +254,9 @@ func TestIntegrationLogsTracking(t *testing.T) {
 			{name: "SQLServerByTimestamp", runTest: func(t *testing.T, engine dbEngineUnderTest, container testcontainers.Container) {
 				runTestForLogTrackingWithoutStorage(t, engine, container, "insert_time", "2022-06-03 21:00:00", "select * from simple_logs where insert_time > @p1 order by insert_time asc")
 			}},
+			{name: "SQLServerTrackingColumnInDifferentCase", runTest: func(t *testing.T, engine dbEngineUnderTest, container testcontainers.Container) {
+				runTestForLogTrackingColumnInDifferentCase(t, engine, container, "select * from simple_logs where id > @p1 order by id asc")
+			}},
 		},
 		Oracle.Driver: {
 			{name: "OracleWithStorage", runTest: func(t *testing.T, engine dbEngineUnderTest, container testcontainers.Container) {
@@ -473,6 +476,51 @@ func runTestForLogTrackingWithoutStorage(t *testing.T, engine dbEngineUnderTest,
 
 	err = receiver.Shutdown(t.Context())
 	require.NoError(t, err)
+}
+
+// runTestForLogTrackingColumnInDifferentCase configures the tracking column as "ID" while the database returns "id".
+// The receiver must keep querying with the start value instead of resetting it to an empty value,
+// which would re-read all rows. See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52520
+func runTestForLogTrackingColumnInDifferentCase(t *testing.T, engine dbEngineUnderTest, container testcontainers.Container, querySQL string) {
+	dbHost, dbPort := getContainerHostAndPort(t, container, engine.Port)
+	receiver, config, consumer := createTestLogsReceiver(t, engine.Driver, engine.ConnectionString(dbHost, dbPort.Port()), receivertest.NewNopSettings(metadata.Type))
+	config.Config.CollectionInterval = 100 * time.Millisecond
+	config.Config.Queries = []sqlquery.Query{
+		{
+			SQL: querySQL,
+			Logs: []sqlquery.LogsCfg{
+				{
+					BodyColumn:       "body",
+					AttributeColumns: []string{"id"},
+				},
+			},
+			TrackingColumn:     "ID",
+			TrackingStartValue: "3",
+		},
+	}
+	require.NoError(t, receiver.Start(t.Context(), componenttest.NewNopHost()))
+
+	// Every poll returns the 2 rows after the start value, so at least 3 polls have run once 6 records are received.
+	// With a reset tracking value, the second poll would already return the rows with ids 1 to 3.
+	require.Eventuallyf(
+		t,
+		func() bool {
+			return consumer.LogRecordCount() >= 6
+		},
+		1*time.Minute,
+		100*time.Millisecond,
+		"failed to receive at least 6 logs",
+	)
+	require.NoError(t, receiver.Shutdown(t.Context()))
+
+	for _, logs := range consumer.AllLogs() {
+		records := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+		for i := range records.Len() {
+			id, found := records.At(i).Attributes().Get("id")
+			require.True(t, found)
+			assert.Contains(t, []string{"4", "5"}, id.AsString())
+		}
+	}
 }
 
 func getContainerHostAndPort(t *testing.T, container testcontainers.Container, port string) (string, network.Port) {

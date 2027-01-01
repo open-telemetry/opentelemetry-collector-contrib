@@ -29,7 +29,7 @@ $defs:
         type: string
       inline:
         description: Inline contents of the htpasswd file.
-        type: string
+        $ref: go.opentelemetry.io/collector/config/configopaque.string
       secret_provider:
         description: SecretProvider references an external extension that supplies
           the htpasswd content.

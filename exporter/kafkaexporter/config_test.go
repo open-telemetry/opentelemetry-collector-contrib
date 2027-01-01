@@ -47,7 +47,8 @@ func TestLoadConfig(t *testing.T) {
 					return config
 				}(),
 				QueueBatchConfig: configoptional.Some(func() exporterhelper.QueueBatchConfig {
-					queue := exporterhelper.NewDefaultQueueConfig()
+					defaultQueue := metadata.NewDefaultSendingQueueConfig()
+					queue := *defaultQueue.Get()
 					queue.NumConsumers = 2
 					queue.QueueSize = 10
 					return queue
@@ -100,7 +101,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-				QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:     configkafka.NewDefaultClientConfig(),
 				Producer:         configkafka.NewDefaultProducerConfig(),
 				Logs:             SignalConfig{Topic: defaultLogsTopic, Encoding: defaultLogsEncoding},
@@ -120,7 +121,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-				QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:     configkafka.NewDefaultClientConfig(),
 				Producer:         configkafka.NewDefaultProducerConfig(),
 				Logs:             SignalConfig{Topic: defaultLogsTopic, Encoding: defaultLogsEncoding},
@@ -140,7 +141,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-				QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:     configkafka.NewDefaultClientConfig(),
 				Producer:         configkafka.NewDefaultProducerConfig(),
 				Logs:             SignalConfig{Topic: defaultLogsTopic, Encoding: defaultLogsEncoding},
@@ -162,7 +163,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-				QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:     configkafka.NewDefaultClientConfig(),
 				Producer:         configkafka.NewDefaultProducerConfig(),
 				Logs:             SignalConfig{Topic: defaultLogsTopic, Encoding: defaultLogsEncoding},
@@ -184,7 +185,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-				QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:     configkafka.NewDefaultClientConfig(),
 				Producer:         configkafka.NewDefaultProducerConfig(),
 				Logs: SignalConfig{
@@ -222,7 +223,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-				QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:     configkafka.NewDefaultClientConfig(),
 				Producer:         configkafka.NewDefaultProducerConfig(),
 				Logs: SignalConfig{
@@ -257,7 +258,8 @@ func TestLoadConfig(t *testing.T) {
 				TimeoutSettings: exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig:   configretry.NewDefaultBackOffConfig(),
 				QueueBatchConfig: configoptional.Some(func() exporterhelper.QueueBatchConfig {
-					queue := exporterhelper.NewDefaultQueueConfig()
+					defaultQueue := metadata.NewDefaultSendingQueueConfig()
+					queue := *defaultQueue.Get()
 					batch := queue.Batch.GetOrInsertDefault()
 					batch.Sizer = exporterhelper.RequestSizerTypeBytes
 					batch.FlushTimeout = 200 * time.Millisecond
@@ -303,7 +305,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 				BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-				QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 				ClientConfig:     configkafka.NewDefaultClientConfig(),
 				Producer:         configkafka.NewDefaultProducerConfig(),
 				Logs:             SignalConfig{Topic: defaultLogsTopic, Encoding: defaultLogsEncoding},

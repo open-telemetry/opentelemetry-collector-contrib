@@ -161,7 +161,8 @@ LIMIT 100;
 > [!NOTE]
 > On ClickHouse 26.2 or newer, the traces table is created with `text` (full-text-search) indexes on
 > `TraceId`, the attribute map keys, and the attribute items columns; on older servers it falls back
-> to `bloom_filter` indexes. The table also exposes zero-storage
+> to `bloom_filter` indexes. On ClickHouse 26.6 or newer, the table is also created with the
+> `text_index_dictionary_block_size = 8192` setting. The table also exposes zero-storage
 > `ResourceAttributeItems`/`SpanAttributeItems` ALIAS columns that render attributes as `key=value`
 > arrays for exact-match lookups, e.g.
 > `WHERE has(SpanAttributeItems, 'peer.service=telemetrygen-server')`.
@@ -309,8 +310,9 @@ clickhouse only use one value of float64 to store them.
 > `service.profilesSupport` feature gate (`--feature-gates=+service.profilesSupport`).
 >
 > **The profiles table requires ClickHouse 26.2 or newer.** It always uses `text` (full-text-search)
-> indexes and does not fall back to `bloom_filter` on older server versions. If you manage the schema
-> yourself (`create_schema: false`), you can adapt the DDL for an older version.
+> indexes and does not fall back to `bloom_filter` on older server versions. On ClickHouse 26.6 or
+> newer, the table is also created with the `text_index_dictionary_block_size = 8192` setting. If you
+> manage the schema yourself (`create_schema: false`), you can adapt the DDL for an older version.
 
 Profiles are stored as one denormalized row per OTLP `Sample`. The interned `ProfilesDictionary`
 (strings, functions, locations, mappings, links, attributes) is resolved at write time so each row

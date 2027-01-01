@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
@@ -37,6 +40,8 @@ const (
 // db.server.query_plan is collected as part of top query collection, so on its own it reports nothing.
 var errQueryPlanWithoutTopQuery = errors.New("`db.server.query_plan` requires `db.server.top_query` to be enabled")
 
+var explainFunctionNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
+
 type TopQueryCollection struct {
 	MaxRowsPerQuery        int64         `mapstructure:"max_rows_per_query"`
 	TopNQuery              int64         `mapstructure:"top_n_query"`
@@ -44,6 +49,10 @@ type TopQueryCollection struct {
 	QueryPlanCacheSize     int           `mapstructure:"query_plan_cache_size"`
 	QueryPlanCacheTTL      time.Duration `mapstructure:"query_plan_cache_ttl"`
 	CollectionInterval     time.Duration `mapstructure:"collection_interval"`
+	// ExplainFunctionName names a DBA-provisioned SECURITY DEFINER function. Empty disables it.
+	ExplainFunctionName string `mapstructure:"explain_function_name"`
+	// ExplainFunctionCacheTTL controls how often the function is probed per database.
+	ExplainFunctionCacheTTL time.Duration `mapstructure:"explain_function_cache_ttl"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
@@ -58,8 +67,14 @@ type Config struct {
 	ControllerConfig scraperhelper.ControllerConfig `mapstructure:",squash"`
 	Username         string                         `mapstructure:"username"`
 	Password         configopaque.String            `mapstructure:"password"`
-	Databases        []string                       `mapstructure:"databases"`
-	ExcludeDatabases []string                       `mapstructure:"exclude_databases"`
+	// Databases scopes metrics, query samples and top queries; empty means all
+	// non-template databases.
+	// Entries may use the wildcards `*` (any run of characters) and `?` (one character).
+	Databases []string `mapstructure:"databases"`
+	// ExcludeDatabases lists databases left out of metrics, query samples and top queries.
+	// Entries may use the wildcards `*` (any run of characters) and `?` (one character).
+	ExcludeDatabases []string `mapstructure:"exclude_databases"`
+	ExcludeUsers     []string `mapstructure:"exclude_users"`
 	// ConnectDatabase is the connection target for cluster-wide queries.
 	// Defaults to "postgres" (see createDefaultConfig). Independent of
 	// Databases (the reporting scope).
@@ -99,6 +114,27 @@ func (cfg *Config) Validate() error {
 		err = multierr.Append(err, errors.New(ErrEmptyConnectDatabase))
 	}
 
+	// An empty name, such as an unset environment variable, matches no database,
+	// so it would silently report nothing for databases.
+	if slices.Contains(cfg.Databases, "") {
+		err = multierr.Append(err, errors.New("invalid config: 'databases' must not contain an empty name"))
+	}
+	if slices.Contains(cfg.ExcludeDatabases, "") {
+		err = multierr.Append(err, errors.New("invalid config: 'exclude_databases' must not contain an empty name"))
+	}
+
+	// Database names become wildcard patterns, which must be valid UTF-8.
+	for _, name := range cfg.Databases {
+		if !utf8.ValidString(name) {
+			err = multierr.Append(err, fmt.Errorf("invalid config: %q in 'databases' is not valid UTF-8", name))
+		}
+	}
+	for _, name := range cfg.ExcludeDatabases {
+		if !utf8.ValidString(name) {
+			err = multierr.Append(err, fmt.Errorf("invalid config: %q in 'exclude_databases' is not valid UTF-8", name))
+		}
+	}
+
 	// Credential source precedence (R12): a static password and a db_auth block
 	// are mutually exclusive. A username alongside a db_auth block is expected —
 	// the provider may use it as a mint input. When a db_auth block is configured,
@@ -135,6 +171,14 @@ func (cfg *Config) Validate() error {
 
 	if cfg.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled && !cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled {
 		err = multierr.Append(err, errQueryPlanWithoutTopQuery)
+	}
+	if name := cfg.TopQueryCollection.ExplainFunctionName; name != "" {
+		if !explainFunctionNamePattern.MatchString(name) {
+			err = multierr.Append(err, errors.New("'top_query_collection.explain_function_name' must be a valid [schema.]function_name identifier"))
+		}
+		if cfg.TopQueryCollection.ExplainFunctionCacheTTL <= 0 {
+			err = multierr.Append(err, errors.New("'top_query_collection.explain_function_cache_ttl' must be positive"))
+		}
 	}
 
 	return err

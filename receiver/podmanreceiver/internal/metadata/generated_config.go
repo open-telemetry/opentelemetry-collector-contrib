@@ -104,7 +104,7 @@ func (ms *ContainerCPUUsagePercpuMetricConfig) Validate() error {
 		switch val {
 		case ContainerCPUUsagePercpuMetricAttributeKeyCore:
 		default:
-			return fmt.Errorf("metric container.cpu.usage.percpu doesn't have an attribute %v, valid attributes: [core]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "container.cpu.usage.percpu", val, "core")
 		}
 	}
 

@@ -1659,7 +1659,7 @@ type metricMongodbatlasDiskPartitionQueueDepth struct {
 func (m *metricMongodbatlasDiskPartitionQueueDepth) init() {
 	m.data.SetName("mongodbatlas.disk.partition.queue.depth")
 	m.data.SetDescription("Disk queue depth")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{request}")
 	m.data.SetEmptyGauge()
 }
 

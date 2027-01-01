@@ -9,9 +9,9 @@ service discovery meta-labels to OpenTelemetry resource attributes.
 | --- | --- | --- |
 | `job` | `service.name` | |
 | `instance` | `service.instance.id` | |
-| `instance` (host) or post-relabeling `__address__` (host) | `server.address` | When the host is present and discernible; uses post-relabeling `__address__` when `receiver.prometheus.UseTargetUrlForServerAddress` is enabled |
-| `instance` (port) or post-relabeling `__address__` (port) | `server.port` | Emitted as a string by default (or empty string if missing when `receiver.prometheus.UseTargetUrlForServerAddress` is disabled); uses post-relabeling `__address__` when `receiver.prometheus.UseTargetUrlForServerAddress` is enabled. When `receiver.prometheus.EmitServerPortAsInt` is enabled, emitted as an integer (1-65535) and omitted if missing or not a valid numeric port |
-| `__scheme__` | `url.scheme` | From service discovery labels by default, or post-relabeling `__scheme__` when `receiver.prometheus.UseTargetUrlForServerAddress` is enabled |
+| Post-relabeling `__address__` (host) or `instance` (host) | `server.address` | When the host is present and discernible; uses post-relabeling `__address__` by default (or `instance` when `receiver.prometheus.UseTargetUrlForServerAddress` is disabled) |
+| Post-relabeling `__address__` (port) or `instance` (port) | `server.port` | Emitted as a string by default when present (or empty string if missing when `receiver.prometheus.UseTargetUrlForServerAddress` is disabled); uses post-relabeling `__address__` by default (or `instance` when `receiver.prometheus.UseTargetUrlForServerAddress` is disabled). When `receiver.prometheus.EmitServerPortAsInt` is enabled, emitted as an integer (1-65535) and omitted if missing or not a valid numeric port |
+| `__scheme__` | `url.scheme` | From post-relabeling `__scheme__` by default (or pre-relabeling service discovery labels when `receiver.prometheus.UseTargetUrlForServerAddress` is disabled) |
 
 ## Kubernetes service discovery mappings
 

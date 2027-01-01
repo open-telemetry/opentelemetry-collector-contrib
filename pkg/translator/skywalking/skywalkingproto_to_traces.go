@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	common "skywalking.apache.org/repo/goapi/collect/common/v3"
 	agentV3 "skywalking.apache.org/repo/goapi/collect/language/agent/v3"
 
@@ -342,7 +342,7 @@ func swStringToUUID(s string, extra uint32) (dst [16]byte) {
 
 	index1 := bytes.IndexByte(t, '.')
 	index2 := bytes.LastIndexByte(t, '.')
-	if index1 != 32 || index2 < 0 {
+	if index1 != 32 || index2 <= index1 {
 		return dst
 	}
 

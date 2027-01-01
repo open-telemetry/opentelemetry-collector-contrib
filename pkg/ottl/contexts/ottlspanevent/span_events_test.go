@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
@@ -439,7 +440,7 @@ func Test_newPathGetSetter(t *testing.T) {
 				return testCache
 			}
 
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			rs, ss, span, spanEvent := createTelemetry()
@@ -543,7 +544,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(getCache)(tt.path)
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), ctx)
@@ -592,7 +593,7 @@ func Test_setAndGetEventIndex(t *testing.T) {
 			}
 			defer tCtx.Close()
 
-			accessor, err := pathExpressionParser(getCache)(&pathtest.Path[*TransformContext]{
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(&pathtest.Path[*TransformContext]{
 				N: "event_index",
 			})
 			require.NoError(t, err)
@@ -629,7 +630,7 @@ func TestHigherContextCacheAccessError(t *testing.T) {
 				FullPath: fmt.Sprintf("%s.cache[key]", higherContext),
 			}
 
-			_, err := pathExpressionParser(getCache)(path)
+			_, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(path)
 			require.Error(t, err)
 			expectError := fmt.Sprintf(`replace "%s.cache[key]" with "spanevent.cache[key]"`, higherContext)
 			require.ErrorContains(t, err, expectError)
@@ -769,7 +770,7 @@ func Test_ParseEnum_False(t *testing.T) {
 func Test_WithCache(t *testing.T) {
 	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
 		Name:                 ContextName,
-		PathExpressionParser: pathExpressionParser(getCache),
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
 		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
 			return NewTransformContext(ptrace.NewResourceSpans(), ptrace.NewScopeSpans(), ptrace.NewSpan(), ptrace.NewSpanEvent(), options...)
 		},

@@ -64,7 +64,7 @@ func (ms *DnscheckErrorMetricConfig) Validate() error {
 		switch val {
 		case DnscheckErrorMetricAttributeKeyErrorMessage:
 		default:
-			return fmt.Errorf("metric dnscheck.error doesn't have an attribute %v, valid attributes: [error.message]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "dnscheck.error", val, "error.message")
 		}
 	}
 
@@ -114,7 +114,7 @@ func (ms *DnscheckStatusMetricConfig) Validate() error {
 		switch val {
 		case DnscheckStatusMetricAttributeKeyDNSRcode, DnscheckStatusMetricAttributeKeyDNSResolvedAllIps, DnscheckStatusMetricAttributeKeyDNSResolvedIP:
 		default:
-			return fmt.Errorf("metric dnscheck.status doesn't have an attribute %v, valid attributes: [dns.rcode, dns.resolved.all.ips, dns.resolved.ip]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "dnscheck.status", val, "dns.rcode, dns.resolved.all.ips, dns.resolved.ip")
 		}
 	}
 

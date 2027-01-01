@@ -32,7 +32,7 @@ jobs:
           list-files: shell
           filters: |
             md:
-              - '**/*.md'
+              - added|modified: '**/*.md'
 
   check-links:
     runs-on: ubuntu-slim

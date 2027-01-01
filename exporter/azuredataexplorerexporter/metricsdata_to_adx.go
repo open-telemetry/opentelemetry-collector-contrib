@@ -143,8 +143,8 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 		logger.Warn("Default collector hostname could not be retrieved", zap.Error(err))
 	}
 	resourceAttrs := res.Attributes().AsRaw()
-	if h := resourceAttrs[hostkey]; h != nil {
-		host = h.(string)
+	if h, ok := res.Attributes().Get(hostkey); ok && h.Type() != pcommon.ValueTypeEmpty {
+		host = h.AsString()
 	}
 	createMetric := func(times time.Time, attr pcommon.Map, value func() float64, name, desc string, mt pmetric.MetricType) *adxMetric {
 		clonedScopedAttributes := maps.Clone(scopeattrs)
@@ -313,7 +313,7 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 				quantileName := fmt.Sprintf("%s_%s", md.Name(), strconv.FormatFloat(dp.Quantile(), 'f', -1, 64))
 				metricQuantile := map[string]any{
 					"qt":         float64ToDimValue(dp.Quantile()),
-					quantileName: sanitizeFloat(dp.Value()).(float64),
+					quantileName: sanitizeFloat(dp.Value()),
 				}
 				customMap := metricQuantile
 				maps.Copy(customMap, dataPoint.Attributes().AsRaw())
@@ -362,7 +362,7 @@ func float64ToDimValue(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
 }
 
-func sanitizeFloat(value float64) any {
+func sanitizeFloat(value float64) float64 {
 	if math.IsNaN(value) {
 		return math.NaN()
 	}

@@ -118,3 +118,11 @@ func TestSubtraceDeadlines_OrderingUnderRandomOperations(t *testing.T) {
 	assert.Empty(t, want, "some deadlines were never popped")
 	assert.Equal(t, 0, d.len())
 }
+
+func TestDeadlinePQ_PushWrongType(t *testing.T) {
+	var pq deadlinePQ
+	assert.PanicsWithValue(t, "deadlinePQ: expected *deadlineEntry, got string", func() {
+		pq.Push("not an entry")
+	})
+	assert.Empty(t, pq)
+}
