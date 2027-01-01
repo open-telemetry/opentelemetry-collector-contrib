@@ -44,5 +44,6 @@ func writeResponse(w http.ResponseWriter, resp InvokeResponse) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(data) // headers are flushed on Write; nothing useful we can do on error
+	//nolint:errcheck // A write failure after headers are sent cannot be reported to the client.
+	_, _ = w.Write(data)
 }

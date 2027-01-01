@@ -5,6 +5,7 @@ package azurefunctionsreceiver // import "github.com/open-telemetry/opentelemetr
 
 import (
 	"context"
+	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confighttp"
@@ -40,11 +41,11 @@ func createLogsReceiver(
 	cfg component.Config,
 	next consumer.Logs,
 ) (receiver.Logs, error) {
-	rCfg := cfg.(*Config)
-	shared := receivers.GetOrAdd(cfg, func() component.Component {
-		return newFunctionsReceiver(rCfg, settings)
-	})
-	shared.Unwrap().(*functionsReceiver).nextLogs = next
+	shared, underlying, err := getOrCreateReceiver(cfg.(*Config), settings)
+	if err != nil {
+		return nil, err
+	}
+	underlying.nextLogs = next
 	return shared, nil
 }
 
@@ -54,12 +55,24 @@ func createMetricsReceiver(
 	cfg component.Config,
 	next consumer.Metrics,
 ) (receiver.Metrics, error) {
-	rCfg := cfg.(*Config)
-	shared := receivers.GetOrAdd(cfg, func() component.Component {
-		return newFunctionsReceiver(rCfg, settings)
-	})
-	shared.Unwrap().(*functionsReceiver).nextMetrics = next
+	shared, underlying, err := getOrCreateReceiver(cfg.(*Config), settings)
+	if err != nil {
+		return nil, err
+	}
+	underlying.nextMetrics = next
 	return shared, nil
+}
+
+func getOrCreateReceiver(cfg *Config, settings receiver.Settings) (*sharedcomponent.SharedComponent, *functionsReceiver, error) {
+	shared := receivers.GetOrAdd(cfg, func() component.Component {
+		return newFunctionsReceiver(cfg, settings)
+	})
+	underlying := shared.Unwrap()
+	r, ok := underlying.(*functionsReceiver)
+	if !ok || r == nil {
+		return nil, nil, fmt.Errorf("expected a non-nil Azure Functions receiver, got %T", underlying)
+	}
+	return shared, r, nil
 }
 
 // receivers stores at most one underlying receiver per config. Logs and metrics pipelines each
