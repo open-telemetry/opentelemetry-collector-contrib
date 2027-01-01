@@ -5,6 +5,7 @@ package sampling
 
 import (
 	"encoding/binary"
+	"math"
 	"math/rand/v2"
 	"testing"
 
@@ -18,6 +19,10 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/pkg/samplingpolicy"
 )
+
+func TestCalculateThresholdNaN(t *testing.T) {
+	require.Equal(t, uint64(0), calculateThreshold(math.NaN()))
+}
 
 func TestProbabilisticSampling(t *testing.T) {
 	tests := []struct {

@@ -1,0 +1,10 @@
+change_type: bug_fix
+component: processor/tailsampling
+note: Prevent a panic when a probabilistic policy is configured with a NaN sampling percentage.
+issues: [55210]
+subtext:
+
+
+
+
+
