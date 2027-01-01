@@ -7,6 +7,7 @@ package pagingscraper // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,12 +28,14 @@ const (
 	minimumColCount = usedCol + 1
 )
 
-func getPageFileStats() ([]*pageFileStats, error) {
+func getPageFileStats() (stats []*pageFileStats, err error) {
 	f, err := os.Open(swapsFilePath)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
 
 	return parseSwapsFile(f)
 }

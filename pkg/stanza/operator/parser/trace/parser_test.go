@@ -97,8 +97,8 @@ func TestBuild(t *testing.T) {
 }
 
 func TestProcess(t *testing.T) {
-	testSpanIDBytes, _ := hex.DecodeString("480140f3d770a5ae32f0a22b6a812cff")
-	testTraceIDBytes, _ := hex.DecodeString("92c3792d54ba94f3")
+	testTraceIDBytes, _ := hex.DecodeString("480140f3d770a5ae32f0a22b6a812cff")
+	testSpanIDBytes, _ := hex.DecodeString("92c3792d54ba94f3")
 	testTraceFlagsBytes, _ := hex.DecodeString("01")
 
 	cases := []struct {
@@ -136,8 +136,8 @@ func TestProcess(t *testing.T) {
 			},
 			&entry.Entry{
 				Body: map[string]any{
-					"app_span_id":       "480140f3d770a5ae32f0a22b6a812cff",
-					"app_trace_id":      "92c3792d54ba94f3",
+					"app_trace_id":      "480140f3d770a5ae32f0a22b6a812cff",
+					"app_span_id":       "92c3792d54ba94f3",
 					"trace_flags_field": "01",
 				},
 			},
@@ -146,8 +146,8 @@ func TestProcess(t *testing.T) {
 				TraceID:    testTraceIDBytes,
 				TraceFlags: testTraceFlagsBytes,
 				Body: map[string]any{
-					"app_span_id":       "480140f3d770a5ae32f0a22b6a812cff",
-					"app_trace_id":      "92c3792d54ba94f3",
+					"app_trace_id":      "480140f3d770a5ae32f0a22b6a812cff",
+					"app_span_id":       "92c3792d54ba94f3",
 					"trace_flags_field": "01",
 				},
 			},
@@ -255,6 +255,23 @@ func TestTraceParserParse(t *testing.T) {
 			true,
 			"480140f3d770a5ae32f0a22b6a812cff",
 			"92c3792d54ba94f3",
+			"",
+		},
+		{
+			"WrongTraceIdAndSpanIdLengths",
+			map[string]any{
+				"trace_id":    "abcd",
+				"span_id":     "92c3792d0ed1",
+				"trace_flags": "0102",
+			},
+			map[string]any{
+				"trace_id":    "abcd",
+				"span_id":     "92c3792d0ed1",
+				"trace_flags": "0102",
+			},
+			true,
+			"",
+			"",
 			"",
 		},
 	}

@@ -34,9 +34,7 @@ func watchObjectsToLogData(event *watch.Event, observedAt time.Time, config *K8s
 	}
 
 	return unstructuredListToLogData(&ul, observedAt, config, version, func(attrs pcommon.Map) {
-		objectMeta := udata.Object["metadata"].(map[string]any)
-		name := objectMeta["name"].(string)
-		if name != "" {
+		if name := udata.GetName(); name != "" {
 			attrs.PutStr("event.domain", "k8s")
 			attrs.PutStr("event.name", name)
 		}
