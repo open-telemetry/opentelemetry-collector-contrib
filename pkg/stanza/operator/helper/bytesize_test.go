@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/operatortest"
 )
 
@@ -169,4 +171,23 @@ func TestUnmarshalByteSize(t *testing.T) {
 			},
 		},
 	}.Run(t)
+}
+
+func TestByteSizeUnmarshalTextPrecision(t *testing.T) {
+	tests := []struct {
+		input  string
+		expect ByteSize
+	}{
+		{input: "2.3kb", expect: 2300},
+		{input: "1.1kb", expect: 1100},
+		{input: "16777217kb", expect: 16777217000},
+		{input: "123456789mib", expect: 123456789 * 1024 * 1024},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			var got ByteSize
+			require.NoError(t, got.UnmarshalText([]byte(tt.input)))
+			require.Equal(t, tt.expect, got)
+		})
+	}
 }

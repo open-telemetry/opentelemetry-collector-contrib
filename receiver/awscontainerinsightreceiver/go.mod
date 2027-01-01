@@ -6,8 +6,8 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.13
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.354.0
-	github.com/google/cadvisor v0.61.1
-	github.com/google/cadvisor/lib v0.61.1
+	github.com/google/cadvisor v0.62.0
+	github.com/google/cadvisor/lib v0.62.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/containerinsight v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/k8s v0.167.0
@@ -106,7 +106,7 @@ require (
 	github.com/moby/docker-image-spec v1.3.1 // indirect
 	github.com/moby/moby/api v1.54.2 // indirect
 	github.com/moby/moby/client v0.4.1 // indirect
-	github.com/moby/sys/mountinfo v0.7.2 // indirect
+	github.com/moby/sys/mountinfo v0.8.0 // indirect
 	github.com/moby/sys/userns v0.1.0 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect

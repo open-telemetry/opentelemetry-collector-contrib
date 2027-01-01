@@ -46,10 +46,11 @@ type Tracker interface {
 	// If a previously tracked reader has LastObservedPath == path and
 	// LastObservedMtime == mtime, its metadata is promoted into the current
 	// generation (so it ages on the same schedule as if it had been processed)
-	// and the method returns true to signal the caller to skip this path.
+	// and reused is true to signal the caller to skip this path. closedFile is
+	// true if a file handle kept from the previous poll was closed to do so.
 	// Callers should only invoke this when the skip_unmodified_files config
 	// option is enabled.
-	TryReuseByPathMtime(path string, mtime time.Time) bool
+	TryReuseByPathMtime(path string, mtime time.Time) (reused, closedFile bool)
 }
 
 // fileTracker tracks known offsets for files that are being consumed by the manager.
@@ -234,8 +235,8 @@ func (t *fileTracker) TotalReaders() int {
 // the given arguments. On match, the metadata is removed from wherever it was
 // found and re-added to knownFiles[0] so it ages in lock-step with files that
 // were processed this poll. A matching previous-poll reader is closed (its
-// file handle released) and only its Metadata is promoted. Returns true iff a
-// match was found.
+// file handle released) and only its Metadata is promoted. reused is true iff a
+// match was found, and closedFile is true iff that released a file handle.
 //
 // Intentionally does NOT consult the internal archive: that store's purpose
 // is fingerprint-based resume-identity for readers that have aged out of the
@@ -243,9 +244,9 @@ func (t *fileTracker) TotalReaders() int {
 // path-based identity with fingerprint-based identity (e.g. an archived
 // pre-rotation entry could share both path and mtime with a current
 // post-rotation file).
-func (t *fileTracker) TryReuseByPathMtime(path string, mtime time.Time) bool {
+func (t *fileTracker) TryReuseByPathMtime(path string, mtime time.Time) (reused, closedFile bool) {
 	if path == "" {
-		return false
+		return false, false
 	}
 
 	// previousPollFiles: Readers kept across polls for reread detection.
@@ -254,7 +255,7 @@ func (t *fileTracker) TryReuseByPathMtime(path string, mtime time.Time) bool {
 		t.previousPollFiles.RemoveAt(idx)
 		// Release the file handle and retain only Metadata; promote to knownFiles[0].
 		t.knownFiles[0].Add(matched.Close())
-		return true
+		return true, true
 	}
 
 	// knownFiles generations. If found in knownFiles[0] we just leave it in
@@ -266,15 +267,15 @@ func (t *fileTracker) TryReuseByPathMtime(path string, mtime time.Time) bool {
 			continue
 		}
 		if i == 0 {
-			return true
+			return true, false
 		}
 		matched := t.knownFiles[i].Get()[idx]
 		t.knownFiles[i].RemoveAt(idx)
 		t.knownFiles[0].Add(matched)
-		return true
+		return true, false
 	}
 
-	return false
+	return false, false
 }
 
 // indexOfPathMtimeReader finds the first Reader whose Metadata matches the
@@ -377,6 +378,8 @@ func (t *noStateTracker) LookupArchive(context.Context) ([]*os.File, []*fingerpr
 	return t.unmatchedFiles, t.unmatchedFps, make([]*reader.Metadata, len(t.unmatchedFps))
 }
 
-// TryReuseByPathMtime always returns false for noStateTracker; there is no
+// TryReuseByPathMtime never reuses anything for noStateTracker; there is no
 // persistent state to reuse across polls.
-func (*noStateTracker) TryReuseByPathMtime(string, time.Time) bool { return false }
+func (*noStateTracker) TryReuseByPathMtime(string, time.Time) (reused, closedFile bool) {
+	return false, false
+}
