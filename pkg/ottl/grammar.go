@@ -198,7 +198,7 @@ func (c *comparison) accept(v grammarVisitor) {
 type editor struct {
 	Pos       lexer.Position
 	Function  string     `parser:"@(Lowercase(Uppercase | Lowercase)*)"`
-	Arguments []argument `parser:"'(' ( @@ ( ',' @@ )* )? ')'"`
+	Arguments []argument `parser:"'(' ( @@ ( ',' @@ )* ( ',' (?= ')') )? )? ')'"`
 	// If keys are matched return an error
 	Keys []key `parser:"( @@ )*"`
 }
@@ -214,7 +214,7 @@ func (i *editor) accept(v grammarVisitor) {
 type converter struct {
 	Pos       lexer.Position
 	Function  string     `parser:"@(Uppercase(Uppercase | Lowercase)*)"`
-	Arguments []argument `parser:"'(' ( @@ ( ',' @@ )* )? ')'"`
+	Arguments []argument `parser:"'(' ( @@ ( ',' @@ )* ( ',' (?= ')') )? )? ')'"`
 	Keys      []key      `parser:"( @@ )*"`
 }
 
@@ -235,7 +235,7 @@ func (c *converter) accept(v grammarVisitor) {
 // lambdaExpr represents a lambda function definition with its parameters and body.
 type lambdaExpr struct {
 	Pos    lexer.Position
-	Params []localIdentifierDecl `parser:"'(' ( (@@) ( ',' (@@ ) )* )? ')'"`
+	Params []localIdentifierDecl `parser:"'(' ( (@@) ( ',' (@@ ) )* ( ',' (?= ')') )? )? ')'"`
 	Body   lambdaBody            `parser:"LambdaArrow @@"`
 }
 
@@ -396,7 +396,7 @@ func (k *key) accept(v grammarVisitor) {
 
 // list represents a literal list of values.
 type list struct {
-	Values []value `parser:"'[' (@@ (',' @@)*)? ']'"`
+	Values []value `parser:"'[' (@@ (',' @@)* ( ',' (?= ']') )? )? ']'"`
 }
 
 // mapValue represents a literal map of key/value pairs.
