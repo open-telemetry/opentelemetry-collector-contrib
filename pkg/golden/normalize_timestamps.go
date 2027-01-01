@@ -4,7 +4,7 @@
 package golden // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
 
 import (
-	"sort"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -39,16 +39,7 @@ func normalizeTimestamps(metrics pmetric.Metrics) {
 // returns a map of the original timestamps with their corresponding normalized values.
 // normalization entails setting nonunique subsequent timestamps to the same value while incrementing unique timestamps by a set value of 1,000,000 ns
 func normalizeTimeSeries(timeSeries []pcommon.Timestamp) map[pcommon.Timestamp]pcommon.Timestamp {
-	sort.Slice(timeSeries, func(i, j int) bool {
-		return func(t1, t2 pcommon.Timestamp) int {
-			if t1 < t2 {
-				return -1
-			} else if t1 > t2 {
-				return 1
-			}
-			return 0
-		}(timeSeries[i], timeSeries[j]) < 0
-	})
+	slices.Sort(timeSeries)
 
 	// normalize values
 	normalizedTs := make(map[pcommon.Timestamp]pcommon.Timestamp)
@@ -85,30 +76,21 @@ type dataPoint interface {
 }
 
 func normalizeDataPointSlice[T dataPoint](dps dataPointSlice[T]) {
-	attrCache := make(map[[16]byte]bool)
+	series := make(map[[16]byte][]T)
 	for i := 0; i < dps.Len(); i++ {
-		attrHash := xhash.MapHash(dps.At(i).Attributes())
-		if attrCache[attrHash] {
-			continue
+		dp := dps.At(i)
+		key := xhash.MapHash(dp.Attributes())
+		series[key] = append(series[key], dp)
+	}
+	for _, points := range series {
+		timestamps := make([]pcommon.Timestamp, 0, 2*len(points))
+		for _, dp := range points {
+			timestamps = append(timestamps, dp.StartTimestamp(), dp.Timestamp())
 		}
-		timeSeries := []pcommon.Timestamp{dps.At(i).StartTimestamp(), dps.At(i).Timestamp()}
-
-		// Find any other data points in the time series
-		for j := i + 1; j < dps.Len(); j++ {
-			if xhash.MapHash(dps.At(j).Attributes()) != attrHash {
-				continue
-			}
-			timeSeries = append(timeSeries, dps.At(j).StartTimestamp(), dps.At(j).Timestamp())
+		normalized := normalizeTimeSeries(timestamps)
+		for _, dp := range points {
+			dp.SetStartTimestamp(normalized[dp.StartTimestamp()])
+			dp.SetTimestamp(normalized[dp.Timestamp()])
 		}
-
-		normalizedTs := normalizeTimeSeries(timeSeries)
-		for k := 0; k < dps.Len(); k++ {
-			if xhash.MapHash(dps.At(k).Attributes()) != attrHash {
-				continue
-			}
-			dps.At(k).SetTimestamp(normalizedTs[dps.At(k).Timestamp()])
-			dps.At(k).SetStartTimestamp(normalizedTs[dps.At(k).StartTimestamp()])
-		}
-		attrCache[attrHash] = true
 	}
 }
