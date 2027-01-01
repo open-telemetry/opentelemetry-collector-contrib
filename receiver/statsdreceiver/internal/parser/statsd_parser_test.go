@@ -2515,6 +2515,123 @@ func TestStatsDParser_DiscardInvalidValues(t *testing.T) {
 	assert.Equal(t, "test.valid", gaugeMetrics.At(0).Name())
 }
 
+func TestStatsDParser_DiscardValuesOutOfRangeAfterSampleRate(t *testing.T) {
+	addr, err := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+	require.NoError(t, err)
+
+	explicitHistogram := []protocol.TimerHistogramMapping{{
+		StatsdType:   "histogram",
+		ObserverType: "histogram",
+		Histogram: protocol.HistogramConfig{
+			ExplicitBuckets: []protocol.ExplicitBucket{{MatcherPattern: "test.*", Buckets: []float64{1, 10, 100}}},
+		},
+	}}
+	exponentialHistogram := []protocol.TimerHistogramMapping{{
+		StatsdType:   "histogram",
+		ObserverType: "histogram",
+		Histogram:    protocol.HistogramConfig{MaxSize: 10},
+	}}
+	summaryTimer := []protocol.TimerHistogramMapping{{StatsdType: "timing", ObserverType: "summary"}}
+
+	tests := []struct {
+		name        string
+		mapping     []protocol.TimerHistogramMapping
+		counterType protocol.CounterType
+		line        string
+		wantErr     string
+	}{
+		{
+			name:        "float counter scaled to infinity",
+			counterType: protocol.CounterTypeFloat,
+			line:        "test.counter:1e10|c|@1e-300",
+			wantErr:     "invalid infinite value after applying the sample rate",
+		},
+		{
+			name:        "int counter scaled past int64",
+			counterType: protocol.CounterTypeInt,
+			line:        "test.counter:1|c|@1e-300",
+			wantErr:     "does not fit in an integer counter",
+		},
+		{
+			name:        "stochastic int counter scaled past int64",
+			counterType: protocol.CounterTypeStochasticInt,
+			line:        "test.counter:1|c|@1e-300",
+			wantErr:     "does not fit in an integer counter",
+		},
+		{
+			name:        "int counter past int64 without a sample rate",
+			counterType: protocol.CounterTypeInt,
+			line:        "test.counter:1e19|c",
+			wantErr:     "does not fit in an integer counter",
+		},
+		{
+			name:        "multi-value counter with one value past int64",
+			counterType: protocol.CounterTypeInt,
+			line:        "test.counter:1:1e19|c",
+			wantErr:     "does not fit in an integer counter",
+		},
+		{
+			name:        "explicit bucket histogram count",
+			mapping:     explicitHistogram,
+			counterType: protocol.CounterTypeInt,
+			line:        "test.histogram:5|h|@1e-300",
+			wantErr:     "sample count",
+		},
+		{
+			name:        "exponential histogram count",
+			mapping:     exponentialHistogram,
+			counterType: protocol.CounterTypeInt,
+			line:        "test.histogram:5|h|@1e-300",
+			wantErr:     "sample count",
+		},
+		{
+			name:        "summary timer count",
+			mapping:     summaryTimer,
+			counterType: protocol.CounterTypeInt,
+			line:        "test.timer:5|ms|@1e-300",
+			wantErr:     "sample count",
+		},
+		{
+			name:        "histogram sum scaled to infinity",
+			mapping:     exponentialHistogram,
+			counterType: protocol.CounterTypeInt,
+			line:        "test.histogram:1e300|h|@1e-10",
+			wantErr:     "invalid infinite sum after applying the sample rate",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &StatsDParser{}
+			require.NoError(t, p.Initialize(false, false, false, false, false, tt.mapping, tt.counterType))
+			require.ErrorContains(t, p.Aggregate(tt.line, addr), tt.wantErr)
+			assert.Empty(t, p.GetMetrics())
+		})
+	}
+}
+
+func TestStatsDParser_SampleRateWithinRange(t *testing.T) {
+	addr, err := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+	require.NoError(t, err)
+
+	p := &StatsDParser{}
+	require.NoError(t, p.Initialize(false, false, false, false, false, []protocol.TimerHistogramMapping{
+		{StatsdType: "timing", ObserverType: "gauge"},
+	}, protocol.CounterTypeInt))
+
+	require.NoError(t, p.Aggregate("test.counter:3|c|@0.5", addr))
+	// A timer observed as a gauge ignores the sample rate, so a tiny rate is still accepted.
+	require.NoError(t, p.Aggregate("test.timer:5|ms|@1e-300", addr))
+
+	instruments := p.instrumentsByAddress[newNetAddr(addr)]
+	require.Len(t, instruments.counters, 1)
+	for _, counter := range instruments.counters {
+		assert.Equal(t, int64(6), counter.Metrics().At(0).Sum().DataPoints().At(0).IntValue())
+	}
+	require.Len(t, instruments.timersAndDistributions, 1)
+	assert.Equal(t, 5.0, instruments.timersAndDistributions[0].Metrics().At(0).Gauge().DataPoints().At(0).DoubleValue())
+}
+
 func TestStatsDParser_DiscardInvalidUTF8(t *testing.T) {
 	p := &StatsDParser{}
 	require.NoError(t, p.Initialize(false, true, false, false, false, nil, protocol.CounterTypeInt))
