@@ -22,7 +22,9 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 )
 
-var priRegex = regexp.MustCompile(`<\d{1,3}>`)
+// priRegex matches a priority header such as "<34>". It is anchored because the
+// header is only valid at the start of a message; "<34>" elsewhere is plain text.
+var priRegex = regexp.MustCompile(`^<\d{1,3}>`)
 
 // octetCountingPrefixRegex matches the RFC 6587 octet counting frame prefix
 // (a non-zero message length followed by a space). It mirrors the framing regex

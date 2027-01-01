@@ -1,0 +1,17 @@
+# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix', 'telemetry'
+change_type: bug_fix
+
+# The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
+component: pkg/stanza
+
+# A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
+note: Fix `syslog_parser` with `allow_skip_pri_header` failing on messages without a priority that contain text like `<12>` later on.
+
+# Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
+issues: [54140]
+
+# (Optional) One or more lines of additional information to render under the primary note.
+subtext:
+
+# Default: '[user]'
+change_logs: [user]
