@@ -1,10 +1,16 @@
-/* otel-collector */ SELECT TOP(@top)
+/* otel-collector */ WITH active_reqs AS (
+  SELECT TOP(@top) r.*
+  FROM sys.dm_exec_requests r
+  WHERE r.session_id > 50
+    AND r.session_id != @@SPID
+)
+SELECT
   REPLACE(@@SERVERNAME,'\',':') AS [sql_instance],
   HOST_NAME() AS [computer_name],
   DB_NAME(r.database_id) AS db_name,
-  ISNULL(c.client_net_address, '') as client_address,
+  ISNULL(c.client_net_address, '') AS client_address,
   ISNULL(c.client_tcp_port, '') AS client_port,
-  CONVERT(NVARCHAR, TODATETIMEOFFSET(r.start_time, DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), 126) AS query_start,
+  CONVERT(NVARCHAR, TODATETIMEOFFSET(r.start_time, ts.tz_offset), 126) AS query_start,
   s.session_id,
   s.STATUS AS session_status,
   r.STATUS AS request_status,
@@ -25,12 +31,12 @@
   r.blocking_session_id,
   CASE
     WHEN r.blocking_session_id > 0 AND r.wait_time > 0
-      THEN CONVERT(NVARCHAR, TODATETIMEOFFSET(DATEADD(MILLISECOND, -r.wait_time, GETDATE()), DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), 126)
+      THEN CONVERT(NVARCHAR, TODATETIMEOFFSET(DATEADD(MILLISECOND, -r.wait_time, ts.now_gd), ts.tz_offset), 126)
     ELSE ''
   END AS blocking_start_time,
   CASE
     WHEN r.wait_type IS NOT NULL
-      THEN CONVERT(NVARCHAR, TODATETIMEOFFSET(CAST(DATEADD(MILLISECOND, -r.wait_time, SYSDATETIME()) AS DATETIME2(0)), DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), 126)
+      THEN CONVERT(NVARCHAR, TODATETIMEOFFSET(CAST(DATEADD(MILLISECOND, -r.wait_time, ts.now_dt) AS DATETIME2(0)), ts.tz_offset), 126)
     ELSE ''
   END AS wait_start_time,
   ISNULL(r.wait_type, '') AS wait_type,
@@ -49,14 +55,14 @@
   r.lock_timeout,
   r.deadlock_priority,
   r.row_count,
-  ISNULL(r.query_hash, CONVERT(VARBINARY, '')) AS query_hash,
-  ISNULL(r.query_plan_hash, CONVERT(VARBINARY, '')) AS query_plan_hash,
-  ISNULL(r.context_info, CONVERT(VARBINARY, '')) AS context_info,
+  ISNULL(r.query_hash, 0x) AS query_hash,
+  ISNULL(r.query_plan_hash, 0x) AS query_plan_hash,
+  ISNULL(r.context_info, 0x) AS context_info,
   s.login_name AS username,
   ISNULL(s.program_name, '') AS client_app_name,
-  CONVERT(NVARCHAR, TODATETIMEOFFSET(s.login_time, DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), 126) AS session_start_time,
-  CASE WHEN s.login_time > DATEADD(YEAR, -60, GETDATE())
-    THEN DATEDIFF(SECOND, s.login_time, GETDATE())
+  CONVERT(NVARCHAR, TODATETIMEOFFSET(s.login_time, ts.tz_offset), 126) AS session_start_time,
+  CASE WHEN s.login_time > DATEADD(YEAR, -60, ts.now_gd)
+    THEN DATEDIFF(SECOND, s.login_time, ts.now_gd)
     ELSE 0
   END AS session_duration,
   ISNULL(CASE WHEN o.objectid > 0 THEN o.objectid END, '') AS procedure_id,
@@ -64,13 +70,21 @@
            THEN QUOTENAME(OBJECT_SCHEMA_NAME(o.objectid, o.dbid))
           + N'.' + QUOTENAME(OBJECT_NAME(o.objectid, o.dbid))
       END, '') AS procedure_name
-FROM sys.dm_exec_requests r
+FROM active_reqs r
 INNER JOIN sys.dm_exec_sessions s ON r.session_id = s.session_id
--- Join on the request's own connection_id: with MARS a session has several rows in
--- sys.dm_exec_connections, and joining on session_id returns each request once per row.
-INNER JOIN sys.dm_exec_connections c ON c.connection_id = r.connection_id
-OUTER APPLY sys.dm_exec_sql_text(r.plan_handle) AS o
-OUTER APPLY sys.dm_exec_input_buffer(r.session_id, r.request_id) AS ib
-WHERE (o.TEXT IS NULL OR o.TEXT NOT LIKE N'/* otel-collector */%')
-	AND (ib.event_info IS NULL OR ib.event_info NOT LIKE N'/* otel-collector */%')
-	AND r.session_id != @@SPID{database_filter AND DB_NAME(r.database_id)};
+LEFT JOIN sys.dm_exec_connections c ON r.connection_id = c.connection_id
+CROSS APPLY (
+  SELECT
+    DATEPART(TZOFFSET, _sdo)                     AS tz_offset,
+    CAST(_sdo AS DATETIME2(7))                   AS now_dt,
+    CAST(CAST(_sdo AS DATETIME2(3)) AS DATETIME) AS now_gd
+  FROM (SELECT SYSDATETIMEOFFSET() AS _sdo) AS _t
+) AS ts
+OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) AS o
+OUTER APPLY (
+  SELECT ib2.event_info
+  FROM sys.dm_exec_input_buffer(r.session_id, r.request_id) AS ib2
+  WHERE o.TEXT IS NULL
+) AS ib
+WHERE (o.TEXT IS NULL OR LEFT(o.TEXT, 20) != N'/* otel-collector */')
+	AND (ib.event_info IS NULL OR ib.event_info NOT LIKE N'/* otel-collector */%'){database_filter AND DB_NAME(r.database_id)};
