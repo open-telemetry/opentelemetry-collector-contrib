@@ -293,9 +293,6 @@ linters:
         path: ^receiver/awsecscontainermetricsreceiver/
       - linters:
           - errcheck
-        path: ^receiver/awsfirehosereceiver/
-      - linters:
-          - errcheck
         path: ^receiver/awss3receiver/
       - linters:
           - errcheck

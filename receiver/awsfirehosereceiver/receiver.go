@@ -273,7 +273,7 @@ func (fmr *firehoseReceiver) sendResponse(w http.ResponseWriter, requestID strin
 		Timestamp:    time.Now().UnixMilli(),
 		ErrorMessage: errorMessage,
 	}
-	payload, _ := json.Marshal(body)
+	payload, _ := json.Marshal(body) //nolint:errcheck // only string and integer fields, so it can't fail
 	w.Header().Set(headerContentType, "application/json")
 	w.Header().Set(headerContentLength, strconv.Itoa(len(payload)))
 	w.WriteHeader(statusCode)
