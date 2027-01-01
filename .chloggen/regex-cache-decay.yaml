@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: pkg/stanza
+note: Allow the regex parser cache to resume accepting entries as its eviction rate falls.
+issues: [53947]
+change_logs: [user]
