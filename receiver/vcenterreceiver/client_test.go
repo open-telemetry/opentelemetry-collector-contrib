@@ -27,6 +27,8 @@ import (
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/vcenterreceiver/internal/metadata"
 )
 
 func TestDatacenters(t *testing.T) {
@@ -186,6 +188,7 @@ func TestVMs(t *testing.T) {
 			vimDriver: c,
 			finder:    finder,
 			vm:        vm,
+			cfg:       createDefaultConfig().(*Config),
 		}
 		dc, err := finder.DefaultDatacenter(ctx)
 		require.NoError(t, err)
@@ -193,6 +196,40 @@ func TestVMs(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, vms)
 	})
+}
+
+func TestVMsPerDatastoreUsage(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("datastore attribute enabled %t", enabled), func(t *testing.T) {
+			simulator.Test(func(ctx context.Context, c *vim25.Client) {
+				cfg := createDefaultConfig().(*Config)
+				if enabled {
+					cfg.MetricsBuilderConfig.Metrics.VcenterVMDiskUsage.EnabledAttributes = append(cfg.MetricsBuilderConfig.Metrics.VcenterVMDiskUsage.EnabledAttributes, metadata.VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName)
+				}
+				finder := find.NewFinder(c)
+				client := vcenterClient{
+					logger:    zap.NewNop(),
+					vimDriver: c,
+					finder:    finder,
+					vm:        view.NewManager(c),
+					cfg:       cfg,
+				}
+				dc, err := finder.DefaultDatacenter(ctx)
+				require.NoError(t, err)
+				vms, err := client.VMs(ctx, dc.Reference())
+				require.NoError(t, err)
+				require.NotEmpty(t, vms)
+				for _, vm := range vms {
+					if enabled {
+						require.NotNil(t, vm.Storage)
+						require.NotEmpty(t, vm.Storage.PerDatastoreUsage)
+					} else {
+						require.Nil(t, vm.Storage)
+					}
+				}
+			})
+		})
+	}
 }
 
 func TestEmptyVMs(t *testing.T) {
@@ -206,6 +243,7 @@ func TestEmptyVMs(t *testing.T) {
 			vimDriver: c,
 			finder:    finder,
 			vm:        vm,
+			cfg:       createDefaultConfig().(*Config),
 		}
 		dc, err := finder.DefaultDatacenter(ctx)
 		require.NoError(t, err)

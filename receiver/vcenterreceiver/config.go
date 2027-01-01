@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
@@ -82,4 +83,10 @@ func (c *Config) SDKUrl() (*url.URL, error) {
 	}
 	res.Path = "/sdk"
 	return res, nil
+}
+
+// perDatastoreDiskUsageEnabled reports whether vcenter.vm.disk.usage is split by datastore
+func (c *Config) perDatastoreDiskUsageEnabled() bool {
+	m := c.MetricsBuilderConfig.Metrics.VcenterVMDiskUsage
+	return m.Enabled && slices.Contains(m.EnabledAttributes, metadata.VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName)
 }

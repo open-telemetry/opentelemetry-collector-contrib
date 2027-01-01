@@ -508,11 +508,11 @@ func TestMetricsBuilder(t *testing.T) {
 			}
 			defaultMetricsCount++
 			allMetricsCount++
-			mb.RecordVcenterVMDiskUsageDataPoint(ts, 1, AttributeDiskStateAvailable)
+			mb.RecordVcenterVMDiskUsageDataPoint(ts, 1, AttributeDiskStateAvailable, "vcenter.datastore.name-val")
 			if tt.name == "reaggregate_set" {
-				mb.RecordVcenterVMDiskUsageDataPoint(ts, 3, AttributeDiskStateUsed)
+				mb.RecordVcenterVMDiskUsageDataPoint(ts, 3, AttributeDiskStateUsed, "vcenter.datastore.name-val-2")
 				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordVcenterVMDiskUsageDataPoint(ts+1, 3, AttributeDiskStateUsed)
+				mb.RecordVcenterVMDiskUsageDataPoint(ts+1, 3, AttributeDiskStateUsed, "vcenter.datastore.name-val-2")
 				assert.Equal(t, 2, mb.metricVcenterVMDiskUsage.data.Sum().DataPoints().Len())
 			}
 			defaultMetricsCount++
@@ -2678,6 +2678,8 @@ func TestMetricsBuilder(t *testing.T) {
 							assert.Equal(t, int64(3), dp.IntValue())
 						}
 						_, ok := dp.Attributes().Get("disk_state")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("vcenter.datastore.name")
 						assert.False(t, ok)
 					}
 				case "vcenter.vm.disk.utilization":

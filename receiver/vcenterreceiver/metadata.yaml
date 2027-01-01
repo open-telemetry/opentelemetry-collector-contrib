@@ -180,6 +180,10 @@ attributes:
       - "in_maintenance"
       - "unknown"
     requirement_level: recommended
+  vcenter.datastore.name:
+    description: The name of the vCenter datastore.
+    type: string
+    requirement_level: opt_in
   vcenter.host.connection.state:
     description: The connection state of the host.
     type: string
@@ -842,7 +846,8 @@ metrics:
       monotonic: false
       value_type: int
       aggregation_temporality: cumulative
-    attributes: [disk_state]
+    attributes: [disk_state, vcenter.datastore.name]
+    extended_documentation: The `used` state is the space vSphere reports as committed, and `available` is uncommitted space the virtual machine can still grow into (for example on thin-provisioned disks), not free space on the datastore.
   vcenter.vm.disk.utilization:
     enabled: true
     description: The utilization of storage on the virtual machine.

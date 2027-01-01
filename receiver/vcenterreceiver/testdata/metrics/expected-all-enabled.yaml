@@ -2416,6 +2416,9 @@ resourceMetrics:
                     - key: disk_state
                       value:
                         stringValue: available
+                    - key: vcenter.datastore.name
+                      value:
+                        stringValue: vsanDatastore
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "16311648256"
@@ -2423,6 +2426,9 @@ resourceMetrics:
                     - key: disk_state
                       value:
                         stringValue: used
+                    - key: vcenter.datastore.name
+                      value:
+                        stringValue: vsanDatastore
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
@@ -2609,6 +2615,9 @@ resourceMetrics:
                     - key: disk_state
                       value:
                         stringValue: available
+                    - key: vcenter.datastore.name
+                      value:
+                        stringValue: vsanDatastore
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "16311648256"
@@ -2616,6 +2625,9 @@ resourceMetrics:
                     - key: disk_state
                       value:
                         stringValue: used
+                    - key: vcenter.datastore.name
+                      value:
+                        stringValue: vsanDatastore
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
@@ -3474,6 +3486,9 @@ resourceMetrics:
                     - key: disk_state
                       value:
                         stringValue: available
+                    - key: vcenter.datastore.name
+                      value:
+                        stringValue: vsanDatastore
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "16311648256"
@@ -3481,6 +3496,9 @@ resourceMetrics:
                     - key: disk_state
                       value:
                         stringValue: used
+                    - key: vcenter.datastore.name
+                      value:
+                        stringValue: vsanDatastore
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
@@ -4438,6 +4456,9 @@ resourceMetrics:
                     - key: disk_state
                       value:
                         stringValue: available
+                    - key: vcenter.datastore.name
+                      value:
+                        stringValue: vsanDatastore
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
                 - asInt: "16311648256"
@@ -4445,6 +4466,9 @@ resourceMetrics:
                     - key: disk_state
                       value:
                         stringValue: used
+                    - key: vcenter.datastore.name
+                      value:
+                        stringValue: vsanDatastore
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By

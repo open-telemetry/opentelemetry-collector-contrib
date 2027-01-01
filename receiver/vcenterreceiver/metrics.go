@@ -343,6 +343,21 @@ func (v *vcenterMetricScraper) recordHostVSANMetrics(vSANMetrics *vSANMetricResu
 	}
 }
 
+// recordVMDiskUsagePerDatastore records the storage used by a vSphere Virtual Machine on each of its datastores
+func (v *vcenterMetricScraper) recordVMDiskUsagePerDatastore(ts pcommon.Timestamp, vm *mo.VirtualMachine) {
+	if vm.Storage == nil {
+		return
+	}
+	for _, usage := range vm.Storage.PerDatastoreUsage {
+		dsName, ok := v.scrapeData.datastoreNamesByRef[usage.Datastore.Value]
+		if !ok {
+			continue
+		}
+		v.mb.RecordVcenterVMDiskUsageDataPoint(ts, usage.Committed, metadata.AttributeDiskStateUsed, dsName)
+		v.mb.RecordVcenterVMDiskUsageDataPoint(ts, usage.Uncommitted, metadata.AttributeDiskStateAvailable, dsName)
+	}
+}
+
 // recordVMStats records stat metrics for a vSphere Virtual Machine
 func (v *vcenterMetricScraper) recordVMStats(
 	ts pcommon.Timestamp,
@@ -365,8 +380,12 @@ func (v *vcenterMetricScraper) recordVMStats(
 	diskUsed := vm.Summary.Storage.Committed
 	diskFree := vm.Summary.Storage.Uncommitted
 
-	v.mb.RecordVcenterVMDiskUsageDataPoint(ts, diskUsed, metadata.AttributeDiskStateUsed)
-	v.mb.RecordVcenterVMDiskUsageDataPoint(ts, diskFree, metadata.AttributeDiskStateAvailable)
+	if v.config.perDatastoreDiskUsageEnabled() {
+		v.recordVMDiskUsagePerDatastore(ts, vm)
+	} else {
+		v.mb.RecordVcenterVMDiskUsageDataPoint(ts, diskUsed, metadata.AttributeDiskStateUsed, "")
+		v.mb.RecordVcenterVMDiskUsageDataPoint(ts, diskFree, metadata.AttributeDiskStateAvailable, "")
+	}
 
 	if vm.Config.Template {
 		return

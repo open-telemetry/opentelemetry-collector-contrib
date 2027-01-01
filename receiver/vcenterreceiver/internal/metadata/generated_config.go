@@ -2209,7 +2209,8 @@ func (ms *VcenterVMDiskThroughputMetricConfig) Validate() error {
 type VcenterVMDiskUsageMetricAttributeKey string
 
 const (
-	VcenterVMDiskUsageMetricAttributeKeyDiskState VcenterVMDiskUsageMetricAttributeKey = "disk_state"
+	VcenterVMDiskUsageMetricAttributeKeyDiskState            VcenterVMDiskUsageMetricAttributeKey = "disk_state"
+	VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName VcenterVMDiskUsageMetricAttributeKey = "vcenter.datastore.name"
 )
 
 // VcenterVMDiskUsageMetricConfig provides config for the vcenter.vm.disk.usage metric.
@@ -2238,9 +2239,9 @@ func (ms *VcenterVMDiskUsageMetricConfig) Unmarshal(parser *confmap.Conf) error 
 func (ms *VcenterVMDiskUsageMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case VcenterVMDiskUsageMetricAttributeKeyDiskState:
+		case VcenterVMDiskUsageMetricAttributeKeyDiskState, VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName:
 		default:
-			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.usage", val, "disk_state")
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.usage", val, "disk_state, vcenter.datastore.name")
 		}
 	}
 

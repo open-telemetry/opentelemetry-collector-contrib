@@ -749,7 +749,7 @@ var MetricsInfo = metricsInfo{
 	},
 	VcenterVMDiskUsage: metricInfo{
 		Name:       "vcenter.vm.disk.usage",
-		Attributes: []string{"disk_state"},
+		Attributes: []string{"disk_state", "vcenter.datastore.name"},
 	},
 	VcenterVMDiskUtilization: metricInfo{
 		Name: "vcenter.vm.disk.utilization",
@@ -5541,7 +5541,7 @@ func (m *metricVcenterVMDiskUsage) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricVcenterVMDiskUsage) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, diskStateAttributeValue string) {
+func (m *metricVcenterVMDiskUsage) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, diskStateAttributeValue string, vcenterDatastoreNameAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -5551,6 +5551,9 @@ func (m *metricVcenterVMDiskUsage) recordDataPoint(start pcommon.Timestamp, ts p
 	dp.SetTimestamp(ts)
 	if slices.Contains(m.config.EnabledAttributes, VcenterVMDiskUsageMetricAttributeKeyDiskState) {
 		dp.Attributes().PutStr("disk_state", diskStateAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName) {
+		dp.Attributes().PutStr("vcenter.datastore.name", vcenterDatastoreNameAttributeValue)
 	}
 
 	var s string
@@ -7673,8 +7676,8 @@ func (mb *MetricsBuilder) RecordVcenterVMDiskThroughputDataPoint(ts pcommon.Time
 }
 
 // RecordVcenterVMDiskUsageDataPoint adds a data point to vcenter.vm.disk.usage metric.
-func (mb *MetricsBuilder) RecordVcenterVMDiskUsageDataPoint(ts pcommon.Timestamp, val int64, diskStateAttributeValue AttributeDiskState) {
-	mb.metricVcenterVMDiskUsage.recordDataPoint(mb.startTime, ts, val, diskStateAttributeValue.String())
+func (mb *MetricsBuilder) RecordVcenterVMDiskUsageDataPoint(ts pcommon.Timestamp, val int64, diskStateAttributeValue AttributeDiskState, vcenterDatastoreNameAttributeValue string) {
+	mb.metricVcenterVMDiskUsage.recordDataPoint(mb.startTime, ts, val, diskStateAttributeValue.String(), vcenterDatastoreNameAttributeValue)
 }
 
 // RecordVcenterVMDiskUtilizationDataPoint adds a data point to vcenter.vm.disk.utilization metric.

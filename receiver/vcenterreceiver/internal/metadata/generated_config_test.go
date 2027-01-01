@@ -284,7 +284,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					VcenterVMDiskUsage: VcenterVMDiskUsageMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []VcenterVMDiskUsageMetricAttributeKey{VcenterVMDiskUsageMetricAttributeKeyDiskState},
+						EnabledAttributes:   []VcenterVMDiskUsageMetricAttributeKey{VcenterVMDiskUsageMetricAttributeKeyDiskState, VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName},
 					},
 					VcenterVMDiskUtilization: VcenterVMDiskUtilizationMetricConfig{
 						Enabled: true,
@@ -636,7 +636,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					VcenterVMDiskUsage: VcenterVMDiskUsageMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []VcenterVMDiskUsageMetricAttributeKey{VcenterVMDiskUsageMetricAttributeKeyDiskState},
+						EnabledAttributes:   []VcenterVMDiskUsageMetricAttributeKey{VcenterVMDiskUsageMetricAttributeKeyDiskState, VcenterVMDiskUsageMetricAttributeKeyVcenterDatastoreName},
 					},
 					VcenterVMDiskUtilization: VcenterVMDiskUtilizationMetricConfig{
 						Enabled: false,
@@ -1137,7 +1137,7 @@ func TestVcenterVMDiskUsageMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []VcenterVMDiskUsageMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric vcenter.vm.disk.usage doesn't have an attribute invalid, valid attributes: [disk_state]")
+	require.ErrorContains(t, cfg.Validate(), "metric vcenter.vm.disk.usage doesn't have an attribute invalid, valid attributes: [disk_state, vcenter.datastore.name]")
 
 	cfg = DefaultMetricsConfig().VcenterVMDiskUsage
 	cfg.AggregationStrategy = "invalid"
