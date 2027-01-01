@@ -4,6 +4,9 @@
 package sqlserverreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver"
 
 import (
+	"encoding/xml"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,4 +209,101 @@ func TestObfuscateSQLServerBackslashLiteral(t *testing.T) {
 		"SELECT REPLACE ( @@SERVERNAME, ?, ? ), HOST_NAME ( ), ?",
 		result,
 	)
+}
+
+func TestObfuscateQueryPlanKeepsNamespaceDeclarations(t *testing.T) {
+	const showplan = "http://schemas.microsoft.com/sqlserver/2004/07/showplan"
+
+	tests := []struct {
+		name     string
+		plan     string
+		expected string
+	}{
+		{
+			name:     "default namespace is declared once on the root and inherited below it",
+			plan:     `<ShowPlanXML xmlns="` + showplan + `" Version="1.564"><BatchSequence><Batch></Batch></BatchSequence></ShowPlanXML>`,
+			expected: `<ShowPlanXML xmlns="` + showplan + `" Version="1.564"><BatchSequence><Batch></Batch></BatchSequence></ShowPlanXML>`,
+		},
+		{
+			name:     "a namespace declared below the root stays on the element that declares it",
+			plan:     `<ShowPlanXML xmlns="` + showplan + `"><InternalInfo xmlns="` + showplan + `/internalinfo"><Field FieldName="wszWarning"></Field></InternalInfo><Batch></Batch></ShowPlanXML>`,
+			expected: `<ShowPlanXML xmlns="` + showplan + `"><InternalInfo xmlns="` + showplan + `/internalinfo"><Field FieldName="wszWarning"></Field></InternalInfo><Batch></Batch></ShowPlanXML>`,
+		},
+		{
+			name:     "an element that resets the default namespace stays outside of it",
+			plan:     `<ShowPlanXML xmlns="` + showplan + `"><NoNamespaceChild xmlns=""><Inner Attr="v"></Inner></NoNamespaceChild><Batch></Batch></ShowPlanXML>`,
+			expected: `<ShowPlanXML xmlns="` + showplan + `"><NoNamespaceChild xmlns=""><Inner Attr="v"></Inner></NoNamespaceChild><Batch></Batch></ShowPlanXML>`,
+		},
+		{
+			name:     "a plan without a namespace gets none",
+			plan:     `<ShowPlanXML><Batch></Batch></ShowPlanXML>`,
+			expected: `<ShowPlanXML><Batch></Batch></ShowPlanXML>`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := newObfuscator(zap.NewNop()).obfuscateXMLPlan(tt.plan)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, result)
+			assert.Equal(t, elementNames(t, tt.plan), elementNames(t, result), "elements must stay in their namespaces")
+			assertNoRepeatedDefaultNamespace(t, result)
+		})
+	}
+}
+
+func TestObfuscateQueryPlanKeepsPrefixedElementsInTheirNamespace(t *testing.T) {
+	plan := `<ShowPlanXML xmlns="urn:default" xmlns:ext="urn:ext"><ext:Hint><Inner></Inner></ext:Hint></ShowPlanXML>`
+
+	result, err := newObfuscator(zap.NewNop()).obfuscateXMLPlan(plan)
+
+	require.NoError(t, err)
+	assert.Equal(t, elementNames(t, plan), elementNames(t, result))
+	assertNoRepeatedDefaultNamespace(t, result)
+}
+
+func TestObfuscateQueryPlanWithPrefixedElementDeclaringDefaultNamespace(t *testing.T) {
+	plan := `<ShowPlanXML xmlns="urn:default" xmlns:ext="urn:ext"><ext:Hint xmlns="urn:inner"><Inner></Inner></ext:Hint><Batch></Batch></ShowPlanXML>`
+
+	result, err := newObfuscator(zap.NewNop()).obfuscateXMLPlan(plan)
+
+	require.NoError(t, err)
+	assert.Equal(t, elementNames(t, plan), elementNames(t, result))
+	assertNoRepeatedDefaultNamespace(t, result)
+}
+
+func TestObfuscateQueryPlanKeepsElementsWithoutNamespaceBelowPrefixedElement(t *testing.T) {
+	plan := `<ShowPlanXML xmlns:ext="urn:ext"><ext:Hint><Inner></Inner></ext:Hint><Batch></Batch></ShowPlanXML>`
+
+	result, err := newObfuscator(zap.NewNop()).obfuscateXMLPlan(plan)
+
+	require.NoError(t, err)
+	assert.Equal(t, elementNames(t, plan), elementNames(t, result))
+	assertNoRepeatedDefaultNamespace(t, result)
+}
+
+// assertNoRepeatedDefaultNamespace fails when a tag declares the default namespace more than once,
+// which is not well-formed XML but is accepted by encoding/xml.
+func assertNoRepeatedDefaultNamespace(t *testing.T, document string) {
+	t.Helper()
+	for tag := range strings.SplitSeq(document, "<") {
+		assert.LessOrEqual(t, strings.Count(tag, ` xmlns="`), 1, "tag <%s", tag)
+	}
+}
+
+// elementNames returns the namespace-resolved name of every element, in document order.
+func elementNames(t *testing.T, document string) []xml.Name {
+	t.Helper()
+	var names []xml.Name
+	decoder := xml.NewDecoder(strings.NewReader(document))
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return names
+		}
+		require.NoError(t, err)
+		if start, ok := token.(xml.StartElement); ok {
+			names = append(names, start.Name)
+		}
+	}
 }
