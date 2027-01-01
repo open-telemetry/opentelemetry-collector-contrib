@@ -188,6 +188,12 @@ func scanOTelTracestate(td ptrace.Traces) tracestateScan {
 
 // calculateThreshold converts a ratio into a value between 0 and MaxUint64
 func calculateThreshold(ratio float64) uint64 {
+	if math.IsNaN(ratio) || ratio <= 0 {
+		return 0
+	}
+	if ratio >= 1 {
+		return math.MaxUint64
+	}
 	// Use big.Float and big.Int to calculate threshold because directly convert
 	// math.MaxUint64 to float64 will cause digits/bits to be cut off if the converted value
 	// doesn't fit into bits that are used to store digits for float64 in Golang
