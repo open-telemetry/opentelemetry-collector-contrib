@@ -228,7 +228,10 @@ func (er *eventReceiver) handleReq(w http.ResponseWriter, r *http.Request, _ htt
 	bodyReader := r.Body
 	// gzip encoded case
 	if encoding == "gzip" || encoding == "x-gzip" {
-		reader := er.gzipPool.Get().(*gzip.Reader)
+		reader, ok := er.gzipPool.Get().(*gzip.Reader)
+		if !ok || reader == nil {
+			reader = new(gzip.Reader)
+		}
 		err := reader.Reset(bodyReader)
 		if err != nil {
 			er.failBadReq(ctx, w, http.StatusBadRequest, err)
