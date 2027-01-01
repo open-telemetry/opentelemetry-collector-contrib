@@ -677,7 +677,7 @@ func ecsSpanEventDataset(ec encodingContext, event ptrace.SpanEvent) string {
 		return "apm.error"
 	}
 	if svcName, ok := ec.resource.Attributes().Get(string(conventions.ServiceNameKey)); ok && svcName.Str() != "" {
-		return sanitizeDataStreamField("apm.app."+svcName.Str(), disallowedDatasetRunes, "")
+		return sanitizeDataStreamField("apm.app."+svcName.Str(), datasetDisallowed, "")
 	}
 	return "apm.app"
 }
@@ -685,7 +685,7 @@ func ecsSpanEventDataset(ec encodingContext, event ptrace.SpanEvent) string {
 func ecsSpanEventNamespace(ec encodingContext, event ptrace.SpanEvent) string {
 	ns, _ := getFromAttributes(elasticsearch.DataStreamNamespace, defaultDataStreamNamespace,
 		event.Attributes(), ec.scope.Attributes(), ec.resource.Attributes())
-	return sanitizeDataStreamField(ns, disallowedNamespaceRunes, "")
+	return sanitizeDataStreamField(ns, namespaceDisallowed, "")
 }
 
 // encodeSpanEvent is a no-op for legacy mapping modes: span events remain embedded
