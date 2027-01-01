@@ -120,6 +120,12 @@ var MetricsInfo = metricsInfo{
 	SystemdServiceRestarts: metricInfo{
 		Name: "systemd.service.restarts",
 	},
+	SystemdServiceTasksCurrent: metricInfo{
+		Name: "systemd.service.tasks.current",
+	},
+	SystemdServiceTasksMax: metricInfo{
+		Name: "systemd.service.tasks.max",
+	},
 	SystemdUnitState: metricInfo{
 		Name:       "systemd.unit.state",
 		Attributes: []string{"systemd.unit.active_state"},
@@ -131,6 +137,8 @@ type metricsInfo struct {
 	SystemdServiceMemoryUsage    metricInfo
 	SystemdServiceMemoryUsageMax metricInfo
 	SystemdServiceRestarts       metricInfo
+	SystemdServiceTasksCurrent   metricInfo
+	SystemdServiceTasksMax       metricInfo
 	SystemdUnitState             metricInfo
 }
 
@@ -388,6 +396,106 @@ func newMetricSystemdServiceRestarts(cfg SystemdServiceRestartsMetricConfig) met
 	return m
 }
 
+type metricSystemdServiceTasksCurrent struct {
+	data     pmetric.Metric                         // data buffer for generated metric.
+	config   SystemdServiceTasksCurrentMetricConfig // metric config provided by user.
+	capacity int                                    // max observed number of data points added to the metric.
+}
+
+// init fills systemd.service.tasks.current metric with initial data.
+func (m *metricSystemdServiceTasksCurrent) init() {
+	m.data.SetName("systemd.service.tasks.current")
+	m.data.SetDescription("Current number of tasks (processes and threads) in the systemd unit's cgroup, sourced from pids.current.")
+	m.data.SetUnit("{task}")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricSystemdServiceTasksCurrent) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSystemdServiceTasksCurrent) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSystemdServiceTasksCurrent) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSystemdServiceTasksCurrent(cfg SystemdServiceTasksCurrentMetricConfig) metricSystemdServiceTasksCurrent {
+	m := metricSystemdServiceTasksCurrent{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricSystemdServiceTasksMax struct {
+	data     pmetric.Metric                     // data buffer for generated metric.
+	config   SystemdServiceTasksMaxMetricConfig // metric config provided by user.
+	capacity int                                // max observed number of data points added to the metric.
+}
+
+// init fills systemd.service.tasks.max metric with initial data.
+func (m *metricSystemdServiceTasksMax) init() {
+	m.data.SetName("systemd.service.tasks.max")
+	m.data.SetDescription("Maximum number of tasks (processes and threads) allowed in the systemd unit's cgroup, sourced from pids.max.")
+	m.data.SetUnit("{task}")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricSystemdServiceTasksMax) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSystemdServiceTasksMax) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSystemdServiceTasksMax) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSystemdServiceTasksMax(cfg SystemdServiceTasksMaxMetricConfig) metricSystemdServiceTasksMax {
+	m := metricSystemdServiceTasksMax{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricSystemdUnitState struct {
 	data          pmetric.Metric               // data buffer for generated metric.
 	config        SystemdUnitStateMetricConfig // metric config provided by user.
@@ -495,6 +603,8 @@ type MetricsBuilder struct {
 	metricSystemdServiceMemoryUsage    metricSystemdServiceMemoryUsage
 	metricSystemdServiceMemoryUsageMax metricSystemdServiceMemoryUsageMax
 	metricSystemdServiceRestarts       metricSystemdServiceRestarts
+	metricSystemdServiceTasksCurrent   metricSystemdServiceTasksCurrent
+	metricSystemdServiceTasksMax       metricSystemdServiceTasksMax
 	metricSystemdUnitState             metricSystemdUnitState
 }
 
@@ -525,6 +635,8 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricSystemdServiceMemoryUsage:    newMetricSystemdServiceMemoryUsage(mbc.Metrics.SystemdServiceMemoryUsage),
 		metricSystemdServiceMemoryUsageMax: newMetricSystemdServiceMemoryUsageMax(mbc.Metrics.SystemdServiceMemoryUsageMax),
 		metricSystemdServiceRestarts:       newMetricSystemdServiceRestarts(mbc.Metrics.SystemdServiceRestarts),
+		metricSystemdServiceTasksCurrent:   newMetricSystemdServiceTasksCurrent(mbc.Metrics.SystemdServiceTasksCurrent),
+		metricSystemdServiceTasksMax:       newMetricSystemdServiceTasksMax(mbc.Metrics.SystemdServiceTasksMax),
 		metricSystemdUnitState:             newMetricSystemdUnitState(mbc.Metrics.SystemdUnitState),
 		resourceAttributeIncludeFilter:     make(map[string]strmatch.Matcher),
 		resourceAttributeExcludeFilter:     make(map[string]strmatch.Matcher),
@@ -608,6 +720,8 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricSystemdServiceMemoryUsage.emit(ils.Metrics())
 	mb.metricSystemdServiceMemoryUsageMax.emit(ils.Metrics())
 	mb.metricSystemdServiceRestarts.emit(ils.Metrics())
+	mb.metricSystemdServiceTasksCurrent.emit(ils.Metrics())
+	mb.metricSystemdServiceTasksMax.emit(ils.Metrics())
 	mb.metricSystemdUnitState.emit(ils.Metrics())
 
 	for _, op := range options {
@@ -658,6 +772,16 @@ func (mb *MetricsBuilder) RecordSystemdServiceMemoryUsageMaxDataPoint(ts pcommon
 // RecordSystemdServiceRestartsDataPoint adds a data point to systemd.service.restarts metric.
 func (mb *MetricsBuilder) RecordSystemdServiceRestartsDataPoint(ts pcommon.Timestamp, val int64) {
 	mb.metricSystemdServiceRestarts.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordSystemdServiceTasksCurrentDataPoint adds a data point to systemd.service.tasks.current metric.
+func (mb *MetricsBuilder) RecordSystemdServiceTasksCurrentDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricSystemdServiceTasksCurrent.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordSystemdServiceTasksMaxDataPoint adds a data point to systemd.service.tasks.max metric.
+func (mb *MetricsBuilder) RecordSystemdServiceTasksMaxDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricSystemdServiceTasksMax.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordSystemdUnitStateDataPoint adds a data point to systemd.unit.state metric.

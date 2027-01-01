@@ -45,6 +45,20 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             unit: By
+          - description: Current number of tasks (processes and threads) in the systemd unit's cgroup, sourced from pids.current.
+            name: systemd.service.tasks.current
+            gauge:
+              dataPoints:
+                - asInt: "42"
+                  timeUnixNano: "2000000"
+            unit: '{task}'
+          - description: Maximum number of tasks (processes and threads) allowed in the systemd unit's cgroup, sourced from pids.max.
+            name: systemd.service.tasks.max
+            gauge:
+              dataPoints:
+                - asInt: "512"
+                  timeUnixNano: "2000000"
+            unit: '{task}'
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/systemdreceiver
           version: latest
