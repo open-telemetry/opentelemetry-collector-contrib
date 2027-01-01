@@ -97,7 +97,7 @@ func (hec *defaultHecWorker) send(ctx context.Context, buf buffer, headers map[s
 
 	// Data was accepted (200), so codes 24/25 warn rather than retry (a retry would duplicate it).
 	// Read enough to find the code, then drain the rest so the connection can be reused.
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192)) //nolint:forbidigo // bounded by LimitReader
 	if readErr != nil {
 		hec.logger.Debug("Failed to read Splunk HEC response body", zap.Error(readErr))
 	}

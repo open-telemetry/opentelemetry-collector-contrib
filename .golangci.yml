@@ -434,10 +434,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/splunkhecexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^extension/bearertokenauthextension/
         text: (NewScanner)
       - linters:
