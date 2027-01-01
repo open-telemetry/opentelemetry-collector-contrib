@@ -359,9 +359,6 @@ linters:
         path: ^receiver/prometheusreceiver/
       - linters:
           - errcheck
-        path: ^receiver/pulsarreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/receivercreator/
       - linters:
           - errcheck
