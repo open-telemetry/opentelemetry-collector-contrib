@@ -115,7 +115,7 @@ func consumerTracesLoop(ctx context.Context, c *pulsarTracesConsumer) error {
 		if err != nil {
 			c.settings.Logger.Error("failed to unmarshaler traces message", zap.Error(err))
 			c.obsrecv.EndTracesOp(obsCtx, unmarshaler.Encoding(), 0, err)
-			_ = c.consumer.Ack(message)
+			acknowledgeMessage(c.consumer, message, c.settings.Logger)
 			return err
 		}
 		err = traceConsumer.ConsumeTraces(context.Background(), traces)
@@ -123,7 +123,7 @@ func consumerTracesLoop(ctx context.Context, c *pulsarTracesConsumer) error {
 			c.settings.Logger.Error("consume traces failed", zap.Error(err))
 		}
 		c.obsrecv.EndTracesOp(obsCtx, unmarshaler.Encoding(), traces.SpanCount(), err)
-		_ = c.consumer.Ack(message)
+		acknowledgeMessage(c.consumer, message, c.settings.Logger)
 	}
 }
 
@@ -229,7 +229,7 @@ func consumeMetricsLoop(ctx context.Context, c *pulsarMetricsConsumer) error {
 		if err != nil {
 			c.settings.Logger.Error("failed to unmarshaler metrics message", zap.Error(err))
 			c.obsrecv.EndMetricsOp(obsCtx, unmarshaler.Encoding(), 0, err)
-			_ = c.consumer.Ack(message)
+			acknowledgeMessage(c.consumer, message, c.settings.Logger)
 			return err
 		}
 		err = metricsConsumer.ConsumeMetrics(context.Background(), metrics)
@@ -238,7 +238,7 @@ func consumeMetricsLoop(ctx context.Context, c *pulsarMetricsConsumer) error {
 		}
 		c.obsrecv.EndMetricsOp(obsCtx, unmarshaler.Encoding(), metrics.DataPointCount(), err)
 
-		_ = c.consumer.Ack(message)
+		acknowledgeMessage(c.consumer, message, c.settings.Logger)
 	}
 }
 
@@ -342,7 +342,7 @@ func consumeLogsLoop(ctx context.Context, c *pulsarLogsConsumer) error {
 		if err != nil {
 			c.settings.Logger.Error("failed to unmarshaler logs message", zap.Error(err))
 			c.obsrecv.EndLogsOp(obsCtx, unmarshaler.Encoding(), 0, err)
-			_ = c.consumer.Ack(message)
+			acknowledgeMessage(c.consumer, message, c.settings.Logger)
 			return err
 		}
 		err = logsConsumer.ConsumeLogs(context.Background(), logs)
@@ -350,7 +350,7 @@ func consumeLogsLoop(ctx context.Context, c *pulsarLogsConsumer) error {
 			c.settings.Logger.Error("consume traces failed", zap.Error(err))
 		}
 		c.obsrecv.EndLogsOp(obsCtx, unmarshaler.Encoding(), logs.LogRecordCount(), err)
-		_ = c.consumer.Ack(message)
+		acknowledgeMessage(c.consumer, message, c.settings.Logger)
 	}
 }
 
@@ -362,4 +362,10 @@ func (c *pulsarLogsConsumer) Shutdown(context.Context) error {
 	c.consumer.Close()
 	c.client.Close()
 	return nil
+}
+
+func acknowledgeMessage(consumer pulsar.Consumer, message pulsar.Message, logger *zap.Logger) {
+	if err := consumer.Ack(message); err != nil {
+		logger.Warn("Failed to acknowledge Pulsar message", zap.Error(err))
+	}
 }
