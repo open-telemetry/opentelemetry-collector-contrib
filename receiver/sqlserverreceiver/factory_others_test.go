@@ -42,7 +42,7 @@ func TestFactoryOtherOS(t *testing.T) {
 				require.NoError(t, err)
 				require.NotEmpty(t, scrapers)
 
-				sqlScrapers, _ := setupSQLServerScrapers(params, cfg)
+				sqlScrapers, _ := mustSetupSQLServerScrapers(t, params, cfg)
 				require.NotEmpty(t, sqlScrapers)
 
 				databaseIOScraperFound := false
@@ -85,7 +85,7 @@ func TestFactoryOtherOS(t *testing.T) {
 				require.NoError(t, err)
 				require.Empty(t, scrapers)
 
-				sqlScrapers, _ := setupSQLServerLogsScrapers(params, cfg)
+				sqlScrapers, _ := mustSetupSQLServerLogsScrapers(t, params, cfg)
 				require.Empty(t, sqlScrapers)
 
 				cfg.InstanceName = "instanceName"
@@ -94,7 +94,7 @@ func TestFactoryOtherOS(t *testing.T) {
 				require.NoError(t, err)
 				require.NotEmpty(t, scrapers)
 
-				sqlScrapers, _ = setupSQLServerLogsScrapers(params, cfg)
+				sqlScrapers, _ = mustSetupSQLServerLogsScrapers(t, params, cfg)
 				require.NotEmpty(t, sqlScrapers)
 
 				q := getSQLServerQueryTextAndPlanQuery()

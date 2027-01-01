@@ -158,9 +158,9 @@ func TestDatabaseFilteredQueries(t *testing.T) {
 
 // newDatabaseFilterTestScraper returns a scraper for query whose client answers
 // with rows and records the arguments of each call into args.
-func newDatabaseFilterTestScraper(cfg *Config, query string, rows []sqlquery.StringMap, args *[]any) *sqlServerScraperHelper {
+func newDatabaseFilterTestScraper(t *testing.T, cfg *Config, query string, rows []sqlquery.StringMap, args *[]any) *sqlServerScraperHelper {
 	s := newSQLServerScraper(component.MustNewID("sqlserver"), query, sqlquery.TelemetryConfig{}, nil, nil,
-		receivertest.NewNopSettings(metadata.Type), cfg, newCache(1))
+		receivertest.NewNopSettings(metadata.Type), cfg, mustNewCache(t, 1))
 	s.client = queryRowsFuncClient{queryRowsFunc: func(_ context.Context, a ...any) ([]sqlquery.StringMap, error) {
 		*args = a
 		return rows, nil
@@ -240,7 +240,7 @@ func TestDatabaseFilterMetrics(t *testing.T) {
 			rows, err := readFile(tt.fixture)
 			require.NoError(t, err)
 			var args []any
-			s := newDatabaseFilterTestScraper(cfg, tt.query, rows, &args)
+			s := newDatabaseFilterTestScraper(t, cfg, tt.query, rows, &args)
 
 			md, err := s.ScrapeMetrics(t.Context())
 			require.NoError(t, err)
@@ -257,7 +257,7 @@ func TestDatabaseFilterPerformanceCountersKeepsInstanceMetrics(t *testing.T) {
 	rows, err := readFile("perfCounterQueryData.txt")
 	require.NoError(t, err)
 	var args []any
-	s := newDatabaseFilterTestScraper(cfg, getSQLServerPerformanceCounterQuery(), rows, &args)
+	s := newDatabaseFilterTestScraper(t, cfg, getSQLServerPerformanceCounterQuery(), rows, &args)
 
 	md, err := s.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
@@ -310,7 +310,7 @@ func TestDatabaseFilterBindsQueryArguments(t *testing.T) {
 			cfg.ExcludeDatabases = []string{"hr"}
 
 			var args []any
-			s := newDatabaseFilterTestScraper(cfg, tt.query, nil, &args)
+			s := newDatabaseFilterTestScraper(t, cfg, tt.query, nil, &args)
 			require.NoError(t, tt.record(s, t.Context()))
 
 			assert.Subset(t, args, []any{sql.Named("includeDatabase0", "sales"), sql.Named("excludeDatabase0", "hr")})
@@ -329,7 +329,7 @@ func TestDatabaseFilterAppliedToClientQuery(t *testing.T) {
 			clientQuery = query
 			return mockEmptyResultClient{}
 		},
-		receivertest.NewNopSettings(metadata.Type), cfg, newCache(1))
+		receivertest.NewNopSettings(metadata.Type), cfg, mustNewCache(t, 1))
 	require.NoError(t, s.Start(t.Context(), nil))
 
 	assert.Equal(t, newDatabaseFilter(cfg).apply(getSQLServerQuerySamplesQuery()), clientQuery)
