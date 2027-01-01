@@ -82,14 +82,25 @@ func (t *TraceParser) Validate() error {
 	return nil
 }
 
+const (
+	traceIDByteLen    = 16
+	spanIDByteLen     = 8
+	traceFlagsByteLen = 1
+)
+
 // Best effort hex parsing for trace, spans and flags
-func parseHexField(entry *entry.Entry, field *entry.Field) ([]byte, error) {
+func parseHexField(entry *entry.Entry, field *entry.Field, expectedLen int) ([]byte, error) {
 	value, ok := entry.Get(field)
 	if !ok {
 		return nil, nil
 	}
 
-	data, err := hex.DecodeString(fmt.Sprintf("%v", value))
+	s := fmt.Sprintf("%v", value)
+	if len(s) != expectedLen*2 {
+		return nil, fmt.Errorf("invalid length: expected %d hex characters (%d bytes), got %d", expectedLen*2, expectedLen, len(s))
+	}
+
+	data, err := hex.DecodeString(s)
 	if err != nil {
 		return nil, err
 	}
@@ -99,9 +110,9 @@ func parseHexField(entry *entry.Entry, field *entry.Field) ([]byte, error) {
 // Parse will parse a trace (trace_id, span_id and flags) from a field and attach it to the entry
 func (t *TraceParser) Parse(entry *entry.Entry) error {
 	var errTraceID, errSpanID, errTraceFlags error
-	entry.TraceID, errTraceID = parseHexField(entry, t.TraceID.ParseFrom)
-	entry.SpanID, errSpanID = parseHexField(entry, t.SpanID.ParseFrom)
-	entry.TraceFlags, errTraceFlags = parseHexField(entry, t.TraceFlags.ParseFrom)
+	entry.TraceID, errTraceID = parseHexField(entry, t.TraceID.ParseFrom, traceIDByteLen)
+	entry.SpanID, errSpanID = parseHexField(entry, t.SpanID.ParseFrom, spanIDByteLen)
+	entry.TraceFlags, errTraceFlags = parseHexField(entry, t.TraceFlags.ParseFrom, traceFlagsByteLen)
 	if errTraceID != nil || errTraceFlags != nil || errSpanID != nil {
 		err := stanzaerrors.NewError("Error decoding traces for logs", "")
 		if errTraceID != nil {

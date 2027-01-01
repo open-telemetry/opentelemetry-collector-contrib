@@ -4,6 +4,7 @@
 package k8sclusterreceiver
 
 import (
+	"errors"
 	maps0 "maps"
 	"testing"
 	"time"
@@ -341,6 +342,33 @@ func TestConditionalInformerSetup(t *testing.T) {
 			assert.Equal(t, tt.wantPVC, hasPVC, "PVC informer setup mismatch")
 		})
 	}
+}
+
+func TestSyncMetadataUpdateConsumerError(t *testing.T) {
+	obs, logs := observer.New(zap.ErrorLevel)
+	set := receivertest.NewNopSettings(metadata.Type)
+	set.Logger = zap.New(obs)
+	rw := newResourceWatcher(set, &Config{}, metadata.NewStore())
+
+	var received []*experimentalmetricmetadata.MetadataUpdate
+	rw.metadataConsumers = []metadataConsumer{
+		func([]*experimentalmetricmetadata.MetadataUpdate) error {
+			return errors.New("consumer failed")
+		},
+		func(update []*experimentalmetricmetadata.MetadataUpdate) error {
+			received = update
+			return nil
+		},
+	}
+
+	pod := createPods(t, newFakeClientWithAllResources(), 1, false)[0]
+	rw.syncMetadataUpdate(nil, rw.objMetadata(pod))
+
+	require.Len(t, received, 1)
+	assert.Equal(t, experimentalmetricmetadata.ResourceID("pod0"), received[0].ResourceID)
+	require.Equal(t, 1, logs.Len())
+	assert.Equal(t, "Failed to send metadata update", logs.All()[0].Message)
+	assert.Equal(t, "consumer failed", logs.All()[0].ContextMap()["error"])
 }
 
 func TestSyncMetadataAndEmitEntityEvents(t *testing.T) {

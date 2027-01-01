@@ -20,13 +20,12 @@ The Azure Monitor Receiver scrapes the Azure Monitor API for resource metrics.
 
 The following settings are required:
 
-- `subscription_ids`: list of subscriptions on which the resource's metrics are collected
-- or `discover_subscriptions`: (default = `false`) If set to true, will collect metrics from all subscriptions in the tenant.
+- `auth.authenticator`: ID of an enabled extension that implements `azcore.TokenCredential`, such as [azure_auth](../../extension/azureauthextension). See [Authentication and migration](#authentication-and-migration).
+- Either `subscription_ids` (a list of subscriptions to scrape) or `discover_subscriptions: true` (discover all accessible subscriptions in the tenant).
 
 The following settings are optional:
 
-- `auth.authenticator`: Specifies the component ID to use to authenticate requests to Azure API. Use [azureauth extension](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/extension/azureauthextension).
-- `credentials` (Deprecated since [v0.129.0]: use `auth` instead)(default = service_principal): Specifies the used authentication method. Supported values are `service_principal`, `workload_identity`, `managed_identity`, `default_credentials`.
+- `tenant_id`: Value of the `azuremonitor.tenant_id` resource attribute when enabled. This does not select the authentication tenant.
 - `resource_groups` (default = none): Filter metrics for specific resource groups, not setting a value will scrape metrics for all resources in the subscription.
 - `resource_tags` (default = none): Filter metrics based on Azure resource tags. Each entry specifies a tag `name` and optionally a `value`. When `value` is omitted, the resource only needs to have the specified tag.
 - `services` (default = none): Filter metrics for specific services, not setting a value will scrape metrics for all services integrated with Azure Monitor.
@@ -44,21 +43,85 @@ The following settings are optional:
 - `use_batch_api` (default = `false`): Use the batch API to fetch metrics. This is useful when the number of subscriptions is high and the API calls are rate limited.
 - `maximum_resources_per_batch` (default = 50): If batch is enabled, the maximum number of unique resource IDs to fetch per API call, current limit is 50 (as of 06/16/2025) https://learn.microsoft.com/en-us/azure/azure-monitor/metrics/migrate-to-batch-api?tabs=individual-response
 
-Authenticating using service principal requires following additional settings:
+### Authentication and migration
 
-- `tenant_id`
-- `client_id`
-- `client_secret`
+The receiver no longer creates credentials. Remove `credentials`, `client_id`, `client_secret`, and
+`federated_token_file` from the receiver, even if you already use `auth`. Configure one identity
+per `azure_auth` extension and use the same extension ID in `auth.authenticator` and `service.extensions`.
+Custom Collector builds must include the extension.
 
-Authenticating using workload identities requires following additional settings:
+Keep any existing receiver `tenant_id` to preserve metric identity. The receiver does not read it
+from the extension. For workload identity and service principal authentication, also set `tenant_id`
+on the extension for sign-in.
 
-- `tenant_id`
-- `client_id`
-- `federate_token_file`
+For example, to migrate `credentials: workload_identity`, point `federated_token_file` at the
+projected token file readable by the Collector. This avoids storing a client secret:
 
-Authenticating using managed identities has the following optional settings:
+```yaml
+extensions:
+  azure_auth/monitor:
+    workload_identity:
+      tenant_id: "${env:AZURE_TENANT_ID}"
+      client_id: "${env:AZURE_CLIENT_ID}"
+      federated_token_file: "${env:AZURE_FEDERATED_TOKEN_FILE}"
 
-- `client_id`
+receivers:
+  azure_monitor:
+    auth:
+      authenticator: azure_auth/monitor
+    subscription_ids: ["${env:AZURE_SUBSCRIPTION_ID}"]
+    tenant_id: "${env:AZURE_TENANT_ID}"
+
+exporters:
+  debug: {}
+
+service:
+  extensions: [azure_auth/monitor]
+  pipelines:
+    metrics:
+      receivers: [azure_monitor]
+      exporters: [debug]
+```
+
+For other authentication methods, replace only the `extensions` block above:
+
+**Service principal** (`service_principal`, the former default). Supply the secret at runtime
+and rotate it when it expires. You can use `client_certificate_path` instead of `client_secret`.
+
+```yaml
+extensions:
+  azure_auth/monitor:
+    service_principal:
+      tenant_id: "${env:AZURE_TENANT_ID}"
+      client_id: "${env:AZURE_CLIENT_ID}"
+      client_secret: "${env:AZURE_CLIENT_SECRET}"
+```
+
+**Managed identity** (`managed_identity`). On a supported Azure host, select a user-assigned
+identity by client ID, or use `managed_identity: {}` for the system-assigned identity.
+
+```yaml
+extensions:
+  azure_auth/monitor:
+    managed_identity:
+      client_id: "${env:AZURE_CLIENT_ID}"
+```
+
+**Default credential chain** (`default_credentials`). The selected identity depends on the
+environment. Prefer an explicit identity in production.
+
+```yaml
+extensions:
+  azure_auth/monitor:
+    use_default: true
+```
+
+Keep `cloud` and `use_batch_api` on the receiver. The ARM and batch SDK clients request their
+own token scopes; the extension's `scopes` setting does not override them. For sovereign clouds,
+configure the credential's authority separately where needed (for example, `AZURE_AUTHORITY_HOST`).
+The receiver makes outbound requests and does not need the extension's `server` block.
+
+The remaining examples show partial receiver settings to add to the configuration above.
 
 ### Filtering metrics
 
@@ -158,72 +221,6 @@ receivers:
 ```
 
 ### Example Configurations
-
-Using [Service Principal](https://learn.microsoft.com/en-us/azure/developer/go/azure-sdk-authentication?tabs=bash#service-principal-with-a-secret) for authentication:
-
-```yaml
-receivers:
-  azure_monitor:
-    subscription_ids: ["${subscription_id}"]
-    tenant_id: "${tenant_id}"
-    client_id: "${client_id}"
-    client_secret: "${env:CLIENT_SECRET}"
-    cloud: AzureUSGovernment
-    resource_groups:
-      - "${resource_group1}"
-      - "${resource_group2}"
-    services:
-      - "${service1}"
-      - "${service2}"
-    collection_interval: 60s
-    initial_delay: 1s
-```
-
-Using [Azure Workload Identity](https://learn.microsoft.com/en-us/azure/developer/go/azure-sdk-authentication?tabs=bash#option-2-use-workload-identity) for authentication:
-
-```yaml
-receivers:
-  azure_monitor:
-    subscription_ids: ["${subscription_id}"]
-    credentials: "workload_identity"
-    tenant_id: "${env:AZURE_TENANT_ID}"
-    client_id: "${env:AZURE_CLIENT_ID}"
-    federated_token_file: "${env:AZURE_FEDERATED_TOKEN_FILE}"
-```
-
-Using [Managed Identity](https://learn.microsoft.com/en-us/azure/developer/go/azure-sdk-authentication?tabs=bash#option-3-use-a-managed-identity) for authentication:
-
-```yaml
-receivers:
-  azure_monitor:
-    subscription_ids: ["${subscription_id}"]
-    credentials: "managed_identity"
-    client_id: "${env:AZURE_CLIENT_ID}"
-```
-
-Using [Environment Variables](https://learn.microsoft.com/en-us/azure/developer/go/azure-sdk-authentication?tabs=bash#option-1-define-environment-variables) for authentication:
-
-```yaml
-receivers:
-  azure_monitor:
-    subscription_ids: ["${subscription_id}"]
-    credentials: "default_credentials"
-```
-
-[Using `azureauthextension`](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/extension/azureauthextension#azure-authenticator-extension) for authentication:
-
-```yaml
-receivers:
-  azure_monitor:
-    subscription_ids: ["${subscription_id}"]
-    auth:
-      authenticator: azure_auth
-
-extensions:
-  azure_auth:
-    managed_identity:
-      client_id: ${client_id}
-```
 
 Overriding dimensions for a particular metric:
 
