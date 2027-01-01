@@ -303,6 +303,18 @@ WHERE
             AND (wait.EVENT_NAME != 'idle' OR wait.EVENT_NAME IS NULL)
             AND (wait.operation != 'idle' OR wait.operation IS NULL)
             AND COALESCE(statement.sql_text, thread.PROCESSLIST_info) != ''
+            -- events_statements_current keeps a thread's last statement after it ends.
+            -- A replica applier working through row events has no running statement
+            -- but has an open transaction.
+            AND (
+                statement.end_event_id IS NULL
+                OR EXISTS (
+                    SELECT 1
+                    FROM performance_schema.events_transactions_current AS trx
+                    WHERE trx.thread_id = thread.thread_id
+                        AND trx.state = 'ACTIVE'
+                )
+            )
         )
         {{- if .supportsDataLockWaits}}
         -- The classic row-lock blocker is idle in the middle of a transaction:

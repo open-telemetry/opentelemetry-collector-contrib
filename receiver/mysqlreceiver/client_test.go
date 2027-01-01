@@ -1108,6 +1108,26 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 		assert.Contains(t, between, ")", "the activity predicate group must be closed before the OR, or the branch never matches")
 	})
 
+	t.Run("a finished statement is sampled only inside an open transaction", func(t *testing.T) {
+		for _, supportsDataLockWaits := range []bool{true, false} {
+			// Whitespace is collapsed so the assertion pins the grouping, not the indentation.
+			rendered := strings.Join(strings.Fields(render(t, supportsDataLockWaits)), " ")
+
+			check := strings.Index(rendered, "AND ( statement.end_event_id IS NULL OR EXISTS ( SELECT 1 "+
+				"FROM performance_schema.events_transactions_current AS trx "+
+				"WHERE trx.thread_id = thread.thread_id AND trx.state = 'ACTIVE' ) ) )")
+			require.NotEqual(t, -1, check, "a thread whose statement has ended must be sampled only while its transaction is open")
+
+			// The idle-blocker branch reads a completed statement, so the check
+			// has to close the activity group, ahead of that branch.
+			if supportsDataLockWaits {
+				blockerBranch := strings.Index(rendered, "OR thread.thread_id IN (")
+				require.NotEqual(t, -1, blockerBranch)
+				assert.Less(t, check, blockerBranch)
+			}
+		}
+	})
+
 	t.Run("lock detail is read from the waiter's own request row", func(t *testing.T) {
 		rendered := render(t, true)
 
