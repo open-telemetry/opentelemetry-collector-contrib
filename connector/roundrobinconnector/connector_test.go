@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/connector"
 	"go.opentelemetry.io/collector/connector/connectortest"
@@ -27,6 +28,25 @@ func newPipelineMap[T any](signal pipeline.Signal, consumers ...T) map[pipeline.
 		ret[pipeline.NewIDWithName(signal, strconv.Itoa(i))] = cons
 	}
 	return ret
+}
+
+func TestFactoryRejectsConsumersWithoutRouters(t *testing.T) {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+	settings := connectortest.NewNopSettings(metadata.Type)
+	next := consumertest.NewNop()
+
+	logs, err := factory.CreateLogsToLogs(t.Context(), settings, cfg, next)
+	require.ErrorContains(t, err, "roundrobin requires a logs router")
+	require.Nil(t, logs)
+
+	metrics, err := factory.CreateMetricsToMetrics(t.Context(), settings, cfg, next)
+	require.ErrorContains(t, err, "roundrobin requires a metrics router")
+	require.Nil(t, metrics)
+
+	traces, err := factory.CreateTracesToTraces(t.Context(), settings, cfg, next)
+	require.ErrorContains(t, err, "roundrobin requires a traces router")
+	require.Nil(t, traces)
 }
 
 func TestLogsRoundRobin(t *testing.T) {
