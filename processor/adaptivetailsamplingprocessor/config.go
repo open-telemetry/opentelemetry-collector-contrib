@@ -450,7 +450,7 @@ func (s *SamplerConfig) validate(ruleName string) error {
 		if _, err := sampler.ParseSelectors(s.FingerprintAttributes); err != nil {
 			return fmt.Errorf("rule %q: %w", ruleName, err)
 		}
-		if s.Weight < 0 || s.Weight >= 1 {
+		if !(s.Weight >= 0 && s.Weight < 1) {
 			return fmt.Errorf("rule %q: weight must be in [0, 1)", ruleName)
 		}
 		if s.MaxKeys != nil && *s.MaxKeys < 0 {
@@ -465,7 +465,7 @@ func (s *SamplerConfig) validate(ruleName string) error {
 			"weight":                 true,
 		})
 	case AdaptiveThroughput:
-		if s.GoalThroughput <= 0 {
+		if !(s.GoalThroughput > 0) {
 			return fmt.Errorf("rule %q: goal_throughput must be greater than zero", ruleName)
 		}
 		if len(s.FingerprintAttributes) == 0 {
@@ -482,7 +482,7 @@ func (s *SamplerConfig) validate(ruleName string) error {
 		}
 		switch s.effectiveAlgorithm() {
 		case AlgorithmEMA:
-			if s.Weight < 0 || s.Weight >= 1 {
+			if !(s.Weight >= 0 && s.Weight < 1) {
 				return fmt.Errorf("rule %q: weight must be in [0, 1)", ruleName)
 			}
 			return s.rejectUnusedFields(ruleName, "adaptive_throughput (ema)", map[string]bool{
