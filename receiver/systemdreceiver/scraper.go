@@ -39,6 +39,7 @@ type systemdScraper struct {
 	settings   component.TelemetrySettings
 	mb         *metadata.MetricsBuilder
 	cgroupOpts []cgroup2.InitOpts
+	cgroupMode func() cgroups.CGMode
 }
 
 func (s *systemdScraper) start(ctx context.Context, _ component.Host) (err error) {
@@ -57,6 +58,10 @@ func (s *systemdScraper) start(ctx context.Context, _ component.Host) (err error
 	}
 
 	s.conn = conn
+
+	if s.hasCgroupMetrics() && s.cgroupMode() != cgroups.Unified {
+		s.settings.Logger.Warn("cgroup metrics are only supported on cgroup v2 hosts (unified hierarchy); skipping cgroup metric collection")
+	}
 
 	return err
 }
@@ -168,7 +173,7 @@ func (s *systemdScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 		}
 
 		if strings.HasSuffix(unit.Name, ".service") {
-			if s.hasCgroupMetrics() {
+			if s.hasCgroupMetrics() && s.cgroupMode() == cgroups.Unified {
 				err := s.scrapeServiceCgroup(now, unit)
 				if err != nil {
 					errs.AddPartial(1, err)
@@ -198,5 +203,6 @@ func newScraper(conf *Config, settings receiver.Settings) *systemdScraper {
 		settings:   settings.TelemetrySettings,
 		mb:         metadata.NewMetricsBuilder(conf.MetricsBuilderConfig, settings),
 		cgroupOpts: []cgroup2.InitOpts{},
+		cgroupMode: cgroups.Mode,
 	}
 }

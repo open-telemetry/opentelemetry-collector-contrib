@@ -342,7 +342,7 @@ func swStringToUUID(s string, extra uint32) (dst [16]byte) {
 
 	index1 := bytes.IndexByte(t, '.')
 	index2 := bytes.LastIndexByte(t, '.')
-	if index1 != 32 || index2 < 0 {
+	if index1 != 32 || index2 <= index1 {
 		return dst
 	}
 
