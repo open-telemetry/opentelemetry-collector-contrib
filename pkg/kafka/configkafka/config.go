@@ -79,6 +79,14 @@ type ClientConfig struct {
 
 	// DialTimeout specifies the time allowed to establish a connection to a broker (default 10s).
 	DialTimeout time.Duration `mapstructure:"dial_timeout"`
+
+	// Dialer specifies the component ID of a registered extension that implements
+	// DialContext(ctx context.Context, network, address string) (net.Conn, error)
+	// to use when establishing connections to Kafka brokers.
+	//
+	// Mutually exclusive with TLS. When set, DialTimeout is ignored because the
+	// custom dialer controls connection establishment.
+	Dialer *component.ID `mapstructure:"dialer"`
 }
 
 func NewDefaultClientConfig() ClientConfig {
@@ -106,6 +114,14 @@ func (c ClientConfig) Validate() error {
 	}
 	if c.DialTimeout <= 0 {
 		return fmt.Errorf("dial_timeout (%s) must be positive", c.DialTimeout)
+	}
+	if c.Dialer != nil {
+		if *c.Dialer == (component.ID{}) {
+			return errors.New("dialer extension ID cannot be empty")
+		}
+		if c.TLS != nil {
+			return errors.New("dialer and tls cannot both be configured")
+		}
 	}
 	if c.Metadata.Retry.Max < 0 {
 		return fmt.Errorf("metadata::retry::max (%d) must be non-negative", c.Metadata.Retry.Max)

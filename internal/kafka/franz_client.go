@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
+	"net"
 	"strings"
 	"time"
 
@@ -46,6 +47,10 @@ const (
 
 type contextTokenSource interface {
 	Token(context.Context) (*oauth2.Token, error)
+}
+
+type contextDialer interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 // NewFranzSyncProducer creates a new Kafka client using the franz-go library.
@@ -296,6 +301,16 @@ func commonOpts(
 		// logged. We may want to make this configurable in the future.
 		kgo.DisableClientMetrics(),
 	)
+	if clientCfg.Dialer != nil && clientCfg.TLS != nil {
+		return nil, errors.New("dialer and tls cannot both be configured")
+	}
+	if clientCfg.Dialer != nil {
+		dialerOpt, err := configureKgoDialer(*clientCfg.Dialer, host)
+		if err != nil {
+			return nil, fmt.Errorf("failed to configure dialer: %w", err)
+		}
+		opts = append(opts, dialerOpt)
+	}
 	tlsConfig := clientCfg.TLS
 	// Configure TLS if needed
 	if tlsConfig != nil {
@@ -343,8 +358,8 @@ func commonOpts(
 	if clientCfg.ConnIdleTimeout > 0 {
 		opts = append(opts, kgo.ConnIdleTimeout(clientCfg.ConnIdleTimeout))
 	}
-	// Configure dial timeout
-	if clientCfg.DialTimeout > 0 {
+	// Configure dial timeout when not using a custom dialer.
+	if clientCfg.Dialer == nil && clientCfg.DialTimeout > 0 {
 		opts = append(opts, kgo.DialTimeout(clientCfg.DialTimeout))
 	}
 	// Configure the min/max protocol version if provided
@@ -363,6 +378,21 @@ func commonOpts(
 		opts = append(opts, kgo.MinVersions(versions), kgo.MaxVersions(versions))
 	}
 	return opts, nil
+}
+
+func configureKgoDialer(id component.ID, host component.Host) (kgo.Opt, error) {
+	if host == nil {
+		return nil, errors.New("cannot resolve dialer extension without a component host")
+	}
+	ext, ok := host.GetExtensions()[id]
+	if !ok {
+		return nil, fmt.Errorf("dialer extension %q not found", id)
+	}
+	dialer, ok := ext.(contextDialer)
+	if !ok {
+		return nil, fmt.Errorf("dialer extension %q does not implement DialContext", id)
+	}
+	return kgo.Dialer(dialer.DialContext), nil
 }
 
 // retryBackoffCap is franz-go's default maximum wait between retries.

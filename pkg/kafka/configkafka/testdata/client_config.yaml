@@ -125,5 +125,13 @@ kafka/metadata_retry_backoff:
 kafka/dial_timeout:
   dial_timeout: 30s
 
+kafka/dialer:
+  dialer: custom_dialer/named
+
 kafka/invalid_dial_timeout:
   dial_timeout: -1s
+
+kafka/dialer_and_tls:
+  dialer: custom_dialer
+  tls:
+    ca_file: ca.pem

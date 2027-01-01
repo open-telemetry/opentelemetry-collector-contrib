@@ -89,6 +89,9 @@ kafka/conn_idle_timeout:
 kafka/dial_timeout:
   dial_timeout: 30s
 
+kafka/dialer:
+  dialer: custom_dialer
+
 kafka/valid_exclude_topics_logs:
   logs:
     topics:
