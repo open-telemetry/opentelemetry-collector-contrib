@@ -5,6 +5,7 @@ package sqlquery // import "github.com/open-telemetry/opentelemetry-collector-co
 
 const (
 	DriverClickHouse = "clickhouse"
+	DriverDB2        = "db2"
 	DriverHDB        = "hdb"
 	DriverMySQL      = "mysql"
 	DriverOracle     = "oracle"
@@ -18,7 +19,7 @@ const (
 // IsValidDriver checks if the given driver name is supported
 func IsValidDriver(driver string) bool {
 	switch driver {
-	case DriverClickHouse, DriverHDB, DriverMySQL, DriverOracle, DriverPostgres, DriverSnowflake, DriverSQLServer, DriverAzureSQL, DriverTDS:
+	case DriverClickHouse, DriverDB2, DriverHDB, DriverMySQL, DriverOracle, DriverPostgres, DriverSnowflake, DriverSQLServer, DriverAzureSQL, DriverTDS:
 		return true
 	default:
 		return false

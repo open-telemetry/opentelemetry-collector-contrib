@@ -44,6 +44,7 @@ The SQL Query Receiver uses custom SQL queries to generate logs and/or metrics f
 - `datasource` (required): The datasource value passed to [sql.Open](https://pkg.go.dev/database/sql#Open). This value is used instead of the individual connection parameters listed above and does not perform any special character escaping. This is a driver-specific string usually consisting of at least a database name and connection information. This is sometimes referred to as the "connection string" in driver documentation. Examples:
 
   - [clickhouse](https://github.com/clickhouse/clickhouse-go) - `clickhouse://username:userpassword@localhost:9000/default?dial_timeout=200ms&read_timeout=30s&max_execution_time=60`
+  - [db2](https://github.com/ibmdb/go_ibm_db) - `HOSTNAME=localhost;PORT=50000;DATABASE=db_name;PROTOCOL=TCPIP;UID=username;PWD=user_password;`
   - [hdb](https://github.com/SAP/go-hdb) - `hdb://<USER>:<PASSWORD>@something.hanacloud.ondemand.com:443?TLSServerName=something.hanacloud.ondemand.com`
   - [mysql](https://github.com/go-sql-driver/mysql) - `username:user_password@tcp(localhost:3306)/db_name`
   - [oracle](https://github.com/sijms/go-ora) - `oracle://username:user_password@localhost:1521/FREEPDB1`
@@ -55,7 +56,7 @@ The SQL Query Receiver uses custom SQL queries to generate logs and/or metrics f
 
 **Other configuration fields:**
 - `driver` (required): The name of the database driver: one of _postgres_, _mysql_, _snowflake_, _sqlserver_, _azuresql_, _hdb_ (SAP
-  HANA), _oracle_ (Oracle DB), _tds_ (SapASE/Sybase), _clickhouse_.
+  HANA), _oracle_ (Oracle DB), _tds_ (SapASE/Sybase), _clickhouse_, _db2_ (see [IBM Db2](#ibm-db2)).
 - `queries` (required): A list of queries, where a query is a sql statement and one or more `logs` and/or `metrics` sections (details below).
 - `collection_interval`(optional): The time interval between query executions. Defaults to _60s_.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
@@ -404,6 +405,27 @@ This produces three separate metrics (`pgbouncer.lists.pools`, `pgbouncer.lists.
 If a query produces a NULL value, a warning will be logged unless `ignore_null_values` is set to true. Furthermore,
 if a configuration references the column that produces a NULL value, an error will always be logged. However, in
 either case, the receiver will continue to operate.
+
+#### IBM Db2
+
+The `db2` driver loads the IBM Db2 CLI library (`clidriver`) at run time. Set `IBM_DB_HOME` to the
+directory that contains `lib/libdb2.so`. The library is not downloaded automatically unless
+`IBM_DB_AUTO_DOWNLOAD=1` is set. If it is missing, only the queries of this receiver fail.
+
+- Supported on Linux and macOS (amd64, arm64) and Windows (amd64). On Linux the binary needs glibc.
+- Text is requested in UTF-8. Set `DB2CODEPAGE` to override the client code page.
+- Connection values are not URL encoded, and must not contain `;`.
+- Values must not start or end with a space either, because the driver trims them.
+- The driver does not observe `timeout` while a query runs, so the receiver passes it to Db2 as `QueryTimeout`
+  (60 seconds if `timeout` is not set) and sets `ReceiveTimeout` to 30 seconds more. Set these keywords in
+  `additional_params` or `datasource` to override them.
+- If the server does not answer at all, the receiver gives up on the query 30 seconds after `QueryTimeout`, and on
+  a connection attempt after 30 seconds. `QueryTimeout: 0` removes the limit of queries.
+- Avoid the `ConnectTimeout` keyword: when it is set, the Db2 CLI library ignores `ReceiveTimeout`.
+- After a rejected login (SQL30082N), new logins wait 5 minutes, doubling up to 1 hour, to avoid locking the user.
+- `additional_params` values are not redacted. Use `datasource` if a keyword holds a secret.
+- Cast LOB columns to a bounded `VARCHAR`: the driver allocates the declared length of the column.
+- Db2 for z/OS and Db2 for i require a Db2 Connect license.
 
 #### Oracle DB Driver Example
 

@@ -108,17 +108,30 @@ func TestDBSQLClient_Nulls_MultiRow(t *testing.T) {
 	}, rows[1])
 }
 
+func TestDBSQLClient_FetchErrorIsNotAPartialResult(t *testing.T) {
+	fetchErr := errors.New("fetch failed")
+	cl := DbSQLClient{
+		Db:     fakeDB{rowVals: [][]any{{42}}, err: fetchErr},
+		Logger: zap.NewNop(),
+	}
+	rows, err := cl.QueryRows(t.Context())
+	require.ErrorIs(t, err, fetchErr)
+	assert.Empty(t, rows)
+}
+
 type fakeDB struct {
 	rowVals [][]any
+	err     error
 }
 
 func (db fakeDB) QueryContext(context.Context, string, ...any) (rows, error) {
-	return &fakeRows{vals: db.rowVals}, nil
+	return &fakeRows{vals: db.rowVals, err: db.err}, nil
 }
 
 type fakeRows struct {
 	vals [][]any
 	row  int
+	err  error
 }
 
 func (r *fakeRows) ColumnTypes() ([]colType, error) {
@@ -140,6 +153,10 @@ func (r *fakeRows) Scan(dest ...any) error {
 	}
 	r.row++
 	return nil
+}
+
+func (r *fakeRows) Err() error {
+	return r.err
 }
 
 func (*fakeRows) Close() error {
