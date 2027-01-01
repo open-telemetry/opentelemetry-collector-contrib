@@ -86,7 +86,7 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 			continue
 		}
 		if skip {
-			_ = write(ctx, ent)
+			processedEntries = append(processedEntries, ent)
 			continue
 		}
 
@@ -112,7 +112,7 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 				errs = append(errs, p.HandleEntryErrorWithWrite(ctx, ent, err, write))
 				continue
 			}
-			_ = write(ctx, ent)
+			processedEntries = append(processedEntries, ent)
 
 		case containerdFormat, crioFormat:
 			p.recombineStartOnce.Do(func() {
@@ -471,7 +471,7 @@ func (p *Parser) handleTimeAndAttributeMappings(e *entry.Entry) error {
 func (*Parser) handleMoveAttributes(e *entry.Entry) error {
 	// move `log` to `body` explicitly first to avoid
 	// moving after more attributes have been added under the `log.*` key
-	err := moveFieldToBody(e, "log", "body")
+	err := moveFieldToBody(e, "log")
 	if err != nil {
 		return err
 	}
@@ -553,14 +553,13 @@ func moveField(e *entry.Entry, originalKey, mappedKey string) error {
 	return nil
 }
 
-func moveFieldToBody(e *entry.Entry, originalKey, mappedKey string) error {
+func moveFieldToBody(e *entry.Entry, originalKey string) error {
 	val, exist := entry.NewAttributeField(originalKey).Delete(e)
 	if !exist {
 		return fmt.Errorf("move: field %v does not exist", originalKey)
 	}
-	body, _ := entry.NewField(mappedKey)
-	if err := body.Set(e, val); err != nil {
-		return fmt.Errorf("failed to move %v to %v", originalKey, mappedKey)
+	if err := entry.NewBodyField().Set(e, val); err != nil {
+		return fmt.Errorf("failed to move %v to body", originalKey)
 	}
 	return nil
 }

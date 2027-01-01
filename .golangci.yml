@@ -266,9 +266,6 @@ linters:
         path: ^pkg/semconvtest/
       - linters:
           - errcheck
-        path: ^pkg/stanza/
-      - linters:
-          - errcheck
         path: ^pkg/translator/azurelogs/
       - linters:
           - errcheck

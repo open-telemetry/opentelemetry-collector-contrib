@@ -124,7 +124,7 @@ func (p *ParserOperator) ProcessBatchWithCallback(ctx context.Context, entries [
 			continue
 		}
 		if skip {
-			_ = write(ctx, ent)
+			processedEntries = append(processedEntries, ent)
 			continue
 		}
 
@@ -142,7 +142,7 @@ func (p *ParserOperator) ProcessBatchWithCallback(ctx context.Context, entries [
 			}
 		}
 
-		_ = write(ctx, ent)
+		processedEntries = append(processedEntries, ent)
 	}
 
 	errs = append(errs, p.WriteBatch(ctx, processedEntries))

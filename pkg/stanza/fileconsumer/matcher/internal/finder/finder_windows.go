@@ -34,7 +34,7 @@ func pathExcluded(excludes []string, path string) bool {
 		lowerPath := strings.ToLower(path)
 		for _, exclude := range excludes {
 			lowerExclude := strings.ToLower(exclude)
-			if itMatches, _ := doublestar.PathMatch(lowerExclude, lowerPath); itMatches {
+			if itMatches, err := doublestar.PathMatch(lowerExclude, lowerPath); err == nil && itMatches {
 				return true
 			}
 		}
@@ -42,7 +42,7 @@ func pathExcluded(excludes []string, path string) bool {
 	}
 
 	for _, exclude := range excludes {
-		if itMatches, _ := doublestar.PathMatch(exclude, path); itMatches {
+		if itMatches, err := doublestar.PathMatch(exclude, path); err == nil && itMatches {
 			return true
 		}
 	}

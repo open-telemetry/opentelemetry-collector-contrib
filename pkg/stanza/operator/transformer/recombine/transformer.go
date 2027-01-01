@@ -118,7 +118,7 @@ func (t *Transformer) ProcessBatch(ctx context.Context, entries []*entry.Entry) 
 			continue
 		}
 		if skip {
-			_ = collectWrite(ctx, e)
+			outputEntries = append(outputEntries, e)
 			continue
 		}
 

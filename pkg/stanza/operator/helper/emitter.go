@@ -71,9 +71,14 @@ func (o flushIntervalOption) apply(e *BatchingLogEmitter) {
 	e.flushInterval = o.flushInterval
 }
 
+func newEmitterOutput(set component.TelemetrySettings, operatorType string) OutputOperator {
+	output, _ := NewOutputConfig(operatorType, operatorType).Build(set) //nolint:errcheck // Both constructors supply a fixed type and callers supply a logger.
+	return output
+}
+
 // NewBatchingLogEmitter creates a new receiver output
 func NewBatchingLogEmitter(set component.TelemetrySettings, consumerFunc func(context.Context, []*entry.Entry), opts ...EmitterOption) *BatchingLogEmitter {
-	op, _ := NewOutputConfig("batching_log_emitter", "batching_log_emitter").Build(set)
+	op := newEmitterOutput(set, "batching_log_emitter")
 	e := &BatchingLogEmitter{
 		OutputOperator: op,
 		maxBatchSize:   defaultMaxBatchSize,
@@ -232,7 +237,7 @@ type SynchronousLogEmitter struct {
 }
 
 func NewSynchronousLogEmitter(set component.TelemetrySettings, consumerFunc func(context.Context, []*entry.Entry)) *SynchronousLogEmitter {
-	op, _ := NewOutputConfig("synchronous_log_emitter", "synchronous_log_emitter").Build(set)
+	op := newEmitterOutput(set, "synchronous_log_emitter")
 	return &SynchronousLogEmitter{
 		OutputOperator: op,
 		consumerFunc:   consumerFunc,

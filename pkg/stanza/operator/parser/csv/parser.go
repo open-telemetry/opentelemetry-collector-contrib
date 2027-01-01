@@ -50,7 +50,7 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 			continue
 		}
 		if skip {
-			_ = write(ctx, e)
+			processedEntries = append(processedEntries, e)
 			continue
 		}
 
@@ -67,7 +67,7 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 			}
 			continue
 		}
-		_ = write(ctx, e)
+		processedEntries = append(processedEntries, e)
 	}
 
 	errs = append(errs, p.WriteBatch(ctx, processedEntries))

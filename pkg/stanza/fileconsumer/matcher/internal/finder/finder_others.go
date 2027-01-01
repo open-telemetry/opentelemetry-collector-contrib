@@ -13,7 +13,7 @@ func getDefaultDoublestarOptions() []doublestar.GlobOption {
 
 func pathExcluded(excludes []string, path string) bool {
 	for _, exclude := range excludes {
-		if itMatches, _ := doublestar.PathMatch(exclude, path); itMatches {
+		if itMatches, err := doublestar.PathMatch(exclude, path); err == nil && itMatches {
 			return true
 		}
 	}

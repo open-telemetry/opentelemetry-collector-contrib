@@ -29,7 +29,10 @@ type Reader struct {
 func NewReader(set component.TelemetrySettings, cfg Config) (*Reader, error) {
 	r := &Reader{set: set, cfg: cfg}
 	var err error
-	r.output = newPipelineOutput(set)
+	r.output, err = newPipelineOutput(set)
+	if err != nil {
+		return nil, err
+	}
 	r.pipeline, err = pipeline.Config{
 		Operators:     cfg.metadataOperators,
 		DefaultOutput: r.output,
