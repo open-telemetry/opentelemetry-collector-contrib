@@ -33,10 +33,12 @@ json array after parsing:
 ["Hello", 42, {"name": "Alice", "age": 25}, [1, 2, 3], true, null]
 ```
 
-Notice that for this example, the current parser will parse every nested object as a string and so the result is actually this - 
+Notice that for this example, the current parser will parse every nested object and array as a compact JSON string and so the result is actually this - 
 ```json
-["Hello", 42, "{\"name\": \"Alice\", \"age\": 25}", "[1, 2, 3]", true, null]
+["Hello", 42, "{\"name\":\"Alice\",\"age\":25}", "[1,2,3]", true, null]
 ```
+
+Numbers that are integers within the int64 range are parsed as integers. All other numbers, such as `1.5`, `1e3` or `9223372036854775808`, are parsed as doubles. A number that is out of the double range fails the parse.
 
 More information on json arrays can be found [here](https://json-schema.org/understanding-json-schema/reference/array)
 
