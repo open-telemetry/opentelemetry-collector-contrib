@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v0.0.0-20261230225143-9ad9b8f7a743
-	go.opentelemetry.io/collector/component/componentstatus v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/component/componentstatus v0.0.0-20261230225143-9ad9b8f7a743
 	go.opentelemetry.io/collector/pdata v0.0.0-20261230225143-9ad9b8f7a743
 	go.opentelemetry.io/collector/pipeline v0.0.0-20261230225143-9ad9b8f7a743
 	go.uber.org/goleak v1.3.0
