@@ -17,7 +17,7 @@ attributes:
     description: Describes a class of error the operation ended with.
     type: string
     enum: [format, auth, client]
-    requirement_level: recommended
+    requirement_level: conditionally_required
   network.io.direction:
     description: The network IO operation direction.
     type: string

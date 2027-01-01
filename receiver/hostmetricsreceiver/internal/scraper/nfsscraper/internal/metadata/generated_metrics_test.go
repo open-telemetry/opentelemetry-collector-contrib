@@ -66,7 +66,6 @@ func TestMetricsBuilder(t *testing.T) {
 			aggMap["nfs.server.operation.count"] = mb.metricNfsServerOperationCount.config.AggregationStrategy
 			aggMap["nfs.server.procedure.count"] = mb.metricNfsServerProcedureCount.config.AggregationStrategy
 			aggMap["nfs.server.repcache.requests"] = mb.metricNfsServerRepcacheRequests.config.AggregationStrategy
-			aggMap["nfs.server.rpc.count"] = mb.metricNfsServerRPCCount.config.AggregationStrategy
 
 			expectedWarnings := 0
 			if tt.metricsSet != testDataSetReag {
@@ -167,13 +166,7 @@ func TestMetricsBuilder(t *testing.T) {
 			}
 			defaultMetricsCount++
 			allMetricsCount++
-			mb.RecordNfsServerRPCCountDataPoint(ts, 1, AttributeErrorTypeFormat)
-			if tt.name == "reaggregate_set" {
-				mb.RecordNfsServerRPCCountDataPoint(ts, 3, AttributeErrorTypeAuth)
-				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordNfsServerRPCCountDataPoint(ts+1, 3, AttributeErrorTypeAuth)
-				assert.Equal(t, 2, mb.metricNfsServerRPCCount.data.Sum().DataPoints().Len())
-			}
+			mb.RecordNfsServerRPCCountDataPoint(ts, 1, WithErrorTypeMetricAttribute(AttributeErrorTypeFormat.String()))
 			defaultMetricsCount++
 			allMetricsCount++
 			mb.RecordNfsServerThreadCountDataPoint(ts, 1)
@@ -189,7 +182,6 @@ func TestMetricsBuilder(t *testing.T) {
 				assert.Empty(t, mb.metricNfsServerOperationCount.aggDataPoints)
 				assert.Empty(t, mb.metricNfsServerProcedureCount.aggDataPoints)
 				assert.Empty(t, mb.metricNfsServerRepcacheRequests.aggDataPoints)
-				assert.Empty(t, mb.metricNfsServerRPCCount.aggDataPoints)
 			}
 
 			if tt.expectEmpty {
@@ -690,51 +682,22 @@ func TestMetricsBuilder(t *testing.T) {
 						assert.False(t, ok)
 					}
 				case "nfs.server.rpc.count":
-					if tt.name != "reaggregate_set" {
-						assert.False(t, validatedMetrics["nfs.server.rpc.count"], "Found a duplicate in the metrics slice: nfs.server.rpc.count")
-						validatedMetrics["nfs.server.rpc.count"] = true
-						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
-						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
-						assert.Equal(t, "Reports the count of kernel NFS server RPCs handled.", mi.Description())
-						assert.Equal(t, "{request}", mi.Unit())
-						assert.True(t, mi.Sum().IsMonotonic())
-						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
-						dp := mi.Sum().DataPoints().At(0)
-						assert.Equal(t, start, dp.StartTimestamp())
-						assert.Equal(t, ts, dp.Timestamp())
-						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
-						assert.Equal(t, int64(1), dp.IntValue())
-						errorTypeAttrVal, ok := dp.Attributes().Get("error.type")
-						assert.True(t, ok)
-						assert.Equal(t, "format", errorTypeAttrVal.Str())
-					} else {
-						assert.False(t, validatedMetrics["nfs.server.rpc.count"], "Found a duplicate in the metrics slice: nfs.server.rpc.count")
-						validatedMetrics["nfs.server.rpc.count"] = true
-						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
-						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
-						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
-						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
-						assert.Equal(t, "Reports the count of kernel NFS server RPCs handled.", mi.Description())
-						assert.Equal(t, "{request}", mi.Unit())
-						assert.True(t, mi.Sum().IsMonotonic())
-						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
-						dp := mi.Sum().DataPoints().At(0)
-						assert.Equal(t, start, dp.StartTimestamp())
-						assert.Equal(t, ts, dp.Timestamp())
-						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
-						switch aggMap["nfs.server.rpc.count"] {
-						case "sum":
-							assert.Equal(t, int64(4), dp.IntValue())
-						case "avg":
-							assert.Equal(t, int64(2), dp.IntValue())
-						case "min":
-							assert.Equal(t, int64(1), dp.IntValue())
-						case "max":
-							assert.Equal(t, int64(3), dp.IntValue())
-						}
-						_, ok := dp.Attributes().Get("error.type")
-						assert.False(t, ok)
-					}
+					assert.False(t, validatedMetrics["nfs.server.rpc.count"], "Found a duplicate in the metrics slice: nfs.server.rpc.count")
+					validatedMetrics["nfs.server.rpc.count"] = true
+					assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+					assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+					assert.Equal(t, "Reports the count of kernel NFS server RPCs handled.", mi.Description())
+					assert.Equal(t, "{request}", mi.Unit())
+					assert.True(t, mi.Sum().IsMonotonic())
+					assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+					dp := mi.Sum().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+					assert.Equal(t, int64(1), dp.IntValue())
+					errorTypeAttrVal, ok := dp.Attributes().Get("error.type")
+					assert.True(t, ok)
+					assert.Equal(t, "format", errorTypeAttrVal.Str())
 				case "nfs.server.thread.count":
 					assert.False(t, validatedMetrics["nfs.server.thread.count"], "Found a duplicate in the metrics slice: nfs.server.thread.count")
 					validatedMetrics["nfs.server.thread.count"] = true

@@ -188,7 +188,7 @@ Reports the count of kernel NFS server RPCs handled.
 
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
-| error.type | Describes a class of error the operation ended with. | Str: ``format``, ``auth``, ``client`` | Recommended | - |
+| error.type | Describes a class of error the operation ended with. | Str: ``format``, ``auth``, ``client`` | Conditionally Required | - |
 
 ### nfs.server.thread.count
 
