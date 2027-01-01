@@ -63,7 +63,7 @@ func getSplunkSearchResults(user, password, baseURL, jobID string) []any {
 	defer respEvents.Body.Close()
 	logger.Println("Send Request: Get query status code: " + strconv.Itoa(respEvents.StatusCode))
 
-	bodyEvents, err := io.ReadAll(respEvents.Body)
+	bodyEvents, err := io.ReadAll(respEvents.Body) //nolint:forbidigo // test helper, reads from a local Splunk container
 	if err != nil {
 		panic(err)
 	}
@@ -100,7 +100,7 @@ func checkSearchJobStatusCode(user, password, baseURL, jobID string) any {
 	}
 	defer checkResp.Body.Close()
 	logger.Println("Send Request: Check query status code: " + strconv.Itoa(checkResp.StatusCode))
-	checkBody, err := io.ReadAll(checkResp.Body)
+	checkBody, err := io.ReadAll(checkResp.Body) //nolint:forbidigo // test helper, reads from a local Splunk container
 	if err != nil {
 		panic(err)
 	}
@@ -146,7 +146,7 @@ func postSearchRequest(user, password, baseURL, searchQuery, startTime, endTime 
 	defer resp.Body.Close()
 	logger.Println("Send Request: Post query status code: " + strconv.Itoa(resp.StatusCode))
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body) //nolint:forbidigo // test helper, reads from a local Splunk container
 	if err != nil {
 		panic(err)
 	}
