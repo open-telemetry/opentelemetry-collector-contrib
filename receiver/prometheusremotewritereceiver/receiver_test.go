@@ -9822,6 +9822,12 @@ func TestSnappyBlockDecoderBoundsAndClosesBody(t *testing.T) {
 			maxBytesRead: 16,
 		},
 		{
+			name:      "oversized compressed body with a small decoded size",
+			maxBody:   1024,
+			payload:   append(snappy.Encode(nil, []byte("small")), make([]byte, 1024)...),
+			wantError: "input exceeds size limit",
+		},
+		{
 			name:      "empty body closes body and returns corrupt error",
 			maxBody:   1024,
 			payload:   nil,

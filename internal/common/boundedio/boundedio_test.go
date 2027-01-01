@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -25,6 +26,12 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += int64(n)
 	return n, err
+}
+
+func TestReadAllMaxInt64(t *testing.T) {
+	got, err := ReadAll(strings.NewReader("hello"), math.MaxInt64)
+	require.NoError(t, err)
+	assert.Equal(t, "hello", string(got))
 }
 
 func TestReadAll(t *testing.T) {

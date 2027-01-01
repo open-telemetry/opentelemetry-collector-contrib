@@ -42,6 +42,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/exp/metrics/identity"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusremotewritereceiver/internal/metadata"
@@ -249,6 +250,13 @@ func tagMultipleContentEncoding(next http.Handler) http.Handler {
 	})
 }
 
+func (prw *prometheusRemoteWriteReceiver) maxRequestBodySize() int64 {
+	if limit := prw.config.ServerConfig.MaxRequestBodySize; limit > 0 {
+		return limit
+	}
+	return defaultMaxRequestBodySize
+}
+
 func (prw *prometheusRemoteWriteReceiver) buildHTTPServer(ctx context.Context, extensions map[component.ID]component.Component) (*http.Server, error) {
 	serverCfg := prw.config.ServerConfig
 	if serverCfg.CompressionAlgorithms == nil {
@@ -260,10 +268,7 @@ func (prw *prometheusRemoteWriteReceiver) buildHTTPServer(ctx context.Context, e
 		}
 		serverCfg.CompressionAlgorithms = normalized
 	}
-	maxRequestBodySize := serverCfg.MaxRequestBodySize
-	if maxRequestBodySize <= 0 {
-		maxRequestBodySize = defaultMaxRequestBodySize
-	}
+	maxRequestBodySize := prw.maxRequestBodySize()
 
 	allowedEncodings, acceptEncoding := compressionSettings(serverCfg.CompressionAlgorithms)
 
@@ -400,7 +405,7 @@ func newSnappyBlockDecoder(maxRequestBodySize int64) func(io.ReadCloser) (io.Rea
 			}
 		}
 
-		compressed, err := io.ReadAll(br)
+		compressed, err := boundedio.ReadAll(br, maxRequestBodySize)
 		if err != nil {
 			return nil, err
 		}
@@ -475,7 +480,7 @@ func (prw *prometheusRemoteWriteReceiver) handlePRW(w http.ResponseWriter, req *
 	}
 	buf.Reset()
 	defer prw.bodyBufferPool.Put(buf)
-	_, err = buf.ReadFrom(req.Body)
+	_, err = io.Copy(buf, boundedio.LimitReader(req.Body, prw.maxRequestBodySize()))
 	if err != nil {
 		prw.settings.Logger.Warn("Error reading remote write request body", zapcore.Field{Key: "error", Type: zapcore.ErrorType, Interface: err})
 		http.Error(w, err.Error(), http.StatusBadRequest)

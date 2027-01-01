@@ -40,7 +40,7 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 	// One extra byte tells exactly limit bytes apart from more.
-	if int64(len(p)) > l.remaining+1 {
+	if int64(len(p))-1 > l.remaining {
 		p = p[:l.remaining+1]
 	}
 	n, err := l.r.Read(p)
