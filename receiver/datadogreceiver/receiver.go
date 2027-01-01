@@ -306,7 +306,7 @@ func (ddr *datadogReceiver) buildInfoResponse(endpoints []endpoint) ([]byte, err
 		Version:          fmt.Sprintf("datadogreceiver-%s-%s", ddr.params.BuildInfo.Command, ddr.params.BuildInfo.Version),
 		Endpoints:        endpointPaths,
 		ClientDropP0s:    false,
-		SpanMetaStructs:  false,
+		SpanMetaStructs:  true,
 		LongRunningSpans: false,
 		// Tracers then send span events natively, instead of as a JSON tag. Like the v1.0 endpoint, this is
 		// only advertised when the option is enabled.
