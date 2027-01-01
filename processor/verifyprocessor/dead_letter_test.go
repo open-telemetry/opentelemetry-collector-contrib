@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/extension/extensiontest"
 	"go.opentelemetry.io/collector/extension/xextension/storage"
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pipeline"
 	"go.opentelemetry.io/collector/processor"
@@ -653,6 +655,67 @@ func TestDeadLetterOversizedRecordMemoryBound(t *testing.T) {
 	p.nextConsumer = sink
 	ld := failedLogs("rec-1", strings.Repeat("x", bodySize))
 
+	assertDeadLetterMemoryBound(t, p, sink, store, ld, bodySize, "body")
+}
+
+func TestDeadLetterOversizedScopeMemoryBound(t *testing.T) {
+	const attrSize = 16 << 20
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{MaxEntrySizeBytes: minEntrySizeBytes}, store)
+	sink := &consumertest.LogsSink{}
+	p.nextConsumer = sink
+	ld := failedLogs("rec-1", "small")
+	ld.ResourceLogs().At(0).ScopeLogs().At(0).Scope().Attributes().PutStr("blob", strings.Repeat("s", attrSize))
+
+	assertDeadLetterMemoryBound(t, p, sink, store, ld, attrSize, "scope")
+}
+
+func TestDeadLetterOversizedResourceMemoryBound(t *testing.T) {
+	const attrSize = 16 << 20
+	store := newMemStorage()
+	includeResource := true
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{
+		IncludeResource:   &includeResource,
+		MaxEntrySizeBytes: minEntrySizeBytes,
+	}, store)
+	sink := &consumertest.LogsSink{}
+	p.nextConsumer = sink
+	ld := failedLogs("rec-1", "small")
+	ld.ResourceLogs().At(0).Resource().Attributes().PutStr("blob", strings.Repeat("r", attrSize))
+
+	assertDeadLetterMemoryBound(t, p, sink, store, ld, attrSize, "resource")
+}
+
+func TestDeadLetterOversizedEmptyScopeSliceMemoryBound(t *testing.T) {
+	const emptyCount = 65536
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{MaxEntrySizeBytes: minEntrySizeBytes}, store)
+	sink := &consumertest.LogsSink{}
+	p.nextConsumer = sink
+	ld := failedLogs("rec-1", "small")
+	empties := ld.ResourceLogs().At(0).ScopeLogs().At(0).Scope().Attributes().PutEmptySlice("empties")
+	for range emptyCount {
+		empties.AppendEmpty().SetStr("")
+	}
+
+	assertDeadLetterMemoryBound(t, p, sink, store, ld, emptyCount, "empty-scope-slice")
+}
+
+func TestDeadLetterPartitionByStreamOversizedResourceMemoryBound(t *testing.T) {
+	const attrSize = 16 << 20
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{
+		PartitionByStream: true,
+		MaxEntrySizeBytes: minEntrySizeBytes,
+	}, store)
+	sink := &consumertest.LogsSink{}
+	p.nextConsumer = sink
+	ld := failedLogs("rec-1", "small")
+	ld.ResourceLogs().At(0).Resource().Attributes().PutStr("blob", strings.Repeat("r", attrSize))
+	second := ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().AppendEmpty()
+	second.Body().SetStr("small-2")
+	second.Attributes().PutStr(attrRecordID, "rec-2")
+
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
@@ -661,8 +724,140 @@ func TestDeadLetterOversizedRecordMemoryBound(t *testing.T) {
 	require.NoError(t, err)
 
 	grown := after.TotalAlloc - before.TotalAlloc
-	t.Logf("body=%d MiB total_alloc_delta=%d KiB", bodySize>>20, grown>>10)
-	assert.Less(t, grown, uint64(2<<20), "ConsumeLogs must not allocate near the body size when dead-lettering")
+	t.Logf("resource=%d MiB records=2 total_alloc_delta=%d KiB", attrSize>>20, grown>>10)
+	assert.Less(t, grown, uint64(2<<20), "stream hashing must not copy the oversized resource for every failed record")
+	assert.Equal(t, 2, sink.LogRecordCount())
+	entries := decodeEntries(t, store)
+	require.Len(t, entries, 2)
+	for _, entry := range entries {
+		assert.False(t, entry.Truncated)
+		assert.NotContains(t, string(entry.Logs), "rrrr")
+	}
+}
+
+func TestDeadLetterStreamIDMemoryBound(t *testing.T) {
+	const attrSize = 16 << 20
+	ld := failedLogs("rec-1", "small")
+	ld.ResourceLogs().At(0).Resource().Attributes().PutStr("blob", strings.Repeat("r", attrSize))
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	id := deadLetterStreamID(ld.ResourceLogs().At(0).Resource())
+	runtime.ReadMemStats(&after)
+
+	grown := after.TotalAlloc - before.TotalAlloc
+	t.Logf("resource=%d MiB total_alloc_delta=%d KiB", attrSize>>20, grown>>10)
+	assert.Len(t, id, 2*deadLetterHashBytes)
+	assert.Less(t, grown, uint64(2<<20), "stream hashing must not allocate a full copy of the resource attributes")
+}
+
+func TestDeadLetterStreamIDMemoryBoundByShape(t *testing.T) {
+	const elements = 65536
+	for name, fill := range map[string]func(pcommon.Map){
+		"large bytes value": func(attrs pcommon.Map) {
+			attrs.PutEmptyBytes("blob").FromRaw(make([]byte, 16<<20))
+		},
+		"many empty strings": func(attrs pcommon.Map) {
+			vals := attrs.PutEmptySlice("vals")
+			vals.EnsureCapacity(elements)
+			for range elements {
+				vals.AppendEmpty().SetStr("")
+			}
+		},
+		"many ints": func(attrs pcommon.Map) {
+			vals := attrs.PutEmptySlice("vals")
+			vals.EnsureCapacity(elements)
+			for i := range elements {
+				vals.AppendEmpty().SetInt(int64(i))
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := pcommon.NewResource()
+			fill(res.Attributes())
+
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			id := deadLetterStreamID(res)
+			runtime.ReadMemStats(&after)
+
+			grown := after.TotalAlloc - before.TotalAlloc
+			t.Logf("total_alloc_delta=%d KiB", grown>>10)
+			assert.Len(t, id, 2*deadLetterHashBytes)
+			assert.Less(t, grown, uint64(1<<20))
+		})
+	}
+}
+
+func BenchmarkDeadLetterStreamIDWideMap(b *testing.B) {
+	for _, n := range []int{1000, 10000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			res := pcommon.NewResource()
+			res.Attributes().EnsureCapacity(n)
+			for i := range n {
+				res.Attributes().PutInt("key-"+strconv.Itoa(i), int64(i))
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				deadLetterStreamID(res)
+			}
+		})
+	}
+}
+
+func TestSnapshotLogsTooLargeEmptyStringsAndNesting(t *testing.T) {
+	t.Run("empty scope strings exceed the budget", func(t *testing.T) {
+		ld := failedLogs("rec-1", "small")
+		empties := ld.ResourceLogs().At(0).ScopeLogs().At(0).Scope().Attributes().PutEmptySlice("empties")
+		for range 2048 {
+			empties.AppendEmpty().SetStr("")
+		}
+		rl, sl, lr := firstRecord(ld)
+		assert.True(t, snapshotLogsTooLarge(rl, sl, lr, false, true, minEntrySizeBytes))
+	})
+
+	t.Run("deep nesting exceeds the budget", func(t *testing.T) {
+		ld := failedLogs("rec-1", "small")
+		attrs := ld.ResourceLogs().At(0).ScopeLogs().At(0).Scope().Attributes()
+		nested := attrs.PutEmptyMap("n")
+		for range deadLetterMaxSnapshotDepth + 2 {
+			nested = nested.PutEmptyMap("n")
+		}
+		nested.PutStr("leaf", "x")
+		rl, sl, lr := firstRecord(ld)
+		assert.True(t, snapshotLogsTooLarge(rl, sl, lr, false, true, defaultMaxEntrySizeBytes))
+	})
+}
+
+func TestDeadLetterOversizedResourceIgnoredWhenExcluded(t *testing.T) {
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{MaxEntrySizeBytes: defaultMaxEntrySizeBytes}, store)
+	ld := failedLogs("rec-1", "small-body")
+	ld.ResourceLogs().At(0).Resource().Attributes().PutStr("blob", strings.Repeat("r", 2<<20))
+
+	require.NoError(t, p.ConsumeLogs(t.Context(), ld))
+
+	entries := decodeEntries(t, store)
+	require.Len(t, entries, 1)
+	assert.False(t, entries[0].Truncated)
+	assert.Contains(t, string(entries[0].Logs), "small-body")
+	assert.NotContains(t, string(entries[0].Logs), "rrrr")
+}
+
+func assertDeadLetterMemoryBound(t *testing.T, p *verifyProcessor, sink *consumertest.LogsSink, store *memStorage, ld plog.Logs, payloadSize int, payloadName string) {
+	t.Helper()
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := p.ConsumeLogs(t.Context(), ld)
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+
+	grown := after.TotalAlloc - before.TotalAlloc
+	t.Logf("%s=%d MiB total_alloc_delta=%d KiB", payloadName, payloadSize>>20, grown>>10)
+	assert.Less(t, grown, uint64(2<<20), "ConsumeLogs must not allocate near the oversized payload size when dead-lettering")
 	assert.Equal(t, 1, sink.LogRecordCount())
 	entries := decodeEntries(t, store)
 	require.Len(t, entries, 1)

@@ -66,3 +66,14 @@ verify/bad_dead_letter_mode:
     storage: file_storage
     failure_modes:
       - nope
+
+# dead_letter.ttl below the 1m minimum.
+verify/bad_dead_letter_ttl:
+  key_source:
+    type: file
+    file:
+      hmac_key: /etc/otelcol/hmac.key
+  dead_letter:
+    enabled: true
+    storage: file_storage
+    ttl: 30s

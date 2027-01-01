@@ -6,7 +6,6 @@ package verifyprocessor // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -35,20 +34,21 @@ const (
 	minEntrySizeBytes          = 1 << 10
 	defaultMaxEntrySizeBytes   = 1 << 20
 	maxEntrySizeBytes          = 8 << 20
+	minDeadLetterTTL           = time.Minute
 )
 
 var (
-	errInvalidMode                  = errors.New("mode must be sync")
-	errInvalidFailureMode           = errors.New("failure_mode must be strict, drop, or mark")
-	errInvalidKeySourceType         = errors.New("key_source.type must be k8s_secret, env, file, or bao")
-	errMissingKeySourceConfig       = errors.New("key_source config block is missing for the specified type")
-	errKeySourceNeedsMaterial       = errors.New("key_source must provide a certificate or hmac_key")
-	errKeySourceBothMaterials       = errors.New("key_source must provide exactly one of certificate or hmac_key")
-	errDeadLetterNeedsStorage       = errors.New("dead_letter.enabled requires dead_letter.storage")
-	errInvalidDeadLetterMode        = errors.New("dead_letter.failure_modes entries must be strict, drop, or mark")
-	errInvalidDeadLetterSize        = fmt.Errorf("dead_letter.max_entry_size_bytes must be between %d and %d", minEntrySizeBytes, maxEntrySizeBytes)
-	errInvalidDeadLetterReason      = errors.New("dead_letter.reasons contains an unknown reason")
-	errUnsupportedDeadLetterOptions = errors.New("dead_letter ttl, deduplicate_by_record_id, maintain_index, and partition_by_stream are not supported yet")
+	errInvalidMode             = errors.New("mode must be sync")
+	errInvalidFailureMode      = errors.New("failure_mode must be strict, drop, or mark")
+	errInvalidKeySourceType    = errors.New("key_source.type must be k8s_secret, env, file, or bao")
+	errMissingKeySourceConfig  = errors.New("key_source config block is missing for the specified type")
+	errKeySourceNeedsMaterial  = errors.New("key_source must provide a certificate or hmac_key")
+	errKeySourceBothMaterials  = errors.New("key_source must provide exactly one of certificate or hmac_key")
+	errDeadLetterNeedsStorage  = errors.New("dead_letter.enabled requires dead_letter.storage")
+	errInvalidDeadLetterMode   = errors.New("dead_letter.failure_modes entries must be strict, drop, or mark")
+	errInvalidDeadLetterSize   = fmt.Errorf("dead_letter.max_entry_size_bytes must be between %d and %d", minEntrySizeBytes, maxEntrySizeBytes)
+	errInvalidDeadLetterReason = errors.New("dead_letter.reasons contains an unknown reason")
+	errInvalidDeadLetterTTL    = fmt.Errorf("dead_letter.ttl must be 0 or at least %s", minDeadLetterTTL)
 )
 
 type Config struct {
@@ -125,12 +125,17 @@ type DeadLetterConfig struct {
 	FailureModes       []string      `mapstructure:"failure_modes"`
 	MaxEntrySizeBytes  int           `mapstructure:"max_entry_size_bytes"`
 	FailOnStorageError *bool         `mapstructure:"fail_on_storage_error"`
-	// PartitionByStream, DeduplicateByRecordID, MaintainIndex, and TTL are
-	// reserved. validate rejects a non-zero TTL and any true flag.
-	PartitionByStream     bool          `mapstructure:"partition_by_stream"`
-	DeduplicateByRecordID bool          `mapstructure:"deduplicate_by_record_id"`
-	MaintainIndex         bool          `mapstructure:"maintain_index"`
-	TTL                   time.Duration `mapstructure:"ttl"`
+	// PartitionByStream stores each entry under a prefix derived from the
+	// resource attributes of the failed record.
+	PartitionByStream bool `mapstructure:"partition_by_stream"`
+	// DeduplicateByRecordID stores one entry per audit.record.id. A later
+	// failure of the same id replaces the earlier entry.
+	DeduplicateByRecordID bool `mapstructure:"deduplicate_by_record_id"`
+	// MaintainIndex writes a small metadata record next to every entry.
+	MaintainIndex bool `mapstructure:"maintain_index"`
+	// TTL removes entries older than this duration. Zero keeps entries
+	// until they are deleted from the storage extension.
+	TTL time.Duration `mapstructure:"ttl"`
 }
 
 func createDefaultConfig() component.Config {
@@ -228,9 +233,6 @@ func validateSecretMaterial(sc SecretConfig) error {
 }
 
 func (dl *DeadLetterConfig) validate() error {
-	if err := dl.rejectUnsupportedOptions(); err != nil {
-		return err
-	}
 	if !dl.Enabled {
 		return nil
 	}
@@ -250,27 +252,10 @@ func (dl *DeadLetterConfig) validate() error {
 			return fmt.Errorf("%w: %s", errInvalidDeadLetterReason, reason)
 		}
 	}
+	if dl.TTL != 0 && dl.TTL < minDeadLetterTTL {
+		return errInvalidDeadLetterTTL
+	}
 	return nil
-}
-
-func (dl *DeadLetterConfig) rejectUnsupportedOptions() error {
-	var names []string
-	if dl.TTL != 0 {
-		names = append(names, "ttl")
-	}
-	if dl.DeduplicateByRecordID {
-		names = append(names, "deduplicate_by_record_id")
-	}
-	if dl.MaintainIndex {
-		names = append(names, "maintain_index")
-	}
-	if dl.PartitionByStream {
-		names = append(names, "partition_by_stream")
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%w: %s", errUnsupportedDeadLetterOptions, strings.Join(names, ", "))
 }
 
 func knownDeadLetterReason(reason string) bool {
