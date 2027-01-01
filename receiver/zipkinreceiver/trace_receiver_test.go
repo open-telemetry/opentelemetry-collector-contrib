@@ -30,6 +30,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
 	zipkin2 "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/zipkin/zipkinthriftconverter"
@@ -346,6 +347,61 @@ func TestServerRejectsGzipChecksumError(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Empty(t, sink.AllTraces())
+}
+
+func TestReceiverUnmarshalErrorEndsTracesOp(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		path        string
+		contentType string
+		body        string
+	}{
+		{
+			name:        "v1 invalid json",
+			path:        "/api/v1/spans",
+			contentType: "application/json",
+			body:        "invalid-json",
+		},
+		{
+			name:        "v2 invalid json",
+			path:        "/api/v2/spans",
+			contentType: "application/json",
+			body:        "invalid-json",
+		},
+		{
+			name:        "v2 invalid protobuf",
+			path:        "/api/v2/spans",
+			contentType: "application/x-protobuf",
+			body:        "invalid-protobuf",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := componenttest.NewTelemetry()
+			defer func() {
+				require.NoError(t, tt.Shutdown(t.Context()))
+			}()
+
+			sink := &consumertest.TracesSink{}
+			settings := receiver.Settings{
+				ID:                component.NewID(metadata.Type),
+				TelemetrySettings: tt.NewTelemetrySettings(),
+				BuildInfo:         component.NewDefaultBuildInfo(),
+			}
+			zr, err := newReceiver(&Config{}, sink, settings)
+			require.NoError(t, err)
+
+			r := httptest.NewRequest(http.MethodPost, tc.path, bytes.NewBufferString(tc.body))
+			r.Header.Set("Content-Type", tc.contentType)
+			w := httptest.NewRecorder()
+			zr.ServeHTTP(w, r)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Empty(t, sink.AllTraces())
+			ended := tt.SpanRecorder.Ended()
+			require.Len(t, ended, 1)
+			assert.NotEmpty(t, ended[0].Status().Description)
+		})
+	}
 }
 
 func TestReceiverConsumerError(t *testing.T) {

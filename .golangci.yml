@@ -233,9 +233,6 @@ linters:
         path: ^exporter/signalfxexporter/
       - linters:
           - errcheck
-        path: ^exporter/splunkhecexporter/
-      - linters:
-          - errcheck
         path: ^extension/ackextension/
       - linters:
           - errcheck
@@ -264,9 +261,6 @@ linters:
       - linters:
           - errcheck
         path: ^pkg/expohisto/
-      - linters:
-          - errcheck
-        path: ^pkg/ottl/
       - linters:
           - errcheck
         path: ^pkg/semconvtest/
@@ -327,9 +321,6 @@ linters:
       - linters:
           - errcheck
         path: ^receiver/jaegerreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/k8sclusterreceiver/
       - linters:
           - errcheck
         path: ^receiver/k8sobjectsreceiver/
