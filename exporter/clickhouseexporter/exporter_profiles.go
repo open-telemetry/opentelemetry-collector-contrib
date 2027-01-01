@@ -254,10 +254,10 @@ func (rs *resolvedStack) appendFrame(hash *xxhash.Digest, address uint64, functi
 	rs.lineNumbers = append(rs.lineNumbers, lineNumber)
 	rs.mappingFileNames = append(rs.mappingFileNames, mappingFile)
 
-	_, _ = hash.WriteString(functionName)
-	_, _ = hash.Write([]byte{0})
-	_, _ = hash.WriteString(fileName)
-	_, _ = hash.Write([]byte{0})
+	hash.WriteString(functionName) //nolint:errcheck // xxhash.Digest.WriteString always returns nil.
+	hash.Write([]byte{0})          //nolint:errcheck // xxhash.Digest.Write always returns nil.
+	hash.WriteString(fileName)     //nolint:errcheck // xxhash.Digest.WriteString always returns nil.
+	hash.Write([]byte{0})          //nolint:errcheck // xxhash.Digest.Write always returns nil.
 }
 
 func resolveLink(dic pprofile.ProfilesDictionary, linkIndex int32) (traceID, spanID string) {
