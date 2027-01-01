@@ -28,6 +28,9 @@ type formatOpenTelemetry10Unmarshaler struct {
 
 var _ pmetric.Unmarshaler = (*formatOpenTelemetry10Unmarshaler)(nil)
 
+// maxMessageSize bounds one OTLP message; Firehose records are at most 1000 KiB.
+const maxMessageSize = 16 << 20
+
 func (f *formatOpenTelemetry10Unmarshaler) UnmarshalMetrics(record []byte) (pmetric.Metrics, error) {
 	// Decode as a stream but flush all at once using flush options
 	decoder, err := f.NewMetricsDecoder(bytes.NewReader(record), encoding.WithFlushBytes(0), encoding.WithFlushItems(0))
@@ -103,8 +106,11 @@ func (f *formatOpenTelemetry10Unmarshaler) NewMetricsDecoder(reader io.Reader, o
 
 			// Read the OTLP metric message. toRead comes from the input, so don't
 			// allocate it up front: grow the buffer only as bytes actually arrive.
+			if toRead > maxMessageSize {
+				return pmetric.Metrics{}, fmt.Errorf("unable to read OTLP metric message: length %d exceeds the %d byte limit", toRead, maxMessageSize)
+			}
 			b := bytes.NewBuffer(buf[:0])
-			n, err := b.ReadFrom(io.LimitReader(bufReader, int64(toRead)))
+			n, err := b.ReadFrom(io.LimitReader(bufReader, int64(toRead))) //nolint:forbidigo // toRead is capped at maxMessageSize above
 			if err != nil {
 				return pmetric.Metrics{}, fmt.Errorf("unable to read OTLP metric message: %w", err)
 			}
