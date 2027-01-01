@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver/internal/models"
@@ -24,47 +25,51 @@ func (s *flinkmetricsScraper) processJobmanagerMetrics(now pcommon.Timestamp, jo
 		return
 	}
 	for _, metric := range jobmanagerMetrics.Metrics {
+		var err error
 		switch metric.ID {
 		case "Status.JVM.CPU.Load":
-			_ = s.mb.RecordFlinkJvmCPULoadDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmCPULoadDataPoint(now, metric.Value)
 		case "Status.Flink.Memory.Managed.Used":
-			_ = s.mb.RecordFlinkMemoryManagedUsedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkMemoryManagedUsedDataPoint(now, metric.Value)
 		case "Status.Flink.Memory.Managed.Total":
-			_ = s.mb.RecordFlinkMemoryManagedTotalDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkMemoryManagedTotalDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Mapped.TotalCapacity":
-			_ = s.mb.RecordFlinkJvmMemoryMappedTotalCapacityDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryMappedTotalCapacityDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Mapped.MemoryUsed":
-			_ = s.mb.RecordFlinkJvmMemoryMappedUsedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryMappedUsedDataPoint(now, metric.Value)
 		case "Status.JVM.CPU.Time":
-			_ = s.mb.RecordFlinkJvmCPUTimeDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmCPUTimeDataPoint(now, metric.Value)
 		case "Status.JVM.Threads.Count":
-			_ = s.mb.RecordFlinkJvmThreadsCountDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmThreadsCountDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Heap.Committed":
-			_ = s.mb.RecordFlinkJvmMemoryHeapCommittedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryHeapCommittedDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Metaspace.Committed":
-			_ = s.mb.RecordFlinkJvmMemoryMetaspaceCommittedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryMetaspaceCommittedDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.NonHeap.Max":
-			_ = s.mb.RecordFlinkJvmMemoryNonheapMaxDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryNonheapMaxDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.NonHeap.Committed":
-			_ = s.mb.RecordFlinkJvmMemoryNonheapCommittedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryNonheapCommittedDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.NonHeap.Used":
-			_ = s.mb.RecordFlinkJvmMemoryNonheapUsedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryNonheapUsedDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Metaspace.Max":
-			_ = s.mb.RecordFlinkJvmMemoryMetaspaceMaxDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryMetaspaceMaxDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Direct.MemoryUsed":
-			_ = s.mb.RecordFlinkJvmMemoryDirectUsedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryDirectUsedDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Direct.TotalCapacity":
-			_ = s.mb.RecordFlinkJvmMemoryDirectTotalCapacityDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryDirectTotalCapacityDataPoint(now, metric.Value)
 		case "Status.JVM.ClassLoader.ClassesLoaded":
-			_ = s.mb.RecordFlinkJvmClassLoaderClassesLoadedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmClassLoaderClassesLoadedDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Metaspace.Used":
-			_ = s.mb.RecordFlinkJvmMemoryMetaspaceUsedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryMetaspaceUsedDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Heap.Max":
-			_ = s.mb.RecordFlinkJvmMemoryHeapMaxDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryHeapMaxDataPoint(now, metric.Value)
 		case "Status.JVM.Memory.Heap.Used":
-			_ = s.mb.RecordFlinkJvmMemoryHeapUsedDataPoint(now, metric.Value)
+			err = s.mb.RecordFlinkJvmMemoryHeapUsedDataPoint(now, metric.Value)
 		default:
-			s.recordGarbageCollectorMetric(now, metric.ID, metric.Value)
+			err = s.recordGarbageCollectorMetric(now, metric.ID, metric.Value)
+		}
+		if err != nil {
+			s.settings.Logger.Debug("Failed to record Flink metric", zap.String("metric", metric.ID), zap.Error(err))
 		}
 	}
 	rb := s.mb.NewResourceBuilder()
@@ -77,71 +82,76 @@ func (s *flinkmetricsScraper) processJobmanagerMetrics(now pcommon.Timestamp, jo
 // and .Time for the collector names the receiver supports. The JobManager and
 // the TaskManagers expose the same garbage collector metrics, and the names
 // depend on the garbage collector the JVM uses, so both components share this.
-func (s *flinkmetricsScraper) recordGarbageCollectorMetric(now pcommon.Timestamp, id, value string) {
+func (s *flinkmetricsScraper) recordGarbageCollectorMetric(now pcommon.Timestamp, id, value string) error {
 	rest, ok := strings.CutPrefix(id, "Status.JVM.GarbageCollector.")
 	if !ok {
-		return
+		return nil
 	}
 	collector, kind, ok := strings.Cut(rest, ".")
 	if !ok {
-		return
+		return nil
 	}
 	name, ok := metadata.MapAttributeGarbageCollectorName[collector]
 	if !ok {
-		return
+		return nil
 	}
 	switch kind {
 	case "Count":
-		_ = s.mb.RecordFlinkJvmGcCollectionsCountDataPoint(now, value, name)
+		return s.mb.RecordFlinkJvmGcCollectionsCountDataPoint(now, value, name)
 	case "Time":
-		_ = s.mb.RecordFlinkJvmGcCollectionsTimeDataPoint(now, value, name)
+		return s.mb.RecordFlinkJvmGcCollectionsTimeDataPoint(now, value, name)
 	}
+	return nil
 }
 
 func (s *flinkmetricsScraper) processTaskmanagerMetrics(now pcommon.Timestamp, taskmanagerMetricInstances []*models.TaskmanagerMetrics) {
 	for _, taskmanagerMetrics := range taskmanagerMetricInstances {
 		for _, metric := range taskmanagerMetrics.Metrics {
+			var err error
 			switch metric.ID {
 			case "Status.JVM.CPU.Load":
-				_ = s.mb.RecordFlinkJvmCPULoadDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmCPULoadDataPoint(now, metric.Value)
 			case "Status.Flink.Memory.Managed.Used":
-				_ = s.mb.RecordFlinkMemoryManagedUsedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkMemoryManagedUsedDataPoint(now, metric.Value)
 			case "Status.Flink.Memory.Managed.Total":
-				_ = s.mb.RecordFlinkMemoryManagedTotalDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkMemoryManagedTotalDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Mapped.TotalCapacity":
-				_ = s.mb.RecordFlinkJvmMemoryMappedTotalCapacityDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryMappedTotalCapacityDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Mapped.MemoryUsed":
-				_ = s.mb.RecordFlinkJvmMemoryMappedUsedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryMappedUsedDataPoint(now, metric.Value)
 			case "Status.JVM.CPU.Time":
-				_ = s.mb.RecordFlinkJvmCPUTimeDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmCPUTimeDataPoint(now, metric.Value)
 			case "Status.JVM.Threads.Count":
-				_ = s.mb.RecordFlinkJvmThreadsCountDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmThreadsCountDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Heap.Committed":
-				_ = s.mb.RecordFlinkJvmMemoryHeapCommittedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryHeapCommittedDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Metaspace.Committed":
-				_ = s.mb.RecordFlinkJvmMemoryMetaspaceCommittedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryMetaspaceCommittedDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.NonHeap.Max":
-				_ = s.mb.RecordFlinkJvmMemoryNonheapMaxDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryNonheapMaxDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.NonHeap.Committed":
-				_ = s.mb.RecordFlinkJvmMemoryNonheapCommittedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryNonheapCommittedDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.NonHeap.Used":
-				_ = s.mb.RecordFlinkJvmMemoryNonheapUsedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryNonheapUsedDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Metaspace.Max":
-				_ = s.mb.RecordFlinkJvmMemoryMetaspaceMaxDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryMetaspaceMaxDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Direct.MemoryUsed":
-				_ = s.mb.RecordFlinkJvmMemoryDirectUsedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryDirectUsedDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Direct.TotalCapacity":
-				_ = s.mb.RecordFlinkJvmMemoryDirectTotalCapacityDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryDirectTotalCapacityDataPoint(now, metric.Value)
 			case "Status.JVM.ClassLoader.ClassesLoaded":
-				_ = s.mb.RecordFlinkJvmClassLoaderClassesLoadedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmClassLoaderClassesLoadedDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Metaspace.Used":
-				_ = s.mb.RecordFlinkJvmMemoryMetaspaceUsedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryMetaspaceUsedDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Heap.Max":
-				_ = s.mb.RecordFlinkJvmMemoryHeapMaxDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryHeapMaxDataPoint(now, metric.Value)
 			case "Status.JVM.Memory.Heap.Used":
-				_ = s.mb.RecordFlinkJvmMemoryHeapUsedDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJvmMemoryHeapUsedDataPoint(now, metric.Value)
 			default:
-				s.recordGarbageCollectorMetric(now, metric.ID, metric.Value)
+				err = s.recordGarbageCollectorMetric(now, metric.ID, metric.Value)
+			}
+			if err != nil {
+				s.settings.Logger.Debug("Failed to record Flink metric", zap.String("metric", metric.ID), zap.Error(err))
 			}
 		}
 		rb := s.mb.NewResourceBuilder()
@@ -155,21 +165,25 @@ func (s *flinkmetricsScraper) processTaskmanagerMetrics(now pcommon.Timestamp, t
 func (s *flinkmetricsScraper) processJobsMetrics(now pcommon.Timestamp, jobsMetricsInstances []*models.JobMetrics) {
 	for _, jobsMetrics := range jobsMetricsInstances {
 		for _, metric := range jobsMetrics.Metrics {
+			var err error
 			switch metric.ID {
 			case "numRestarts":
-				_ = s.mb.RecordFlinkJobRestartCountDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJobRestartCountDataPoint(now, metric.Value)
 			case "restartingTimeTotal":
-				_ = s.mb.RecordFlinkJobRestartingTimeDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJobRestartingTimeDataPoint(now, metric.Value)
 			case "lastCheckpointSize":
-				_ = s.mb.RecordFlinkJobLastCheckpointSizeDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJobLastCheckpointSizeDataPoint(now, metric.Value)
 			case "lastCheckpointDuration":
-				_ = s.mb.RecordFlinkJobLastCheckpointTimeDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJobLastCheckpointTimeDataPoint(now, metric.Value)
 			case "numberOfInProgressCheckpoints":
-				_ = s.mb.RecordFlinkJobCheckpointInProgressDataPoint(now, metric.Value)
+				err = s.mb.RecordFlinkJobCheckpointInProgressDataPoint(now, metric.Value)
 			case "numberOfCompletedCheckpoints":
-				_ = s.mb.RecordFlinkJobCheckpointCountDataPoint(now, metric.Value, metadata.AttributeCheckpointCompleted)
+				err = s.mb.RecordFlinkJobCheckpointCountDataPoint(now, metric.Value, metadata.AttributeCheckpointCompleted)
 			case "numberOfFailedCheckpoints":
-				_ = s.mb.RecordFlinkJobCheckpointCountDataPoint(now, metric.Value, metadata.AttributeCheckpointFailed)
+				err = s.mb.RecordFlinkJobCheckpointCountDataPoint(now, metric.Value, metadata.AttributeCheckpointFailed)
+			}
+			if err != nil {
+				s.settings.Logger.Debug("Failed to record Flink metric", zap.String("metric", metric.ID), zap.Error(err))
 			}
 		}
 		rb := s.mb.NewResourceBuilder()
@@ -183,30 +197,34 @@ func (s *flinkmetricsScraper) processJobsMetrics(now pcommon.Timestamp, jobsMetr
 func (s *flinkmetricsScraper) processSubtaskMetrics(now pcommon.Timestamp, subtaskMetricsInstances []*models.SubtaskMetrics) {
 	for _, subtaskMetrics := range subtaskMetricsInstances {
 		for _, metric := range subtaskMetrics.Metrics {
+			var err error
 			switch {
 			// record task metrics
 			case metric.ID == "numRecordsIn":
-				_ = s.mb.RecordFlinkTaskRecordCountDataPoint(now, metric.Value, metadata.AttributeRecordIn)
+				err = s.mb.RecordFlinkTaskRecordCountDataPoint(now, metric.Value, metadata.AttributeRecordIn)
 			case metric.ID == "numRecordsOut":
-				_ = s.mb.RecordFlinkTaskRecordCountDataPoint(now, metric.Value, metadata.AttributeRecordOut)
+				err = s.mb.RecordFlinkTaskRecordCountDataPoint(now, metric.Value, metadata.AttributeRecordOut)
 			case metric.ID == "numLateRecordsDropped":
-				_ = s.mb.RecordFlinkTaskRecordCountDataPoint(now, metric.Value, metadata.AttributeRecordDropped)
+				err = s.mb.RecordFlinkTaskRecordCountDataPoint(now, metric.Value, metadata.AttributeRecordDropped)
 				// record operator metrics
 			case strings.HasSuffix(metric.ID, ".numRecordsIn"):
 				operatorName := strings.TrimSuffix(metric.ID, ".numRecordsIn")
-				_ = s.mb.RecordFlinkOperatorRecordCountDataPoint(now, metric.Value, operatorName, metadata.AttributeRecordIn)
+				err = s.mb.RecordFlinkOperatorRecordCountDataPoint(now, metric.Value, operatorName, metadata.AttributeRecordIn)
 			case strings.HasSuffix(metric.ID, ".numRecordsOut"):
 				operatorName := strings.TrimSuffix(metric.ID, ".numRecordsOut")
-				_ = s.mb.RecordFlinkOperatorRecordCountDataPoint(now, metric.Value, operatorName, metadata.AttributeRecordOut)
+				err = s.mb.RecordFlinkOperatorRecordCountDataPoint(now, metric.Value, operatorName, metadata.AttributeRecordOut)
 			case strings.HasSuffix(metric.ID, ".numLateRecordsDropped"):
 				operatorName := strings.TrimSuffix(metric.ID, ".numLateRecordsDropped")
-				_ = s.mb.RecordFlinkOperatorRecordCountDataPoint(now, metric.Value, operatorName, metadata.AttributeRecordDropped)
+				err = s.mb.RecordFlinkOperatorRecordCountDataPoint(now, metric.Value, operatorName, metadata.AttributeRecordDropped)
 			case strings.HasSuffix(metric.ID, ".currentOutputWatermark"):
 				if metric.Value == uninitializedWatermark {
 					continue
 				}
 				operatorName := strings.TrimSuffix(metric.ID, ".currentOutputWatermark")
-				_ = s.mb.RecordFlinkOperatorWatermarkOutputDataPoint(now, metric.Value, operatorName)
+				err = s.mb.RecordFlinkOperatorWatermarkOutputDataPoint(now, metric.Value, operatorName)
+			}
+			if err != nil {
+				s.settings.Logger.Debug("Failed to record Flink metric", zap.String("metric", metric.ID), zap.Error(err))
 			}
 		}
 		rb := s.mb.NewResourceBuilder()
