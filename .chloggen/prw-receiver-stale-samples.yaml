@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: receiver/prometheus_remote_write
+note: Translate Prometheus staleness markers on counter, gauge, info, stateset and unknown series to the `NoRecordedValue` flag instead of publishing them as NaN values.
+issues: [55220]
+subtext:
+change_logs: [user]
