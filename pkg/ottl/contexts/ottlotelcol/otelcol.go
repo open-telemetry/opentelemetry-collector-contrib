@@ -60,7 +60,10 @@ func WithCache(cache *pcommon.Map) TransformContextOption {
 
 // NewTransformContext creates a new TransformContext with the provided parameters.
 func NewTransformContext(options ...TransformContextOption) *TransformContext {
-	tc := tcPool.Get().(*TransformContext)
+	tc, ok := tcPool.Get().(*TransformContext)
+	if !ok {
+		tc = &TransformContext{cache: pcommon.NewMap()}
+	}
 	for _, opt := range options {
 		opt(tc)
 	}

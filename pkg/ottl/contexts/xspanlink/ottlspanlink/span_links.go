@@ -66,7 +66,10 @@ func WithCache(cache *pcommon.Map) TransformContextOption {
 }
 
 func NewTransformContext(resourceSpans ptrace.ResourceSpans, scopeSpans ptrace.ScopeSpans, span ptrace.Span, spanLink ptrace.SpanLink, options ...TransformContextOption) *TransformContext {
-	tCtx := tcPool.Get().(*TransformContext)
+	tCtx, ok := tcPool.Get().(*TransformContext)
+	if !ok {
+		tCtx = &TransformContext{cache: pcommon.NewMap()}
+	}
 	tCtx.resourceSpans = resourceSpans
 	tCtx.scopeSpans = scopeSpans
 	tCtx.span = span

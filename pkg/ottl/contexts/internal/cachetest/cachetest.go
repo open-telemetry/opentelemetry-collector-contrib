@@ -59,8 +59,9 @@ func testWithCache[K interface{ Close() }, O any](t *testing.T, c Context[K, O],
 
 		got, err = wholeCache.Get(t.Context(), tCtx)
 		require.NoError(t, err)
-		require.IsType(t, pcommon.Map{}, got)
-		got.(pcommon.Map).PutStr("other", "value")
+		gotMap, ok := got.(pcommon.Map)
+		require.True(t, ok, "unexpected type %T", got)
+		gotMap.PutStr("other", "value")
 		assert.Equal(t, map[string]any{"key": "value", "other": "value"}, cache.AsRaw())
 	})
 

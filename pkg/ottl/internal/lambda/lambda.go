@@ -88,7 +88,10 @@ func (l *LambdaExpression[K]) Activate(ctx context.Context) (*LambdaActivation[K
 	if !l.arityValidated.Load() {
 		return nil, errors.New("lambda arity was not validated: ValidateArity must be called before Activate")
 	}
-	v := l.activationPool.Get().(*LambdaActivation[K])
+	v, ok := l.activationPool.Get().(*LambdaActivation[K])
+	if !ok {
+		return nil, errors.New("lambda activation pool returned an unexpected type")
+	}
 	v.ctx = pushLocalActivation(ctx, v.activation)
 	return v, nil
 }
