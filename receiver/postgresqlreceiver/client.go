@@ -59,6 +59,7 @@ type client interface {
 	getDatabaseStats(ctx context.Context, databases []string) (map[databaseName]databaseStats, error)
 	getExecutionTimeStats(ctx context.Context, databases []string) (map[databaseName]float64, error)
 	getDatabaseConflicts(ctx context.Context, databases []string) (map[databaseName]databaseConflictStats, error)
+	getDatabaseSessionStats(ctx context.Context, databases []string) (map[databaseName]databaseSessionStats, error)
 	getDatabaseLocks(ctx context.Context) ([]databaseLocks, error)
 	getServerScopedLocks(ctx context.Context) ([]databaseLocks, error)
 	getBGWriterStats(ctx context.Context) (*bgStat, error)
@@ -77,8 +78,8 @@ type client interface {
 	getVectorInsertStats(ctx context.Context) ([]vectorInsertStat, error)
 	listDatabases(ctx context.Context) ([]string, error)
 	getVersion(ctx context.Context) (string, error)
-	getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error)
-	getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error)
+	getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, includedDatabases, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error)
+	getTopQuery(ctx context.Context, limit int64, includedDatabases, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error)
 	explainQuery(ctx context.Context, query, queryID, explainFunction string, logger *zap.Logger) (string, error)
 	probeExplainFunction(ctx context.Context, quotedFunctionName string) error
 }
@@ -359,7 +360,7 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID, exp
 	}
 
 	if explainFunction != "" {
-		return c.explainQueryViaFunction(ctx, query, queryID, explainFunction, logger)
+		return c.explainQueryViaFunction(ctx, query, explainFunction, logger)
 	}
 	return c.explainQueryInline(ctx, query, queryID, logger)
 }
@@ -380,8 +381,7 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 
 	conn, err := c.client.Conn(ctx)
 	if err != nil {
-		logger.Error("failed to obtain a dedicated connection for EXPLAIN", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("obtaining query plan connection: %w", err)
 	}
 	defer conn.Close()
 
@@ -408,12 +408,10 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 				return "", fmt.Errorf("check PostgreSQL version for EXPLAIN fallback: %w", versionErr)
 			}
 			if version >= 160000 {
-				return runInlineExplain(ctx, conn, "/* otel-collector-ignore */ EXPLAIN (FORMAT JSON, GENERIC_PLAN) "+query, queryID, logger)
+				return runInlineExplain(ctx, conn, "/* otel-collector-ignore */ EXPLAIN (FORMAT JSON, GENERIC_PLAN) "+query, logger)
 			}
 		}
-		// A syntax error's character position refers to the repaired text, not the caller's.
-		logger.Error("failed to prepare statement for EXPLAIN", zap.Error(err), zap.String("queryID", queryID), zap.String("preparedQuery", query))
-		return "", err
+		return "", fmt.Errorf("preparing query plan: %w", err)
 	}
 
 	paramCountSQL := fmt.Sprintf(
@@ -423,18 +421,15 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 	paramCountDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, paramCountSQL, logger, sqlquery.TelemetryConfig{})
 	paramCountResult, err := paramCountDb.QueryRows(ctx)
 	if err != nil {
-		logger.Error("failed to look up prepared statement parameter count", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("reading query parameter count: %w", err)
 	}
 	if len(paramCountResult) == 0 {
-		logger.Error("prepared statement not found in pg_prepared_statements after PREPARE succeeded", zap.String("queryID", queryID))
 		return "", fmt.Errorf("prepared statement otel_%s not found in pg_prepared_statements", normalizedQueryID)
 	}
 
 	paramCount, err := strconv.Atoi(paramCountResult[0]["param_count"])
 	if err != nil {
-		logger.Error("failed to parse prepared statement parameter count", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("parsing query parameter count: %w", err)
 	}
 
 	nullsString := ""
@@ -446,15 +441,14 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 		nullsString = "(" + strings.Join(nulls, ", ") + ")"
 	}
 	explainStatement := fmt.Sprintf("EXPLAIN(FORMAT JSON) EXECUTE otel_%s%s;", normalizedQueryID, nullsString)
-	return runInlineExplain(ctx, conn, explainStatement, queryID, logger)
+	return runInlineExplain(ctx, conn, explainStatement, logger)
 }
 
-func runInlineExplain(ctx context.Context, conn *sql.Conn, statement, queryID string, logger *zap.Logger) (string, error) {
+func runInlineExplain(ctx context.Context, conn *sql.Conn, statement string, logger *zap.Logger) (string, error) {
 	explainDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, statement, logger, sqlquery.TelemetryConfig{})
 	result, err := explainDb.QueryRows(ctx)
 	if err != nil {
-		logger.Error("failed to explain statement", zap.Error(err))
-		return "", err
+		return "", fmt.Errorf("executing query plan: %w", err)
 	}
 
 	if len(result) == 0 {
@@ -463,8 +457,7 @@ func runInlineExplain(ctx context.Context, conn *sql.Conn, statement, queryID st
 
 	plan, err := obfuscateSQLExecPlan(result[0]["QUERY PLAN"])
 	if err != nil {
-		logger.Error("failed to obfuscate explain plan", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("obfuscating query plan: %w", err)
 	}
 
 	return plan, nil
@@ -689,6 +682,77 @@ type databaseConflictStats struct {
 	conflSnapshot   int64
 	conflBufferpin  int64
 	conflDeadlock   int64
+}
+
+// databaseSessionStats holds the session and checksum counters of pg_stat_database. A value is
+// not valid when the server does not report it: the session columns need PostgreSQL 14, the
+// checksum column needs PostgreSQL 12 and is NULL while data checksums are disabled.
+type databaseSessionStats struct {
+	sessions          sql.NullInt64
+	sessionsAbandoned sql.NullInt64
+	sessionsFatal     sql.NullInt64
+	sessionsKilled    sql.NullInt64
+	sessionTime       sql.NullFloat64
+	activeTime        sql.NullFloat64
+	idleInTransaction sql.NullFloat64
+	checksumFailures  sql.NullInt64
+}
+
+const (
+	sessionColumnsMinVersion = 14
+	checksumColumnMinVersion = 12
+)
+
+func (c *postgreSQLClient) getDatabaseSessionStats(ctx context.Context, databases []string) (map[databaseName]databaseSessionStats, error) {
+	version, err := c.getVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	major, err := parseMajorVersion(version)
+	if err != nil {
+		return nil, err
+	}
+
+	// Columns the server does not have are selected as NULL so that the row shape never changes.
+	column := func(minVersion int, expr, nullType string) string {
+		if major >= minVersion {
+			return expr
+		}
+		return "NULL::" + nullType
+	}
+	query := filterQueryByDatabases(
+		"SELECT datname, "+
+			column(sessionColumnsMinVersion, "sessions", "bigint")+", "+
+			column(sessionColumnsMinVersion, "sessions_abandoned", "bigint")+", "+
+			column(sessionColumnsMinVersion, "sessions_fatal", "bigint")+", "+
+			column(sessionColumnsMinVersion, "sessions_killed", "bigint")+", "+
+			column(sessionColumnsMinVersion, "session_time / 1000.0", "float8")+", "+
+			column(sessionColumnsMinVersion, "active_time / 1000.0", "float8")+", "+
+			column(sessionColumnsMinVersion, "idle_in_transaction_time / 1000.0", "float8")+", "+
+			column(checksumColumnMinVersion, "checksum_failures", "bigint")+
+			" FROM pg_stat_database WHERE datname IS NOT NULL",
+		databases,
+	)
+
+	rows, err := c.client.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var errs error
+	stats := map[databaseName]databaseSessionStats{}
+	for rows.Next() {
+		var datname string
+		var s databaseSessionStats
+		if err = rows.Scan(&datname, &s.sessions, &s.sessionsAbandoned, &s.sessionsFatal, &s.sessionsKilled,
+			&s.sessionTime, &s.activeTime, &s.idleInTransaction, &s.checksumFailures); err != nil {
+			errs = multierr.Append(errs, err)
+			continue
+		}
+		stats[databaseName(datname)] = s
+	}
+	return stats, multierr.Append(errs, rows.Err())
 }
 
 func (c *postgreSQLClient) getDatabaseConflicts(ctx context.Context, databases []string) (map[databaseName]databaseConflictStats, error) {
@@ -1594,14 +1658,19 @@ var querySampleTemplate string
 
 var querySampleTmpl = template.Must(template.New("querySample").Option("missingkey=error").Parse(querySampleTemplate))
 
-func (c *postgreSQLClient) getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error) {
+func (c *postgreSQLClient) getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, includedDatabases, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error) {
 	buf := bytes.Buffer{}
 
+	includedLiterals, includedPatterns := splitDatabasePatterns(includedDatabases)
+	excludedLiterals, excludedPatterns := splitDatabasePatterns(excludedDatabases)
 	if tmplErr := querySampleTmpl.Execute(&buf, map[string]any{
-		"limit":                limit,
-		"newestQueryTimestamp": newestQueryTimestamp,
-		"excludedDatabases":    quoteDatabaseList(excludedDatabases),
-		"excludedUsers":        quoteDatabaseList(excludedUsers),
+		"limit":                    limit,
+		"newestQueryTimestamp":     newestQueryTimestamp,
+		"includedDatabases":        quoteDatabaseList(includedLiterals),
+		"includedDatabasePatterns": quoteLikePatterns(includedPatterns),
+		"excludedDatabases":        quoteDatabaseList(excludedLiterals),
+		"excludedDatabasePatterns": quoteLikePatterns(excludedPatterns),
+		"excludedUsers":            quoteDatabaseList(excludedUsers),
 	}); tmplErr != nil {
 		logger.Error("failed to execute template", zap.Error(tmplErr))
 		return []map[string]any{}, newestQueryTimestamp, fmt.Errorf("failed executing template: %w", tmplErr)
@@ -1775,7 +1844,7 @@ func (c *postgreSQLClient) getStatStatementsState(ctx context.Context) (time.Tim
 }
 
 // getTopQuery implements client.
-func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error) {
+func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, includedDatabases, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error) {
 	statsReset, toplevel, err := c.getStatStatementsState(ctx)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -1786,11 +1855,16 @@ func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, exclude
 	// TODO: Only get query after the oldest query we got from the previous sample query colelction.
 	// For instance, if from the last sample query we got queries executed between 8:00 ~ 8:15,
 	// in this query, we should only gather query after 8:15
+	includedLiterals, includedPatterns := splitDatabasePatterns(includedDatabases)
+	excludedLiterals, excludedPatterns := splitDatabasePatterns(excludedDatabases)
 	if err = topQueryTmpl.Execute(&buf, map[string]any{
-		"limit":             limit,
-		"toplevel":          toplevel,
-		"excludedDatabases": quoteDatabaseList(excludedDatabases),
-		"excludedUsers":     quoteDatabaseList(excludedUsers),
+		"limit":                    limit,
+		"toplevel":                 toplevel,
+		"includedDatabases":        quoteDatabaseList(includedLiterals),
+		"includedDatabasePatterns": quoteLikePatterns(includedPatterns),
+		"excludedDatabases":        quoteDatabaseList(excludedLiterals),
+		"excludedDatabasePatterns": quoteLikePatterns(excludedPatterns),
+		"excludedUsers":            quoteDatabaseList(excludedUsers),
 	}); err != nil {
 		logger.Error("failed to execute template", zap.Error(err))
 		return nil, time.Time{}, fmt.Errorf("failed executing template: %w", err)

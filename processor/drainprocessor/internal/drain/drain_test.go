@@ -4,6 +4,7 @@
 package drain
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -175,4 +176,41 @@ func TestUnlimitedMaxClusters(t *testing.T) {
 	d, err := NewDrain(cfg)
 	require.NoError(t, err)
 	require.NotNil(t, d)
+}
+
+// TestClusterCount verifies that the count tracks distinct clusters and stays
+// bounded by MaxClusters once eviction starts.
+func TestClusterCount(t *testing.T) {
+	cfg := defaultCfg()
+	cfg.MaxClusters = 2
+	d, err := NewDrain(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, 0, d.ClusterCount())
+
+	for i, line := range []string{"alpha", "beta one", "gamma one two"} {
+		_, _, err := d.Train(line)
+		require.NoError(t, err)
+		assert.Equal(t, min(i+1, cfg.MaxClusters), d.ClusterCount())
+	}
+}
+
+func BenchmarkClusterCount(b *testing.B) {
+	for _, clusters := range []int{10, 10_000} {
+		b.Run(fmt.Sprintf("clusters=%d", clusters), func(b *testing.B) {
+			cfg := defaultCfg()
+			cfg.SimThreshold = 1.0 // every distinct line becomes its own cluster
+			d, err := NewDrain(cfg)
+			require.NoError(b, err)
+			for i := range clusters {
+				_, _, err := d.Train(fmt.Sprintf("line %d", i))
+				require.NoError(b, err)
+			}
+			require.Equal(b, clusters, d.ClusterCount())
+
+			b.ReportAllocs()
+			for b.Loop() {
+				d.ClusterCount()
+			}
+		})
+	}
 }

@@ -6,6 +6,7 @@ package avrologencodingextension
 import (
 	"testing"
 
+	"github.com/linkedin/goavro/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -48,4 +49,68 @@ func TestInvalidUnmarshal(t *testing.T) {
 
 	_, err = e.UnmarshalLogs([]byte("NOT A AVRO"))
 	assert.Error(t, err)
+}
+
+func TestUnmarshalNonRecord(t *testing.T) {
+	t.Parallel()
+
+	nullableRecord := `["null", {"type": "record", "name": "log", "fields": [{"name": "message", "type": "string"}]}]`
+	tests := []struct {
+		name    string
+		schema  string
+		data    string
+		wantErr string
+	}{
+		{name: "null in union", schema: nullableRecord, data: `null`, wantErr: "got <nil>"},
+		{name: "record in union", schema: nullableRecord, data: `{"log": {"message": "hello"}}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			codec, err := goavro.NewCodec(tt.schema)
+			require.NoError(t, err)
+			e, err := newExtension(&Config{Schema: tt.schema})
+			require.NoError(t, err)
+
+			logs, err := e.UnmarshalLogs(encodeAVROLogTestData(codec, tt.data))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Zero(t, logs.LogRecordCount())
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, 1, logs.LogRecordCount())
+		})
+	}
+}
+
+func TestNewExtensionRejectsNonRecordSchema(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		schema  string
+		wantErr bool
+	}{
+		{name: "string", schema: `"string"`, wantErr: true},
+		{name: "array", schema: `{"type": "array", "items": "string"}`, wantErr: true},
+		{name: "union without a record", schema: `["null", "string"]`, wantErr: true},
+		{name: "map", schema: `{"type": "map", "values": "string"}`},
+		{name: "union with a record", schema: `["null", {"type": "record", "name": "log", "fields": [{"name": "message", "type": "string"}]}]`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := newExtension(&Config{Schema: tt.schema})
+			if tt.wantErr {
+				require.ErrorContains(t, err, "must be a record or map")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }
