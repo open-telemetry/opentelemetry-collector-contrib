@@ -305,6 +305,9 @@ exclusions:
           enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog
     feature_gates:
+      - name: datadog.EnableOTLPTracesV1
+        validation:
+          enabled: false
       - name: datadog.EnableOperationAndResourceNameV2
         validation:
           enabled: false

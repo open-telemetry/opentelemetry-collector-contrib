@@ -230,6 +230,9 @@ func newTraceAgentConfig(ctx context.Context, params exporter.Settings, cfg *dat
 	if !featuregates.ReceiveResourceSpansV2FeatureGate.IsEnabled() {
 		acfg.Features["disable_receive_resource_spans_v2"] = struct{}{}
 	}
+	if !featuregates.OTLPTracesV1FeatureGate.IsEnabled() {
+		acfg.Features["disable-convert-traces"] = struct{}{}
+	}
 	if !featuregates.ScopeConventionFeatureGate.IsEnabled() {
 		acfg.Features["disable_otel_scope_convention"] = struct{}{}
 	}

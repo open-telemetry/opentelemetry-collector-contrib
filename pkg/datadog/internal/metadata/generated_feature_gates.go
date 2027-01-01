@@ -6,6 +6,14 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 )
 
+var DatadogEnableOTLPTracesV1FeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"datadog.EnableOTLPTracesV1",
+	featuregate.StageBeta,
+	featuregate.WithRegisterDescription("When enabled, datadogexporter sends traces in the string-indexed v1.0 Datadog trace format. Disable to send them in the legacy format. Has no effect with Datadog Agent dependencies that only support the legacy format for OTLP traces."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/55130"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)
+
 var DatadogEnableOperationAndResourceNameV2FeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"datadog.EnableOperationAndResourceNameV2",
 	featuregate.StageBeta,
