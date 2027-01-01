@@ -159,7 +159,7 @@ func (e *honeycombLogsExporter) sendMarker(ctx context.Context, m marker, logRec
 		_ = resp.Body.Close()
 	}()
 
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusBadRequest {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		b, err := io.ReadAll(resp.Body)
 		if err != nil {
 			return fmt.Errorf("marker creation failed with %s and unable to read response body: %w", resp.Status, err)
