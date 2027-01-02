@@ -233,7 +233,8 @@ func TestValidate(t *testing.T) {
 							IncludeClusters: []string{"cluster2"},
 						},
 					},
-					PageSize: defaultAlertsPageSize,
+					PageSize:     defaultAlertsPageSize,
+					PollInterval: defaultAlertsPollInterval,
 				},
 				ControllerConfig: scraperhelper.NewDefaultControllerConfig(),
 			},
@@ -244,10 +245,11 @@ func TestValidate(t *testing.T) {
 			input: Config{
 				BaseURL: mongodbatlas.CloudURL,
 				Alerts: AlertConfig{
-					Enabled:  true,
-					Mode:     alertModePoll,
-					Projects: []*ProjectConfig{},
-					PageSize: defaultAlertsPageSize,
+					Enabled:      true,
+					Mode:         alertModePoll,
+					Projects:     []*ProjectConfig{},
+					PageSize:     defaultAlertsPageSize,
+					PollInterval: defaultAlertsPollInterval,
 				},
 				ControllerConfig: scraperhelper.NewDefaultControllerConfig(),
 			},
@@ -265,7 +267,8 @@ func TestValidate(t *testing.T) {
 							Name: "Project1",
 						},
 					},
-					PageSize: defaultAlertsPageSize,
+					PageSize:     defaultAlertsPageSize,
+					PollInterval: defaultAlertsPollInterval,
 				},
 				ControllerConfig: scraperhelper.NewDefaultControllerConfig(),
 			},
@@ -433,4 +436,34 @@ func TestLoadConfig(t *testing.T) {
 		PageSize:     defaultEventsPageSize,
 	})
 	require.Equal(t, expected, cfg)
+}
+
+func TestPollIntervals(t *testing.T) {
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	projects := []*ProjectConfig{{Name: "test"}}
+	cfg.Events = configoptional.Some(EventsConfig{Projects: projects})
+	access := &AccessLogsConfig{}
+	cfg.Logs = LogConfig{Enabled: true, Projects: []*LogsProjectConfig{{AccessLogs: access}}}
+	cfg.Alerts.Enabled = true
+	cfg.Alerts.Mode = alertModePoll
+	cfg.Alerts.Projects = projects
+	require.NoError(t, cfg.Validate())
+
+	cfg.Alerts.PollInterval = 0
+	require.ErrorContains(t, cfg.Validate(), "alerts.poll_interval")
+
+	cfg.Events.Get().PollInterval = -time.Second
+	access.PollInterval = -time.Second
+	cfg.Alerts.PollInterval = -time.Second
+	err := cfg.Validate()
+	require.ErrorContains(t, err, "events.poll_interval")
+	require.ErrorContains(t, err, "access_logs.poll_interval")
+	require.ErrorContains(t, err, "alerts.poll_interval")
+
+	cfg.Events.Get().PollInterval = time.Second
+	access.Enabled = new(false)
+	cfg.Alerts.Mode = alertModeListen
+	cfg.Alerts.Endpoint = "localhost:8080"
+	cfg.Alerts.Secret = "test-secret"
+	require.NoError(t, cfg.Validate())
 }

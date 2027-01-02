@@ -180,6 +180,9 @@ func (l *LogConfig) validate() error {
 		}
 
 		if project.AccessLogs != nil && project.AccessLogs.IsEnabled() {
+			if project.AccessLogs.PollInterval < 0 {
+				errs = multierr.Append(errs, errors.New("access_logs.poll_interval must not be negative"))
+			}
 			if project.AccessLogs.PageSize > 20000 {
 				errs = multierr.Append(errs, errMaxPageSize)
 			}
@@ -213,6 +216,9 @@ func (a AlertConfig) validatePollConfig() error {
 	// based off API limits https://www.mongodb.com/docs/atlas/reference/api/alerts-get-all-alerts/
 	if 0 >= a.PageSize || a.PageSize > 500 {
 		return errPageSizeIncorrect
+	}
+	if a.PollInterval <= 0 {
+		return errors.New("alerts.poll_interval must be positive")
 	}
 
 	var errs error
@@ -255,6 +261,9 @@ func (a AlertConfig) validateListenConfig() error {
 func (e EventsConfig) validate() error {
 	if len(e.Projects) == 0 && len(e.Organizations) == 0 {
 		return errNoEvents
+	}
+	if e.PollInterval < 0 {
+		return errors.New("events.poll_interval must not be negative")
 	}
 	return nil
 }
