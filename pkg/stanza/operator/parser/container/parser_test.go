@@ -6,9 +6,11 @@ package container
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -2030,4 +2032,55 @@ func TestParseCRIOFields(t *testing.T) {
 			require.Equal(t, tc.wantLog, m["log"])
 		})
 	}
+}
+
+// Files are read concurrently and share one parser.
+func TestProcessBatchConcurrentFormats(t *testing.T) {
+	p := newTestParser(t)
+	fake := testutil.NewFakeOutput(t)
+	p.OutputOperators = []operator.Operator{fake}
+
+	var received []*entry.Entry
+	var collector sync.WaitGroup
+	collector.Go(func() {
+		for e := range fake.Received {
+			received = append(received, e)
+		}
+	})
+
+	var wg sync.WaitGroup
+	for _, line := range []string{
+		`{"log":"docker","stream":"stdout","time":"2024-04-13T07:59:37.505201169Z"}`,
+		`2024-04-13T07:59:37.505201169-05:00 stdout F cri`,
+	} {
+		wg.Go(func() {
+			for range 1000 {
+				e := entry.New()
+				e.Body = line
+				e.Attributes = map[string]any{attrs.LogFilePath: "/var/log/pods/default_app_49cc7c1fd3702c40b2686ea7486091d3/app/1.log"}
+				assert.NoError(t, p.ProcessBatch(t.Context(), []*entry.Entry{e}))
+			}
+		})
+	}
+	wg.Wait()
+	stopErr := p.Stop()
+	close(fake.Received)
+	collector.Wait()
+	require.NoError(t, stopErr)
+
+	require.Len(t, received, 2000)
+	expectedTimes := map[string]time.Time{
+		"docker": time.Date(2024, time.April, 13, 7, 59, 37, 505201169, time.UTC),
+		"cri":    time.Date(2024, time.April, 13, 12, 59, 37, 505201169, time.UTC),
+	}
+	counts := make(map[string]int)
+	for _, e := range received {
+		body, ok := e.Body.(string)
+		require.True(t, ok)
+		expected, ok := expectedTimes[body]
+		require.True(t, ok, "unexpected body %q", body)
+		assert.True(t, expected.Equal(e.Timestamp), "body %q: expected %s, got %s", body, expected, e.Timestamp)
+		counts[body]++
+	}
+	assert.Equal(t, map[string]int{"docker": 1000, "cri": 1000}, counts)
 }

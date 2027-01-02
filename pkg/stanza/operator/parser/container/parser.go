@@ -31,7 +31,6 @@ const (
 	recombineInternalID = "recombine_container_internal"
 	logPathField        = attrs.LogFilePath
 	criTimeLayout       = "2006-01-02T15:04:05.999999999Z07:00"
-	goTimeLayout        = "2006-01-02T15:04:05.999Z"
 )
 
 // Parser is an operator that parses Container logs.
@@ -43,7 +42,6 @@ type Parser struct {
 	criLogEmitter           helper.LogEmitter
 	recombineStarted        bool
 	recombineStartOnce      sync.Once
-	timeLayout              string
 	cache                   *lru.Cache[string, map[string]any]
 }
 
@@ -101,7 +99,6 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 
 		switch format {
 		case dockerFormat:
-			p.timeLayout = goTimeLayout
 			if err = p.ParseWith(ctx, ent, p.parseDocker, write); err != nil {
 				if !errors.Is(err, helper.ErrEntryHandled) {
 					errs = append(errs, fmt.Errorf("failed to process the docker log: %w", err))
@@ -144,7 +141,6 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 					continue
 				}
 				mapPool.Put(m)
-				p.timeLayout = criTimeLayout
 			} else {
 				m := getMap(&mapPool, 4)
 				for k := range m {
@@ -160,7 +156,6 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 					continue
 				}
 				mapPool.Put(m)
-				p.timeLayout = criTimeLayout
 			}
 
 			if err = p.handleTimeAndAttributeMappings(ent); err != nil {
@@ -210,7 +205,6 @@ func (p *Parser) Process(ctx context.Context, entry *entry.Entry) (err error) {
 
 	switch format {
 	case dockerFormat:
-		p.timeLayout = goTimeLayout
 		err = p.ProcessWithCallback(ctx, entry, p.parseDocker, p.handleTimeAndAttributeMappings)
 		if err != nil {
 			return fmt.Errorf("failed to process the docker log: %w", err)
@@ -245,7 +239,6 @@ func (p *Parser) Process(ctx context.Context, entry *entry.Entry) (err error) {
 				return fmt.Errorf("failed to parse containerd log: %w", err)
 			}
 			mapPool.Put(m)
-			p.timeLayout = criTimeLayout
 		} else {
 			m := getMap(&mapPool, 4)
 			for k := range m {
@@ -261,7 +254,6 @@ func (p *Parser) Process(ctx context.Context, entry *entry.Entry) (err error) {
 				return fmt.Errorf("failed to parse crio log: %w", err)
 			}
 			mapPool.Put(m)
-			p.timeLayout = criTimeLayout
 		}
 
 		err = p.handleTimeAndAttributeMappings(entry)
@@ -454,7 +446,7 @@ func (*Parser) parseDocker(value any) (any, error) {
 
 // handleTimeAndAttributeMappings handles fields' mappings and k8s meta extraction
 func (p *Parser) handleTimeAndAttributeMappings(e *entry.Entry) error {
-	err := parseTime(e, p.timeLayout)
+	err := parseTime(e, criTimeLayout)
 	if err != nil {
 		return fmt.Errorf("failed to parse time: %w", err)
 	}

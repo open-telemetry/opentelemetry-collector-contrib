@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: pkg/stanza
+note: Fix a data race in the container parser that could drop valid entries when Docker and containerd logs are parsed by the same receiver.
+issues: [55122]
+subtext:
+change_logs: [user]
