@@ -56,7 +56,7 @@ MongoDB Atlas [Documentation](https://www.mongodb.com/docs/atlas/reference/api/l
   - `mode` (default `listen`. Options are `poll` or `listen`)
   - `secret` (required if using `listen` mode)
   - `endpoint` (required if using `listen` mode)
-  - `poll_interval` (default `5m`, only relevant using `poll` mode)
+  - `poll_interval` (default `5m`, must be positive in `poll` mode and is ignored in `listen` mode)
   - `page_size` (default `100`)
     - When in `poll` mode, this is the number of alerts that will be processed per request to the MongoDB Atlas API.
   - `max_pages` (default `10`)
@@ -85,7 +85,7 @@ MongoDB Atlas [Documentation](https://www.mongodb.com/docs/atlas/reference/api/l
       - `max_pages` (default `10`)
         - This will limit how many pages of access logs the receiver will request from the MongoDB Atlas API for a project.
       - `poll_interval` (default `5m`)
-        - This will define how frequently the MongoDB Atlas API is queried for Access Logs for the given project.
+        - How often to query the MongoDB Atlas API for project access logs. Zero uses the default. Negative intervals are invalid.
     - `include_clusters` (default empty)
     - `exclude_clusters` (default empty)
 - `events`
@@ -94,7 +94,7 @@ MongoDB Atlas [Documentation](https://www.mongodb.com/docs/atlas/reference/api/l
   - `organizations`
     - `id` ID of the Organization to discover events from.
   - `poll_interval` (default `1m`)
-    - How often the receiver will poll the Events API for new events.
+    - How often to poll the Events API for new events. Zero uses the default. Negative intervals are invalid.
   - `page_size` (default `100`)
     - This is the number of events that will be processed per request to the MongoDB Atlas API.
   - `max_pages` (default `25`)
