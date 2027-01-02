@@ -70,13 +70,44 @@ type StatsDParser struct {
 	BuildInfo               component.BuildInfo
 }
 
+type gaugeSeries struct {
+	description statsDMetricDescription
+	unit        string
+}
+
+type gaugeObservation struct {
+	value     float64
+	timestamp pcommon.Timestamp
+	seriesIdx uint32
+}
+
 type instruments struct {
-	addr                   net.Addr
-	gauges                 map[statsDMetricDescription]pmetric.ScopeMetrics
-	counters               map[statsDMetricDescription]pmetric.ScopeMetrics
-	summaries              map[statsDMetricDescription]summaryMetric
-	histograms             map[statsDMetricDescription]histogramMetric
-	timersAndDistributions []pmetric.ScopeMetrics
+	addr                     net.Addr
+	gauges                   map[statsDMetricDescription]pmetric.ScopeMetrics
+	counters                 map[statsDMetricDescription]pmetric.ScopeMetrics
+	summaries                map[statsDMetricDescription]summaryMetric
+	histograms               map[statsDMetricDescription]histogramMetric
+	gaugeObservationSeries   []gaugeSeries
+	gaugeObservationSeriesID map[gaugeSeries]uint32
+	timersAndDistributions   []gaugeObservation
+}
+
+func (i *instruments) recordGaugeObservation(desc statsDMetricDescription, unit string, value float64, timestamp time.Time) {
+	if i.gaugeObservationSeriesID == nil {
+		i.gaugeObservationSeriesID = make(map[gaugeSeries]uint32)
+	}
+	key := gaugeSeries{description: desc, unit: unit}
+	idx, ok := i.gaugeObservationSeriesID[key]
+	if !ok {
+		idx = uint32(len(i.gaugeObservationSeries))
+		i.gaugeObservationSeries = append(i.gaugeObservationSeries, key)
+		i.gaugeObservationSeriesID[key] = idx
+	}
+	i.timersAndDistributions = append(i.timersAndDistributions, gaugeObservation{
+		value:     value,
+		timestamp: pcommon.NewTimestampFromTime(timestamp),
+		seriesIdx: idx,
+	})
 }
 
 func newInstruments(addr net.Addr) *instruments {
@@ -281,8 +312,13 @@ func (p *StatsDParser) GetMetrics() []BatchMetrics {
 			p.copyMetricAndScope(rm, metric)
 		}
 
-		for _, metric := range instrument.timersAndDistributions {
-			p.copyMetricAndScope(rm, metric)
+		if len(instrument.timersAndDistributions) > 0 {
+			rm.ScopeMetrics().EnsureCapacity(rm.ScopeMetrics().Len() + len(instrument.timersAndDistributions))
+			for _, obs := range instrument.timersAndDistributions {
+				ilm := rm.ScopeMetrics().AppendEmpty()
+				p.setVersionAndNameScope(ilm.Scope())
+				appendGaugeObservationMetric(instrument.gaugeObservationSeries[obs.seriesIdx], obs.value, obs.timestamp, ilm)
+			}
 		}
 
 		for _, metric := range instrument.counters {
@@ -435,7 +471,7 @@ func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *in
 		category := p.observerCategoryFor(parsedMetric.description.metricType)
 		switch category.method {
 		case protocol.GaugeObserver:
-			instrument.timersAndDistributions = append(instrument.timersAndDistributions, buildGaugeMetric(parsedMetric, timeNowFunc()))
+			instrument.recordGaugeObservation(parsedMetric.description, parsedMetric.unit, parsedMetric.gaugeValue(), timeNowFunc())
 		case protocol.SummaryObserver:
 			raw := parsedMetric.sampleValue()
 			if existing, ok := instrument.summaries[parsedMetric.description]; !ok {

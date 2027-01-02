@@ -90,19 +90,31 @@ func setTimestampsForCounterMetric(ilm pmetric.ScopeMetrics, startTime, timeNow 
 
 func buildGaugeMetric(parsedMetric statsDMetric, timeNow time.Time) pmetric.ScopeMetrics {
 	ilm := pmetric.NewScopeMetrics()
-	nm := ilm.Metrics().AppendEmpty()
-	nm.SetName(parsedMetric.description.name)
-	if parsedMetric.unit != "" {
-		nm.SetUnit(parsedMetric.unit)
-	}
-	dp := nm.SetEmptyGauge().DataPoints().AppendEmpty()
-	dp.SetDoubleValue(parsedMetric.gaugeValue())
-	dp.SetTimestamp(pcommon.NewTimestampFromTime(timeNow))
-	for i := parsedMetric.description.attrs.Iter(); i.Next(); {
-		dp.Attributes().PutStr(string(i.Attribute().Key), i.Attribute().Value.AsString())
-	}
+	appendGaugeObservationMetric(
+		gaugeSeries{description: parsedMetric.description, unit: parsedMetric.unit},
+		parsedMetric.gaugeValue(),
+		pcommon.NewTimestampFromTime(timeNow),
+		ilm,
+	)
 
 	return ilm
+}
+
+func appendGaugeObservationMetric(series gaugeSeries, value float64, timestamp pcommon.Timestamp, ilm pmetric.ScopeMetrics) {
+	nm := ilm.Metrics().AppendEmpty()
+	nm.SetName(series.description.name)
+	if series.unit != "" {
+		nm.SetUnit(series.unit)
+	}
+	dp := nm.SetEmptyGauge().DataPoints().AppendEmpty()
+	dp.SetDoubleValue(value)
+	dp.SetTimestamp(timestamp)
+	if series.description.attrs.Len() > 0 {
+		dp.Attributes().EnsureCapacity(series.description.attrs.Len())
+		for i := series.description.attrs.Iter(); i.Next(); {
+			dp.Attributes().PutStr(string(i.Attribute().Key), i.Attribute().Value.AsString())
+		}
+	}
 }
 
 func buildSummaryMetric(desc statsDMetricDescription, summary summaryMetric, startTime, timeNow time.Time, percentiles []float64, ilm pmetric.ScopeMetrics) {
