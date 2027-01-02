@@ -39,6 +39,7 @@ import (
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
@@ -1914,6 +1915,91 @@ func TestWriteRequestSampleCount(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, writeRequestSampleCount(tt.req))
+		})
+	}
+}
+
+func TestDefaultTranslationStrategyIncludesSuffixes(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		strategy translationStrategy
+		wantName string
+	}{
+		{
+			name:     "empty translation strategy defaults to UnderscoreEscapingWithSuffixes",
+			strategy: "",
+			wantName: "requests_bytes_total",
+		},
+		{
+			name:     "UnderscoreEscapingWithoutSuffixes omits unit and type suffixes",
+			strategy: underscoreEscapingWithoutSuffixes,
+			wantName: "requests",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mu       sync.Mutex
+				received *prompb.WriteRequest
+			)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				decoded, err := snappy.Decode(nil, body)
+				assert.NoError(t, err)
+				var req prompb.WriteRequest
+				assert.NoError(t, proto.Unmarshal(decoded, &req))
+				mu.Lock()
+				received = &req
+				mu.Unlock()
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			clientConfig := confighttp.NewDefaultClientConfig()
+			clientConfig.Endpoint = server.URL
+			cfg := &Config{
+				HTTP:                clientConfig,
+				MaxBatchSizeBytes:   3000000,
+				RemoteWriteQueue:    RemoteWriteQueue{NumConsumers: 1},
+				TranslationStrategy: tt.strategy,
+				RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+			}
+
+			prwe, err := newPRWExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+			require.NoError(t, err)
+			require.NoError(t, prwe.Start(t.Context(), componenttest.NewNopHost()))
+			t.Cleanup(func() { require.NoError(t, prwe.Shutdown(context.Background())) }) //nolint:usetesting
+
+			md := pmetric.NewMetrics()
+			m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+			m.SetName("requests")
+			m.SetUnit("By")
+			sum := m.SetEmptySum()
+			sum.SetIsMonotonic(true)
+			sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+			dp := sum.DataPoints().AppendEmpty()
+			dp.SetIntValue(42)
+			dp.SetTimestamp(pcommon.NewTimestampFromTime(time.Now()))
+
+			require.NoError(t, prwe.PushMetrics(t.Context(), md))
+			mu.Lock()
+			got := received
+			mu.Unlock()
+			require.NotNil(t, got)
+			require.Len(t, got.Timeseries, 1)
+
+			var gotName string
+			for _, lbl := range got.Timeseries[0].Labels {
+				if lbl.Name == "__name__" {
+					gotName = lbl.Value
+					break
+				}
+			}
+			assert.Equal(t, tt.wantName, gotName)
 		})
 	}
 }

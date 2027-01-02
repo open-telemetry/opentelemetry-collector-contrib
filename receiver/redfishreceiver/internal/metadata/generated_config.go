@@ -51,7 +51,7 @@ func (ms *ChassisPowerstateMetricConfig) Validate() error {
 		switch val {
 		case ChassisPowerstateMetricAttributeKeyChassisID, ChassisPowerstateMetricAttributeKeyChassisAssetTag, ChassisPowerstateMetricAttributeKeyChassisModel, ChassisPowerstateMetricAttributeKeyChassisName, ChassisPowerstateMetricAttributeKeyChassisManufacturer, ChassisPowerstateMetricAttributeKeyChassisSerialNumber, ChassisPowerstateMetricAttributeKeyChassisSku, ChassisPowerstateMetricAttributeKeyChassisChassisType:
 		default:
-			return fmt.Errorf("metric chassis.powerstate doesn't have an attribute %v, valid attributes: [chassis.id, chassis.asset_tag, chassis.model, chassis.name, chassis.manufacturer, chassis.serial_number, chassis.sku, chassis.chassis_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "chassis.powerstate", val, "chassis.id, chassis.asset_tag, chassis.model, chassis.name, chassis.manufacturer, chassis.serial_number, chassis.sku, chassis.chassis_type")
 		}
 	}
 
@@ -106,7 +106,7 @@ func (ms *ChassisStatusHealthMetricConfig) Validate() error {
 		switch val {
 		case ChassisStatusHealthMetricAttributeKeyChassisID, ChassisStatusHealthMetricAttributeKeyChassisAssetTag, ChassisStatusHealthMetricAttributeKeyChassisModel, ChassisStatusHealthMetricAttributeKeyChassisName, ChassisStatusHealthMetricAttributeKeyChassisManufacturer, ChassisStatusHealthMetricAttributeKeyChassisSerialNumber, ChassisStatusHealthMetricAttributeKeyChassisSku, ChassisStatusHealthMetricAttributeKeyChassisChassisType:
 		default:
-			return fmt.Errorf("metric chassis.status.health doesn't have an attribute %v, valid attributes: [chassis.id, chassis.asset_tag, chassis.model, chassis.name, chassis.manufacturer, chassis.serial_number, chassis.sku, chassis.chassis_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "chassis.status.health", val, "chassis.id, chassis.asset_tag, chassis.model, chassis.name, chassis.manufacturer, chassis.serial_number, chassis.sku, chassis.chassis_type")
 		}
 	}
 
@@ -161,7 +161,7 @@ func (ms *ChassisStatusStateMetricConfig) Validate() error {
 		switch val {
 		case ChassisStatusStateMetricAttributeKeyChassisID, ChassisStatusStateMetricAttributeKeyChassisAssetTag, ChassisStatusStateMetricAttributeKeyChassisModel, ChassisStatusStateMetricAttributeKeyChassisName, ChassisStatusStateMetricAttributeKeyChassisManufacturer, ChassisStatusStateMetricAttributeKeyChassisSerialNumber, ChassisStatusStateMetricAttributeKeyChassisSku, ChassisStatusStateMetricAttributeKeyChassisChassisType:
 		default:
-			return fmt.Errorf("metric chassis.status.state doesn't have an attribute %v, valid attributes: [chassis.id, chassis.asset_tag, chassis.model, chassis.name, chassis.manufacturer, chassis.serial_number, chassis.sku, chassis.chassis_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "chassis.status.state", val, "chassis.id, chassis.asset_tag, chassis.model, chassis.name, chassis.manufacturer, chassis.serial_number, chassis.sku, chassis.chassis_type")
 		}
 	}
 
@@ -211,7 +211,7 @@ func (ms *FanReadingMetricConfig) Validate() error {
 		switch val {
 		case FanReadingMetricAttributeKeyChassisID, FanReadingMetricAttributeKeyFanName, FanReadingMetricAttributeKeyFanReadingUnits:
 		default:
-			return fmt.Errorf("metric fan.reading doesn't have an attribute %v, valid attributes: [chassis.id, fan.name, fan.reading_units]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "fan.reading", val, "chassis.id, fan.name, fan.reading_units")
 		}
 	}
 
@@ -260,7 +260,7 @@ func (ms *FanStatusHealthMetricConfig) Validate() error {
 		switch val {
 		case FanStatusHealthMetricAttributeKeyChassisID, FanStatusHealthMetricAttributeKeyFanName:
 		default:
-			return fmt.Errorf("metric fan.status.health doesn't have an attribute %v, valid attributes: [chassis.id, fan.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "fan.status.health", val, "chassis.id, fan.name")
 		}
 	}
 
@@ -309,7 +309,7 @@ func (ms *FanStatusStateMetricConfig) Validate() error {
 		switch val {
 		case FanStatusStateMetricAttributeKeyChassisID, FanStatusStateMetricAttributeKeyFanName:
 		default:
-			return fmt.Errorf("metric fan.status.state doesn't have an attribute %v, valid attributes: [chassis.id, fan.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "fan.status.state", val, "chassis.id, fan.name")
 		}
 	}
 
@@ -365,7 +365,7 @@ func (ms *SystemPowerstateMetricConfig) Validate() error {
 		switch val {
 		case SystemPowerstateMetricAttributeKeySystemID, SystemPowerstateMetricAttributeKeySystemAssetTag, SystemPowerstateMetricAttributeKeySystemBiosVersion, SystemPowerstateMetricAttributeKeySystemModel, SystemPowerstateMetricAttributeKeySystemName, SystemPowerstateMetricAttributeKeySystemManufacturer, SystemPowerstateMetricAttributeKeySystemSerialNumber, SystemPowerstateMetricAttributeKeySystemSku, SystemPowerstateMetricAttributeKeySystemSystemType:
 		default:
-			return fmt.Errorf("metric system.powerstate doesn't have an attribute %v, valid attributes: [system.id, system.asset_tag, system.bios_version, system.model, system.name, system.manufacturer, system.serial_number, system.sku, system.system_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.powerstate", val, "system.id, system.asset_tag, system.bios_version, system.model, system.name, system.manufacturer, system.serial_number, system.sku, system.system_type")
 		}
 	}
 
@@ -421,7 +421,7 @@ func (ms *SystemStatusHealthMetricConfig) Validate() error {
 		switch val {
 		case SystemStatusHealthMetricAttributeKeySystemID, SystemStatusHealthMetricAttributeKeySystemAssetTag, SystemStatusHealthMetricAttributeKeySystemBiosVersion, SystemStatusHealthMetricAttributeKeySystemModel, SystemStatusHealthMetricAttributeKeySystemName, SystemStatusHealthMetricAttributeKeySystemManufacturer, SystemStatusHealthMetricAttributeKeySystemSerialNumber, SystemStatusHealthMetricAttributeKeySystemSku, SystemStatusHealthMetricAttributeKeySystemSystemType:
 		default:
-			return fmt.Errorf("metric system.status.health doesn't have an attribute %v, valid attributes: [system.id, system.asset_tag, system.bios_version, system.model, system.name, system.manufacturer, system.serial_number, system.sku, system.system_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.status.health", val, "system.id, system.asset_tag, system.bios_version, system.model, system.name, system.manufacturer, system.serial_number, system.sku, system.system_type")
 		}
 	}
 
@@ -477,7 +477,7 @@ func (ms *SystemStatusStateMetricConfig) Validate() error {
 		switch val {
 		case SystemStatusStateMetricAttributeKeySystemID, SystemStatusStateMetricAttributeKeySystemAssetTag, SystemStatusStateMetricAttributeKeySystemBiosVersion, SystemStatusStateMetricAttributeKeySystemModel, SystemStatusStateMetricAttributeKeySystemName, SystemStatusStateMetricAttributeKeySystemManufacturer, SystemStatusStateMetricAttributeKeySystemSerialNumber, SystemStatusStateMetricAttributeKeySystemSku, SystemStatusStateMetricAttributeKeySystemSystemType:
 		default:
-			return fmt.Errorf("metric system.status.state doesn't have an attribute %v, valid attributes: [system.id, system.asset_tag, system.bios_version, system.model, system.name, system.manufacturer, system.serial_number, system.sku, system.system_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.status.state", val, "system.id, system.asset_tag, system.bios_version, system.model, system.name, system.manufacturer, system.serial_number, system.sku, system.system_type")
 		}
 	}
 
@@ -526,7 +526,7 @@ func (ms *TemperatureReadingMetricConfig) Validate() error {
 		switch val {
 		case TemperatureReadingMetricAttributeKeyChassisID, TemperatureReadingMetricAttributeKeyTemperatureName:
 		default:
-			return fmt.Errorf("metric temperature.reading doesn't have an attribute %v, valid attributes: [chassis.id, temperature.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "temperature.reading", val, "chassis.id, temperature.name")
 		}
 	}
 
@@ -575,7 +575,7 @@ func (ms *TemperatureStatusHealthMetricConfig) Validate() error {
 		switch val {
 		case TemperatureStatusHealthMetricAttributeKeyChassisID, TemperatureStatusHealthMetricAttributeKeyTemperatureName:
 		default:
-			return fmt.Errorf("metric temperature.status.health doesn't have an attribute %v, valid attributes: [chassis.id, temperature.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "temperature.status.health", val, "chassis.id, temperature.name")
 		}
 	}
 
@@ -624,7 +624,7 @@ func (ms *TemperatureStatusStateMetricConfig) Validate() error {
 		switch val {
 		case TemperatureStatusStateMetricAttributeKeyChassisID, TemperatureStatusStateMetricAttributeKeyTemperatureName:
 		default:
-			return fmt.Errorf("metric temperature.status.state doesn't have an attribute %v, valid attributes: [chassis.id, temperature.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "temperature.status.state", val, "chassis.id, temperature.name")
 		}
 	}
 

@@ -6,7 +6,6 @@ package solarwindsapmsettingsextension // import "github.com/open-telemetry/open
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"path"
@@ -18,6 +17,8 @@ import (
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/extension"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const (
@@ -116,6 +117,9 @@ func (extension *solarwindsapmSettingsExtension) Shutdown(_ context.Context) err
 	return nil
 }
 
+// maxResponseSize bounds the settings reply, a small JSON object.
+const maxResponseSize = 1 << 20
+
 func refresh(extension *solarwindsapmSettingsExtension, filename string) {
 	extension.telemetrySettings.Logger.Info("time to refresh", zap.String("url", extension.request.URL.String()))
 	ctx, cancel := context.WithTimeout(context.Background(), httpsContextDeadline)
@@ -136,7 +140,7 @@ func refresh(extension *solarwindsapmSettingsExtension, filename string) {
 		extension.telemetrySettings.Logger.Error("received non-OK HTTP status", zap.Int("StatusCode", resp.StatusCode))
 		return
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		extension.telemetrySettings.Logger.Error("unable to read response body", zap.Error(err))
 		return

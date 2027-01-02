@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: receiver/solace
+
+note: Redact the SASL XOAUTH2 bearer token in printed and marshaled configuration
+
+issues: [53890]
+
+subtext:
+
+change_logs: [user]

@@ -812,11 +812,15 @@ Examples:
 
 ### ParseELF
 
-`ParseELF(target)`
+`ParseELF(target, Optional[max_fields])`
 
 The `ParseELF` function returns a `pcommon.Map` that is the result of parsing the `target` string as a [W3C Extended Log Format (ELF)](https://www.w3.org/TR/WD-logfile.html) log block.
 
 `target` is a Getter that returns a string containing a complete ELF log block (one or more directive lines followed by data lines). If the string is empty or does not contain a valid `#Version` directive, an error is returned.
+
+`max_fields` is an optional int64 that caps how many field names a single `#Fields` directive may declare. It defaults to `1024` and must be greater than `0`. A block whose `#Fields` directive declares more fields than `max_fields` fails to parse. Raise it only if your producer writes wider entries. Separately, each field name may be at most 256 bytes long; a longer name makes the block fail to parse. This limit is fixed.
+
+Each data line must have exactly one value per field declared by the preceding `#Fields` directive. Per the ELF specification, the producer writes `-` for a missing value; `ParseELF` does not fill in missing values or drop extra ones. A data line with too few or too many values makes the whole block fail to parse, and the error names both counts.
 
 **Intended usage:** `ParseELF` is designed for pipelines where the full ELF block — header directives (`#Version`, `#Fields`, etc.) and data lines — is available as a single string. This is the case when using the [filelog receiver](../../receiver/filelogreceiver/README.md) with a multiline configuration that groups an entire ELF file (or rotated segment) into one log record body, or when the entire log content is read from a single field. In a line-by-line streaming pipeline where `#Fields` arrives only once at file open, each individual data line does not carry its own header; for that pattern you would need to prepend the known header directives to each data line before passing the string to `ParseELF`.
 
@@ -829,7 +833,7 @@ The returned map contains the following keys:
 * `elf.end_date` — value of `#End-Date` (omitted if not present).
 * `elf.remark` — value of `#Remark` (omitted if not present).
 * `elf.fields` — string slice of field names from the last `#Fields` directive.
-* `elf.entries` — slice of maps, one per data line, keyed by field name. Missing values are represented as `"-"`.
+* `elf.entries` — slice of maps, one per data line, keyed by field name.
 
 Multiple `#Fields` directives within a single block are supported; each directive applies to subsequent data lines until the next `#Fields` directive is encountered. Double-quoted field values (as produced by Microsoft IIS) are handled correctly.
 
@@ -838,6 +842,8 @@ Examples:
 - `ParseELF(body)`
 
 - `ParseELF("#Version: 1.0\n#Fields: time cs-method cs-uri\n00:34:23 GET /foo/bar.html")`
+
+- `ParseELF(body, 2048)`
 
 ### ParseLEEF
 

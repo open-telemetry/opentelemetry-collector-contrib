@@ -743,3 +743,20 @@ func TestBatchTimeoutTickAfterSizeSend(t *testing.T) {
 	assert.Equal(t, []int{2, 1}, m.sizes())
 	assert.Empty(t, w.batchBuffer)
 }
+
+func TestParseIDs(t *testing.T) {
+	traceID, spanID, err := parseIDs(&Config{TraceID: "ae87dadd90e9935a4bc9660628efd569", SpanID: "5828fa4960140870"})
+	require.NoError(t, err)
+	assert.Equal(t, "ae87dadd90e9935a4bc9660628efd569", traceID.String())
+	assert.Equal(t, "5828fa4960140870", spanID.String())
+
+	traceID, spanID, err = parseIDs(&Config{})
+	require.NoError(t, err)
+	assert.False(t, traceID.IsValid())
+	assert.False(t, spanID.IsValid())
+
+	_, _, err = parseIDs(&Config{TraceID: "not hex"})
+	require.ErrorContains(t, err, "invalid trace ID")
+	_, _, err = parseIDs(&Config{SpanID: "not hex"})
+	require.ErrorContains(t, err, "invalid span ID")
+}

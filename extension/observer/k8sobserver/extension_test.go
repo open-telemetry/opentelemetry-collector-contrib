@@ -595,3 +595,23 @@ func TestExtensionObserveEndpointSlices(t *testing.T) {
 		assert.Equal(t, observer.K8sEndpointSliceType, ep.Details.Type())
 	}
 }
+
+func TestExtensionShutdownIdempotent(t *testing.T) {
+	factory := NewFactory()
+	config := factory.CreateDefaultConfig().(*Config)
+	mockServiceHost(t, config)
+
+	ext, err := newObserver(config, extensiontest.NewNopSettings(factory.Type()))
+	require.NoError(t, err)
+	obs := ext.(*k8sObserver)
+
+	require.NoError(t, ext.Shutdown(t.Context()))
+	select {
+	case <-obs.stop:
+	default:
+		t.Fatal("expected stop channel to be closed after Shutdown")
+	}
+	require.NotPanics(t, func() {
+		require.NoError(t, ext.Shutdown(t.Context()))
+	})
+}

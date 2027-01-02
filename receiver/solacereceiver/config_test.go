@@ -152,3 +152,12 @@ func TestConfigValidateSuccess(t *testing.T) {
 		})
 	}
 }
+
+func TestSaslXAuth2BearerIsRedacted(t *testing.T) {
+	cfg := SaslXAuth2Config{Username: "user", Bearer: "super-secret-bearer"}
+	// The bearer is a credential, so it must be masked wherever the effective
+	// config is marshaled or printed, matching the sibling SASL PLAIN password.
+	assert.Equal(t, "[REDACTED]", cfg.Bearer.String())
+	// The real value is still available to the receiver.
+	assert.Equal(t, "super-secret-bearer", string(cfg.Bearer))
+}
