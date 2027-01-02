@@ -30,6 +30,8 @@ const (
 	K8sServiceType EndpointType = "k8s.service"
 	// K8sIngressType is a ingress endpoint.
 	K8sIngressType EndpointType = "k8s.ingress"
+	// K8sEndpointSliceType is a Kubernetes EndpointSlice backend endpoint.
+	K8sEndpointSliceType EndpointType = "k8s.endpointslice"
 	// K8sNodeType is a Kubernetes Node endpoint.
 	K8sNodeType EndpointType = "k8s.node"
 	// HostPortType is a hostport endpoint.
@@ -42,6 +44,7 @@ var (
 	_ EndpointDetails = (*Pod)(nil)
 	_ EndpointDetails = (*Port)(nil)
 	_ EndpointDetails = (*K8sService)(nil)
+	_ EndpointDetails = (*K8sEndpointSlice)(nil)
 	_ EndpointDetails = (*K8sNode)(nil)
 	_ EndpointDetails = (*HostPort)(nil)
 	_ EndpointDetails = (*Container)(nil)
@@ -171,6 +174,49 @@ func (s *K8sIngress) Env() EndpointEnv {
 
 func (*K8sIngress) Type() EndpointType {
 	return K8sIngressType
+}
+
+// K8sEndpointSlice is a discovered backend endpoint from a Kubernetes EndpointSlice.
+type K8sEndpointSlice struct {
+	// Namespace of the EndpointSlice.
+	Namespace string
+	// Service is the Kubernetes Service associated with this EndpointSlice.
+	Service K8sService
+	// PodName is the name of the backing Pod when TargetRef references a Pod.
+	PodName string
+	// PodUID is the unique ID of the backing Pod when TargetRef references a Pod.
+	PodUID string
+	// PodNamespace is the namespace of the backing Pod when TargetRef references a Pod.
+	PodNamespace string
+	// NodeName is the name of the node hosting this endpoint, if known.
+	NodeName string
+	// PortName is the name of the endpoint port.
+	PortName string
+	// Port is the numeric port of the endpoint.
+	Port uint16
+	// Protocol is the IP protocol for the port (e.g. TCP, UDP, SCTP).
+	Protocol string
+}
+
+// Env returns the rule evaluation environment for this EndpointSlice backend.
+func (e *K8sEndpointSlice) Env() EndpointEnv {
+	return map[string]any{
+		"namespace": e.Namespace,
+		"service":   e.Service.Env(),
+		"pod": EndpointEnv{
+			"name":      e.PodName,
+			"uid":       e.PodUID,
+			"namespace": e.PodNamespace,
+		},
+		"node_name": e.NodeName,
+		"port_name": e.PortName,
+		"port":      e.Port,
+		"protocol":  e.Protocol,
+	}
+}
+
+func (*K8sEndpointSlice) Type() EndpointType {
+	return K8sEndpointSliceType
 }
 
 // Pod is a discovered k8s pod.

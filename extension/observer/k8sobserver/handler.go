@@ -5,6 +5,7 @@ package k8sobserver // import "github.com/open-telemetry/opentelemetry-collector
 
 import (
 	"reflect"
+	"slices"
 	"sync"
 
 	"go.uber.org/zap"
@@ -25,12 +26,30 @@ var (
 type handler struct {
 	// idNamespace should be some unique token to distinguish multiple handler instances.
 	idNamespace string
+	// node filters EndpointSlice endpoints client-side by nodeName when non-empty.
+	node string
 	// endpoints is a map[observer.EndpointID]observer.Endpoint all existing endpoints at any given moment
 	endpoints *sync.Map
 	// podOptions selects the containers of a pod that get endpoints.
 	podOptions podEndpointOptions
 
+	storesMu            sync.RWMutex
+	endpointSliceStores []cache.Store
+	serviceStores       []cache.Store
+
 	logger *zap.Logger
+}
+
+func (h *handler) addEndpointSliceStore(store cache.Store) {
+	h.storesMu.Lock()
+	defer h.storesMu.Unlock()
+	h.endpointSliceStores = append(h.endpointSliceStores, store)
+}
+
+func (h *handler) addServiceStore(store cache.Store) {
+	h.storesMu.Lock()
+	defer h.storesMu.Unlock()
+	h.serviceStores = append(h.serviceStores, store)
 }
 
 func (h *handler) ListEndpoints() []observer.Endpoint {
@@ -43,6 +62,15 @@ func (h *handler) ListEndpoints() []observer.Endpoint {
 		}
 		return true
 	})
+
+	h.storesMu.RLock()
+	sliceStores := slices.Clone(h.endpointSliceStores)
+	serviceStores := slices.Clone(h.serviceStores)
+	h.storesMu.RUnlock()
+
+	if len(sliceStores) > 0 {
+		endpoints = append(endpoints, listEndpointSliceEndpoints(h.idNamespace, h.node, sliceStores, serviceStores, h.logger)...)
+	}
 	return endpoints
 }
 

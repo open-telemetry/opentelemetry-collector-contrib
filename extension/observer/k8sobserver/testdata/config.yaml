@@ -8,6 +8,10 @@ k8s_observer/observe-all:
   observe_pods: true
   observe_services: true
   observe_ingresses: true
+  observe_endpointslices: true
+k8s_observer/observe-endpointslices-only:
+  observe_pods: false
+  observe_endpointslices: true
 k8s_observer/ephemeral-containers:
   auth_type: none
   observe_ephemeral_containers: true
@@ -22,3 +26,4 @@ k8s_observer/invalid_no_observing:
   observe_pods: false
   observe_services: false
   observe_ingresses: false
+  observe_endpointslices: false
