@@ -197,3 +197,59 @@ func TestUnmarshalLogsAcrossMultipleBatches(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, recordCount, logs.LogRecordCount())
 }
+
+func TestStructuredRegexDecoding(t *testing.T) {
+	enc, err := textutils.LookupEncoding("utf8")
+	require.NoError(t, err)
+
+	codec := &textLogCodec{
+		decoder:               enc.NewDecoder(),
+		unmarshalingSeparator: regexp.MustCompile(`\r?\n`),
+		marshalingSeparator:   "\n",
+		unmarshalingRegex:     regexp.MustCompile(`^(?P<timestamp>[^\t]+)\t-\t(?P<level>[^\t]+)\t(?P<message>.*)$`),
+	}
+
+	input := "2022-10-12T00:03:49.000Z\t-\tERROR\tfailed\nunmatched line\n"
+	logs, err := codec.UnmarshalLogs([]byte(input))
+	require.NoError(t, err)
+	require.Equal(t, 2, logs.LogRecordCount())
+
+	rec0 := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	require.Equal(t, map[string]any{
+		"timestamp": "2022-10-12T00:03:49.000Z",
+		"level":     "ERROR",
+		"message":   "failed",
+	}, rec0.Body().Map().AsRaw())
+
+	rec1 := logs.ResourceLogs().At(1).ScopeLogs().At(0).LogRecords().At(0)
+	require.Equal(t, "unmatched line", rec1.Body().AsString())
+}
+
+func TestStructuredKeyValueDecodingAndRoundtrip(t *testing.T) {
+	enc, err := textutils.LookupEncoding("utf8")
+	require.NoError(t, err)
+
+	codec := &textLogCodec{
+		decoder:               enc.NewDecoder(),
+		unmarshalingSeparator: regexp.MustCompile(`\r?\n`),
+		marshalingSeparator:   "\n",
+		fieldSeparator:        ",",
+		keyValueSeparator:     ":",
+	}
+
+	input := `timestamp: "2022-10-12T00:03:49.000Z", level: ERROR, "message": "failed, retry"`
+	logs, err := codec.UnmarshalLogs([]byte(input))
+	require.NoError(t, err)
+	require.Equal(t, 1, logs.LogRecordCount())
+
+	rec := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	require.Equal(t, map[string]any{
+		"timestamp": "2022-10-12T00:03:49.000Z",
+		"level":     "ERROR",
+		"message":   "failed, retry",
+	}, rec.Body().Map().AsRaw())
+
+	marshaled, err := codec.MarshalLogs(logs)
+	require.NoError(t, err)
+	require.Equal(t, "level: ERROR, message: failed, retry, timestamp: 2022-10-12T00:03:49.000Z", string(marshaled))
+}

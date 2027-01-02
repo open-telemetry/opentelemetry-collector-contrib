@@ -55,10 +55,21 @@ func (e *textExtension) Start(_ context.Context, _ component.Host) error {
 		unmarshallingSeparator = nil
 	}
 
+	var unmarshallingRegex *regexp.Regexp
+	if e.config.UnmarshalingRegex != "" {
+		unmarshallingRegex, err = regexp.Compile(e.config.UnmarshalingRegex)
+		if err != nil {
+			return err
+		}
+	}
+
 	e.textEncoder = &textLogCodec{
 		decoder:               enc.NewDecoder(),
 		marshalingSeparator:   e.config.MarshalingSeparator,
 		unmarshalingSeparator: unmarshallingSeparator,
+		unmarshalingRegex:     unmarshallingRegex,
+		fieldSeparator:        e.config.FieldSeparator,
+		keyValueSeparator:     e.config.KeyValueSeparator,
 	}
 
 	return err
