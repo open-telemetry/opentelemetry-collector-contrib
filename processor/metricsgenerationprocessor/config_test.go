@@ -139,3 +139,12 @@ func TestValidateCalculateRuleOperation(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateScaleRuleMissingOperation(t *testing.T) {
+	t.Parallel()
+
+	cfg := &Config{Rules: []Rule{{
+		Name: "scaled", Type: scale, Metric1: "metric1", ScaleBy: 2,
+	}}}
+	require.ErrorContains(t, cfg.Validate(), fmt.Sprintf("%q must be in %q", operationFieldName, operationTypeKeys()))
+}
