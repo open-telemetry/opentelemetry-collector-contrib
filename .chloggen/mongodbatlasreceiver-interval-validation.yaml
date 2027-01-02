@@ -1,5 +1,5 @@
 change_type: bug_fix
 component: receiver/mongodb_atlas
 note: "Validate polling intervals for events, access logs and polled alerts while retaining event and access log defaults."
-issues: []
+issues: [55231]
 change_logs: [user]
