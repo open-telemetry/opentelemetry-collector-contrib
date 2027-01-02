@@ -7,11 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lightstep/go-expohisto/structure"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/structure"
 )
 
 func TestConnector_ExpoHistToExponentialDataPoint(t *testing.T) {
@@ -838,6 +839,7 @@ func TestExponentialHistogramMetrics_BuildMetrics_FirstFlushIsZero(t *testing.T)
 			require.Equal(t, 1, first.ExponentialHistogram().DataPoints().Len())
 			dp := first.ExponentialHistogram().DataPoints().At(0)
 			assert.Equal(t, tt.wantFirstCount, dp.Count())
+			assert.True(t, dp.HasSum())
 			assert.Equal(t, tt.wantFirstSum, dp.Sum())
 			assert.Equal(t, uint64(0), dp.ZeroCount())
 			assert.Equal(t, tt.wantFirstExemplars, dp.Exemplars().Len())

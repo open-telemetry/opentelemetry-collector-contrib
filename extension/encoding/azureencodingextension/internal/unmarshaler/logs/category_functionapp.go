@@ -8,7 +8,8 @@ import (
 
 	jsoniter "github.com/json-iterator/go"
 	"go.opentelemetry.io/collector/pdata/pcommon"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension/internal/unmarshaler"
 )
@@ -124,7 +125,7 @@ func (r *azureFunctionAppLog) PutProperties(attrs pcommon.Map, body pcommon.Valu
 	unmarshaler.AttrPutStrIf(attrs, string(conventions.LogRecordUIDKey), properties.ActivityID)
 	unmarshaler.AttrPutStrIf(attrs, attributeAzureEventName, properties.EventName)
 	unmarshaler.AttrPutIntNumberIf(attrs, attributeAzureEventID, properties.EventID)
-	unmarshaler.AttrPutStrIf(attrs, string(conventions.FaaSInvocationIDKey), properties.FunctionInvocationID)
+	unmarshaler.AttrPutStrIf(attrs, string(conventionsv144.FaaSInvocationIDKey), properties.FunctionInvocationID)
 	// According to SemConv this attribute for Azure should be in form `<FUNCAPP>/<FUNC>`
 	// For clear func name we will use faas.invoked_name attribute
 	unmarshaler.AttrPutStrIf(attrs, string(conventions.FaaSNameKey), properties.AppName+"/"+properties.FunctionName)

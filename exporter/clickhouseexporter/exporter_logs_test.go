@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
@@ -57,12 +58,13 @@ func TestRenderCreateLogsTableSQL(t *testing.T) {
 	})
 
 	t.Run("bloom filter indexes for CH < 26.2", func(t *testing.T) {
-		sql, err := renderCreateLogsTableSQL(cfg, false)
+		sql, err := renderCreateLogsTableSQL(cfg, proto.Version{Major: 25, Minor: 8})
 		require.NoError(t, err)
 
 		require.Contains(t, sql, "TYPE bloom_filter")
 		require.Contains(t, sql, "TYPE tokenbf_v1")
 		require.NotContains(t, sql, "TYPE text(")
+		require.NotContains(t, sql, "text_index_dictionary_block_size")
 
 		require.Contains(t, sql, "toStartOfFiveMinutes(Timestamp)")
 		require.Contains(t, sql, "`test_db`.`otel_logs`")
@@ -75,13 +77,14 @@ func TestRenderCreateLogsTableSQL(t *testing.T) {
 	})
 
 	t.Run("full text search indexes for CH >= 26.2", func(t *testing.T) {
-		sql, err := renderCreateLogsTableSQL(cfg, true)
+		sql, err := renderCreateLogsTableSQL(cfg, proto.Version{Major: 26, Minor: 2})
 		require.NoError(t, err)
 
 		require.Contains(t, sql, "TYPE text(tokenizer = 'array')")
 		require.Contains(t, sql, "TYPE text(tokenizer = 'splitByNonAlpha')")
 		require.NotContains(t, sql, "TYPE bloom_filter")
 		require.NotContains(t, sql, "tokenbf_v1")
+		require.NotContains(t, sql, "text_index_dictionary_block_size")
 
 		require.Contains(t, sql, "toStartOfFiveMinutes(Timestamp)")
 		require.Contains(t, sql, "`test_db`.`otel_logs`")
@@ -91,13 +94,29 @@ func TestRenderCreateLogsTableSQL(t *testing.T) {
 		require.Contains(t, sql, "__otel_materialized_k8s.namespace.name")
 	})
 
+	t.Run("text index dictionary block size for CH >= 26.6", func(t *testing.T) {
+		sql, err := renderCreateLogsTableSQL(cfg, proto.Version{Major: 26, Minor: 6})
+		require.NoError(t, err)
+
+		require.Contains(t, sql, "TYPE text(tokenizer = 'array')")
+		require.Contains(t, sql, "SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, text_index_dictionary_block_size = 8192\n")
+	})
+
+	t.Run("bloom filter indexes for unknown server version", func(t *testing.T) {
+		sql, err := renderCreateLogsTableSQL(cfg, proto.Version{})
+		require.NoError(t, err)
+
+		require.Contains(t, sql, "TYPE bloom_filter")
+		require.NotContains(t, sql, "text_index_dictionary_block_size")
+	})
+
 	t.Run("no TTL when zero", func(t *testing.T) {
 		noTTLCfg := withDefaultConfig(func(c *Config) {
 			c.Endpoint = defaultEndpoint
 			c.Database = "test_db"
 			c.TTL = 0
 		})
-		sql, err := renderCreateLogsTableSQL(noTTLCfg, false)
+		sql, err := renderCreateLogsTableSQL(noTTLCfg, proto.Version{})
 		require.NoError(t, err)
 		require.NotContains(t, sql, "TTL")
 	})

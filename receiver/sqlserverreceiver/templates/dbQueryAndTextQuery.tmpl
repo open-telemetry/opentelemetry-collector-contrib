@@ -3,7 +3,12 @@ with qstats as (
 		REPLACE(@@SERVERNAME,'\',':') AS [sql_instance],
 		HOST_NAME() AS [computer_name],
 		ISNULL(st1.objectid, 0) AS object_id,
-		MAX(qs.plan_handle) AS query_plan_handle,
+		-- One statement represents each group: its offsets (fixed width) and its plan handle (variable
+		-- length, so last). Carrying them here saves a second pass over sys.dm_exec_query_stats.
+		MAX(CONCAT(
+			CONVERT(VARCHAR(10), CONVERT(VARBINARY(4), qs.statement_start_offset), 1),
+			CONVERT(VARCHAR(10), CONVERT(VARBINARY(4), qs.statement_end_offset), 1),
+			CONVERT(VARCHAR(130), qs.plan_handle, 1))) AS statement_key,
 		MAX(qs.last_elapsed_time) AS last_elapsed_time,
         CONVERT(NVARCHAR, TODATETIMEOFFSET(MAX(qs.last_execution_time), DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), 126) AS last_execution_time,
         CONVERT(NVARCHAR, TODATETIMEOFFSET(MAX(qs.creation_time), DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), 126) AS plan_creation_time,
@@ -24,6 +29,15 @@ with qstats as (
 		qs.query_hash,
 		qs.query_plan_hash
 	HAVING MAX(DATEADD(ms, qs.last_elapsed_time / 1000, qs.last_execution_time)) > DATEADD(SECOND, @lookbackTime, GETDATE())
+	ORDER BY SUM(qs.total_elapsed_time) DESC
+),
+statements AS (
+	SELECT
+		CONVERT(VARBINARY(64), SUBSTRING(qs.statement_key, 21, 130), 1) AS query_plan_handle,
+		CONVERT(INT, CONVERT(VARBINARY(4), SUBSTRING(qs.statement_key, 1, 10), 1)) AS statement_start_offset,
+		CONVERT(INT, CONVERT(VARBINARY(4), SUBSTRING(qs.statement_key, 11, 10), 1)) AS statement_end_offset,
+		qs.*
+	FROM qstats AS qs
 ),
 proc_stats AS (
 	SELECT
@@ -33,27 +47,46 @@ proc_stats AS (
 	FROM sys.dm_exec_procedure_stats AS ps
 	GROUP BY ps.object_id, ps.database_id
 )
-SELECT qs.*,
-	SUBSTRING(st.text, (stats.statement_start_offset / 2) + 1,
-			 ((CASE statement_end_offset
+SELECT
+	s.sql_instance,
+	s.computer_name,
+	s.object_id,
+	s.query_plan_handle,
+	s.last_elapsed_time,
+	s.last_execution_time,
+	s.plan_creation_time,
+	s.query_hash,
+	s.query_plan_hash,
+	s.execution_count,
+	s.total_elapsed_time,
+	s.total_worker_time,
+	s.total_logical_reads,
+	s.total_physical_reads,
+	s.total_logical_writes,
+	s.total_rows,
+	s.total_grant_kb,
+	SUBSTRING(st.text, (s.statement_start_offset / 2) + 1,
+			 ((CASE s.statement_end_offset
 				   WHEN -1 THEN DATALENGTH(st.text)
-				   ELSE stats.statement_end_offset END - stats.statement_start_offset) / 2) + 1) AS query_text,
+				   ELSE s.statement_end_offset END - s.statement_start_offset) / 2) + 1) AS query_text,
 	ISNULL(DB_NAME(st.dbid), '') AS database_name,
 	ISNULL(qp.query_plan, '') AS query_plan,
-	ISNULL(CASE WHEN qs.object_id > 0 THEN qs.object_id END, '') AS procedure_id,
-         ISNULL(CASE WHEN qs.object_id > 0
-                         THEN QUOTENAME(OBJECT_SCHEMA_NAME(qs.object_id, st.dbid))
-                                         + N'.' + QUOTENAME(OBJECT_NAME(qs.object_id, st.dbid))
+	ISNULL(CASE WHEN s.object_id > 0 THEN s.object_id END, '') AS procedure_id,
+         ISNULL(CASE WHEN s.object_id > 0
+                         THEN QUOTENAME(OBJECT_SCHEMA_NAME(s.object_id, st.dbid))
+                                         + N'.' + QUOTENAME(OBJECT_NAME(s.object_id, st.dbid))
                     END, '') AS procedure_name,
 	ISNULL(pst.procedure_execution_count, 0) AS procedure_execution_count
-FROM qstats AS qs
-		INNER JOIN sys.dm_exec_query_stats AS stats
-			ON qs.query_plan_handle = stats.plan_handle
-			AND qs.query_hash = stats.query_hash
-			AND qs.query_plan_hash = stats.query_plan_hash
-		CROSS APPLY sys.dm_exec_query_plan(qs.query_plan_handle) AS qp
-		CROSS APPLY sys.dm_exec_sql_text(qs.query_plan_handle) AS st
-		LEFT JOIN proc_stats AS pst
-			ON qs.object_id = pst.object_id
-			AND st.dbid = pst.database_id
-		WHERE st.text IS NOT NULL;
+FROM proc_stats AS pst
+	-- A hash join reads sys.dm_exec_procedure_stats once. Dynamic management views have no index, so
+	-- a nested loop join would read it again for every row. proc_stats, one small row per procedure, is
+	-- the input the hash join keeps: kept statement rows would copy the text of their whole batch or
+	-- procedure, and their plan, into tempdb.
+	RIGHT HASH JOIN (statements AS s
+		CROSS APPLY sys.dm_exec_sql_text(s.query_plan_handle) AS st
+		-- The plan of this statement only. sys.dm_exec_query_plan returns the plan of the whole batch or
+		-- procedure, which would be fetched again for every statement row of that batch.
+		OUTER APPLY sys.dm_exec_text_query_plan(s.query_plan_handle, s.statement_start_offset, s.statement_end_offset) AS qp)
+		ON s.object_id = pst.object_id
+		AND st.dbid = pst.database_id
+	WHERE st.text IS NOT NULL;

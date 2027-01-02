@@ -285,3 +285,371 @@ func TestStart_WithProjectIDLookupError(t *testing.T) {
 	err = ext.Start(t.Context(), nil)
 	assert.ErrorContains(t, err, "failed to get project from application default credentials")
 }
+
+func writeFakeServiceAccountCreds(t *testing.T, universeDomain, projectID string) string {
+	t.Helper()
+	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	pkcs8Bytes, err := x509.MarshalPKCS8PrivateKey(privKey)
+	require.NoError(t, err)
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8Bytes}))
+
+	payload := map[string]any{
+		"type":           "service_account",
+		"project_id":     projectID,
+		"private_key_id": "test-key-id",
+		"private_key":    keyPEM,
+		"client_email":   "test-sa@example-project.iam.gserviceaccount.com",
+		"client_id":      "123456789012345678901",
+		"token_uri":      "https://oauth2.example.invalid/token",
+	}
+	if universeDomain != "" {
+		payload["universe_domain"] = universeDomain
+	}
+	b, err := json.Marshal(payload)
+	require.NoError(t, err)
+	credPath := filepath.Join(t.TempDir(), "sa_creds.json")
+	require.NoError(t, os.WriteFile(credPath, b, 0o600))
+	return credPath
+}
+
+func TestStart_UniverseDomain_ServiceAccount(t *testing.T) {
+	t.Run("matching config universe_domain mints self-signed JWT offline", func(t *testing.T) {
+		credPath := writeFakeServiceAccountCreds(t, "example.com", "example-org:my-project")
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", credPath)
+		t.Setenv("GOOGLE_CLOUD_PROJECT", "")
+		t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+
+		cfg := CreateDefaultConfig().(*Config)
+		cfg.UniverseDomain = "example.com"
+		ext, err := CreateExtension(t.Context(), extension.Settings{}, cfg)
+		require.NoError(t, err)
+		require.NoError(t, ext.Start(t.Context(), nil))
+
+		ca := ext.(*clientAuthenticator)
+		assert.Equal(t, "example-org:my-project", ca.config.Project)
+		assert.Equal(t, "example.com", ca.config.UniverseDomain)
+
+		tok, err := ca.Token()
+		require.NoError(t, err)
+		assert.NotEmpty(t, tok.AccessToken)
+		assert.Equal(t, 2, strings.Count(tok.AccessToken, "."), "non-default universe SA must produce a self-signed JWT")
+	})
+
+	t.Run("matching GOOGLE_CLOUD_UNIVERSE_DOMAIN env var", func(t *testing.T) {
+		credPath := writeFakeServiceAccountCreds(t, "example.com", "example-org:my-project")
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", credPath)
+		t.Setenv("GOOGLE_CLOUD_PROJECT", "")
+		t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "example.com")
+
+		ext, err := CreateExtension(t.Context(), extension.Settings{}, CreateDefaultConfig())
+		require.NoError(t, err)
+		require.NoError(t, ext.Start(t.Context(), nil))
+
+		ca := ext.(*clientAuthenticator)
+		assert.Equal(t, "example.com", ca.config.UniverseDomain)
+	})
+
+	t.Run("explicit config universe_domain takes precedence over env var", func(t *testing.T) {
+		credPath := writeFakeServiceAccountCreds(t, "example.com", "example-org:my-project")
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", credPath)
+		t.Setenv("GOOGLE_CLOUD_PROJECT", "")
+		t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "other.example")
+
+		cfg := CreateDefaultConfig().(*Config)
+		cfg.UniverseDomain = "example.com"
+		ext, err := CreateExtension(t.Context(), extension.Settings{}, cfg)
+		require.NoError(t, err)
+		require.NoError(t, ext.Start(t.Context(), nil))
+
+		ca := ext.(*clientAuthenticator)
+		assert.Equal(t, "example.com", ca.config.UniverseDomain)
+	})
+
+	t.Run("non-default creds with unset config defaults to googleapis.com and fails closed", func(t *testing.T) {
+		credPath := writeFakeServiceAccountCreds(t, "example.com", "example-org:my-project")
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", credPath)
+		t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+
+		ext, err := CreateExtension(t.Context(), extension.Settings{}, CreateDefaultConfig())
+		require.NoError(t, err)
+		err = ext.Start(t.Context(), nil)
+		assert.ErrorContains(t, err, "does not match the universe domain found in the credentials")
+	})
+
+	t.Run("default GDU creds with non-default config fails closed", func(t *testing.T) {
+		credPath := writeFakeServiceAccountCreds(t, "", "my-gdu-project")
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", credPath)
+		t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+
+		cfg := CreateDefaultConfig().(*Config)
+		cfg.UniverseDomain = "example.com"
+		ext, err := CreateExtension(t.Context(), extension.Settings{}, cfg)
+		require.NoError(t, err)
+		err = ext.Start(t.Context(), nil)
+		assert.ErrorContains(t, err, "does not match the universe domain found in the credentials")
+	})
+
+	t.Run("invalid GOOGLE_CLOUD_UNIVERSE_DOMAIN env var fails closed without mutating config", func(t *testing.T) {
+		credPath := writeFakeServiceAccountCreds(t, "example.com", "example-org:my-project")
+		for _, badUD := range []string{"https://example.com", "127.0.0.1"} {
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", credPath)
+			t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", badUD)
+
+			cfg := CreateDefaultConfig().(*Config)
+			ext, err := CreateExtension(t.Context(), extension.Settings{}, cfg)
+			require.NoError(t, err)
+			err = ext.Start(t.Context(), nil)
+			assert.ErrorContains(t, err, "invalid universe_domain")
+			assert.Empty(t, cfg.UniverseDomain)
+		}
+	})
+}
+
+func TestStart_UniverseDomain_ComputeMetadata(t *testing.T) {
+	newMetadataServer := func(t *testing.T, udStatus int, udBody string) *httptest.Server {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Metadata-Flavor", "Google")
+			switch r.URL.Path {
+			case "/computeMetadata/v1/universe/universe-domain":
+				w.WriteHeader(udStatus)
+				_, _ = w.Write([]byte(udBody))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+
+	tests := []struct {
+		name     string
+		udStatus int
+		udBody   string
+		cfgUD    string
+		envUD    string
+		wantErr  string
+	}{
+		{
+			name:     "matching config universe_domain",
+			udStatus: http.StatusOK,
+			udBody:   "example.com\n",
+			cfgUD:    "example.com",
+		},
+		{
+			name:     "matching env universe_domain",
+			udStatus: http.StatusOK,
+			udBody:   "example.com",
+			envUD:    "example.com",
+		},
+		{
+			name:     "mismatched config universe_domain fails closed",
+			udStatus: http.StatusOK,
+			udBody:   "example.com",
+			cfgUD:    "wrong.example",
+			wantErr:  "does not match the universe domain found in the credentials",
+		},
+		{
+			name:     "mismatched env universe_domain fails closed",
+			udStatus: http.StatusOK,
+			udBody:   "example.com",
+			envUD:    "wrong.example",
+			wantErr:  "does not match the universe domain found in the credentials",
+		},
+		{
+			name:     "googleapis.com config with non-default metadata fails closed",
+			udStatus: http.StatusOK,
+			udBody:   "example.com",
+			cfgUD:    "googleapis.com",
+			wantErr:  "does not match the universe domain found in the credentials",
+		},
+		{
+			name:     "unset config and env allows non-default compute metadata",
+			udStatus: http.StatusOK,
+			udBody:   "example.com",
+		},
+		{
+			name:     "404 metadata defaults to googleapis.com and matches",
+			udStatus: http.StatusNotFound,
+			cfgUD:    "googleapis.com",
+		},
+		{
+			name:     "404 metadata defaults to googleapis.com and rejects non-default config",
+			udStatus: http.StatusNotFound,
+			cfgUD:    "example.com",
+			wantErr:  "does not match the universe domain found in the credentials",
+		},
+		{
+			name:     "500 metadata error fails closed when universe_domain is configured",
+			udStatus: http.StatusInternalServerError,
+			udBody:   "internal error",
+			cfgUD:    "example.com",
+			wantErr:  "failed to get universe domain from application default credentials",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newMetadataServer(t, tc.udStatus, tc.udBody)
+			t.Setenv("GCE_METADATA_HOST", srv.Listener.Addr().String())
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+			t.Setenv("GOOGLE_CLOUD_PROJECT", "")
+			t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", tc.envUD)
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("APPDATA", home)
+
+			cfg := CreateDefaultConfig().(*Config)
+			cfg.Project = "example-org:my-project"
+			cfg.UniverseDomain = tc.cfgUD
+			ext, err := CreateExtension(t.Context(), extension.Settings{}, cfg)
+			require.NoError(t, err)
+			err = ext.Start(t.Context(), nil)
+			if tc.wantErr != "" {
+				assert.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestStart_UniverseDomain_ComputeMetadataIDToken(t *testing.T) {
+	var identityCalled bool
+	var gotAudience string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Metadata-Flavor", "Google")
+		switch r.URL.Path {
+		case "/computeMetadata/v1/universe/universe-domain":
+			_, _ = w.Write([]byte("example.com\n"))
+		case "/computeMetadata/v1/instance/service-accounts/default/identity":
+			identityCalled = true
+			gotAudience = r.URL.Query().Get("audience")
+			_, _ = w.Write([]byte("fake-compute-id-token"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Run("matching universe_domain fetches ID token from compute metadata", func(t *testing.T) {
+		identityCalled = false
+		gotAudience = ""
+		t.Setenv("GCE_METADATA_HOST", srv.Listener.Addr().String())
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+		t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("APPDATA", home)
+
+		cfg := CreateDefaultConfig().(*Config)
+		cfg.Project = "example-org:my-project"
+		cfg.TokenType = idToken
+		cfg.Audience = "https://telemetry.example.com"
+		cfg.UniverseDomain = "example.com"
+		ext, err := CreateExtension(t.Context(), extension.Settings{}, cfg)
+		require.NoError(t, err)
+		require.NoError(t, ext.Start(t.Context(), nil))
+
+		ca := ext.(*clientAuthenticator)
+		tok, err := ca.Token()
+		require.NoError(t, err)
+		assert.True(t, identityCalled)
+		assert.Equal(t, "https://telemetry.example.com", gotAudience)
+		assert.Equal(t, "fake-compute-id-token", tok.AccessToken)
+	})
+
+	t.Run("mismatched universe_domain fails closed before fetching ID token", func(t *testing.T) {
+		identityCalled = false
+		t.Setenv("GCE_METADATA_HOST", srv.Listener.Addr().String())
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+		t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("APPDATA", home)
+
+		cfg := CreateDefaultConfig().(*Config)
+		cfg.Project = "example-org:my-project"
+		cfg.TokenType = idToken
+		cfg.Audience = "https://telemetry.example.com"
+		cfg.UniverseDomain = "wrong.example"
+		ext, err := CreateExtension(t.Context(), extension.Settings{}, cfg)
+		require.NoError(t, err)
+		err = ext.Start(t.Context(), nil)
+		assert.ErrorContains(t, err, "does not match the universe domain found in the credentials")
+		assert.False(t, identityCalled)
+	})
+}
+
+func TestStart_X509ExternalAccount_UniverseDomain(t *testing.T) {
+	tmpDir := t.TempDir()
+	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "test-workload"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &privKey.PublicKey, privKey)
+	require.NoError(t, err)
+
+	certPath := filepath.Join(tmpDir, "leaf.pem")
+	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER}), 0o600))
+
+	keyPath := filepath.Join(tmpDir, "leaf.key")
+	pkcs8Bytes, err := x509.MarshalPKCS8PrivateKey(privKey)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8Bytes}), 0o600))
+
+	certConfigPath := filepath.Join(tmpDir, "cert_config.json")
+	certConfig, err := json.Marshal(map[string]any{
+		"cert_configs": map[string]any{
+			"workload": map[string]string{
+				"cert_path": certPath,
+				"key_path":  keyPath,
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(certConfigPath, certConfig, 0o600))
+
+	credConfigPath := filepath.Join(tmpDir, "cred_config.json")
+	credConfig, err := json.Marshal(map[string]any{
+		"universe_domain":    "example.com",
+		"type":               "external_account",
+		"audience":           "//iam.example.com/projects/123456/locations/global/workloadIdentityPools/test-pool/providers/test-provider",
+		"subject_token_type": "urn:ietf:params:oauth:token-type:mtls",
+		"token_url":          "https://sts.mtls.example.com/v1/token",
+		"credential_source": map[string]any{
+			"certificate": map[string]any{
+				"certificate_config_location": certConfigPath,
+			},
+		},
+		"quota_project_id": "example-org:my-quota-project",
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(credConfigPath, credConfig, 0o600))
+
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", credConfigPath)
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "example-org:my-project")
+	t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+
+	// Matching universe_domain succeeds.
+	cfg := CreateDefaultConfig().(*Config)
+	cfg.UniverseDomain = "example.com"
+	ext, err := CreateExtension(t.Context(), extension.Settings{}, cfg)
+	require.NoError(t, err)
+	require.NoError(t, ext.Start(t.Context(), nil))
+
+	// Default (googleapis.com) rejects non-default external_account credentials even when project is unset.
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "")
+	extMismatch, err := CreateExtension(t.Context(), extension.Settings{}, CreateDefaultConfig())
+	require.NoError(t, err)
+	err = extMismatch.Start(t.Context(), nil)
+	assert.ErrorContains(t, err, "does not match the universe domain found in the credentials")
+}

@@ -5,6 +5,7 @@ package common // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"context"
+	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -217,13 +218,24 @@ type baseContext interface {
 	ProfilesConsumer
 }
 
-func withCommonContextParsers[R any]() ottl.ParserCollectionOption[R] {
+// withCommonContextParsers registers the resource and scope context parsers, which are common to all signals.
+// A nil functions map registers the default functions of that context.
+func withCommonContextParsers[R any](
+	resourceFunctions map[string]ottl.Factory[*ottlresource.TransformContext],
+	scopeFunctions map[string]ottl.Factory[*ottlscope.TransformContext],
+) ottl.ParserCollectionOption[R] {
 	return func(pc *ottl.ParserCollection[R]) error {
-		rp, err := ottlresource.NewParser(ResourceFunctions(), pc.Settings(), ottlresource.EnablePathContextNames())
+		if resourceFunctions == nil {
+			resourceFunctions = ResourceFunctions()
+		}
+		if scopeFunctions == nil {
+			scopeFunctions = ScopeFunctions()
+		}
+		rp, err := ottlresource.NewParser(resourceFunctions, pc.Settings(), ottlresource.EnablePathContextNames())
 		if err != nil {
 			return err
 		}
-		sp, err := ottlscope.NewParser(ScopeFunctions(), pc.Settings(), ottlscope.EnablePathContextNames())
+		sp, err := ottlscope.NewParser(scopeFunctions, pc.Settings(), ottlscope.EnablePathContextNames())
 		if err != nil {
 			return err
 		}
@@ -264,8 +276,7 @@ func parseResourceContextStatements[R any](
 		return *new(R), errGlobalBoolExpr
 	}
 	rStatements := ottlresource.NewStatementSequence(parsedStatements, pc.Settings(), ottlresource.WithStatementSequenceErrorMode(errorMode))
-	result := baseContext(resourceStatements{rStatements, globalExpr})
-	return result.(R), nil
+	return toConsumer[R](resourceStatements{rStatements, globalExpr})
 }
 
 func parseScopeContextStatements[R any](
@@ -290,8 +301,15 @@ func parseScopeContextStatements[R any](
 		return *new(R), errGlobalBoolExpr
 	}
 	sStatements := ottlscope.NewStatementSequence(parsedStatements, pc.Settings(), ottlscope.WithStatementSequenceErrorMode(errorMode))
-	result := baseContext(scopeStatements{sStatements, globalExpr})
-	return result.(R), nil
+	return toConsumer[R](scopeStatements{sStatements, globalExpr})
+}
+
+func toConsumer[R any](statements baseContext) (R, error) {
+	consumer, ok := statements.(R)
+	if !ok {
+		return consumer, fmt.Errorf("unexpected type %T for %s statements", statements, statements.Context())
+	}
+	return consumer, nil
 }
 
 func parseGlobalExpr[K, O any](

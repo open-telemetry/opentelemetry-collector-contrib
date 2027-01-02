@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/elastic/go-docappender/v2"
@@ -20,8 +21,9 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/otel/attribute"
+	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
@@ -171,7 +173,7 @@ func (e *elasticsearchExporter) pushLogsData(ctx context.Context, ld plog.Logs) 
 		}
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	return joinExportErrors(errs...)
 }
 
 func (e *elasticsearchExporter) pushLogRecord(
@@ -286,17 +288,38 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 					return nil
 				}
 
+				validateNumberDP := func(ndp datapoints.Number) error {
+					if err := ndp.Validate(); err != nil {
+						e.telemetryBuilder.ElasticsearchDatapointsDropped.Add(ctx, 1,
+							otelmetric.WithAttributes(attribute.String("error.type", datapoints.ErrorType(err))))
+						return err
+					}
+					return nil
+				}
+
 				switch metric.Type() {
 				case pmetric.MetricTypeSum:
 					for _, dp := range metric.Sum().DataPoints().All() {
-						if err := upsertDataPoint(datapoints.NewNumber(metric, dp)); err != nil {
+						ndp := datapoints.NewNumber(metric, dp)
+						if err := validateNumberDP(ndp); err != nil {
+							validationErrs = append(validationErrs, err)
+							continue
+						}
+
+						if err := upsertDataPoint(ndp); err != nil {
 							validationErrs = append(validationErrs, err)
 							continue
 						}
 					}
 				case pmetric.MetricTypeGauge:
 					for _, dp := range metric.Gauge().DataPoints().All() {
-						if err := upsertDataPoint(datapoints.NewNumber(metric, dp)); err != nil {
+						ndp := datapoints.NewNumber(metric, dp)
+						if err := validateNumberDP(ndp); err != nil {
+							validationErrs = append(validationErrs, err)
+							continue
+						}
+
+						if err := upsertDataPoint(ndp); err != nil {
 							validationErrs = append(validationErrs, err)
 							continue
 						}
@@ -454,7 +477,7 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 		errs = append(errs, err)
 	}
 
-	return errors.Join(errs...)
+	return joinExportErrors(errs...)
 }
 
 func (e *elasticsearchExporter) pushTraceData(
@@ -514,7 +537,7 @@ func (e *elasticsearchExporter) pushTraceData(
 		}
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	return joinExportErrors(errs...)
 }
 
 func (e *elasticsearchExporter) pushTraceRecord(
@@ -703,7 +726,7 @@ func (e *elasticsearchExporter) pushProfilesData(ctx context.Context, pd pprofil
 		}
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	return joinExportErrors(errs...)
 }
 
 func (*elasticsearchExporter) pushProfileRecord(
@@ -769,13 +792,58 @@ type sessionList []bulkIndexerSession
 
 // Flush concurrently flushes all sessions.
 func (sessions *sessionList) Flush(ctx context.Context) error {
-	var g errgroup.Group
-	for _, session := range *sessions {
-		g.Go(func() error {
-			return session.Flush(ctx)
+	var wg sync.WaitGroup
+	errs := make([]error, len(*sessions))
+	for i, session := range *sessions {
+		wg.Go(func() {
+			errs[i] = session.Flush(ctx)
 		})
 	}
-	return g.Wait()
+	wg.Wait()
+	return joinExportErrors(errs...)
+}
+
+// joinExportErrors returns only retryable errors if there are any.
+// A permanent error anywhere in the result would make the whole export look permanent.
+func joinExportErrors(errs ...error) error {
+	return normalizeExportResult(errors.Join(errs...))
+}
+
+// normalizeExportResult drops permanent errors whenever a joined result (even
+// if wrapped) also contains a retryable error.
+func normalizeExportResult(err error) error {
+	if err == nil || !consumererror.IsPermanent(err) {
+		return err
+	}
+	switch retryable := collectRetryableErrors(err); len(retryable) {
+	case 0:
+		return err
+	case 1:
+		return retryable[0]
+	default:
+		return errors.Join(retryable...)
+	}
+}
+
+func collectRetryableErrors(err error) []error {
+	if err == nil {
+		return nil
+	}
+	if !consumererror.IsPermanent(err) {
+		return []error{err}
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var retryable []error
+		for _, sub := range joined.Unwrap() {
+			retryable = append(retryable, collectRetryableErrors(sub)...)
+		}
+		return retryable
+	}
+	// Stop if inner is not permanent, which means err itself is the permanent wrapper.
+	if inner := errors.Unwrap(err); inner != nil && consumererror.IsPermanent(inner) {
+		return collectRetryableErrors(inner)
+	}
+	return nil
 }
 
 // End ends all sessions.

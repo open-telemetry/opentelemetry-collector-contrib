@@ -586,8 +586,8 @@ func TestReset(t *testing.T) {
 		t.Run(fmt.Sprint(incr), func(t *testing.T) {
 			agg.Clear()
 
-			// Note that scale is zero b/c no values
-			require.Equal(t, int32(0), agg.Scale())
+			// An empty histogram reports the maximum scale.
+			require.Equal(t, logarithm.MaxScale, agg.Scale())
 
 			expect := 0.0
 			for i := int64(2); i <= 256; i++ {
@@ -634,7 +634,7 @@ func TestMoveInto(t *testing.T) {
 	require.Equal(t, 0.0, agg.Sum())
 	require.Equal(t, uint64(0), agg.Count())
 	require.Equal(t, uint64(0), agg.ZeroCount())
-	require.Equal(t, int32(0), agg.Scale())
+	require.Equal(t, logarithm.MaxScale, agg.Scale())
 
 	// cpy is as expected
 	require.Equal(t, expect, cpy.Sum())
@@ -749,6 +749,40 @@ func TestZeroCountByIncr(t *testing.T) {
 	h2.UpdateByIncr(0, 10)
 
 	requireEqual(t, h1, h2)
+}
+
+// TestZeroOnlyScale verifies that a histogram without positive or
+// negative values uses the maximum scale.
+func TestZeroOnlyScale(t *testing.T) {
+	empty := NewFloat64(NewConfig())
+	require.Equal(t, logarithm.MaxScale, empty.Scale())
+
+	zeros := NewFloat64(NewConfig(), 0, 0, 0)
+	require.Equal(t, logarithm.MaxScale, zeros.Scale())
+	require.Equal(t, uint64(3), zeros.ZeroCount())
+	require.Equal(t, uint32(0), zeros.Positive().Len())
+	require.Equal(t, uint32(0), zeros.Negative().Len())
+}
+
+// TestMergeZeroOnly verifies that merging a zero-only histogram in either
+// direction gives the same result as recording the zeros directly.
+func TestMergeZeroOnly(t *testing.T) {
+	values := []float64{100, 110, 120, 130}
+
+	expect := NewFloat64(NewConfig(), append([]float64{0}, values...)...)
+	require.Equal(t, int32(8), expect.Scale())
+
+	t.Run("into_values", func(t *testing.T) {
+		h := NewFloat64(NewConfig(), values...)
+		h.MergeFrom(NewFloat64(NewConfig(), 0))
+		requireEqual(t, expect, h)
+	})
+
+	t.Run("from_values", func(t *testing.T) {
+		h := NewFloat64(NewConfig(), 0)
+		h.MergeFrom(NewFloat64(NewConfig(), values...))
+		requireEqual(t, expect, h)
+	})
 }
 
 // Benchmarks the Update() function for values in the range [1,2).

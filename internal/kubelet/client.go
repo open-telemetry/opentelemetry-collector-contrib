@@ -14,6 +14,8 @@ import (
 	"os"
 	"strings"
 
+	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.uber.org/zap"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/transport"
@@ -43,13 +45,60 @@ type ContextClient interface {
 
 var _ ContextClient = (*clientImpl)(nil)
 
-func NewClientProvider(endpoint string, cfg *ClientConfig, logger *zap.Logger) (ClientProvider, error) {
+// ClientProviderOption configures optional behavior of a ClientProvider.
+type ClientProviderOption func(*clientProviderOptions)
+
+type clientProviderOptions struct {
+	telemetry *component.TelemetrySettings
+}
+
+// WithTelemetrySettings instruments the HTTP transport of the built clients
+// with otelhttp, using the tracer and meter providers from set. This emits
+// spans and HTTP client metrics (for example http.client.request.duration)
+// for every request made to the kubelet.
+func WithTelemetrySettings(set component.TelemetrySettings) ClientProviderOption {
+	return func(o *clientProviderOptions) {
+		o.telemetry = &set
+	}
+}
+
+// instrument wraps rt with otelhttp if telemetry settings were provided.
+func (o clientProviderOptions) instrument(rt http.RoundTripper) http.RoundTripper {
+	if o.telemetry == nil || o.telemetry.TracerProvider == nil || o.telemetry.MeterProvider == nil {
+		return rt
+	}
+	return otelhttp.NewTransport(rt,
+		otelhttp.WithTracerProvider(o.telemetry.TracerProvider),
+		otelhttp.WithMeterProvider(o.telemetry.MeterProvider),
+		otelhttp.WithSpanNameFormatter(spanName),
+	)
+}
+
+// requestPathKey carries the kubelet-relative request path (for example
+// "/pods") in the request context, so span names stay low-cardinality even
+// when the request goes through the API server proxy
+// (/api/v1/nodes/<node>/proxy/...).
+type requestPathKey struct{}
+
+func spanName(_ string, r *http.Request) string {
+	if p, ok := r.Context().Value(requestPathKey{}).(string); ok {
+		return r.Method + " " + p
+	}
+	return r.Method + " " + r.URL.Path
+}
+
+func NewClientProvider(endpoint string, cfg *ClientConfig, logger *zap.Logger, opts ...ClientProviderOption) (ClientProvider, error) {
+	var o clientProviderOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	switch cfg.AuthType {
 	case k8sconfig.AuthTypeTLS:
 		return &tlsClientProvider{
 			endpoint: endpoint,
 			cfg:      cfg,
 			logger:   logger,
+			opts:     o,
 		}, nil
 	case k8sconfig.AuthTypeServiceAccount:
 		return &saClientProvider{
@@ -58,17 +107,20 @@ func NewClientProvider(endpoint string, cfg *ClientConfig, logger *zap.Logger) (
 			cfg:        cfg,
 			tokenPath:  svcAcctTokenPath,
 			logger:     logger,
+			opts:       o,
 		}, nil
 	case k8sconfig.AuthTypeNone:
 		return &readOnlyClientProvider{
 			endpoint: endpoint,
 			logger:   logger,
+			opts:     o,
 		}, nil
 	case k8sconfig.AuthTypeKubeConfig:
 		return &kubeConfigClientProvider{
 			endpoint: endpoint,
 			cfg:      cfg,
 			logger:   logger,
+			opts:     o,
 		}, nil
 	default:
 		return nil, fmt.Errorf("AuthType [%s] not supported", cfg.AuthType)
@@ -83,6 +135,7 @@ type kubeConfigClientProvider struct {
 	endpoint string
 	cfg      *ClientConfig
 	logger   *zap.Logger
+	opts     clientProviderOptions
 }
 
 func (p *kubeConfigClientProvider) BuildClient() (Client, error) {
@@ -102,13 +155,17 @@ func (p *kubeConfigClientProvider) BuildClient() (Client, error) {
 		return nil, err
 	}
 
-	joinPath, err := url.JoinPath(authConf.Host, "/api/v1/nodes/", p.endpoint, "/proxy/")
+	joinPath, err := url.JoinPath(authConf.Host, "/api/v1/nodes/", p.endpoint, "/proxy/") // #nosec G125
 	if err != nil {
 		return nil, err
 	}
+	// rest.HTTPClientFor may return http.DefaultClient, so work on a copy.
+	httpClient := *client
+	httpClient.Transport = p.opts.instrument(httpClient.Transport)
+	httpClient.CheckRedirect = doNotFollowRedirects
 	return &clientImpl{
 		baseURL:    joinPath,
-		httpClient: *client,
+		httpClient: httpClient,
 		tok:        nil,
 		logger:     p.logger,
 	}, nil
@@ -117,6 +174,7 @@ func (p *kubeConfigClientProvider) BuildClient() (Client, error) {
 type readOnlyClientProvider struct {
 	endpoint string
 	logger   *zap.Logger
+	opts     clientProviderOptions
 }
 
 func (p *readOnlyClientProvider) BuildClient() (Client, error) {
@@ -127,7 +185,7 @@ func (p *readOnlyClientProvider) BuildClient() (Client, error) {
 	}
 	return &clientImpl{
 		baseURL:    endpoint,
-		httpClient: http.Client{Transport: tr},
+		httpClient: http.Client{Transport: p.opts.instrument(tr), CheckRedirect: doNotFollowRedirects},
 		tok:        nil,
 		logger:     p.logger,
 	}, nil
@@ -137,6 +195,7 @@ type tlsClientProvider struct {
 	endpoint string
 	cfg      *ClientConfig
 	logger   *zap.Logger
+	opts     clientProviderOptions
 }
 
 func (p *tlsClientProvider) BuildClient() (Client, error) {
@@ -148,7 +207,7 @@ func (p *tlsClientProvider) BuildClient() (Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return defaultTLSClient(
+	client, err := defaultTLSClient(
 		p.endpoint,
 		p.cfg.InsecureSkipVerify,
 		rootCAs,
@@ -156,6 +215,11 @@ func (p *tlsClientProvider) BuildClient() (Client, error) {
 		nil,
 		p.logger,
 	)
+	if err != nil {
+		return nil, err
+	}
+	client.httpClient.Transport = p.opts.instrument(client.httpClient.Transport)
+	return client, nil
 }
 
 type saClientProvider struct {
@@ -164,6 +228,7 @@ type saClientProvider struct {
 	cfg        *ClientConfig
 	tokenPath  string
 	logger     *zap.Logger
+	opts       clientProviderOptions
 }
 
 func (p *saClientProvider) BuildClient() (Client, error) {
@@ -196,7 +261,8 @@ func (p *saClientProvider) BuildClient() (Client, error) {
 	return &clientImpl{
 		baseURL: endpoint,
 		httpClient: http.Client{
-			Transport: rt,
+			Transport:     p.opts.instrument(rt),
+			CheckRedirect: doNotFollowRedirects,
 		},
 		tok:    nil,
 		logger: p.logger,
@@ -223,7 +289,7 @@ func defaultTLSClient(
 	}
 	return &clientImpl{
 		baseURL:    endpoint,
-		httpClient: http.Client{Transport: tr},
+		httpClient: http.Client{Transport: tr, CheckRedirect: doNotFollowRedirects},
 		tok:        tok,
 		logger:     logger,
 	}, nil
@@ -262,6 +328,13 @@ func buildEndpoint(endpoint string, useSecurePort bool, logger *zap.Logger) (str
 
 func defaultTransport() *http.Transport {
 	return http.DefaultTransport.(*http.Transport).Clone()
+}
+
+// doNotFollowRedirects is the redirect policy of every client built in this
+// package. The kubelet answers /pods and /stats/summary directly, so a redirect
+// is returned to the caller and reported as a failed request instead.
+func doNotFollowRedirects(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 // clientImpl
@@ -303,6 +376,11 @@ func (c *clientImpl) GetWithContext(ctx context.Context, path string) ([]byte, e
 		return nil, fmt.Errorf("failed to read Kubelet response body: %w", err)
 	}
 
+	if isRedirect(resp.StatusCode) {
+		return nil, fmt.Errorf("kubelet request GET %s failed - %q, redirects are not followed (Location: %q)",
+			sanitize.URL(req.URL), resp.Status, sanitize.String(resp.Header.Get("Location")))
+	}
+
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("kubelet request GET %s failed - %q, response: %q",
 			sanitize.URL(req.URL), resp.Status, string(body))
@@ -311,11 +389,16 @@ func (c *clientImpl) GetWithContext(ctx context.Context, path string) ([]byte, e
 	return body, nil
 }
 
+func isRedirect(statusCode int) bool {
+	return statusCode >= http.StatusMultipleChoices && statusCode < http.StatusBadRequest
+}
+
 func (c *clientImpl) buildReq(ctx context.Context, p string) (*http.Request, error) {
-	reqURL, err := url.JoinPath(c.baseURL, p)
+	reqURL, err := url.JoinPath(c.baseURL, p) // #nosec G125
 	if err != nil {
 		return nil, err
 	}
+	ctx = context.WithValue(ctx, requestPathKey{}, "/"+strings.TrimPrefix(p, "/"))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, http.NoBody)
 	if err != nil {
 		return nil, err

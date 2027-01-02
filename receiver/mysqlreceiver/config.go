@@ -5,7 +5,10 @@ package mysqlreceiver // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
@@ -33,11 +36,14 @@ const (
 	ErrNoEndpoint          = "invalid config: missing endpoint"
 	// #nosec G101 - not hardcoded credentials
 	ErrPasswordAndDBAuth = "invalid config: set either 'password' or 'db_auth', not both"
-	// #nosec G101 - not hardcoded credentials
 	ErrDBAuthRequiresTLS = "invalid config: 'db_auth' requires TLS; set 'tls.insecure' to false"
 	// db.server.query_plan reports the plans collected for the statements the other two events report,
 	// so on its own it reports nothing.
 	ErrQueryPlanWithoutSource = "invalid config: 'db.server.query_plan' requires 'db.server.top_query' or 'db.server.query_sample' to be enabled"
+	ErrEmptyDatabase          = "invalid config: 'databases' must not contain an empty name or a name of only spaces"
+	ErrEmptyExcludeDatabase   = "invalid config: 'exclude_databases' must not contain an empty name or a name of only spaces"
+	ErrInvalidDatabase        = "invalid config: 'databases' must contain only valid UTF-8 names"
+	ErrInvalidExcludeDatabase = "invalid config: 'exclude_databases' must contain only valid UTF-8 names"
 )
 
 type Config struct {
@@ -45,6 +51,7 @@ type Config struct {
 	Username              string                         `mapstructure:"username,omitempty"`
 	Password              configopaque.String            `mapstructure:"password,omitempty"`
 	Database              string                         `mapstructure:"database,omitempty"`
+	ExplainProcedure      string                         `mapstructure:"explain_procedure,omitempty"`
 	AllowNativePasswords  bool                           `mapstructure:"allow_native_passwords,omitempty"`
 	AddrConfig            confignet.AddrConfig           `mapstructure:",squash"`
 	TLS                   configtls.ClientConfig         `mapstructure:"tls,omitempty"`
@@ -54,6 +61,12 @@ type Config struct {
 	TopQueryCollection    TopQueryCollection             `mapstructure:"top_query_collection"`
 	QuerySampleCollection QuerySampleCollection          `mapstructure:"query_sample_collection"`
 	DBAuth                configdbauth.ID                `mapstructure:"db_auth,omitempty"`
+	// Databases limits the per-database metrics and the events to the databases
+	// (schemas) matching one of these patterns. Empty reports on every database.
+	Databases []string `mapstructure:"databases,omitempty"`
+	// ExcludeDatabases lists patterns of databases (schemas) left out of the
+	// per-database metrics and the events. A database matching both lists is excluded.
+	ExcludeDatabases []string `mapstructure:"exclude_databases,omitempty"`
 }
 
 type TopQueryCollection struct {
@@ -122,6 +135,24 @@ func (cfg *Config) Validate() error {
 		err = multierr.Append(err, errors.New(ErrQueryPlanWithoutSource))
 	}
 
+	// The server ignores trailing spaces when it compares names, so a name of
+	// only spaces would match the empty name of rows without a database.
+	blank := func(name string) bool { return strings.TrimRight(name, " ") == "" }
+	if slices.ContainsFunc(cfg.Databases, blank) {
+		err = multierr.Append(err, errors.New(ErrEmptyDatabase))
+	}
+	if slices.ContainsFunc(cfg.ExcludeDatabases, blank) {
+		err = multierr.Append(err, errors.New(ErrEmptyExcludeDatabase))
+	}
+	// Database names become wildcard patterns, which must be valid UTF-8.
+	notUTF8 := func(name string) bool { return !utf8.ValidString(name) }
+	if slices.ContainsFunc(cfg.Databases, notUTF8) {
+		err = multierr.Append(err, errors.New(ErrInvalidDatabase))
+	}
+	if slices.ContainsFunc(cfg.ExcludeDatabases, notUTF8) {
+		err = multierr.Append(err, errors.New(ErrInvalidExcludeDatabase))
+	}
+
 	return err
 }
 
@@ -130,4 +161,11 @@ func (cfg *Config) resolveCredentialProvider(extensions map[component.ID]compone
 		return nil, nil
 	}
 	return cfg.DBAuth.GetProvider(extensions)
+}
+
+func (cfg *Config) effectiveLookbackTime() uint64 {
+	if cfg.TopQueryCollection.LookbackTime == 0 {
+		return uint64(2 * max(cfg.ControllerConfig.CollectionInterval, cfg.TopQueryCollection.CollectionInterval) / time.Second)
+	}
+	return cfg.TopQueryCollection.LookbackTime
 }

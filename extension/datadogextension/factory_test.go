@@ -41,6 +41,7 @@ func TestFactory_CreateDefaultConfig(t *testing.T) {
 	assert.Equal(t, httpserver.DefaultServerEndpoint, extCfg.HTTPConfig.ServerConfig.NetAddr.Endpoint)
 	assert.Equal(t, "/metadata", extCfg.HTTPConfig.Path)
 	assert.Equal(t, confighttp.NewDefaultClientConfig(), extCfg.ClientConfig)
+	assert.Equal(t, []string{"config", "azure", "ecs", "ec2", "gcp", "kubernetes", "system"}, extCfg.HostnameDetection.Detectors)
 }
 
 func TestFactory_Create(t *testing.T) {
@@ -78,13 +79,13 @@ func TestInternalFactory_SourceProvider(t *testing.T) {
 		f := &factory{} // Test the internal factory struct directly
 
 		// First call should create the provider
-		sp, err := f.SourceProvider(set, hostname, timeout)
+		sp, err := f.SourceProvider(set, hostname, timeout, nil)
 		require.NoError(t, err)
 		require.NotNil(t, sp)
 		require.NotNil(t, f.sourceProvider, "internal source provider should be set")
 
 		// Second call should return the same provider instance due to sync.Once
-		sp2, err := f.SourceProvider(set, hostname, timeout)
+		sp2, err := f.SourceProvider(set, hostname, timeout, nil)
 		require.NoError(t, err)
 		assert.Same(t, sp, sp2)
 		assert.Same(t, f.sourceProvider, sp2)
@@ -98,7 +99,7 @@ func TestInternalFactory_SourceProvider(t *testing.T) {
 		f.onceProvider.Do(func() {})
 
 		// Subsequent calls should return the stored error
-		_, err := f.SourceProvider(set, hostname, timeout)
+		_, err := f.SourceProvider(set, hostname, timeout, nil)
 		require.Error(t, err)
 		assert.Equal(t, "provider creation failed", err.Error())
 	})

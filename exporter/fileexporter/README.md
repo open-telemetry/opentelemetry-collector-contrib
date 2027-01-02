@@ -143,7 +143,7 @@ The final path can contain path separators (`/`). The exporter will create missi
 
 Resources that do not have the attribute, or where its value is not a string, are dropped.
 
-When more than `max_open_files` files are in use, the least recently used file is closed and reopened on its next write. Unless `append: true` or `rotation` is set, reopening truncates the file and its earlier content is lost, so keep `max_open_files` above the number of distinct attribute values or set `append: true`.
+When more than `max_open_files` files are in use, the least recently used file is closed and reopened on its next write. A reopened file is appended to, so its earlier content is kept.
 
 Grouping by attribute currently only supports a **single** **resource** attribute. If you would like to use multiple attributes, please use [Transform processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/transformprocessor) create a routing key. If you would like to use a non-resource level (eg: Log/Metric/DataPoint) attribute, please use [Group by Attributes processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/groupbyattrsprocessor) first.
 
@@ -155,7 +155,6 @@ Grouping by attribute currently only supports a **single** **resource** attribut
   - a single batch larger than `max_megabytes` is rejected with an error. With the feature gate enabled, such a batch is split across multiple zstd frames instead.
 - `group_by` drops resources without the configured attribute (or with a non-string value), logging this only at `debug` level.
 - `group_by` always creates missing directories, whatever the value of `create_directory`.
-- With `group_by`, a file evicted because of `max_open_files` is truncated when reopened, unless `append: true` or `rotation` is set.
 - Without the `exporter.file.nativeCompression` feature gate, `compression_params.level` is ignored and the zstd default level is used.
 - Files are not fsynced. Written data may be lost if the host crashes before the OS flushes it to disk.
 - The exporter does not support `sending_queue`, `retry_on_failure` or `timeout`.

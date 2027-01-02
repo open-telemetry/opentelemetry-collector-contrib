@@ -5,7 +5,6 @@ package clickhouseexporter // import "github.com/open-telemetry/opentelemetry-co
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -129,7 +128,7 @@ func (e *tracesJSONExporter) pushTraceData(ctx context.Context, td ptrace.Traces
 		res := spans.Resource()
 		resAttr := res.Attributes()
 		serviceName := internal.GetServiceName(resAttr)
-		resAttrBytes, resAttrErr := json.Marshal(resAttr.AsRaw())
+		resAttrBytes, resAttrErr := marshalAttributesJSON(resAttr)
 		if resAttrErr != nil {
 			return fmt.Errorf("failed to marshal json trace resource attributes: %w", resAttrErr)
 		}
@@ -153,7 +152,7 @@ func (e *tracesJSONExporter) pushTraceData(ctx context.Context, td ptrace.Traces
 				spanStatus := span.Status()
 				spanDurationNanos := span.EndTimestamp() - span.StartTimestamp()
 				spanAttr := span.Attributes()
-				spanAttrBytes, spanAttrErr := json.Marshal(spanAttr.AsRaw())
+				spanAttrBytes, spanAttrErr := marshalAttributesJSON(spanAttr)
 				if spanAttrErr != nil {
 					return fmt.Errorf("failed to marshal json trace span attributes: %w", spanAttrErr)
 				}
@@ -238,7 +237,7 @@ func convertEventsJSON(events ptrace.SpanEventSlice) (times []time.Time, names, 
 		times = append(times, event.Timestamp().AsTime())
 		names = append(names, event.Name())
 
-		eventAttrBytes, eventAttrErr := json.Marshal(event.Attributes().AsRaw())
+		eventAttrBytes, eventAttrErr := marshalAttributesJSON(event.Attributes())
 		if eventAttrErr != nil {
 			return nil, nil, nil, fmt.Errorf("failed to marshal json trace event attributes: %w", eventAttrErr)
 		}
@@ -263,7 +262,7 @@ func convertLinksJSON(links ptrace.SpanLinkSlice) (traceIDs, spanIDs, states, at
 		spanIDs = append(spanIDs, link.SpanID().String())
 		states = append(states, link.TraceState().AsRaw())
 
-		linkAttrBytes, linkAttrErr := json.Marshal(link.Attributes().AsRaw())
+		linkAttrBytes, linkAttrErr := marshalAttributesJSON(link.Attributes())
 		if linkAttrErr != nil {
 			return nil, nil, nil, nil, fmt.Errorf("failed to marshal json trace link attributes: %w", linkAttrErr)
 		}
@@ -302,12 +301,6 @@ func createTraceJSONTables(ctx context.Context, cfg *Config, db driver.Conn) err
 	if err := db.Exec(ctx, renderCreateTracesJSONTableSQL(cfg)); err != nil {
 		return fmt.Errorf("exec create json traces table sql: %w", err)
 	}
-	if err := db.Exec(ctx, renderCreateTraceIDTsTableSQL(cfg)); err != nil {
-		return fmt.Errorf("exec create traceID timestamp table sql: %w", err)
-	}
-	if err := db.Exec(ctx, renderTraceIDTsMaterializedViewSQL(cfg)); err != nil {
-		return fmt.Errorf("exec create traceID timestamp view sql: %w", err)
-	}
 
-	return nil
+	return createTraceIDTsTable(ctx, cfg, db)
 }

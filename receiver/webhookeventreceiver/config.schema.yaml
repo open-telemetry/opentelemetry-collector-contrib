@@ -1,16 +1,21 @@
 $defs:
   hmac_signature:
-    description: 'HMACSignature defines configuration for HMAC hex digest signature verification. This is compatible with webhook signature schemes used by GitHub (X-Hub-Signature-256: sha256=<hex>) and Fingerprint (fpjs-event-signature: v1=<hex>).'
+    description: 'HMACSignature defines configuration for HMAC hex digest signature
+      verification. This is compatible with webhook signature schemes used by GitHub
+      (X-Hub-Signature-256: sha256=<hex>) and Fingerprint (fpjs-event-signature: v1=<hex>).'
     type: object
     properties:
       header:
-        description: Header is the HTTP header name containing the signature (e.g. "X-Hub-Signature-256").
+        description: Header is the HTTP header name containing the signature (e.g.
+          "X-Hub-Signature-256").
         type: string
       prefix:
-        description: Prefix is the prefix before the hex digest in the header value (e.g. "sha256=" or "v1=").
+        description: Prefix is the prefix before the hex digest in the header value
+          (e.g. "sha256=" or "v1=").
         type: string
       secret:
-        description: Secret is the shared secret used to compute the HMAC. It must be at least 14 bytes when the collector runs in FIPS 140-3 mode.
+        description: Secret is the shared secret used to compute the HMAC. It must
+          be at least 14 bytes when the collector runs in FIPS 140-3 mode.
         $ref: go.opentelemetry.io/collector/config/configopaque.string
   required_header:
     type: object
@@ -18,7 +23,8 @@ $defs:
       key:
         type: string
       value:
-        description: Value is the expected header value. It acts as a shared secret, so it is masked when the configuration is printed.
+        description: Value is the expected header value. It acts as a shared secret,
+          so it is masked when the configuration is printed.
         $ref: go.opentelemetry.io/collector/config/configopaque.string
 description: Config defines configuration for the Generic Webhook receiver.
 type: object

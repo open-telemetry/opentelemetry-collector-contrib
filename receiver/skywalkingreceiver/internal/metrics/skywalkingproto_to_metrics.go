@@ -8,7 +8,7 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	common "skywalking.apache.org/repo/goapi/collect/common/v3"
 	agent "skywalking.apache.org/repo/goapi/collect/language/agent/v3"
 )
@@ -45,6 +45,9 @@ func jvmMetricToResource(serviceName, serviceInstance string, resource pcommon.R
 }
 
 func jvmMetricToResourceMetrics(jvmMetric *agent.JVMMetric, sm pmetric.ScopeMetrics) {
+	if jvmMetric == nil {
+		return
+	}
 	// gc metric to otlp metric
 	gcMetricToMetrics(jvmMetric.Time, jvmMetric.Gc, sm)
 	// memory pool metric to otlp metric
@@ -115,6 +118,9 @@ func buildMemoryPoolAttrs(pool *agent.MemoryPool) pcommon.Map {
 }
 
 func threadMetricToMetrics(timestamp int64, thread *agent.Thread, dest pmetric.ScopeMetrics) {
+	if thread == nil {
+		return
+	}
 	metric := dest.Metrics().AppendEmpty()
 	metric.SetName(ThreadCountName)
 	metric.SetUnit("{thread}")
@@ -140,6 +146,9 @@ func buildThreadTypeAttrs(typeValue string) pcommon.Map {
 }
 
 func cpuMetricToMetrics(timestamp int64, cpu *common.CPU, dest pmetric.ScopeMetrics) {
+	if cpu == nil {
+		return
+	}
 	metric := dest.Metrics().AppendEmpty()
 	metric.SetName(CPUUtilizationName)
 	metric.SetUnit("1")

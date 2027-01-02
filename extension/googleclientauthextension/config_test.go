@@ -34,12 +34,13 @@ func TestLoadConfig(t *testing.T) {
 
 	assert.Equal(t, &Config{
 		Config: clientauth.Config{
-			Project:      "my-project",
-			Scopes:       []string{"https://www.something.com/hello", "https://www.something.com/world"},
-			QuotaProject: "other-project",
-			TokenType:    "access_token",
-			Audience:     "my-audience",
-			TokenHeader:  "authorization",
+			Project:        "my-project",
+			Scopes:         []string{"https://www.something.com/hello", "https://www.something.com/world"},
+			QuotaProject:   "other-project",
+			TokenType:      "access_token",
+			Audience:       "my-audience",
+			TokenHeader:    "authorization",
+			UniverseDomain: "example.com",
 		},
 	}, cfg)
 }

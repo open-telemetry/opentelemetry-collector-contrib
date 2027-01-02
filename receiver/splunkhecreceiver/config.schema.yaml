@@ -4,12 +4,14 @@ $defs:
     type: object
     properties:
       extension:
-        description: Extension defines the extension to use for acking of events. Without specifying an extension, the ACK endpoint won't be exposed
+        description: Extension defines the extension to use for acking of events.
+          Without specifying an extension, the ACK endpoint won't be exposed
         x-pointer: true
         type: string
         x-customType: go.opentelemetry.io/collector/component.ID
       path:
-        description: Path for Ack API, default is '/services/collector/ack'. Ignored if Extension is not provided.
+        description: Path for Ack API, default is '/services/collector/ack'. Ignored
+          if Extension is not provided.
         type: string
   splitting_strategy:
     type: string
@@ -28,7 +30,8 @@ properties:
     description: RawPath for raw data collection, default is '/services/collector/raw'
     type: string
   splitting:
-    description: Splitting defines the splitting strategy used by the receiver when ingesting raw events. Can be set to "line" or "none". Default is "line".
+    description: Splitting defines the splitting strategy used by the receiver when
+      ingesting raw events. Can be set to "line" or "none". Default is "line".
     $ref: splitting_strategy
 allOf:
   - $ref: go.opentelemetry.io/collector/config/confighttp.server_config

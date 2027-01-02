@@ -143,6 +143,8 @@ func CreateRestConfig(apiConf APIConfig) (*rest.Config, error) {
 		if err != nil {
 			return nil, err
 		}
+	default:
+		return nil, fmt.Errorf("unsupported auth_type for kubernetes API: %v", authType)
 	}
 
 	// Don't use system proxy settings since the API is local to the

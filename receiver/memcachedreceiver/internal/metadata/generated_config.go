@@ -63,7 +63,7 @@ func (ms *MemcachedCommandsMetricConfig) Validate() error {
 		switch val {
 		case MemcachedCommandsMetricAttributeKeyCommand:
 		default:
-			return fmt.Errorf("metric memcached.commands doesn't have an attribute %v, valid attributes: [command]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "memcached.commands", val, "command")
 		}
 	}
 
@@ -151,7 +151,7 @@ func (ms *MemcachedCPUUsageMetricConfig) Validate() error {
 		switch val {
 		case MemcachedCPUUsageMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric memcached.cpu.usage doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "memcached.cpu.usage", val, "state")
 		}
 	}
 
@@ -239,7 +239,7 @@ func (ms *MemcachedNetworkMetricConfig) Validate() error {
 		switch val {
 		case MemcachedNetworkMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric memcached.network doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "memcached.network", val, "direction")
 		}
 	}
 
@@ -287,7 +287,7 @@ func (ms *MemcachedOperationHitRatioMetricConfig) Validate() error {
 		switch val {
 		case MemcachedOperationHitRatioMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric memcached.operation_hit_ratio doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "memcached.operation_hit_ratio", val, "operation")
 		}
 	}
 
@@ -336,7 +336,7 @@ func (ms *MemcachedOperationsMetricConfig) Validate() error {
 		switch val {
 		case MemcachedOperationsMetricAttributeKeyType, MemcachedOperationsMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric memcached.operations doesn't have an attribute %v, valid attributes: [type, operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "memcached.operations", val, "type, operation")
 		}
 	}
 

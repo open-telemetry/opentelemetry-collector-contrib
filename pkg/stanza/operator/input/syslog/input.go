@@ -5,6 +5,7 @@ package syslog // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"bufio"
+	"errors"
 	"regexp"
 	"strconv"
 
@@ -82,6 +83,9 @@ func newOctetFrameSplitFunc(flushAtEOF bool) bufio.SplitFunc {
 		}
 
 		advance := frameMaxIndex + frameLenValue
+		if advance < 0 {
+			return 0, nil, errors.New("frame length too large")
+		}
 		if advance > len(data) {
 			if atEOF && flushAtEOF {
 				return len(data), data, nil

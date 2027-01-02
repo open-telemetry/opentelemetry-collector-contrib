@@ -784,6 +784,104 @@ func TestConvertTraceEmptyFlags(t *testing.T) {
 	require.Equal(t, uint32(0x00), uint32(record.Flags()))
 }
 
+func TestConvertTraceInvalidLengths(t *testing.T) {
+	validTraceID := []byte{
+		0x48, 0x01, 0x40, 0xf3, 0xd7, 0x70, 0xa5, 0xae, 0x32, 0xf0, 0xa2, 0x2b, 0x6a, 0x81, 0x2c, 0xff,
+	}
+	validSpanID := []byte{
+		0x32, 0xf0, 0xa2, 0x2b, 0x6a, 0x81, 0x2c, 0xff,
+	}
+
+	cases := []struct {
+		name          string
+		entry         *entry.Entry
+		expectTraceID pcommon.TraceID
+		expectSpanID  pcommon.SpanID
+		expectFlags   uint32
+	}{
+		{
+			name: "short trace_id",
+			entry: &entry.Entry{
+				TraceID:    []byte{0xab, 0xcd},
+				SpanID:     validSpanID,
+				TraceFlags: []byte{0x01},
+			},
+			expectSpanID: pcommon.SpanID([8]byte(validSpanID)),
+			expectFlags:  0x01,
+		},
+		{
+			name: "long trace_id",
+			entry: &entry.Entry{
+				TraceID:    append(append([]byte{}, validTraceID...), 0x01, 0x02, 0x03, 0x04, 0x05),
+				SpanID:     validSpanID,
+				TraceFlags: []byte{0x01},
+			},
+			expectSpanID: pcommon.SpanID([8]byte(validSpanID)),
+			expectFlags:  0x01,
+		},
+		{
+			name: "empty trace_id",
+			entry: &entry.Entry{
+				TraceID:    []byte{},
+				SpanID:     validSpanID,
+				TraceFlags: []byte{0x01},
+			},
+			expectSpanID: pcommon.SpanID([8]byte(validSpanID)),
+			expectFlags:  0x01,
+		},
+		{
+			name: "short span_id",
+			entry: &entry.Entry{
+				TraceID:    validTraceID,
+				SpanID:     []byte{0x92, 0xc3, 0x79, 0x2d, 0x0e, 0xd1},
+				TraceFlags: []byte{0x01},
+			},
+			expectTraceID: pcommon.TraceID([16]byte(validTraceID)),
+			expectFlags:   0x01,
+		},
+		{
+			name: "long span_id",
+			entry: &entry.Entry{
+				TraceID:    validTraceID,
+				SpanID:     append(append([]byte{}, validSpanID...), 0x01, 0x02),
+				TraceFlags: []byte{0x01},
+			},
+			expectTraceID: pcommon.TraceID([16]byte(validTraceID)),
+			expectFlags:   0x01,
+		},
+		{
+			name: "empty span_id",
+			entry: &entry.Entry{
+				TraceID:    validTraceID,
+				SpanID:     []byte{},
+				TraceFlags: []byte{0x01},
+			},
+			expectTraceID: pcommon.TraceID([16]byte(validTraceID)),
+			expectFlags:   0x01,
+		},
+		{
+			name: "long trace_flags",
+			entry: &entry.Entry{
+				TraceID:    validTraceID,
+				SpanID:     validSpanID,
+				TraceFlags: []byte{0x01, 0x02},
+			},
+			expectTraceID: pcommon.TraceID([16]byte(validTraceID)),
+			expectSpanID:  pcommon.SpanID([8]byte(validSpanID)),
+			expectFlags:   0x00,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			record := convert(tc.entry)
+			require.Equal(t, tc.expectTraceID, record.TraceID())
+			require.Equal(t, tc.expectSpanID, record.SpanID())
+			require.Equal(t, tc.expectFlags, uint32(record.Flags()))
+		})
+	}
+}
+
 func BenchmarkConverter(b *testing.B) {
 	const (
 		entryCount = 1_000_000

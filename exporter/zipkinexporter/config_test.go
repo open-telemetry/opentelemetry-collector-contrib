@@ -55,7 +55,8 @@ func TestLoadConfig(t *testing.T) {
 					Multiplier:          backoff.DefaultMultiplier,
 				},
 				QueueSettings: configoptional.Some(func() exporterhelper.QueueBatchConfig {
-					queue := exporterhelper.NewDefaultQueueConfig()
+					defaultQueue := metadata.NewDefaultSendingQueueConfig()
+					queue := *defaultQueue.Get()
 					queue.NumConsumers = 2
 					queue.QueueSize = 10
 					queue.Sizer = exporterhelper.RequestSizerTypeRequests
@@ -94,6 +95,7 @@ func TestLoadConfig(t *testing.T) {
 
 func withDefaultHTTPClientConfig(fns ...func(config *confighttp.ClientConfig)) confighttp.ClientConfig {
 	cfg := confighttp.NewDefaultClientConfig()
+	cfg.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	for _, fn := range fns {
 		fn(&cfg)
 	}

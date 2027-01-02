@@ -131,7 +131,7 @@ func Test_allMatch_eval_error(t *testing.T) {
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "error while evaluating lambda function on map item (a,")
+		assert.ErrorContains(t, err, "error while evaluating lambda function on map item (a, 1)")
 		assert.ErrorContains(t, err, "lambda expression must return a value of type bool")
 	})
 
@@ -148,8 +148,40 @@ func Test_allMatch_eval_error(t *testing.T) {
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "error while evaluating lambda function on slice item (0,")
+		assert.ErrorContains(t, err, "error while evaluating lambda function on slice item (0, 1)")
 		assert.ErrorContains(t, err, "lambda expression must return a value of type bool")
+	})
+
+	t.Run("map with complex item value", func(t *testing.T) {
+		source := ottl.StandardGetSetter[any]{
+			Getter: func(_ context.Context, _ any) (any, error) {
+				m := pcommon.NewMap()
+				require.NoError(t, m.FromRaw(map[string]any{"a": map[string]any{"x": int64(1)}}))
+				return m, nil
+			},
+		}
+
+		exprFunc, err := allMatch(source, predicate)
+		require.NoError(t, err)
+		_, err = exprFunc(t.Context(), nil)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, `error while evaluating lambda function on map item (a, {"x":1})`)
+	})
+
+	t.Run("slice with complex item value", func(t *testing.T) {
+		s := pcommon.NewSlice()
+		require.NoError(t, s.FromRaw([]any{[]any{"x", int64(2)}}))
+		source := ottl.StandardGetSetter[any]{
+			Getter: func(_ context.Context, _ any) (any, error) {
+				return s, nil
+			},
+		}
+
+		exprFunc, err := allMatch(source, predicate)
+		require.NoError(t, err)
+		_, err = exprFunc(t.Context(), nil)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, `error while evaluating lambda function on slice item (0, ["x",2])`)
 	})
 }
 

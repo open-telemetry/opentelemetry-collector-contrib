@@ -24,8 +24,8 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/awsecsattributesprocessor/internal/metadata"
 )
 
-// testContainerID is a full-length (64 hex char) Docker container ID.
-const testContainerID = "9e160da5ce00c77637967534f4390f39d9d78137e72666dc3cc52eabf211bdae"
+// testContainerID is a full-length (64 hex char) Docker container ID matching payload.DockerId.
+const testContainerID = "196a0e6abfce1e33ee24b65e97875f089878dd7d1d7e9f15155d6094c8b908f5"
 
 // payload is a sample ECS container metadata document.
 const payload = `{
@@ -213,12 +213,21 @@ func newTestSettings(t *testing.T) processor.Settings {
 	return set
 }
 
+// withAllowTestMetadataURL relaxes metadata host validation so tests can point
+// the processor at an httptest loopback server.
+func withAllowTestMetadataURL() coreOption {
+	return func(c *ecsCore) {
+		c.validateURL = func(string) error { return nil }
+	}
+}
+
 // newTestCore builds an ecsCore wired to the metadata server and a stubbed Docker
 // client, with an initialized config.
-func newTestCore(t *testing.T, cfg *Config, endpoints endpointsFn) *ecsCore {
+func newTestCore(t *testing.T, cfg *Config, endpoints endpointsFn, opts ...coreOption) *ecsCore {
 	t.Helper()
 	require.NoError(t, cfg.Validate())
-	c, err := newCore(zaptestLogger(t), cfg, endpoints)
+	allOpts := append([]coreOption{withAllowTestMetadataURL()}, opts...)
+	c, err := newCore(zaptestLogger(t), cfg, endpoints, allOpts...)
 	require.NoError(t, err)
 	c.newDockerClient = recoverableDockerClient
 	return c
