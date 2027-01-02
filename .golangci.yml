@@ -263,9 +263,6 @@ linters:
         path: ^pkg/expohisto/
       - linters:
           - errcheck
-        path: ^pkg/ottl/
-      - linters:
-          - errcheck
         path: ^pkg/semconvtest/
       - linters:
           - errcheck
@@ -324,9 +321,6 @@ linters:
       - linters:
           - errcheck
         path: ^receiver/jaegerreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/k8sclusterreceiver/
       - linters:
           - errcheck
         path: ^receiver/k8sobjectsreceiver/
