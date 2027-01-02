@@ -168,8 +168,6 @@ go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261218190251-85ffb9c
 go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:xUERaQywpNaPuDD9uh7qt5lLD4I6wqKMmwo/Ow35tTM=
 go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261218190251-85ffb9cdea48 h1:umwOHoWPf/PINL6AkIRsZMyL0ugje0dvTBDXXcPf4Wk=
 go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:DiXH0qr9QvgrI5yG/S0qTjIG1RIv9+esnKJSBv1brrQ=
-go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261218190251-85ffb9cdea48 h1:FDeyJo/SOUw6lFldceGgJ80cG3yEdtaxZlS+e1Yli4o=
-go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:J3ECRSchjnlY69f0S6KnP01Ed0MmfJsL+xBY+TaL2bE=
 go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48 h1:NUz6+T71C98pvUurVmCZUob46VkY9UPqBJdAn8HK/UQ=
 go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48/go.mod h1:3/ybPd05ehg8TY2XAQCv3zLoFwyNPLu2FdZu4Xc31wk=
 go.opentelemetry.io/collector/consumer v1.73.1-0.20261218190251-85ffb9cdea48 h1:mN/9ZxNJAoNvj34n+znUlX+5hihD/e6NvJpwR1w9/MQ=
