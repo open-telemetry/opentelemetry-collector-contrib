@@ -153,7 +153,7 @@ func (config *Config) Validate() error {
 			return fmt.Errorf("missing required field %q", metric1FieldName)
 		}
 
-		if rule.Type == calculate && rule.Metric2 == "" {
+		if rule.Metric2 == "" {
 			return fmt.Errorf("missing required field %q for generation type %q", metric2FieldName, calculate)
 		}
 
