@@ -1,0 +1,6 @@
+change_type: enhancement
+component: receiver/statsd
+note: Optimize multi-value metric aggregation by unifying aggregateMetric to look up map entries once per line and update gauges in place
+issues: [54341]
+subtext: ""
+change_logs: [user]
