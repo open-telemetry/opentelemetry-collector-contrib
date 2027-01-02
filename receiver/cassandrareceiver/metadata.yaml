@@ -1,0 +1,76 @@
+display_name: Cassandra Receiver
+type: cassandra
+description: Collects metrics from Apache Cassandra using CQL.
+status:
+  class: receiver
+  stability:
+    development: [metrics]
+  distributions: [contrib]
+  codeowners:
+    active: [ebrdarSplunk, splunk-shanu, shrenikjain38]
+
+resource_attributes:
+  server.address:
+    description: Address of the Cassandra node being monitored.
+    enabled: true
+    type: string
+  server.port:
+    description: Port of the Cassandra node being monitored.
+    enabled: true
+    type: int
+  service.instance.id:
+    description: Stable identifier derived from the Cassandra node endpoint.
+    enabled: true
+    type: string
+
+attributes:
+  cassandra.table:
+    description: Cassandra table name.
+    type: string
+    requirement_level: recommended
+  db.namespace:
+    description: Cassandra keyspace name.
+    type: string
+    requirement_level: recommended
+
+metrics:
+  cassandra.read.latency.p50:
+    enabled: true
+    description: 50th percentile local read latency reported by Cassandra; this is not an average.
+    stability: development
+    unit: ms
+    gauge:
+      value_type: double
+    attributes: [db.namespace, cassandra.table]
+  cassandra.read.operations:
+    enabled: true
+    description: Number of local read operations reported by Cassandra.
+    stability: development
+    unit: "{operation}"
+    gauge:
+      value_type: int
+    attributes: [db.namespace, cassandra.table]
+  cassandra.read.operations_per_second:
+    enabled: true
+    description: Local read operations per second reported by Cassandra.
+    stability: development
+    unit: "{operation}/s"
+    gauge:
+      value_type: double
+    attributes: [db.namespace, cassandra.table]
+  cassandra.write.operations:
+    enabled: true
+    description: Number of local write operations reported by Cassandra.
+    stability: development
+    unit: "{operation}"
+    gauge:
+      value_type: int
+    attributes: [db.namespace, cassandra.table]
+  cassandra.write.operations_per_second:
+    enabled: true
+    description: Local write operations per second reported by Cassandra.
+    stability: development
+    unit: "{operation}/s"
+    gauge:
+      value_type: double
+    attributes: [db.namespace, cassandra.table]

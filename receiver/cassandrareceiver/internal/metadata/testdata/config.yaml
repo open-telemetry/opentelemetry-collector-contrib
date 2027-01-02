@@ -1,0 +1,101 @@
+default:
+all_set:
+  metrics:
+    cassandra.read.latency.p50:
+      enabled: true
+      attributes: ["db.namespace","cassandra.table"]
+    cassandra.read.operations:
+      enabled: true
+      attributes: ["db.namespace","cassandra.table"]
+    cassandra.read.operations_per_second:
+      enabled: true
+      attributes: ["db.namespace","cassandra.table"]
+    cassandra.write.operations:
+      enabled: true
+      attributes: ["db.namespace","cassandra.table"]
+    cassandra.write.operations_per_second:
+      enabled: true
+      attributes: ["db.namespace","cassandra.table"]
+  resource_attributes:
+    server.address:
+      enabled: true
+    server.port:
+      enabled: true
+    service.instance.id:
+      enabled: true
+reaggregate_set:
+  metrics:
+    cassandra.read.latency.p50:
+      enabled: true
+      attributes: []
+    cassandra.read.operations:
+      enabled: true
+      attributes: []
+    cassandra.read.operations_per_second:
+      enabled: true
+      attributes: []
+    cassandra.write.operations:
+      enabled: true
+      attributes: []
+    cassandra.write.operations_per_second:
+      enabled: true
+      attributes: []
+  resource_attributes:
+    server.address:
+      enabled: true
+    server.port:
+      enabled: true
+    service.instance.id:
+      enabled: true
+none_set:
+  metrics:
+    cassandra.read.latency.p50:
+      enabled: false
+      attributes: ["db.namespace","cassandra.table"]
+    cassandra.read.operations:
+      enabled: false
+      attributes: ["db.namespace","cassandra.table"]
+    cassandra.read.operations_per_second:
+      enabled: false
+      attributes: ["db.namespace","cassandra.table"]
+    cassandra.write.operations:
+      enabled: false
+      attributes: ["db.namespace","cassandra.table"]
+    cassandra.write.operations_per_second:
+      enabled: false
+      attributes: ["db.namespace","cassandra.table"]
+  resource_attributes:
+    server.address:
+      enabled: false
+    server.port:
+      enabled: false
+    service.instance.id:
+      enabled: false
+filter_set_include:
+  resource_attributes:
+    server.address:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+    server.port:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+    service.instance.id:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+filter_set_exclude:
+  resource_attributes:
+    server.address:
+      enabled: true
+      metrics_exclude:
+        - strict: "server.address-val"
+    server.port:
+      enabled: true
+      metrics_exclude:
+        - regexp: ".*"
+    service.instance.id:
+      enabled: true
+      metrics_exclude:
+        - strict: "service.instance.id-val"

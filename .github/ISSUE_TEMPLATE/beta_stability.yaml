@@ -280,6 +280,7 @@ body:
       - receiver/azurefunctions
       - receiver/azuremonitor
       - receiver/carbon
+      - receiver/cassandra
       - receiver/chrony
       - receiver/ciscoos
       - receiver/ciscoos/internal/scraper/interfacesscraper

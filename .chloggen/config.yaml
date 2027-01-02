@@ -273,6 +273,7 @@ components:
     - receiver/azure_functions
     - receiver/azure_monitor
     - receiver/carbon
+    - receiver/cassandra
     - receiver/chrony
     - receiver/cisco_os
     - receiver/cloud_foundry
