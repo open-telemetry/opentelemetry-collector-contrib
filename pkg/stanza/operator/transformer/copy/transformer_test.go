@@ -3,6 +3,7 @@
 package copy
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -301,6 +302,91 @@ func TestBuildAndProcess(t *testing.T) {
 				require.NoError(t, err)
 				fake.ExpectEntry(t, tc.output())
 			}
+		})
+	}
+}
+
+func TestCopyDoesNotShareNestedValues(t *testing.T) {
+	newBody := func() map[string]any {
+		return map[string]any{
+			"map":   map[string]any{"key": "original"},
+			"slice": []any{map[string]any{"key": "original"}, int64(1)},
+		}
+	}
+
+	cfg := NewConfig()
+	cfg.From = entry.NewBodyField()
+	cfg.To = entry.NewAttributeField("copied")
+	cfg.OutputIDs = []string{"fake"}
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	e := entry.New()
+	e.Body = newBody()
+	require.NoError(t, op.(*Transformer).Transform(e))
+	require.Equal(t, map[string]any{"copied": newBody()}, e.Attributes)
+
+	copied := e.Attributes["copied"].(map[string]any)
+	copied["map"].(map[string]any)["key"] = "changed"
+	copied["slice"].([]any)[0].(map[string]any)["key"] = "changed"
+	copied["slice"].([]any)[1] = int64(2)
+	require.Equal(t, newBody(), e.Body)
+}
+
+// A map that contains itself overflows the stack when the entry is converted to pdata.
+func TestCopyIntoOwnSubfield(t *testing.T) {
+	newEntry := func() *entry.Entry {
+		e := entry.New()
+		e.Body = map[string]any{"key": "val"}
+		e.Attributes = map[string]any{"a": map[string]any{"key": "val"}}
+		e.Resource = map[string]any{"a": map[string]any{"key": "val"}}
+		return e
+	}
+
+	cases := []struct {
+		name     string
+		from     entry.Field
+		to       entry.Field
+		expected string
+	}{
+		{
+			"body",
+			entry.NewBodyField(),
+			entry.NewBodyField("backup"),
+			`{"key": "val", "backup": {"key": "val"}}`,
+		},
+		{
+			"attribute",
+			entry.NewAttributeField("a"),
+			entry.NewAttributeField("a", "backup"),
+			`{"key": "val", "backup": {"key": "val"}}`,
+		},
+		{
+			"resource_two_levels",
+			entry.NewResourceField("a"),
+			entry.NewResourceField("a", "b", "c"),
+			`{"key": "val", "b": {"c": {"key": "val"}}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := NewConfig()
+			cfg.From = tc.from
+			cfg.To = tc.to
+			cfg.OutputIDs = []string{"fake"}
+			op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+			require.NoError(t, err)
+
+			e := newEntry()
+			require.NoError(t, op.(*Transformer).Transform(e))
+
+			value, ok := tc.from.Get(e)
+			require.True(t, ok)
+			// json.Marshal returns an error for a map that contains itself.
+			actual, err := json.Marshal(value)
+			require.NoError(t, err)
+			require.JSONEq(t, tc.expected, string(actual))
 		})
 	}
 }

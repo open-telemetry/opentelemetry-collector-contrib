@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/internal/deepcopy"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 )
 
@@ -33,5 +34,6 @@ func (t *Transformer) Transform(e *entry.Entry) error {
 	if !exist {
 		return fmt.Errorf("copy: from field does not exist in this entry: %s", t.From.String())
 	}
-	return t.To.Set(e, val)
+	// The source can contain the target, so set a copy to keep the entry free of cycles.
+	return t.To.Set(e, deepcopy.Value(val))
 }
