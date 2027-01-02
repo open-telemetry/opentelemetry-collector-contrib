@@ -49,7 +49,7 @@ type Deterministic struct {
 
 // NewDeterministic constructs a deterministic sampler from a target percentage in (0, 100].
 func NewDeterministic(percentage float64) (Sampler, error) {
-	if percentage <= 0 || percentage > 100 {
+	if !(percentage > 0 && percentage <= 100) {
 		return nil, errors.New("probabilistic sampler: sampling_percentage must be in (0, 100]")
 	}
 	rate := max(int(100.0/percentage), 1)
@@ -155,7 +155,7 @@ type EMAPercentageConfig struct {
 
 // NewEMAPercentage constructs an EMA percentage sampler from the supplied config.
 func NewEMAPercentage(cfg EMAPercentageConfig) (Sampler, error) {
-	if cfg.GoalSamplingPercentage <= 0 || cfg.GoalSamplingPercentage > 100 {
+	if !(cfg.GoalSamplingPercentage > 0 && cfg.GoalSamplingPercentage <= 100) {
 		return nil, errors.New("adaptive_percentage sampler: goal_percentage must be in (0, 100]")
 	}
 	goalRate := max(int(100.0/cfg.GoalSamplingPercentage), 1)
