@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"go.etcd.io/bbolt"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/extension/xextension/storage"
@@ -24,6 +26,15 @@ import (
 type localFileStorage struct {
 	cfg    *Config
 	logger *zap.Logger
+
+	// fileUsersMu guards fileUsers. The removal of a data file holds it, so a file in use is never removed.
+	fileUsersMu sync.Mutex
+	// fileUsers counts, per data file path, the clients that have the file open and the GetClient calls
+	// that are opening it.
+	fileUsers map[string]int
+
+	stopCleanup chan struct{}
+	cleanupWG   sync.WaitGroup
 }
 
 // Ensure this storage extension implements the appropriate interface
@@ -44,24 +55,138 @@ func newLocalFileStorage(logger *zap.Logger, config *Config) (extension.Extensio
 		}
 	}
 	return &localFileStorage{
-		cfg:    config,
-		logger: logger,
+		cfg:       config,
+		logger:    logger,
+		fileUsers: map[string]int{},
 	}, nil
 }
 
 // Start runs cleanup if configured
 func (lfs *localFileStorage) Start(context.Context, component.Host) error {
+	if lfs.cfg.CleanupUnusedFilesAfter > 0 {
+		lfs.startUnusedFilesCleanup()
+	}
 	if lfs.cfg.Compaction.CleanupOnStart {
 		return lfs.cleanup(lfs.cfg.Compaction.Directory)
 	}
 	return nil
 }
 
-// Shutdown will close any open databases
-func (*localFileStorage) Shutdown(context.Context) error {
-	// TODO clean up data files that did not have a client
-	// and are older than a threshold (possibly configurable)
+// Shutdown stops the removal of unused data files
+func (lfs *localFileStorage) Shutdown(context.Context) error {
+	if lfs.stopCleanup != nil {
+		close(lfs.stopCleanup)
+		lfs.cleanupWG.Wait()
+		lfs.stopCleanup = nil
+	}
 	return nil
+}
+
+// startUnusedFilesCleanup removes unused data files periodically. The first removal happens one interval
+// after start, so that the components have opened their clients by then.
+func (lfs *localFileStorage) startUnusedFilesCleanup() {
+	interval := min(lfs.cfg.CleanupUnusedFilesAfter, time.Hour)
+	lfs.stopCleanup = make(chan struct{})
+	lfs.cleanupWG.Go(func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				lfs.removeUnusedFiles(time.Now())
+			case <-lfs.stopCleanup:
+				return
+			}
+		}
+	})
+}
+
+// removeUnusedFiles removes the data files in the storage directory that no client has open and that were
+// last modified before the configured threshold.
+func (lfs *localFileStorage) removeUnusedFiles(now time.Time) {
+	entries, err := os.ReadDir(lfs.cfg.Directory)
+	if err != nil {
+		lfs.logger.Warn("cannot list the storage directory to remove unused data files", zap.Error(err))
+		return
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !isDataFileName(entry.Name()) {
+			continue
+		}
+		lfs.removeIfUnused(filepath.Join(lfs.cfg.Directory, entry.Name()), now)
+	}
+}
+
+func (lfs *localFileStorage) removeIfUnused(path string, now time.Time) {
+	lfs.fileUsersMu.Lock()
+	defer lfs.fileUsersMu.Unlock()
+	if lfs.fileUsers[path] > 0 {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil || now.Sub(info.ModTime()) < lfs.cfg.CleanupUnusedFilesAfter {
+		return
+	}
+	if !isUnlockedDatabase(path) {
+		return
+	}
+	if err := os.Remove(path); err != nil {
+		lfs.logger.Warn("cannot remove unused data file", zap.String("file", path), zap.Error(err))
+		return
+	}
+	lfs.logger.Info("removed unused data file", zap.String("file", path), zap.Time("lastModified", info.ModTime()))
+}
+
+// isUnlockedDatabase tells whether the file is a database that no one has open, not even another
+// file_storage instance or another process that uses the same directory.
+func isUnlockedDatabase(path string) (unlocked bool) {
+	defer func() {
+		// bbolt panics on some corrupted files; keep them.
+		if recover() != nil {
+			unlocked = false
+		}
+	}()
+	db, err := bbolt.Open(path, 0o600, &bbolt.Options{ReadOnly: true, Timeout: 100 * time.Millisecond})
+	if err != nil {
+		return false
+	}
+	return db.Close() == nil
+}
+
+// reserve records one more user of the data file and returns the function that removes it again.
+func (lfs *localFileStorage) reserve(path string) func() {
+	lfs.fileUsersMu.Lock()
+	lfs.fileUsers[path]++
+	lfs.fileUsersMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			lfs.fileUsersMu.Lock()
+			defer lfs.fileUsersMu.Unlock()
+			lfs.fileUsers[path]--
+			if lfs.fileUsers[path] <= 0 {
+				delete(lfs.fileUsers, path)
+			}
+		})
+	}
+}
+
+// isDataFileName tells whether a file name is one that GetClient gives to a data file.
+func isDataFileName(name string) bool {
+	if len(name) == sha256.Size*2 {
+		if _, err := hex.DecodeString(name); err == nil {
+			return true
+		}
+	}
+	if strings.HasSuffix(name, ".backup") {
+		return false
+	}
+	for _, kind := range []component.Kind{component.KindReceiver, component.KindProcessor, component.KindExporter, component.KindExtension, component.KindConnector} {
+		if strings.HasPrefix(name, kindString(kind)+"_") {
+			return true
+		}
+	}
+	return strings.HasPrefix(name, "other_")
 }
 
 // GetClient returns a storage client for an individual component
@@ -76,12 +201,19 @@ func (lfs *localFileStorage) GetClient(ctx context.Context, kind component.Kind,
 	rawName = sanitize(rawName)
 	absoluteName := filepath.Join(lfs.cfg.Directory, rawName)
 
+	// The file is reserved until GetClient returns, through any recovery and compaction, and then for as
+	// long as the client is open, so that it is not removed as unused meanwhile.
+	release := lfs.reserve(absoluteName)
+	defer release()
+
 	// Try to create client, handling panics if recreate is enabled
 	client, err := lfs.createClientWithPanicRecovery(absoluteName)
 
 	// If the error is due to filename being too long, truncate and try again
 	if errors.Is(err, syscall.ENAMETOOLONG) {
 		hashedName := filepath.Join(lfs.cfg.Directory, hash(rawName))
+		releaseHashed := lfs.reserve(hashedName)
+		defer releaseHashed()
 		lfs.logger.Warn("filename too long, using hashed filename instead",
 			zap.String("originalFile", absoluteName), zap.String("component", rawName), zap.String("hashedFileName", hashedName))
 		client, err = lfs.createClientWithPanicRecovery(hashedName)
@@ -104,6 +236,7 @@ func (lfs *localFileStorage) GetClient(ctx context.Context, kind component.Kind,
 		}
 	}
 
+	client.onClose = lfs.reserve(absoluteName)
 	return client, nil
 }
 

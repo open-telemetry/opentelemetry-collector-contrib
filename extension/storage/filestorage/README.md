@@ -59,6 +59,11 @@ See (#35899)[https://github.com/open-telemetry/opentelemetry-collector-contrib/i
 If the database fails to open due to corruption (resulting in a panic), the corrupted file will be automatically renamed to `{filename}.{ISO 8601 timestamp}.backup` and a new data file will be created from scratch. This allows the collector to continue operating even when encountering certain bbolt panics. If no corruption is detected, the existing database continues to be used normally.
 There may still be scenarios where manually removing or renaming the file may be required, and this feature flag is not a panacea for all bbolt panics you can encounter.
 
+`cleanup_unused_files_after` (default: `0`, off) removes the data files in `directory` that no component has open and that were last modified longer ago than this duration, for example `24h`.
+The check runs at least once an hour, or once per this duration if it is shorter, and the first check runs one interval after the collector starts.
+It is meant for components that are created and stopped at runtime, such as the receivers that the `receiver_creator` starts for each pod, whose data files are otherwise never removed.
+A file that a component has open is never removed, however long ago it was last written, so the file of a running but idle receiver stays. Neither is a file that another process or another `file_storage` instance has open, or that is not a database. Backups of corrupted databases and compaction temporary files are not removed.
+
 > [!Note]
 > When database corruption is detected and automatic recovery is triggered, the corrupted data will be moved to a `.backup` file. While this prevents complete data loss, the collector will start with a fresh database, which may lead to data duplication or loss of component state.
 

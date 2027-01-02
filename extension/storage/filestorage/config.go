@@ -35,6 +35,10 @@ type Config struct {
 	directoryPermissionsParsed int64  `mapstructure:"-,omitempty"`
 
 	Recreate bool `mapstructure:"recreate,omitempty"`
+
+	// CleanupUnusedFilesAfter removes the data files in Directory that no component has open and that were
+	// last modified longer ago than this. 0, the default, keeps all files.
+	CleanupUnusedFilesAfter time.Duration `mapstructure:"cleanup_unused_files_after,omitempty"`
 }
 
 // CompactionConfig defines configuration for optional file storage compaction.
@@ -110,6 +114,10 @@ func (cfg *Config) Validate() error {
 
 	if cfg.Compaction.OnRebound && cfg.Compaction.CheckInterval <= 0 {
 		return errors.New("compaction check interval must be positive when rebound compaction is set")
+	}
+
+	if cfg.CleanupUnusedFilesAfter < 0 {
+		return errors.New("cleanup_unused_files_after cannot be negative")
 	}
 
 	if cfg.CreateDirectory {
