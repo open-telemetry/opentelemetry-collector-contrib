@@ -1158,9 +1158,19 @@ func TestStatsDParser_Aggregate(t *testing.T) {
 			if tt.err != nil {
 				assert.Equal(t, tt.err, err)
 			} else {
-				assert.Equal(t, tt.expectedGauges, p.instrumentsByAddress[addrKey].gauges)
-				assert.Equal(t, tt.expectedCounters, p.instrumentsByAddress[addrKey].counters)
-				assert.Equal(t, tt.expectedTimer, p.instrumentsByAddress[addrKey].timersAndDistributions)
+				inst := p.instrumentsByAddress[addrKey]
+				assert.Equal(t, tt.expectedGauges, inst.gauges)
+				assert.Equal(t, tt.expectedCounters, inst.counters)
+				var gotTimers []pmetric.ScopeMetrics
+				if len(inst.timersAndDistributions) > 0 {
+					gotTimers = make([]pmetric.ScopeMetrics, 0, len(inst.timersAndDistributions))
+					for _, obs := range inst.timersAndDistributions {
+						ilm := pmetric.NewScopeMetrics()
+						appendGaugeObservationMetric(inst.gaugeObservationSeries[obs.seriesIdx], obs.value, obs.timestamp, ilm)
+						gotTimers = append(gotTimers, ilm)
+					}
+				}
+				assert.Equal(t, tt.expectedTimer, gotTimers)
 			}
 		})
 	}
@@ -1701,18 +1711,13 @@ func TestStatsDParser_GetMetricsWithMetricType(t *testing.T) {
 			0,
 		), false, protocol.CounterTypeInt,
 	)
-	instrument.timersAndDistributions = append(instrument.timersAndDistributions, buildGaugeMetric(
-		testStatsDMetric(
-			"statsdTestMetric1",
-			10102,
-			false,
-			"ms",
-			0,
-			[]string{"mykey2", "metric_type"},
-			[]string{"myvalue2", "gauge"},
-			0,
-		), time.Unix(711, 0),
-	))
+	instrument.recordGaugeObservation(
+		testDescription("statsdTestMetric1", "ms",
+			[]string{"mykey2", "metric_type"}, []string{"myvalue2", "gauge"}),
+		"",
+		10102,
+		time.Unix(711, 0),
+	)
 	instrument.summaries = map[statsDMetricDescription]summaryMetric{
 		testDescription("statsdTestMetric1", "h",
 			[]string{"mykey"}, []string{"myvalue"}): {
@@ -2641,4 +2646,80 @@ func TestStatsDParser_HistogramMaxSizePerType(t *testing.T) {
 			assert.Equal(t, int32(4), scales["timer.metric"], "timer must keep its own max_size (160)")
 		})
 	}
+}
+
+func TestStatsDParser_GaugeObserverCompactRetention(t *testing.T) {
+	origTimeNow := timeNowFunc
+	t.Cleanup(func() { timeNowFunc = origTimeNow })
+
+	currentSec := int64(1000)
+	timeNowFunc = func() time.Time {
+		currentSec++
+		return time.Unix(currentSec, 0)
+	}
+
+	p := &StatsDParser{
+		BuildInfo: component.BuildInfo{Version: "test-1.0"},
+	}
+	require.NoError(t, p.Initialize(true, false, false, false, false, []protocol.TimerHistogramMapping{
+		{StatsdType: protocol.TimingTypeName, ObserverType: protocol.GaugeObserver},
+		{StatsdType: protocol.HistogramTypeName, ObserverType: protocol.GaugeObserver},
+	}, protocol.CounterTypeInt))
+
+	addr, err := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+	require.NoError(t, err)
+
+	// Interleave repeated timer, histogram, and distribution samples across two tag sets.
+	samples := []struct {
+		line       string
+		wantName   string
+		wantType   string
+		wantEnv    string
+		wantValue  float64
+		wantTsSecs int64
+	}{
+		{"req.latency:10.5|ms|#env:prod", "req.latency", "timing", "prod", 10.5, 1002},
+		{"req.size:200|h|#env:prod", "req.size", "histogram", "prod", 200, 1003},
+		{"req.latency:25.0|ms|#env:prod", "req.latency", "timing", "prod", 25.0, 1004},
+		{"req.latency:30.25|ms|#env:staging", "req.latency", "timing", "staging", 30.25, 1005},
+		{"req.dist:42|d|#env:prod", "req.dist", "distribution", "prod", 42, 1006},
+		{"req.latency:15.5|ms|#env:prod", "req.latency", "timing", "prod", 15.5, 1007},
+	}
+
+	for _, s := range samples {
+		require.NoError(t, p.Aggregate(s.line, addr))
+	}
+
+	inst := p.instrumentsByAddress[newNetAddr(addr)]
+	// 6 total observations across 4 unique (name, type, attrs) series.
+	assert.Len(t, inst.timersAndDistributions, 6)
+	assert.Len(t, inst.gaugeObservationSeries, 4)
+
+	batches := p.GetMetrics()
+	require.Len(t, batches, 1)
+	scopeMetrics := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+	require.Equal(t, len(samples), scopeMetrics.Len())
+
+	for i, want := range samples {
+		sm := scopeMetrics.At(i)
+		assert.Equal(t, receiverName, sm.Scope().Name())
+		assert.Equal(t, "test-1.0", sm.Scope().Version())
+		require.Equal(t, 1, sm.Metrics().Len())
+		m := sm.Metrics().At(0)
+		assert.Equal(t, want.wantName, m.Name())
+		assert.Equal(t, pmetric.MetricTypeGauge, m.Type())
+		require.Equal(t, 1, m.Gauge().DataPoints().Len())
+		dp := m.Gauge().DataPoints().At(0)
+		assert.Equal(t, want.wantValue, dp.DoubleValue())
+		assert.Equal(t, time.Unix(want.wantTsSecs, 0).UTC(), dp.Timestamp().AsTime().UTC())
+		envVal, ok := dp.Attributes().Get("env")
+		require.True(t, ok)
+		assert.Equal(t, want.wantEnv, envVal.Str())
+		mtVal, ok := dp.Attributes().Get(tagMetricType)
+		require.True(t, ok)
+		assert.Equal(t, want.wantType, mtVal.Str())
+	}
+
+	// Verify state is cleared after flush.
+	assert.Empty(t, p.GetMetrics())
 }
