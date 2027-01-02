@@ -2037,10 +2037,21 @@ func TestParseCRIOFields(t *testing.T) {
 // Files are read concurrently and share one parser.
 func TestProcessBatchConcurrentFormats(t *testing.T) {
 	p := newTestParser(t)
+	fake := testutil.NewFakeOutput(t)
+	p.OutputOperators = []operator.Operator{fake}
+
+	var received []*entry.Entry
+	var collector sync.WaitGroup
+	collector.Go(func() {
+		for e := range fake.Received {
+			received = append(received, e)
+		}
+	})
+
 	var wg sync.WaitGroup
 	for _, line := range []string{
-		`{"log":"hello","stream":"stdout","time":"2024-04-13T07:59:37.505201169Z"}`,
-		`2024-04-13T07:59:37.505201169-05:00 stdout F hello`,
+		`{"log":"docker","stream":"stdout","time":"2024-04-13T07:59:37.505201169Z"}`,
+		`2024-04-13T07:59:37.505201169-05:00 stdout F cri`,
 	} {
 		wg.Go(func() {
 			for range 1000 {
@@ -2052,5 +2063,24 @@ func TestProcessBatchConcurrentFormats(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	require.NoError(t, p.Stop())
+	stopErr := p.Stop()
+	close(fake.Received)
+	collector.Wait()
+	require.NoError(t, stopErr)
+
+	require.Len(t, received, 2000)
+	expectedTimes := map[string]time.Time{
+		"docker": time.Date(2024, time.April, 13, 7, 59, 37, 505201169, time.UTC),
+		"cri":    time.Date(2024, time.April, 13, 12, 59, 37, 505201169, time.UTC),
+	}
+	counts := make(map[string]int)
+	for _, e := range received {
+		body, ok := e.Body.(string)
+		require.True(t, ok)
+		expected, ok := expectedTimes[body]
+		require.True(t, ok, "unexpected body %q", body)
+		assert.True(t, expected.Equal(e.Timestamp), "body %q: expected %s, got %s", body, expected, e.Timestamp)
+		counts[body]++
+	}
+	assert.Equal(t, map[string]int{"docker": 1000, "cri": 1000}, counts)
 }
