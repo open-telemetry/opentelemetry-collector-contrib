@@ -50,6 +50,10 @@ func (l *latency) Evaluate(_ context.Context, _ pcommon.TraceID, traceData *samp
 			maxTime = span.EndTimestamp()
 		}
 
+		if minTime == 0 {
+			return false
+		}
+
 		// Timestamps are already nanoseconds since epoch. Subtracting them
 		// and dividing by a millisecond is the same truncation as
 		// time.Duration.Milliseconds, without converting each value to time.Time.

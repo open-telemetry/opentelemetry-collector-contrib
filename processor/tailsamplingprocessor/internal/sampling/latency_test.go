@@ -91,7 +91,7 @@ func TestEvaluate_Latency_ZeroStartTimestamp(t *testing.T) {
 				start pcommon.Timestamp
 				end   pcommon.Timestamp
 			}{
-				{0, pcommon.Timestamp(5 * time.Millisecond)},
+				{0, pcommon.NewTimestampFromTime(now)},
 				{
 					pcommon.NewTimestampFromTime(now),
 					pcommon.NewTimestampFromTime(now.Add(10 * time.Millisecond)),
@@ -108,7 +108,7 @@ func TestEvaluate_Latency_ZeroStartTimestamp(t *testing.T) {
 					pcommon.NewTimestampFromTime(now),
 					pcommon.NewTimestampFromTime(now.Add(10 * time.Millisecond)),
 				},
-				{0, pcommon.Timestamp(5 * time.Millisecond)},
+				{0, pcommon.NewTimestampFromTime(now)},
 			},
 		},
 	}
