@@ -2,7 +2,7 @@ change_type: bug_fix
 
 component: processor/metricsgeneration
 
-note: Reject calculate rules with a missing or invalid operation during configuration validation instead of silently skipping them.
+note: Reject rules with a missing or invalid operation during configuration validation instead of silently skipping them.
 
 issues: [55188]
 
