@@ -829,3 +829,44 @@ func TestGzipCancelledDuringEmit(t *testing.T) {
 		})
 	}
 }
+
+func TestGzipIncompleteStreamDeferred(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	path := filepath.Join(tempDir, "stream.log.gz")
+
+	gzipFile, err := os.Create(path)
+	require.NoError(t, err)
+	gzipWriter := gzip.NewWriter(gzipFile)
+	_, err = gzipWriter.Write([]byte("line1\nline2\n"))
+	require.NoError(t, err)
+	require.NoError(t, gzipWriter.Flush())
+
+	f, sink := testFactory(t, withCompression("gzip"))
+	readFile, err := os.Open(path)
+	require.NoError(t, err)
+	defer readFile.Close()
+
+	fp, err := f.NewFingerprint(readFile)
+	require.NoError(t, err)
+	reader, err := f.NewReader(readFile, fp)
+	require.NoError(t, err)
+	defer reader.Close()
+
+	// Poll while gzip stream is incomplete (flushed but not closed): no tokens emitted and Offset stays 0.
+	reader.ReadToEnd(t.Context())
+	sink.ExpectNoCalls(t)
+	assert.Equal(t, int64(0), reader.Offset)
+
+	// Finish writing and close the gzip stream; next poll reads all lines cleanly.
+	_, err = gzipWriter.Write([]byte("line3\nline4\n"))
+	require.NoError(t, err)
+	require.NoError(t, gzipWriter.Close())
+	require.NoError(t, gzipFile.Close())
+
+	reader.ReadToEnd(t.Context())
+	sink.ExpectTokens(t, []byte("line1"), []byte("line2"), []byte("line3"), []byte("line4"))
+	assert.Equal(t, int64(4), reader.RecordNum)
+	assert.Positive(t, reader.Offset)
+}
