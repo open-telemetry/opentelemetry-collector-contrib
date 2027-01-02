@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +48,7 @@ type azureBlobExporter struct {
 }
 
 type blobNameTemplate struct {
+	marker  []byte
 	metrics *template.Template
 	logs    *template.Template
 	traces  *template.Template
@@ -298,19 +300,24 @@ func (e *azureBlobExporter) start(_ context.Context, host component.Host) error 
 	if e.config.BlobNameFormat.TemplateEnabled {
 		// pre-parse templates to catch error early
 		e.blobNameTemplate = &blobNameTemplate{}
+		if e.config.BlobNameFormat.TimeParserEnabled {
+			// Use a per-exporter delimiter independent of the rendered data.
+			e.blobNameTemplate.marker = make([]byte, 16)
+			_, _ = cryptorand.Read(e.blobNameTemplate.marker)
+		}
 		var err error
 
-		e.blobNameTemplate.metrics, err = template.New("metrics").Funcs(tempFuncs).Parse(e.config.BlobNameFormat.MetricsFormat)
+		e.blobNameTemplate.metrics, err = e.blobNameTemplate.parse("metrics", e.config.BlobNameFormat.MetricsFormat)
 		if err != nil {
 			return fmt.Errorf("failed to parse metrics blob name template: %w", err)
 		}
 
-		e.blobNameTemplate.logs, err = template.New("logs").Funcs(tempFuncs).Parse(e.config.BlobNameFormat.LogsFormat)
+		e.blobNameTemplate.logs, err = e.blobNameTemplate.parse("logs", e.config.BlobNameFormat.LogsFormat)
 		if err != nil {
 			return fmt.Errorf("failed to parse logs blob name template: %w", err)
 		}
 
-		e.blobNameTemplate.traces, err = template.New("traces").Funcs(tempFuncs).Parse(e.config.BlobNameFormat.TracesFormat)
+		e.blobNameTemplate.traces, err = e.blobNameTemplate.parse("traces", e.config.BlobNameFormat.TracesFormat)
 		if err != nil {
 			return fmt.Errorf("failed to parse traces blob name template: %w", err)
 		}
@@ -342,18 +349,18 @@ func (e *azureBlobExporter) generateBlobNameWithCompression(signal pipeline.Sign
 		return "", fmt.Errorf("unsupported signal type: %v", signal)
 	}
 
-	// if template enabled, parse and apply template. if met error, fallback to default blob name format
+	layout := blobNameLayout{text: format}
 	if e.config.BlobNameFormat.TemplateEnabled {
 		// Render template with telemetry data
 		rendered, err := e.renderBlobNameTemplate(signal, telemetryData)
 		if err != nil {
 			e.logger.Warn("Failed to execute blob name template, using default blob name format", zap.Error(err))
 		} else {
-			format = rendered
+			layout = rendered
 		}
 	}
 
-	return e.finalizeBlobName(e.resolveBlobName(e.now(), format)), nil
+	return e.finalizeBlobName(e.resolveBlobName(e.now(), layout)), nil
 }
 
 func (e *azureBlobExporter) now() time.Time {
@@ -378,18 +385,19 @@ type resolvedBlobName struct {
 // Partitioning groups by this result, so any new deterministic part of the
 // name must be applied here; applying it later could give two groups the same
 // final blob name, and the second upload would overwrite the first.
-func (e *azureBlobExporter) resolveBlobName(now time.Time, format string) resolvedBlobName {
+func (e *azureBlobExporter) resolveBlobName(now time.Time, layout blobNameLayout) resolvedBlobName {
+	format := layout.text
 	var resolved resolvedBlobName
 	if e.config.BlobNameFormat.SerialNumEnabled && e.config.BlobNameFormat.SerialNumBeforeExtension {
 		// The serial number goes before the file extension if there is one
 		ext := filepath.Ext(format)
 		resolved = resolvedBlobName{
-			prefix: e.parseTimeInBlobName(now, strings.TrimSuffix(format, ext)),
+			prefix: e.parseTimeInBlobName(now, strings.TrimSuffix(format, ext), layout.values),
 			suffix: ext,
 		}
 	} else {
 		// The serial number goes after any potential file extension to minimize performance impact when high throughput
-		resolved = resolvedBlobName{prefix: e.parseTimeInBlobName(now, format)}
+		resolved = resolvedBlobName{prefix: e.parseTimeInBlobName(now, format, layout.values)}
 	}
 
 	resolved.suffix = xcompression.AppendFileExtension(resolved.suffix, e.config.Compression)
@@ -404,19 +412,27 @@ func (e *azureBlobExporter) finalizeBlobName(resolved resolvedBlobName) string {
 	return fmt.Sprintf("%s_%d%s", resolved.prefix, randomInRange(0, int(e.config.BlobNameFormat.SerialNumRange)), resolved.suffix)
 }
 
-func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) string {
+func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string, values []nameRange) string {
 	if !e.config.BlobNameFormat.TimeParserEnabled {
 		return format
 	}
 
 	ranges := e.config.BlobNameFormat.TimeParserRanges
 	if len(ranges) == 0 {
-		// No ranges specified, parse entire string
-		return now.Format(format)
+		if len(values) == 0 {
+			return now.Format(format)
+		}
+		// A common layout is a resource attribute followed by a date path.
+		if len(values) == 1 && values[0].start == 0 {
+			end := min(values[0].end, len(format))
+			return format[:end] + now.Format(format[end:])
+		}
 	}
 
-	type timeRange struct{ start, end int }
-	parsed := make([]timeRange, 0, len(ranges))
+	parsed := []nameRange{{0, len(format)}}
+	if len(ranges) > 0 {
+		parsed = make([]nameRange, 0, len(ranges))
+	}
 	for _, r := range ranges {
 		start, end, err := parseRange(r)
 		if err != nil {
@@ -426,9 +442,9 @@ func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) st
 		if start >= len(format) {
 			continue
 		}
-		parsed = append(parsed, timeRange{start, min(end, len(format))})
+		parsed = append(parsed, nameRange{start, min(end, len(format))})
 	}
-	slices.SortStableFunc(parsed, func(a, b timeRange) int {
+	slices.SortStableFunc(parsed, func(a, b nameRange) int {
 		return cmp.Compare(a.start, b.start)
 	})
 
@@ -442,7 +458,28 @@ func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) st
 			continue
 		}
 		result.WriteString(format[cursor:start])
-		result.WriteString(now.Format(format[start:r.end]))
+		// Copy action output verbatim, including values split across ranges.
+		for len(values) > 0 && values[0].start < r.end {
+			v := values[0]
+			if v.end <= start {
+				values = values[1:]
+				continue
+			}
+			if start < v.start {
+				result.WriteString(now.Format(format[start:v.start]))
+				start = v.start
+			}
+			end := min(v.end, r.end)
+			result.WriteString(format[start:end])
+			start = end
+			if v.end > r.end {
+				break
+			}
+			values = values[1:]
+		}
+		if start < r.end {
+			result.WriteString(now.Format(format[start:r.end]))
+		}
 		cursor = r.end
 	}
 	result.WriteString(format[cursor:])
@@ -486,7 +523,7 @@ func (e *azureBlobExporter) ConsumeTraces(ctx context.Context, td ptrace.Traces)
 
 // renderBlobNameTemplate executes the blob name template for the given signal
 // against telemetryData and returns the rendered output.
-func (e *azureBlobExporter) renderBlobNameTemplate(signal pipeline.Signal, telemetryData any) (string, error) {
+func (e *azureBlobExporter) renderBlobNameTemplate(signal pipeline.Signal, telemetryData any) (blobNameLayout, error) {
 	var tmpl *template.Template
 	switch signal {
 	case pipeline.SignalMetrics:
@@ -496,14 +533,14 @@ func (e *azureBlobExporter) renderBlobNameTemplate(signal pipeline.Signal, telem
 	case pipeline.SignalTraces:
 		tmpl = e.blobNameTemplate.traces
 	default:
-		return "", fmt.Errorf("unsupported signal type: %v", signal)
+		return blobNameLayout{}, fmt.Errorf("unsupported signal type: %v", signal)
 	}
 
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, telemetryData); err != nil {
-		return "", err
+		return blobNameLayout{}, err
 	}
-	return buf.String(), nil
+	return e.blobNameTemplate.layout(buf.Bytes()), nil
 }
 
 func (e *azureBlobExporter) consumeData(ctx context.Context, blobName string, data []byte, signal pipeline.Signal) error {

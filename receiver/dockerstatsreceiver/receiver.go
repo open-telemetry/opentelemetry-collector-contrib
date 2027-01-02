@@ -30,10 +30,7 @@ import (
 // https://github.com/open-telemetry/semantic-conventions/blob/main/docs/resource/container.md
 const containerLabelAttributePrefix = "container.label."
 
-var (
-	defaultDockerAPIVersion         = docker.MustNewAPIVersion("1.44")
-	minimumRequiredDockerAPIVersion = docker.MustNewAPIVersion("1.25")
-)
+var minimumRequiredDockerAPIVersion = docker.MustNewAPIVersion("1.25")
 
 type resultV2 struct {
 	stats     *ctypes.StatsResponse

@@ -106,7 +106,7 @@ func parseElement(parent *xmlquery.Node, parentMap *pcommon.Map, depth int) erro
 
 			sliceValue := childrenSlice.AppendEmpty()
 			sliceMap := sliceValue.SetEmptyMap()
-			childMap.CopyTo(sliceMap)
+			childMap.MoveTo(sliceMap)
 			continue
 		}
 
@@ -124,7 +124,7 @@ func parseElement(parent *xmlquery.Node, parentMap *pcommon.Map, depth int) erro
 			continue
 		}
 
-		childMap.CopyTo(parentMap.PutEmptyMap(child.Data))
+		childMap.MoveTo(parentMap.PutEmptyMap(child.Data))
 	}
 
 	return nil

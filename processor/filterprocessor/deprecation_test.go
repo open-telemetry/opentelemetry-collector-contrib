@@ -214,6 +214,7 @@ func TestDeprecatedConditionsWarning(t *testing.T) {
 			entry := entries[0]
 			assert.Equal(t, zapcore.WarnLevel, entry.Level)
 			assert.Contains(t, entry.Message, strconv.Quote(tt.replacement))
+			assert.Contains(t, entry.Message, legacyConfigurationDocsURL)
 			for _, key := range allKeys {
 				if slices.Contains(tt.wantKeys, key) {
 					assert.Contains(t, entry.Message, strconv.Quote(key))

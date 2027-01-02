@@ -75,6 +75,10 @@ type mySQLScraper struct {
 	lastExecutionTimestamp time.Time
 	serviceInstanceID      string
 	serverEndpoint         resolvedEndpoint
+	// databaseFilter limits the table and index metrics to the allowed databases.
+	// The statement events, top queries and query samples are filtered by the
+	// client, in their queries.
+	databaseFilter databaseFilter
 
 	// detectedVersion is the database product and version detected at Connect time.
 	// It is set once during start() and used to stamp the db.system.name and
@@ -113,6 +117,7 @@ func newMySQLScraper(
 		lastExecutionTimestamp: time.Unix(0, 0),
 		serviceInstanceID:      serviceInstanceID,
 		serverEndpoint:         serverEndpoint,
+		databaseFilter:         newDatabaseFilter(config),
 	}, nil
 }
 
@@ -794,6 +799,9 @@ func (m *mySQLScraper) scrapeTableStats(now pcommon.Timestamp, errs *scrapererro
 
 	for i := range tableStats {
 		s := tableStats[i]
+		if !m.databaseFilter.allows(s.schema) {
+			continue
+		}
 		// counts
 		m.mb.RecordMysqlTableRowsDataPoint(now, s.rows, s.name, s.schema)
 		m.mb.RecordMysqlTableAverageRowLengthDataPoint(now, s.averageRowLength, s.name, s.schema)
@@ -816,6 +824,9 @@ func (m *mySQLScraper) scrapeAutoIncrementStats(now pcommon.Timestamp, errs *scr
 
 	for i := range autoIncrementStats {
 		s := autoIncrementStats[i]
+		if !m.databaseFilter.allows(s.schema) {
+			continue
+		}
 		m.mb.RecordMysqlTableAutoIncrementLimitDataPoint(now, s.maxValue, s.table, s.schema, s.column)
 		m.mb.RecordMysqlTableAutoIncrementUsageDataPoint(now, s.currentValue, s.table, s.schema, s.column)
 		m.mb.RecordMysqlTableAutoIncrementUtilizationDataPoint(now, s.utilizationRatio, s.table, s.schema, s.column)
@@ -946,6 +957,9 @@ func (m *mySQLScraper) scrapeTableIoWaitsStats(now pcommon.Timestamp, errs *scra
 
 	for i := range tableIoWaitsStats {
 		s := tableIoWaitsStats[i]
+		if !m.databaseFilter.allows(s.schema) {
+			continue
+		}
 		// counts
 		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, s.countDelete, metadata.AttributeIoWaitsOperationsDelete, s.name, s.schema)
 		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, s.countFetch, metadata.AttributeIoWaitsOperationsFetch, s.name, s.schema)
@@ -982,6 +996,9 @@ func (m *mySQLScraper) scrapeIndexIoWaitsStats(now pcommon.Timestamp, errs *scra
 
 	for i := range indexIoWaitsStats {
 		s := indexIoWaitsStats[i]
+		if !m.databaseFilter.allows(s.schema) {
+			continue
+		}
 		// counts
 		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, s.countDelete, metadata.AttributeIoWaitsOperationsDelete, s.name, s.schema, s.index)
 		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, s.countFetch, metadata.AttributeIoWaitsOperationsFetch, s.name, s.schema, s.index)
@@ -1075,6 +1092,9 @@ func (m *mySQLScraper) scrapeTableLockWaitEventStats(now pcommon.Timestamp, errs
 
 	for i := range tableLockWaitEventStats {
 		s := tableLockWaitEventStats[i]
+		if !m.databaseFilter.allows(s.schema) {
+			continue
+		}
 		// read data points
 		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, s.countReadNormal, s.schema, s.name, metadata.AttributeReadLockTypeNormal)
 		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, s.countReadWithSharedLocks, s.schema, s.name, metadata.AttributeReadLockTypeWithSharedLocks)
@@ -1119,9 +1139,8 @@ func (m *mySQLScraper) scrapeReplicaStatusStats(now pcommon.Timestamp) {
 	for i := range replicaStatusStats {
 		s := replicaStatusStats[i]
 
-		val, _ := s.secondsBehindSource.Value()
-		if val != nil {
-			m.mb.RecordMysqlReplicaTimeBehindSourceDataPoint(now, val.(int64))
+		if s.secondsBehindSource.Valid {
+			m.mb.RecordMysqlReplicaTimeBehindSourceDataPoint(now, s.secondsBehindSource.Int64)
 		}
 
 		m.mb.RecordMysqlReplicaSQLDelayDataPoint(now, s.sqlDelay)
@@ -1158,11 +1177,17 @@ func (m *mySQLScraper) recordReplicaOpenTempTables(now pcommon.Timestamp, global
 }
 
 func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	queries, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
+	queries, skipped, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.effectiveLookbackTime(), m.detectedVersion.supportsQuerySampleText())
 	if err != nil {
-		m.logger.Error("Failed to fetch top queries", zap.Error(err))
-		errs.AddPartial(1, err)
-		return
+		if len(queries) == 0 {
+			m.logger.Error("Failed to fetch top queries", zap.Error(err))
+			errs.AddPartial(1, err)
+			return
+		}
+		m.logger.Warn("some top query rows were skipped",
+			zap.Int("skipped_rows", skipped),
+			zap.Error(err))
+		errs.AddPartial(skipped, err)
 	}
 
 	// Drop rows without digest_text before diffing and ranking. MySQL aggregates statements that
@@ -1176,29 +1201,29 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 			zap.Int("count", droppedQueries))
 	}
 
-	sumTimerWaitInPicoSecondsDiff := make([]int64, len(queries))
+	sumTimerWaitNsDiff := make([]int64, len(queries))
 	for i, q := range queries {
-		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitInPicoSeconds); cached && diff > 0 {
-			sumTimerWaitInPicoSecondsDiff[i] = diff
+		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitNs); cached && diff > 0 {
+			sumTimerWaitNsDiff[i] = diff
 		}
 	}
 
-	// sort the rows based on the sumTimerWaitInPicoSecondsDiff in descending order,
+	// sort the rows based on the sumTimerWaitNsDiff in descending order,
 	// only report first T(T=topQueryCount) rows.
-	queries = sortTopQueries(queries, sumTimerWaitInPicoSecondsDiff, m.config.TopQueryCollection.TopQueryCount)
+	queries = sortTopQueries(queries, sumTimerWaitNsDiff, m.config.TopQueryCollection.TopQueryCount)
 
 	// sort the totalElapsedTimeDiffs in descending order as well
-	sort.Slice(sumTimerWaitInPicoSecondsDiff, func(i, j int) bool { return sumTimerWaitInPicoSecondsDiff[i] > sumTimerWaitInPicoSecondsDiff[j] })
+	sort.Slice(sumTimerWaitNsDiff, func(i, j int) bool { return sumTimerWaitNsDiff[i] > sumTimerWaitNsDiff[j] })
 
 	m.lastExecutionTimestamp = now.AsTime()
 
 	for i, q := range queries {
 		// skip the rest queries due to desc order
-		if sumTimerWaitInPicoSecondsDiff[i] == 0 {
+		if sumTimerWaitNsDiff[i] == 0 {
 			break
 		}
 
-		sumTimerWaitVal := float64(sumTimerWaitInPicoSecondsDiff[i]) / 1_000_000_000_000.0 // convert to seconds
+		sumTimerWaitVal := float64(sumTimerWaitNsDiff[i]) / 1_000_000_000.0 // convert nanoseconds to seconds
 
 		cached, countStarVal := m.cacheAndDiff(q.schemaName, q.digest, "count_star", q.countStar)
 		if !cached {
@@ -1350,7 +1375,11 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 
 		queryPlanCacheID := m.getQueryPlanCacheID(sample.digest, sample.digestText)
 
-		if sample.digest != "" {
+		// A session of a database the filter leaves out is only sampled because
+		// it blocks a session of an allowed database, directly or through a
+		// chain of lock waits (see querySample.tmpl). Its statement is reported
+		// but not explained, so the receiver runs no query against that database.
+		if sample.digest != "" && m.databaseFilter.allows(sample.processlistDB) {
 			queryPlan = m.retrieveQueryPlan(sample.digestText, sample.sqlText, sample.processlistDB, sample.digest, queryPlanCacheID)
 		}
 
@@ -1359,6 +1388,7 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			queryPlanHash = queryPlanCacheID
 		}
 
+		waitTime := m.sanitizeWaitTime(sample.waitTime)
 		blockerDetailsJSON, blockerCount := m.deriveBlockingCount(sample.blockerDetails)
 		blockingStartTime := deriveBlockingStartTime(serverBootTime, now.AsTime(), sample.blockingStatementTimerStart)
 
@@ -1382,7 +1412,7 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			sample.sessionStatus,
 			sample.sessionID,
 			sample.statementTimerWait,
-			sample.waitTime,
+			waitTime,
 			clientAddress,
 			clientPort,
 			networkPeerAddress,
@@ -1395,6 +1425,7 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			sample.blockingLockType,
 			sample.blockingObjectSchema,
 			sample.blockingObjectName,
+			sample.statementEventID,
 		)
 
 		// The plan describes the statement rather than this execution of it, so it carries neither the
@@ -1461,6 +1492,31 @@ func createCacheKey(dbName, digestTextHash string) string {
 func getDigestTextHash(digestText string) string {
 	sum := sha256.Sum256([]byte(digestText))
 	return hex.EncodeToString(sum[:])
+}
+
+// maxPlausibleWaitSeconds bounds mysql.events_waits_current.timer_wait.
+// Backstop for an observed Aurora MySQL overflow (redo_log_flush wait) where
+// the reading is exactly 2^64 picoseconds: a small negative difference
+// wrapping in unsigned arithmetic in the server-computed TIMER_WAIT of an
+// in-progress wait. This is not a growth problem, so do not raise the ceiling
+// for it; 0 is close to the true value. Set generously above any legitimate
+// wait -- including long lock waits during real blocking incidents, which
+// mysql.blocking.* surfaces and must not be zeroed -- so this only ever
+// catches the wrap case, not slow-but-real waits.
+const maxPlausibleWaitSeconds = 86400.0
+
+// sanitizeWaitTime clamps an implausible mysql.events_waits_current.timer_wait
+// reading to zero. Deliberately has no notion of wait category: it's a
+// mechanism-agnostic plausibility backstop, not a diagnosis of why a given
+// reading is wrong. Logged at Debug: the wrap is a server quirk operators
+// cannot act on, and a stuck session would otherwise log every scrape.
+func (m *mySQLScraper) sanitizeWaitTime(waitTime float64) float64 {
+	if waitTime > maxPlausibleWaitSeconds {
+		m.logger.Debug("Discarding implausible mysql.events_waits_current.timer_wait reading",
+			zap.Float64("timer_wait_seconds", waitTime))
+		return 0
+	}
+	return waitTime
 }
 
 // blockingStartTimeSkewAllowance is how far past the scrape time a derived
@@ -1672,7 +1728,10 @@ func sortTopQueries(queries []topQuery, values []int64, maximum uint64) []topQue
 	heap.Init(&pq)
 
 	for pq.Len() > 0 && len(results) < int(maximum) {
-		item := heap.Pop(&pq).(*priorityqueue.QueueItem[topQuery, int64])
+		item, ok := heap.Pop(&pq).(*priorityqueue.QueueItem[topQuery, int64])
+		if !ok {
+			break
+		}
 		results = append(results, item.Value)
 	}
 	return results

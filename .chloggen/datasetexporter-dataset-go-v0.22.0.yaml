@@ -1,0 +1,6 @@
+change_type: enhancement
+component: exporter/dataset
+note: Update `github.com/scalyr/dataset-go` to v0.22.0.
+issues: [54411]
+subtext: The API key is now sent in the `Authorization` header instead of the request body.
+change_logs: [user]

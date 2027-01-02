@@ -36,16 +36,16 @@ The following settings are optional:
 - `const_labels` (no default): Key/value pairs added as constant labels to every exported metric except `target_info`.
 - `namespace` (no default): Prefix prepended to exported metric names (including `target_info`, as `<namespace>_target_info`).
 - `send_timestamps` (default = `false`): If `true`, includes the underlying datapoint timestamp in the scrape response (does not apply to `target_info`).
-- `metric_expiration` (default = `5m`): How long metrics and metric family metadata remain exposed without updates before expiring from memory.
-- `resource_constant_labels`: Copies matching resource attributes onto exported metrics as constant labels. Takes precedence over `resource_to_telemetry_conversion` and cannot be configured alongside it. Does not support `enabled` or `exclude_service_attributes`.
+- `metric_expiration` (default = `5m`): How long metrics and metric family metadata remain exposed without updates before expiring from memory. Must be greater than `0`.
+- `resource_constant_labels`: Copies matching resource attributes onto exported metrics as constant labels. Does not support `enabled` or `exclude_service_attributes`.
   - `included`: Wildcard patterns (`*`, `?`, such as `service*` or `k8s.pod.*`) of resource attribute keys to include. When empty and `excluded` is set, all non-excluded resource attributes are included.
   - `excluded`: Wildcard patterns (`*`, `?`) of resource attribute keys to exclude, overriding `included`.
-- `resource_to_telemetry_conversion` **[Deprecated: use `resource_constant_labels` instead]**: Disabled by default via `exporter.prometheus.DisableResourceToTelemetryConversion`.
+- `resource_to_telemetry_conversion` **[Deprecated and disabled]**: The `exporter.prometheus.DisableResourceToTelemetryConversion` feature gate is now stable, so `resource_to_telemetry_conversion` is rejected during validation and `resource_constant_labels` must be used instead.
   - `enabled` (default = `false`): Converts all resource attributes to metric labels. Equivalent to `resource_constant_labels.included: ["*"]`.
   - `exclude_service_attributes` (default = `false`): Excludes `service.name`, `service.instance.id`, and `service.namespace`. Equivalent to listing them in `resource_constant_labels.excluded`.
 - `enable_open_metrics` (default = `false`): If `true`, allows `/metrics` scrapes to negotiate [OpenMetrics](https://prometheus.io/docs/specs/om/open_metrics_spec/) text (`0.0.1`, `1.0.0`) in addition to Prometheus protobuf and text formats.
 - `without_scope_info` (default = `false`): If `true`, omits `otel_scope_name`, `otel_scope_version`, `otel_scope_schema_url`, and `otel_scope_<attribute>` labels.
-- `sending_queue` **[Deprecated]**: The Prometheus exporter is pull-based and does not use a sending queue. Can be disabled and rejected via the `exporter.prometheus.DisableSendingQueue` feature gate.
+- `sending_queue` **[Deprecated]**: The Prometheus exporter is pull-based and does not use a sending queue. Disabled and rejected by default via the `exporter.prometheus.DisableSendingQueue` feature gate.
 - `translation_strategy` (default = `UnderscoreEscapingWithSuffixes`): Controls OTLP-to-Prometheus metric and label name translation:
   - `UnderscoreEscapingWithSuffixes`: Escapes unsupported characters to `_` and appends type and unit suffixes.
   - `UnderscoreEscapingWithoutSuffixes`: Escapes unsupported characters to `_` without appending suffixes.
@@ -135,6 +135,7 @@ sum by (k8s_namespace_name) (app_ads_ad_requests_total)
 ## Self-Observability
 
 - **Pipeline ingestion (`service.telemetry.metrics.level: normal`, default)**: `exporterhelper` emits `otelcol_exporter_sent_metric_points`, `otelcol_exporter_send_failed_metric_points`, and `otelcol_exporter_in_flight_requests`. `otelcol_exporter_sent_metric_points` counts all datapoints passed to the exporter (not scraped by Prometheus), including per-datapoint ingestion drops, which are not counted in `otelcol_exporter_send_failed_metric_points`.
+- **Component internal telemetry (`service.telemetry.metrics.level: normal`, default)**: Emits active accumulated series (`otelcol.exporter.prometheus.active_series`) and scrape-time dropped series (`otelcol.exporter.prometheus.scrape.dropped_series`). See [Internal Telemetry](./documentation.md#internal-telemetry) for metric definitions and attributes.
 - **`/metrics` scrapes (`service.telemetry.metrics.level: detailed`)**: `confighttp` (`otelhttp`) emits `http.server.request.duration`, `http.server.request.body.size`, and `http.server.response.body.size` (with HTTP status codes), plus server trace spans when internal tracing is enabled. HTTP scrape metrics are dropped below `detailed` level; enable them with:
 
 ```yaml
@@ -144,7 +145,7 @@ service:
       level: detailed
 ```
 
-- **Logs and scraper metrics**: Conversion failures, metric-family conflicts, misaligned delta histogram warnings, and scrape gather/encode errors are logged by the Collector; no component-specific metrics are currently defined in [documentation.md](./documentation.md) for active or dropped series. Prometheus also records target scrape health via `up`, `scrape_duration_seconds`, and `scrape_samples_scraped`.
+- **Logs and scraper metrics**: Conversion failures, metric-family conflicts, misaligned delta histograms, unsupported temporality drops, and scrape gather/encode errors are logged at `debug` level without raw label values. Prometheus also records target scrape health via `up`, `scrape_duration_seconds`, and `scrape_samples_scraped`.
 
 ## Compatibility
 
@@ -177,7 +178,7 @@ service:
   - Delta classic and exponential histograms accumulate when `StartTimestamp == previous Timestamp`, drop overlapping intervals (`StartTimestamp < previous Timestamp`), and reset on forward gaps (`StartTimestamp > previous Timestamp`).
   - Changing explicit bucket bounds on a delta classic histogram replaces the stored datapoint (keeping only the newer datapoint's exemplars).
 - **Metric-family conflicts**: Conflicting metric types for the same translated name are dropped until the existing family expires after `metric_expiration`. Conflicting descriptions keep the existing `HELP` text.
-- **`target_info`**: Omitted unless both `service.name` and a non-empty `service.instance.id` are present. Duplicate `(job, instance)` resources keep the first resource seen per scrape, and colliding normalized attribute names are joined with `;`.
+- **`target_info`**: Omitted unless both `service.name` and a non-empty `service.instance.id` are present. Duplicate `(job, instance)` resources keep the resource from the live metric with the most recent datapoint timestamp (breaking equal-timestamp ties in favor of the last-seen resource), and colliding normalized attribute names are joined with `;`.
 - **Exemplars**: Invalid, non-UTF-8, or `__`-prefixed `filtered_attributes` are skipped, colliding normalized keys are joined with `;`, and `filtered_attributes` are omitted if total exemplar label runes exceed 128. Counters keep the last exemplar in the slice, classic histograms keep the last applicable exemplar per bucket (including across aligned delta merges), native histograms export all valid exemplars over `PrometheusProto` (with aligned delta exponential histogram merges capped at the 10 most recent exemplars by timestamp), and OpenMetrics text omits exemplars with no exported labels.
 - **OpenMetrics (`enable_open_metrics: true`)**: Follows [OpenMetrics](https://prometheus.io/docs/specs/om/open_metrics_spec/) formatting (including trailing `.0` on whole-number float labels such as `le="1.0"` and `quantile="1.0"`, which changes series identity if enabled on an existing deployment). Counters without a `_total` suffix are exported as `unknown`, and `_created` lines are not emitted.
 - **Label and scope collisions**: With `without_scope_info: true`, colliding series from different scopes with the same (or no) timestamp drop the duplicate non-deterministically and return the first collected series; with `send_timestamps: true` and distinct timestamps, both samples are emitted with identical labels. Distinct attributes normalizing to the same label name (such as `foo.bar` and `foo_bar`) drop the series.
@@ -192,3 +193,4 @@ Current Prometheus exporter benchmark results are published on the [Collector Be
 | Baseline, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-baseline-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-baseline-10k-ram-mib) |
 | Native histograms, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-nativehistogram-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-nativehistogram-10k-ram-mib) |
 | `target_info` enabled, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-withtargetinfo-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-withtargetinfo-10k-ram-mib) |
+

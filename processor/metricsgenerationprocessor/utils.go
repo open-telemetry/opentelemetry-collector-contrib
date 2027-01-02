@@ -172,15 +172,18 @@ func generateScalarMetrics(rm pmetric.ResourceMetrics, operand2 float64, rule in
 
 func generateMetricFromOperand(from pmetric.Metric, operand2 float64, operation string, logger *zap.Logger) pmetric.Metric {
 	var dataPoints pmetric.NumberDataPointSlice
+	var toDataPoints pmetric.NumberDataPointSlice
 	to := pmetric.NewMetric()
 
 	switch metricType := from.Type(); metricType {
 	case pmetric.MetricTypeGauge:
 		to.SetEmptyGauge()
 		dataPoints = from.Gauge().DataPoints()
+		toDataPoints = to.Gauge().DataPoints()
 	case pmetric.MetricTypeSum:
 		to.SetEmptySum()
 		dataPoints = from.Sum().DataPoints()
+		toDataPoints = to.Sum().DataPoints()
 	default:
 		logger.Debug(fmt.Sprintf("Calculations are only supported on gauge or sum metric types. Given metric '%s' is of type %#q", from.Name(), metricType.String()))
 		return pmetric.NewMetric()
@@ -201,14 +204,7 @@ func generateMetricFromOperand(from pmetric.Metric, operand2 float64, operation 
 		if err != nil {
 			logger.Debug(err.Error())
 		} else {
-			var newDoubleDataPoint pmetric.NumberDataPoint
-			switch to.Type() {
-			case pmetric.MetricTypeGauge:
-				newDoubleDataPoint = to.Gauge().DataPoints().AppendEmpty()
-			case pmetric.MetricTypeSum:
-				newDoubleDataPoint = to.Sum().DataPoints().AppendEmpty()
-			}
-
+			newDoubleDataPoint := toDataPoints.AppendEmpty()
 			fromDataPoint.CopyTo(newDoubleDataPoint)
 			newDoubleDataPoint.SetDoubleValue(value)
 		}
@@ -226,6 +222,8 @@ func appendNewMetric(ilm pmetric.ScopeMetrics, newMetric pmetric.Metric, name, u
 		dataPointCount = newMetric.Sum().DataPoints().Len()
 	case pmetric.MetricTypeGauge:
 		dataPointCount = newMetric.Gauge().DataPoints().Len()
+	default:
+		// Unsupported inputs produce an empty metric, which isn't added.
 	}
 
 	// Only create a new metric if valid data points were calculated successfully

@@ -660,7 +660,7 @@ func TestMetricsBuilder(t *testing.T) {
 						validatedMetrics["flink.operator.watermark.output"] = true
 						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
 						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
-						assert.Equal(t, "The last watermark this operator has emitted.", mi.Description())
+						assert.Equal(t, "The last watermark this operator has emitted. Not reported until the operator has emitted a watermark.", mi.Description())
 						assert.Equal(t, "ms", mi.Unit())
 						assert.False(t, mi.Sum().IsMonotonic())
 						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
@@ -679,7 +679,7 @@ func TestMetricsBuilder(t *testing.T) {
 						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
 						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
 						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
-						assert.Equal(t, "The last watermark this operator has emitted.", mi.Description())
+						assert.Equal(t, "The last watermark this operator has emitted. Not reported until the operator has emitted a watermark.", mi.Description())
 						assert.Equal(t, "ms", mi.Unit())
 						assert.False(t, mi.Sum().IsMonotonic())
 						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())

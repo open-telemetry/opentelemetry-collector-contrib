@@ -45,7 +45,7 @@ func (ms *MysqlBufferPoolDataPagesMetricConfig) Validate() error {
 		switch val {
 		case MysqlBufferPoolDataPagesMetricAttributeKeyBufferPoolData:
 		default:
-			return fmt.Errorf("metric mysql.buffer_pool.data_pages doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.buffer_pool.data_pages", val, "status")
 		}
 	}
 
@@ -113,7 +113,7 @@ func (ms *MysqlBufferPoolOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlBufferPoolOperationsMetricAttributeKeyBufferPoolOperations:
 		default:
-			return fmt.Errorf("metric mysql.buffer_pool.operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.buffer_pool.operations", val, "operation")
 		}
 	}
 
@@ -181,7 +181,7 @@ func (ms *MysqlBufferPoolPagesMetricConfig) Validate() error {
 		switch val {
 		case MysqlBufferPoolPagesMetricAttributeKeyBufferPoolPages:
 		default:
-			return fmt.Errorf("metric mysql.buffer_pool.pages doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.buffer_pool.pages", val, "kind")
 		}
 	}
 
@@ -229,7 +229,7 @@ func (ms *MysqlBufferPoolUsageMetricConfig) Validate() error {
 		switch val {
 		case MysqlBufferPoolUsageMetricAttributeKeyBufferPoolData:
 		default:
-			return fmt.Errorf("metric mysql.buffer_pool.usage doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.buffer_pool.usage", val, "status")
 		}
 	}
 
@@ -277,7 +277,7 @@ func (ms *MysqlClientNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case MysqlClientNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric mysql.client.network.io doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.client.network.io", val, "kind")
 		}
 	}
 
@@ -325,7 +325,7 @@ func (ms *MysqlCommandsMetricConfig) Validate() error {
 		switch val {
 		case MysqlCommandsMetricAttributeKeyCommand:
 		default:
-			return fmt.Errorf("metric mysql.commands doesn't have an attribute %v, valid attributes: [command]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.commands", val, "command")
 		}
 	}
 
@@ -393,7 +393,7 @@ func (ms *MysqlConnectionErrorsMetricConfig) Validate() error {
 		switch val {
 		case MysqlConnectionErrorsMetricAttributeKeyConnectionError:
 		default:
-			return fmt.Errorf("metric mysql.connection.errors doesn't have an attribute %v, valid attributes: [error]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.connection.errors", val, "error")
 		}
 	}
 
@@ -441,7 +441,7 @@ func (ms *MysqlDoubleWritesMetricConfig) Validate() error {
 		switch val {
 		case MysqlDoubleWritesMetricAttributeKeyDoubleWrites:
 		default:
-			return fmt.Errorf("metric mysql.double_writes doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.double_writes", val, "kind")
 		}
 	}
 
@@ -509,7 +509,7 @@ func (ms *MysqlHandlersMetricConfig) Validate() error {
 		switch val {
 		case MysqlHandlersMetricAttributeKeyHandler:
 		default:
-			return fmt.Errorf("metric mysql.handlers doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.handlers", val, "kind")
 		}
 	}
 
@@ -560,7 +560,7 @@ func (ms *MysqlIndexIoWaitCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlIndexIoWaitCountMetricAttributeKeyIoWaitsOperations, MysqlIndexIoWaitCountMetricAttributeKeyTableName, MysqlIndexIoWaitCountMetricAttributeKeySchema, MysqlIndexIoWaitCountMetricAttributeKeyIndexName:
 		default:
-			return fmt.Errorf("metric mysql.index.io.wait.count doesn't have an attribute %v, valid attributes: [operation, table, schema, index]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.index.io.wait.count", val, "operation, table, schema, index")
 		}
 	}
 
@@ -611,7 +611,7 @@ func (ms *MysqlIndexIoWaitTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlIndexIoWaitTimeMetricAttributeKeyIoWaitsOperations, MysqlIndexIoWaitTimeMetricAttributeKeyTableName, MysqlIndexIoWaitTimeMetricAttributeKeySchema, MysqlIndexIoWaitTimeMetricAttributeKeyIndexName:
 		default:
-			return fmt.Errorf("metric mysql.index.io.wait.time doesn't have an attribute %v, valid attributes: [operation, table, schema, index]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.index.io.wait.time", val, "operation, table, schema, index")
 		}
 	}
 
@@ -659,7 +659,7 @@ func (ms *MysqlInnodbDataFileIoMetricConfig) Validate() error {
 		switch val {
 		case MysqlInnodbDataFileIoMetricAttributeKeyDiskIoDirection:
 		default:
-			return fmt.Errorf("metric mysql.innodb.data_file.io doesn't have an attribute %v, valid attributes: [disk.io.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.innodb.data_file.io", val, "disk.io.direction")
 		}
 	}
 
@@ -727,7 +727,7 @@ func (ms *MysqlInnodbOperationPendingMetricConfig) Validate() error {
 		switch val {
 		case MysqlInnodbOperationPendingMetricAttributeKeyOperations:
 		default:
-			return fmt.Errorf("metric mysql.innodb.operation.pending doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.innodb.operation.pending", val, "operation")
 		}
 	}
 
@@ -935,7 +935,7 @@ func (ms *MysqlJoinsMetricConfig) Validate() error {
 		switch val {
 		case MysqlJoinsMetricAttributeKeyJoinKind:
 		default:
-			return fmt.Errorf("metric mysql.joins doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.joins", val, "kind")
 		}
 	}
 
@@ -983,7 +983,7 @@ func (ms *MysqlLocksMetricConfig) Validate() error {
 		switch val {
 		case MysqlLocksMetricAttributeKeyLocks:
 		default:
-			return fmt.Errorf("metric mysql.locks doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.locks", val, "kind")
 		}
 	}
 
@@ -1031,7 +1031,7 @@ func (ms *MysqlLogOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlLogOperationsMetricAttributeKeyLogOperations:
 		default:
-			return fmt.Errorf("metric mysql.log_operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.log_operations", val, "operation")
 		}
 	}
 
@@ -1139,7 +1139,7 @@ func (ms *MysqlMyisamKeyCacheDiskOperationMetricConfig) Validate() error {
 		switch val {
 		case MysqlMyisamKeyCacheDiskOperationMetricAttributeKeyMysqlMyisamKeyCacheOperationType:
 		default:
-			return fmt.Errorf("metric mysql.myisam.key_cache.disk.operation doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.myisam.key_cache.disk.operation", val, "operation")
 		}
 	}
 
@@ -1187,7 +1187,7 @@ func (ms *MysqlMyisamKeyCacheRequestMetricConfig) Validate() error {
 		switch val {
 		case MysqlMyisamKeyCacheRequestMetricAttributeKeyMysqlMyisamKeyCacheOperationType:
 		default:
-			return fmt.Errorf("metric mysql.myisam.key_cache.request doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.myisam.key_cache.request", val, "operation")
 		}
 	}
 
@@ -1235,7 +1235,7 @@ func (ms *MysqlMysqlxConnectionsMetricConfig) Validate() error {
 		switch val {
 		case MysqlMysqlxConnectionsMetricAttributeKeyConnectionStatus:
 		default:
-			return fmt.Errorf("metric mysql.mysqlx_connections doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.mysqlx_connections", val, "status")
 		}
 	}
 
@@ -1283,7 +1283,7 @@ func (ms *MysqlMysqlxWorkerThreadsMetricConfig) Validate() error {
 		switch val {
 		case MysqlMysqlxWorkerThreadsMetricAttributeKeyMysqlxThreads:
 		default:
-			return fmt.Errorf("metric mysql.mysqlx_worker_threads doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.mysqlx_worker_threads", val, "kind")
 		}
 	}
 
@@ -1331,7 +1331,7 @@ func (ms *MysqlOpenedResourcesMetricConfig) Validate() error {
 		switch val {
 		case MysqlOpenedResourcesMetricAttributeKeyOpenedResources:
 		default:
-			return fmt.Errorf("metric mysql.opened_resources doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.opened_resources", val, "kind")
 		}
 	}
 
@@ -1379,7 +1379,7 @@ func (ms *MysqlOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlOperationsMetricAttributeKeyOperations:
 		default:
-			return fmt.Errorf("metric mysql.operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.operations", val, "operation")
 		}
 	}
 
@@ -1427,7 +1427,7 @@ func (ms *MysqlPageOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlPageOperationsMetricAttributeKeyPageOperations:
 		default:
-			return fmt.Errorf("metric mysql.page_operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.page_operations", val, "operation")
 		}
 	}
 
@@ -1495,7 +1495,7 @@ func (ms *MysqlPreparedStatementsMetricConfig) Validate() error {
 		switch val {
 		case MysqlPreparedStatementsMetricAttributeKeyPreparedStatementsCommand:
 		default:
-			return fmt.Errorf("metric mysql.prepared_statements doesn't have an attribute %v, valid attributes: [command]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.prepared_statements", val, "command")
 		}
 	}
 
@@ -1664,7 +1664,7 @@ func (ms *MysqlReplicaThreadRunningMetricConfig) Validate() error {
 		switch val {
 		case MysqlReplicaThreadRunningMetricAttributeKeyMysqlReplicaThreadType, MysqlReplicaThreadRunningMetricAttributeKeyMysqlReplicaChannelName:
 		default:
-			return fmt.Errorf("metric mysql.replica.thread.running doesn't have an attribute %v, valid attributes: [mysql.replica.thread.type, mysql.replica.channel.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.replica.thread.running", val, "mysql.replica.thread.type, mysql.replica.channel.name")
 		}
 	}
 
@@ -1732,7 +1732,7 @@ func (ms *MysqlRowLocksMetricConfig) Validate() error {
 		switch val {
 		case MysqlRowLocksMetricAttributeKeyRowLocks:
 		default:
-			return fmt.Errorf("metric mysql.row_locks doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.row_locks", val, "kind")
 		}
 	}
 
@@ -1780,7 +1780,7 @@ func (ms *MysqlRowOperationsMetricConfig) Validate() error {
 		switch val {
 		case MysqlRowOperationsMetricAttributeKeyRowOperations:
 		default:
-			return fmt.Errorf("metric mysql.row_operations doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.row_operations", val, "operation")
 		}
 	}
 
@@ -1868,7 +1868,7 @@ func (ms *MysqlSortsMetricConfig) Validate() error {
 		switch val {
 		case MysqlSortsMetricAttributeKeySorts:
 		default:
-			return fmt.Errorf("metric mysql.sorts doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.sorts", val, "kind")
 		}
 	}
 
@@ -1919,7 +1919,7 @@ func (ms *MysqlStatementEventCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlStatementEventCountMetricAttributeKeySchema, MysqlStatementEventCountMetricAttributeKeyDigest, MysqlStatementEventCountMetricAttributeKeyDigestText, MysqlStatementEventCountMetricAttributeKeyEventState:
 		default:
-			return fmt.Errorf("metric mysql.statement_event.count doesn't have an attribute %v, valid attributes: [schema, digest, digest_text, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.statement_event.count", val, "schema, digest, digest_text, kind")
 		}
 	}
 
@@ -1969,7 +1969,7 @@ func (ms *MysqlStatementEventWaitTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlStatementEventWaitTimeMetricAttributeKeySchema, MysqlStatementEventWaitTimeMetricAttributeKeyDigest, MysqlStatementEventWaitTimeMetricAttributeKeyDigestText:
 		default:
-			return fmt.Errorf("metric mysql.statement_event.wait.time doesn't have an attribute %v, valid attributes: [schema, digest, digest_text]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.statement_event.wait.time", val, "schema, digest, digest_text")
 		}
 	}
 
@@ -2019,7 +2019,7 @@ func (ms *MysqlTableAutoIncrementLimitMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableAutoIncrementLimitMetricAttributeKeyTableName, MysqlTableAutoIncrementLimitMetricAttributeKeySchema, MysqlTableAutoIncrementLimitMetricAttributeKeyMysqlColumnName:
 		default:
-			return fmt.Errorf("metric mysql.table.auto_increment.limit doesn't have an attribute %v, valid attributes: [table, schema, mysql.column.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.auto_increment.limit", val, "table, schema, mysql.column.name")
 		}
 	}
 
@@ -2069,7 +2069,7 @@ func (ms *MysqlTableAutoIncrementUsageMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableAutoIncrementUsageMetricAttributeKeyTableName, MysqlTableAutoIncrementUsageMetricAttributeKeySchema, MysqlTableAutoIncrementUsageMetricAttributeKeyMysqlColumnName:
 		default:
-			return fmt.Errorf("metric mysql.table.auto_increment.usage doesn't have an attribute %v, valid attributes: [table, schema, mysql.column.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.auto_increment.usage", val, "table, schema, mysql.column.name")
 		}
 	}
 
@@ -2119,7 +2119,7 @@ func (ms *MysqlTableAutoIncrementUtilizationMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableAutoIncrementUtilizationMetricAttributeKeyTableName, MysqlTableAutoIncrementUtilizationMetricAttributeKeySchema, MysqlTableAutoIncrementUtilizationMetricAttributeKeyMysqlColumnName:
 		default:
-			return fmt.Errorf("metric mysql.table.auto_increment.utilization doesn't have an attribute %v, valid attributes: [table, schema, mysql.column.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.auto_increment.utilization", val, "table, schema, mysql.column.name")
 		}
 	}
 
@@ -2168,7 +2168,7 @@ func (ms *MysqlTableAverageRowLengthMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableAverageRowLengthMetricAttributeKeyTableName, MysqlTableAverageRowLengthMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric mysql.table.average_row_length doesn't have an attribute %v, valid attributes: [table, schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.average_row_length", val, "table, schema")
 		}
 	}
 
@@ -2218,7 +2218,7 @@ func (ms *MysqlTableIoWaitCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableIoWaitCountMetricAttributeKeyIoWaitsOperations, MysqlTableIoWaitCountMetricAttributeKeyTableName, MysqlTableIoWaitCountMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric mysql.table.io.wait.count doesn't have an attribute %v, valid attributes: [operation, table, schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.io.wait.count", val, "operation, table, schema")
 		}
 	}
 
@@ -2268,7 +2268,7 @@ func (ms *MysqlTableIoWaitTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableIoWaitTimeMetricAttributeKeyIoWaitsOperations, MysqlTableIoWaitTimeMetricAttributeKeyTableName, MysqlTableIoWaitTimeMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric mysql.table.io.wait.time doesn't have an attribute %v, valid attributes: [operation, table, schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.io.wait.time", val, "operation, table, schema")
 		}
 	}
 
@@ -2318,7 +2318,7 @@ func (ms *MysqlTableLockWaitReadCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableLockWaitReadCountMetricAttributeKeySchema, MysqlTableLockWaitReadCountMetricAttributeKeyTableName, MysqlTableLockWaitReadCountMetricAttributeKeyReadLockType:
 		default:
-			return fmt.Errorf("metric mysql.table.lock_wait.read.count doesn't have an attribute %v, valid attributes: [schema, table, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.lock_wait.read.count", val, "schema, table, kind")
 		}
 	}
 
@@ -2368,7 +2368,7 @@ func (ms *MysqlTableLockWaitReadTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableLockWaitReadTimeMetricAttributeKeySchema, MysqlTableLockWaitReadTimeMetricAttributeKeyTableName, MysqlTableLockWaitReadTimeMetricAttributeKeyReadLockType:
 		default:
-			return fmt.Errorf("metric mysql.table.lock_wait.read.time doesn't have an attribute %v, valid attributes: [schema, table, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.lock_wait.read.time", val, "schema, table, kind")
 		}
 	}
 
@@ -2418,7 +2418,7 @@ func (ms *MysqlTableLockWaitWriteCountMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableLockWaitWriteCountMetricAttributeKeySchema, MysqlTableLockWaitWriteCountMetricAttributeKeyTableName, MysqlTableLockWaitWriteCountMetricAttributeKeyWriteLockType:
 		default:
-			return fmt.Errorf("metric mysql.table.lock_wait.write.count doesn't have an attribute %v, valid attributes: [schema, table, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.lock_wait.write.count", val, "schema, table, kind")
 		}
 	}
 
@@ -2468,7 +2468,7 @@ func (ms *MysqlTableLockWaitWriteTimeMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableLockWaitWriteTimeMetricAttributeKeySchema, MysqlTableLockWaitWriteTimeMetricAttributeKeyTableName, MysqlTableLockWaitWriteTimeMetricAttributeKeyWriteLockType:
 		default:
-			return fmt.Errorf("metric mysql.table.lock_wait.write.time doesn't have an attribute %v, valid attributes: [schema, table, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.lock_wait.write.time", val, "schema, table, kind")
 		}
 	}
 
@@ -2537,7 +2537,7 @@ func (ms *MysqlTableRowsMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableRowsMetricAttributeKeyTableName, MysqlTableRowsMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric mysql.table.rows doesn't have an attribute %v, valid attributes: [table, schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.rows", val, "table, schema")
 		}
 	}
 
@@ -2587,7 +2587,7 @@ func (ms *MysqlTableSizeMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableSizeMetricAttributeKeyTableName, MysqlTableSizeMetricAttributeKeySchema, MysqlTableSizeMetricAttributeKeyTableSizeType:
 		default:
-			return fmt.Errorf("metric mysql.table.size doesn't have an attribute %v, valid attributes: [table, schema, kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table.size", val, "table, schema, kind")
 		}
 	}
 
@@ -2635,7 +2635,7 @@ func (ms *MysqlTableOpenCacheMetricConfig) Validate() error {
 		switch val {
 		case MysqlTableOpenCacheMetricAttributeKeyCacheStatus:
 		default:
-			return fmt.Errorf("metric mysql.table_open_cache doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.table_open_cache", val, "status")
 		}
 	}
 
@@ -2703,7 +2703,7 @@ func (ms *MysqlThreadsMetricConfig) Validate() error {
 		switch val {
 		case MysqlThreadsMetricAttributeKeyThreads:
 		default:
-			return fmt.Errorf("metric mysql.threads doesn't have an attribute %v, valid attributes: [kind]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.threads", val, "kind")
 		}
 	}
 
@@ -2751,7 +2751,7 @@ func (ms *MysqlTmpResourcesMetricConfig) Validate() error {
 		switch val {
 		case MysqlTmpResourcesMetricAttributeKeyTmpResource:
 		default:
-			return fmt.Errorf("metric mysql.tmp_resources doesn't have an attribute %v, valid attributes: [resource]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mysql.tmp_resources", val, "resource")
 		}
 	}
 

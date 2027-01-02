@@ -95,7 +95,12 @@ func (k *k8sObserver) Start(_ context.Context, _ component.Host) error {
 // Shutdown tells any cache.SharedInformers to stop running.
 func (k *k8sObserver) Shutdown(_ context.Context) error {
 	k.StopListAndWatch()
-	close(k.stop)
+	select {
+	case <-k.stop:
+		// Already shut down.
+	default:
+		close(k.stop)
+	}
 	return nil
 }
 
@@ -168,7 +173,12 @@ func newObserver(config *Config, set extension.Settings) (extension.Extension, e
 			}
 		}
 	}
-	h := &handler{idNamespace: set.ID.String(), endpoints: &sync.Map{}, logger: set.Logger}
+	h := &handler{
+		idNamespace: set.ID.String(),
+		endpoints:   &sync.Map{},
+		podOptions:  podEndpointOptions{ephemeralContainers: config.ObserveEphemeralContainers},
+		logger:      set.Logger,
+	}
 	obs := &k8sObserver{
 		EndpointsWatcher:      endpointswatcher.New(h, time.Second, set.Logger),
 		telemetry:             set.TelemetrySettings,

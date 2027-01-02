@@ -5,6 +5,7 @@ package prometheusexporter // import "github.com/open-telemetry/opentelemetry-co
 
 import (
 	"cmp"
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -22,18 +23,18 @@ import (
 	prom "github.com/prometheus/prometheus/storage/remote/otlptranslator/prometheusremotewrite"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter/internal/metadata"
 	prometheustranslator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
 )
-
-var separatorString = string([]byte{model.SeparatorByte})
 
 type collector struct {
 	accumulator accumulator
 	logger      *zap.Logger
+	telemetry   *metadata.TelemetryBuilder
 
 	sendTimestamps   bool
 	namespace        string
@@ -170,12 +171,13 @@ func filterConstLabels(constLabels prometheus.Labels, variableLabels map[string]
 	return constLabels
 }
 
-func newCollector(config *Config, logger *zap.Logger) *collector {
+func newCollector(config *Config, logger *zap.Logger, telemetry *metadata.TelemetryBuilder) *collector {
 	labelNamer := configureLabelNamer(config)
 
 	return &collector{
 		accumulator:      newAccumulator(logger, config.MetricExpiration),
 		logger:           logger,
+		telemetry:        telemetry,
 		namespace:        normalizeNamespace(config.Namespace, labelNamer, logger),
 		sendTimestamps:   config.SendTimestamps,
 		constLabels:      config.ConstLabels,
@@ -225,13 +227,13 @@ func configureLabelNamer(config *Config) otlptranslator.LabelNamer {
 // Returns (withSuffixes, allowUTF8)
 func getTranslationConfiguration(config *Config) (bool, bool) {
 	switch config.TranslationStrategy {
-	case underscoreEscapingWithSuffixes:
+	case TranslationStrategyUnderscoreEscapingWithSuffixes:
 		return true, false
-	case underscoreEscapingWithoutSuffixes:
+	case TranslationStrategyUnderscoreEscapingWithoutSuffixes:
 		return false, false
-	case noUTF8EscapingWithSuffixes:
+	case TranslationStrategyNoUTF8EscapingWithSuffixes:
 		return true, true
-	case noTranslation:
+	case TranslationStrategyNoTranslation:
 		return false, true
 	default:
 		// Default to UnderscoreEscapingWithSuffixes behavior
@@ -781,19 +783,20 @@ func (c *collector) convertDoubleHistogram(metric pmetric.Metric, resourceAttrs 
 	return m, nil
 }
 
-func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prometheus.Metric, error) {
+func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prometheus.Metric, int, error) {
 	var lastErr error
+	var dropped int
 
 	// deduplicate resourceAttrs by job and instance
 	deduplicatedResourceAttrs := make([]pcommon.Map, 0, len(resourceAttrs))
-	seenResource := map[string]struct{}{}
+	seenResource := map[targetKey]struct{}{}
 	for _, attrs := range resourceAttrs {
-		sig := resourceSignature(attrs)
-		if sig == "" {
+		key, ok := extractTargetKey(attrs)
+		if !ok {
 			continue
 		}
-		if _, ok := seenResource[sig]; !ok {
-			seenResource[sig] = struct{}{}
+		if _, ok := seenResource[key]; !ok {
+			seenResource[key] = struct{}{}
 			deduplicatedResourceAttrs = append(deduplicatedResourceAttrs, attrs)
 		}
 	}
@@ -807,7 +810,7 @@ func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prom
 	for _, rAttributes := range deduplicatedResourceAttrs {
 		labels := newLabelBuilder(rAttributes.Len() + 2) // +2 for job and instance labels.
 		if err := labels.addMerged(rAttributes, c.labelNamer, "", skipRaw, nil); err != nil {
-			return nil, err
+			return nil, len(deduplicatedResourceAttrs), err
 		}
 
 		// Map service.name + service.namespace to job
@@ -832,12 +835,24 @@ func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prom
 		)
 		if err != nil {
 			lastErr = err
+			dropped++
 			continue
 		}
 
 		metrics = append(metrics, metric)
 	}
-	return metrics, lastErr
+	return metrics, dropped, lastErr
+}
+
+func sanitizeConversionError(err error) string {
+	msg := err.Error()
+	if strings.Contains(msg, "is not valid UTF-8") {
+		return "invalid UTF-8 label value"
+	}
+	if strings.Contains(msg, "inconsistent label cardinality") {
+		return "inconsistent label cardinality"
+	}
+	return msg
 }
 
 /*
@@ -846,15 +861,24 @@ Reporting
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	c.logger.Debug("collect called")
 
-	inMetrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes := c.accumulator.Collect()
+	inMetrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes, targetInfos := c.accumulator.Collect()
 
-	targetMetrics, err := c.createTargetInfoMetrics(resourceAttrs)
+	var droppedSeries int64
+	targetMetrics, targetDropped, err := c.createTargetInfoMetrics(targetInfos)
+	droppedSeries += int64(targetDropped)
 	if err != nil {
-		c.logger.Error(fmt.Sprintf("failed to convert metric %s: %s", otlptranslator.TargetInfoMetricName, err.Error()))
+		if ce := c.logger.Check(zap.DebugLevel, "failed to convert metric"); ce != nil {
+			ce.Write(
+				zap.String("metric_name", otlptranslator.TargetInfoMetricName),
+				zap.String("error", sanitizeConversionError(err)),
+			)
+		}
 	}
 	for _, m := range targetMetrics {
 		ch <- m
-		c.logger.Debug(fmt.Sprintf("metric served: %s", m.Desc().String()))
+		if ce := c.logger.Check(zap.DebugLevel, "metric served"); ce != nil {
+			ce.Write(zap.String("desc", m.Desc().String()))
+		}
 	}
 
 	for i := range inMetrics {
@@ -863,12 +887,23 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 
 		m, err := c.convertMetric(pMetric, rAttr, scopeNames[i], scopeVersions[i], scopeSchemaURLs[i], scopeAttributes[i])
 		if err != nil {
-			c.logger.Error(fmt.Sprintf("failed to convert metric %s: %s", pMetric.Name(), err.Error()))
+			droppedSeries++
+			if ce := c.logger.Check(zap.DebugLevel, "failed to convert metric"); ce != nil {
+				ce.Write(
+					zap.String("metric_name", pMetric.Name()),
+					zap.String("error", sanitizeConversionError(err)),
+				)
+			}
 			continue
 		}
 
 		ch <- m
-		c.logger.Debug(fmt.Sprintf("metric served: %s", m.Desc().String()))
+		if ce := c.logger.Check(zap.DebugLevel, "metric served"); ce != nil {
+			ce.Write(zap.String("desc", m.Desc().String()))
+		}
+	}
+	if droppedSeries > 0 && c.telemetry != nil {
+		c.telemetry.ExporterPrometheusScrapeDroppedSeries.Add(context.Background(), droppedSeries, conversionDropAttrOpt)
 	}
 	c.cleanupMetricFamilies()
 }
@@ -887,7 +922,10 @@ func (c *collector) validateMetrics(name, description string, metricType *dto.Me
 		})
 		return description, nil
 	}
-	emf := v.(metricFamily)
+	emf, ok := v.(metricFamily)
+	if !ok || emf.mf == nil {
+		return "", fmt.Errorf("invalid stored metric family for instrument %q", name)
+	}
 	if emf.mf.GetType() != *metricType {
 		return "", fmt.Errorf("instrument type conflict, using existing type definition. instrument: %s, existing: %s, dropped: %s", name, emf.mf.GetType(), *metricType)
 	}
@@ -908,9 +946,12 @@ func (c *collector) cleanupMetricFamilies() {
 	expirationTime := time.Now().Add(-c.metricExpiration)
 
 	c.metricFamilies.Range(func(key, value any) bool {
-		v := value.(metricFamily)
+		v, ok := value.(metricFamily)
+		if !ok {
+			return true
+		}
 		if expirationTime.After(v.lastSeen) {
-			c.logger.Debug("metric expired", zap.String("instrument", key.(string)))
+			c.logger.Debug("metric expired", zap.Any("instrument", key))
 			c.metricFamilies.Delete(key)
 			return true
 		}

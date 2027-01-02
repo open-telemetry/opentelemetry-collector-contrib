@@ -29,7 +29,7 @@ func BenchmarkCollectorCollect(b *testing.B) {
 			c := newCollector(&Config{
 				MetricExpiration: time.Hour,
 				ConstLabels:      tc.constLabels,
-			}, zap.NewNop())
+			}, zap.NewNop(), nil)
 
 			rm := pmetric.NewResourceMetrics()
 			resAttrs := rm.Resource().Attributes()

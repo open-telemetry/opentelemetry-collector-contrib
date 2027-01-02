@@ -34,6 +34,11 @@ const AgentStartedLogMsg = "Agent process started"
 // output after the agent exits, in case a child process still holds the pipes.
 const passthroughOutputWaitDelay = 5 * time.Second
 
+// exitAfterFailedKillTimeout bounds how long Stop waits for the agent to exit
+// after a failed kill. It is longer than passthroughOutputWaitDelay because the
+// exit is only announced once the output has been drained.
+const exitAfterFailedKillTimeout = 2 * passthroughOutputWaitDelay
+
 // Commander can start/stop/restart the Agent executable and also watch for a signal
 // for the Agent process to finish.
 type Commander struct {
@@ -54,6 +59,8 @@ type Commander struct {
 
 	minAgeForShutdownSignal time.Duration
 	startedAt               time.Time
+	// kill forcibly terminates the agent process. Tests replace it.
+	kill func(*os.Process) error
 }
 
 func NewCommander(logger *zap.Logger, logFilePath string, cfg config.Agent, args ...string) (*Commander, error) {
@@ -65,6 +72,7 @@ func NewCommander(logger *zap.Logger, logFilePath string, cfg config.Agent, args
 		outputDoneCh:            make(chan struct{}),
 		running:                 &atomic.Int64{},
 		minAgeForShutdownSignal: minAgentAgeForShutdownSignal,
+		kill:                    (*os.Process).Kill,
 		// Buffer channels so we can send messages without blocking on listeners.
 		doneCh: make(chan struct{}, 1),
 		exitCh: make(chan struct{}, 1),
@@ -524,7 +532,7 @@ func (c *Commander) Stop(ctx context.Context) error {
 			"Agent process is not responding to SIGTERM. Sending SIGKILL to kill forcibly.",
 			zap.Int("pid", pid),
 		)
-		if err := c.cmd.Process.Signal(os.Kill); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		if err := c.kill(c.cmd.Process); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			killFailed <- err
 		}
 	}()
@@ -533,7 +541,14 @@ func (c *Commander) Stop(ctx context.Context) error {
 	select {
 	case <-c.doneCh:
 	case err := <-killFailed:
-		return fmt.Errorf("could not stop the agent process: %w", err)
+		// The kill also fails if the process is already exiting, which on Windows
+		// is reported as "access is denied" or "invalid argument". Only report the
+		// error if the process does not exit.
+		select {
+		case <-c.doneCh:
+		case <-time.After(exitAfterFailedKillTimeout):
+			return fmt.Errorf("could not stop the agent process: %w", err)
+		}
 	}
 
 	c.running.Store(0)

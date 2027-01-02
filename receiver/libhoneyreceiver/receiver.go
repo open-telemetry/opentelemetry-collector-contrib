@@ -220,9 +220,13 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 		return
 	}
 
-	dataset, err := parser.GetDatasetFromRequest(req.RequestURI)
+	// Use the URL path only. req.RequestURI also carries the query string, which
+	// is not part of the dataset name.
+	requestPath := req.URL.EscapedPath()
+
+	dataset, err := parser.GetDatasetFromRequest(requestPath)
 	if err != nil {
-		r.settings.Logger.Info("No dataset found in URL", zap.String("req.RequestURI", req.RequestURI))
+		r.settings.Logger.Info("No dataset found in URL", zap.String("path", requestPath))
 	}
 
 	httpCfg := r.cfg.HTTP.Get()
@@ -261,7 +265,7 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 			zap.String("content-encoding", contentEncoding),
 			zap.String("content-type", req.Header.Get("Content-Type")),
 			zap.Int64("content-length", req.ContentLength),
-			zap.String("endpoint", req.RequestURI),
+			zap.String("endpoint", requestPath),
 			zap.String("api-key-masked", maskedKey))
 		writeLibhoneyError(resp, enc, "failed to read request body")
 		return
@@ -280,7 +284,7 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 			zap.String("content-encoding", contentEncoding),
 			zap.String("content-type", req.Header.Get("Content-Type")),
 			zap.Int("compressed-size", len(compressedBody)),
-			zap.String("endpoint", req.RequestURI),
+			zap.String("endpoint", requestPath),
 			zap.String("api-key-masked", maskedKey))
 		writeLibhoneyError(resp, enc, "failed to decompress request body")
 		return
@@ -301,7 +305,7 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 					zap.String("content-encoding", contentEncoding),
 					zap.String("content-type", req.Header.Get("Content-Type")),
 					zap.Int("compressed-size", len(compressedBody)),
-					zap.String("endpoint", req.RequestURI),
+					zap.String("endpoint", requestPath),
 					zap.String("api-key-masked", maskedKey))
 				err = errors.New("failed to decompress: panic during decompression")
 			}
@@ -321,7 +325,7 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 			zap.String("content-encoding", contentEncoding),
 			zap.String("content-type", req.Header.Get("Content-Type")),
 			zap.Int("compressed-size", len(compressedBody)),
-			zap.String("endpoint", req.RequestURI),
+			zap.String("endpoint", requestPath),
 			zap.String("api-key-masked", maskedKey))
 		writeLibhoneyError(resp, enc, err.Error())
 		return
@@ -350,7 +354,7 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 		r.settings.Logger.Error("Failed to decode events",
 			zap.Error(err),
 			zap.String("content-type", req.Header.Get("Content-Type")),
-			zap.String("endpoint", req.RequestURI),
+			zap.String("endpoint", requestPath),
 			zap.String("api-key-masked", maskedKey))
 		writeLibhoneyError(resp, enc, fmt.Sprintf("failed to decode events: %v", err))
 		return

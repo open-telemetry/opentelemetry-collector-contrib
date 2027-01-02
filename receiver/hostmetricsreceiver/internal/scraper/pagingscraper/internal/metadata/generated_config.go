@@ -43,7 +43,7 @@ func (ms *SystemPagingFaultsMetricConfig) Validate() error {
 		switch val {
 		case SystemPagingFaultsMetricAttributeKeyType:
 		default:
-			return fmt.Errorf("metric system.paging.faults doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.paging.faults", val, "type")
 		}
 	}
 
@@ -92,7 +92,7 @@ func (ms *SystemPagingOperationsMetricConfig) Validate() error {
 		switch val {
 		case SystemPagingOperationsMetricAttributeKeyDirection, SystemPagingOperationsMetricAttributeKeyType:
 		default:
-			return fmt.Errorf("metric system.paging.operations doesn't have an attribute %v, valid attributes: [direction, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.paging.operations", val, "direction, type")
 		}
 	}
 
@@ -141,7 +141,7 @@ func (ms *SystemPagingUsageMetricConfig) Validate() error {
 		switch val {
 		case SystemPagingUsageMetricAttributeKeyDevice, SystemPagingUsageMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.paging.usage doesn't have an attribute %v, valid attributes: [device, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.paging.usage", val, "device, state")
 		}
 	}
 
@@ -190,7 +190,7 @@ func (ms *SystemPagingUtilizationMetricConfig) Validate() error {
 		switch val {
 		case SystemPagingUtilizationMetricAttributeKeyDevice, SystemPagingUtilizationMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.paging.utilization doesn't have an attribute %v, valid attributes: [device, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.paging.utilization", val, "device, state")
 		}
 	}
 

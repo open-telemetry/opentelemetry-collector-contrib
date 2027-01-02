@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/scalyr/dataset-go/pkg/api/add_events"
-	"github.com/scalyr/dataset-go/pkg/api/request"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
@@ -770,11 +770,13 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		attempt.Add(1)
 		cer, err := extract(req)
+		assert.NoError(t, err, "Error reading request: %v", err)
+		// dataset-go >= v0.22.0 sends the API key only in the Authorization header.
+		assert.Equal(t, "Bearer key-lib", req.Header.Get("Authorization"))
+		assert.Empty(t, cer.Token, "API key must not be sent in the request body")
 		lock.Lock()
 		addRequests = append(addRequests, cer)
 		lock.Unlock()
-
-		assert.NoError(t, err, "Error reading request: %v", err)
 
 		wasSuccessful.Store(true)
 		payload, err := json.Marshal(map[string]any{
@@ -800,7 +802,7 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 			RetryMaxInterval:     time.Minute,
 			RetryMaxElapsedTime:  time.Hour,
 			RetryShutdownTimeout: time.Minute,
-			MaxParallelOutgoing:  100,
+			MaxParallelOutgoing:  4,
 		},
 		LogsSettings: LogsSettings{
 			ExportResourceInfo:   true,
@@ -873,6 +875,7 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 	assert.True(t, wasSuccessful.Load())
 	assert.Equal(t, uint64(4), attempt.Load())
 
+	require.Len(t, addRequests, 4)
 	sort.SliceStable(addRequests, func(i, j int) bool {
 		if addRequests[i].Session == addRequests[j].Session {
 			return len(addRequests[i].Events) < len(addRequests[j].Events)
@@ -883,81 +886,11 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 	assert.Equal(t,
 		[]add_events.AddEventsRequest{
 			{
-				AuthParams: request.AuthParams{
-					Token: "key-lib",
-				},
 				AddEventsRequestParams: add_events.AddEventsRequestParams{
 					Session: addRequests[0].Session,
 					SessionInfo: &add_events.SessionInfo{
-						add_events.AttrServerHost: "serverHostFromAttribute",
-						add_events.AttrSessionKey: "0296b9a57cb379df0f35aaf2d23500d3",
-					},
-					Events: []*add_events.Event{
-						{
-							Thread: testLEventReq.Thread,
-							Log:    testLEventReq.Log,
-							Sev:    testLEventReq.Sev,
-							Ts:     testLEventReq.Ts,
-							Attrs: map[string]any{
-								"app":                      "server",
-								"instance_num":             float64(1),
-								"dropped_attributes_count": float64(1),
-								"message":                  "This is a log message",
-								"span_id":                  "0102040800000000",
-								"trace_id":                 "08040201000000000000000000000000",
-
-								"R#resource-attr": "resource-attr-val-1",
-								"R#serverHost":    "serverHostFromResource",
-							},
-							ServerHost: "",
-						},
-					},
-					Threads: []*add_events.Thread{testLThread},
-					Logs:    []*add_events.Log{testLLog},
-				},
-			},
-			{
-				AuthParams: request.AuthParams{
-					Token: "key-lib",
-				},
-				AddEventsRequestParams: add_events.AddEventsRequestParams{
-					Session: addRequests[1].Session,
-					SessionInfo: &add_events.SessionInfo{
-						add_events.AttrServerHost: "serverHostFromResourceHost",
-						add_events.AttrSessionKey: "73b97897d80d89c9a09a3ee6ed178650",
-					},
-					Events: []*add_events.Event{
-						{
-							Thread: testLEventReq.Thread,
-							Log:    testLEventReq.Log,
-							Sev:    testLEventReq.Sev,
-							Ts:     testLEventReq.Ts,
-							Attrs: map[string]any{
-								"app":                      "server",
-								"instance_num":             float64(1),
-								"dropped_attributes_count": float64(1),
-								"message":                  "This is a log message",
-								"span_id":                  "0102040800000000",
-								"trace_id":                 "08040201000000000000000000000000",
-
-								"R#resource-attr": "resource-attr-val-1",
-								"R#host.name":     "serverHostFromResourceHost",
-							},
-						},
-					},
-					Threads: []*add_events.Thread{testLThread},
-					Logs:    []*add_events.Log{testLLog},
-				},
-			},
-			{
-				AuthParams: request.AuthParams{
-					Token: "key-lib",
-				},
-				AddEventsRequestParams: add_events.AddEventsRequestParams{
-					Session: addRequests[2].Session,
-					SessionInfo: &add_events.SessionInfo{
 						add_events.AttrServerHost: "serverHostFromResourceServer",
-						add_events.AttrSessionKey: "770e22b433d2e9a31fa9a81abf3b9b87",
+						add_events.AttrSessionKey: "3996cc94c19d0d7576849d38b9c4826b",
 					},
 					Events: []*add_events.Event{
 						{
@@ -984,14 +917,11 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 				},
 			},
 			{
-				AuthParams: request.AuthParams{
-					Token: "key-lib",
-				},
 				AddEventsRequestParams: add_events.AddEventsRequestParams{
-					Session: addRequests[3].Session,
+					Session: addRequests[1].Session,
 					SessionInfo: &add_events.SessionInfo{
 						add_events.AttrServerHost: "foo",
-						add_events.AttrSessionKey: "caedd419dc354c24a69aac7508890ec1",
+						add_events.AttrSessionKey: "40815f47175fed77b2a0495924eac770",
 					},
 					Events: []*add_events.Event{
 						{
@@ -1064,6 +994,67 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 
 								"R#resource-attr": "resource-attr-val-1",
 							},
+						},
+					},
+					Threads: []*add_events.Thread{testLThread},
+					Logs:    []*add_events.Log{testLLog},
+				},
+			},
+			{
+				AddEventsRequestParams: add_events.AddEventsRequestParams{
+					Session: addRequests[2].Session,
+					SessionInfo: &add_events.SessionInfo{
+						add_events.AttrServerHost: "serverHostFromResourceHost",
+						add_events.AttrSessionKey: "b9ecbd1074bc56e47883846454158b7d",
+					},
+					Events: []*add_events.Event{
+						{
+							Thread: testLEventReq.Thread,
+							Log:    testLEventReq.Log,
+							Sev:    testLEventReq.Sev,
+							Ts:     testLEventReq.Ts,
+							Attrs: map[string]any{
+								"app":                      "server",
+								"instance_num":             float64(1),
+								"dropped_attributes_count": float64(1),
+								"message":                  "This is a log message",
+								"span_id":                  "0102040800000000",
+								"trace_id":                 "08040201000000000000000000000000",
+
+								"R#resource-attr": "resource-attr-val-1",
+								"R#host.name":     "serverHostFromResourceHost",
+							},
+						},
+					},
+					Threads: []*add_events.Thread{testLThread},
+					Logs:    []*add_events.Log{testLLog},
+				},
+			},
+			{
+				AddEventsRequestParams: add_events.AddEventsRequestParams{
+					Session: addRequests[3].Session,
+					SessionInfo: &add_events.SessionInfo{
+						add_events.AttrServerHost: "serverHostFromAttribute",
+						add_events.AttrSessionKey: "c836a2f5df11ebfcfa6dcce3b881d242",
+					},
+					Events: []*add_events.Event{
+						{
+							Thread: testLEventReq.Thread,
+							Log:    testLEventReq.Log,
+							Sev:    testLEventReq.Sev,
+							Ts:     testLEventReq.Ts,
+							Attrs: map[string]any{
+								"app":                      "server",
+								"instance_num":             float64(1),
+								"dropped_attributes_count": float64(1),
+								"message":                  "This is a log message",
+								"span_id":                  "0102040800000000",
+								"trace_id":                 "08040201000000000000000000000000",
+
+								"R#resource-attr": "resource-attr-val-1",
+								"R#serverHost":    "serverHostFromResource",
+							},
+							ServerHost: "",
 						},
 					},
 					Threads: []*add_events.Thread{testLThread},

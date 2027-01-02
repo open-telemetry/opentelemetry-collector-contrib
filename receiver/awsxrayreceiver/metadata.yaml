@@ -29,8 +29,8 @@ feature_gates:
     stage: alpha
     description: >-
       When enabled, the receiver emits new database semconv attributes
-      (db.namespace, db.system.name, db.query.text) alongside or instead of
-      deprecated equivalents.
+      (db.namespace, db.system.name, db.query.text, user.name, server.address,
+      server.port) alongside or instead of deprecated equivalents.
     from_version: v0.167.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095
 

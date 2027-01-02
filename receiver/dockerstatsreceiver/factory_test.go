@@ -22,6 +22,8 @@ func TestCreateDefaultConfig(t *testing.T) {
 	config := factory.CreateDefaultConfig()
 	assert.NotNil(t, config, "failed to create default config")
 	assert.NoError(t, componenttest.CheckConfigStruct(config))
+	// An empty api_version lets the Docker client auto-negotiate with the daemon.
+	assert.Empty(t, config.(*Config).Config.DockerAPIVersion)
 }
 
 func TestCreateReceiver(t *testing.T) {

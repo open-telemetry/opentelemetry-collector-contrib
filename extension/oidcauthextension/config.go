@@ -16,10 +16,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/go-jose/go-jose/v4"
 	"go.uber.org/multierr"
 )
+
+const defaultHTTPTimeout = 5 * time.Second
 
 // Config has the configuration for the OIDC Authenticator extension.
 type Config struct {
@@ -62,6 +65,10 @@ type Config struct {
 	Providers []ProviderCfg `mapstructure:"providers"`
 }
 
+func (cfg *Config) hasLegacySingleProvider() bool {
+	return cfg.getLegacyProviderConfig() != nil
+}
+
 func (cfg *Config) getLegacyProviderConfig() *ProviderCfg {
 	if cfg.IssuerURL != "" ||
 		cfg.Audience != "" ||
@@ -95,7 +102,8 @@ func (cfg *Config) Validate() (errs error) {
 	seenIssuers := make(map[string]struct{})
 	providerConfigs := cfg.getProviderConfigs()
 
-	for _, provider := range providerConfigs {
+	for i := range providerConfigs {
+		provider := &providerConfigs[i]
 		if len(providerConfigs) > 1 && provider.IgnoreIssuer {
 			errs = multierr.Append(errs, errIgnoreIssuerMultiProvider)
 		}
@@ -148,6 +156,10 @@ type ProviderCfg struct {
 	// URL of a remote JWKS endpoint used instead of OpenID Connect discovery.
 	// Mutually exclusive with PublicKeysFile. Optional.
 	JWKSURL string `mapstructure:"jwks_url"`
+
+	// Timeout for HTTP requests to the OIDC provider, including discovery
+	// and JWKS fetches. Default: 5s.
+	HTTPTimeout time.Duration `mapstructure:"http_timeout"`
 }
 
 func (p *ProviderCfg) Validate() error {
@@ -156,6 +168,9 @@ func (p *ProviderCfg) Validate() error {
 	}
 	if p.IssuerURL == "" {
 		return errNoIssuerURL
+	}
+	if p.HTTPTimeout < 0 {
+		return errNegativeHTTPTimeout
 	}
 	if p.JWKSURL != "" {
 		if p.PublicKeysFile != "" {

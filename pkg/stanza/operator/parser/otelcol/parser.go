@@ -93,7 +93,9 @@ func parseJSONLine(line string) (map[string]any, error) {
 func parseConsoleLine(line string) (map[string]any, error) {
 	head, fields, stacktrace := splitConsoleFields(line)
 
-	parts := strings.Split(head, consoleSeparator)
+	// Only the first four fields (ts, level, optional logger, optional caller)
+	// are inspected individually; the rest belongs to msg.
+	parts := strings.SplitN(head, consoleSeparator, 5)
 	if len(parts) < 3 {
 		return nil, errors.New("line cannot be parsed as a console-encoded otelcol self-log")
 	}
@@ -135,30 +137,57 @@ func parseConsoleLine(line string) (map[string]any, error) {
 // is only present when the entry was recombined upstream.
 //
 // zap writes the message unescaped, so a recombined message can span lines,
-// but the fields object can't: zap's JSON encoder escapes newlines. That makes
-// the fields object the anchor between a multi-line message and the
-// stacktrace after it.
+// but the fields object can't: zap's JSON encoder escapes control characters.
+// That makes the fields object the anchor between a multi-line message and the
+// stacktrace after it, and guarantees it is the last tab-separated field on its
+// line so each candidate is only checked up to the next separator or line break.
+//
+// See zap's console layout and JSON string escaping (v1.28.0):
+//   - https://github.com/uber-go/zap/blob/5b81b37b81b8e2ed447a6f57991e372ee4fa5c8f/zapcore/console_encoder.go#L112-L151
+//   - https://github.com/uber-go/zap/blob/5b81b37b81b8e2ed447a6f57991e372ee4fa5c8f/zapcore/json_encoder.go#L556-L574
 func splitConsoleFields(line string) (head string, fields map[string]any, stacktrace string) {
-	for end := len(line); ; {
-		idx := strings.LastIndex(line[:end], consoleSeparator+"{")
-		// The fields always come after ts, level, and msg.
-		if idx == -1 || strings.Count(line[:idx], consoleSeparator) < 2 {
-			break
-		}
-		end = idx
+	// The fields always come after ts, level, and msg.
+	if _, rest, ok := strings.Cut(line, consoleSeparator); ok {
+		if _, rest, ok = strings.Cut(rest, consoleSeparator); ok {
+			msgStart := len(line) - len(rest)
+			for end := len(line); end > msgStart; {
+				rel := strings.LastIndex(line[msgStart:end], consoleSeparator+"{")
+				if rel == -1 {
+					break
+				}
+				idx := msgStart + rel
 
-		candidate := line[idx+len(consoleSeparator):]
-		dec := json.NewDecoder(strings.NewReader(candidate))
-		var decoded map[string]any
-		if err := dec.Decode(&decoded); err != nil {
-			continue
-		}
-		after := candidate[dec.InputOffset():]
-		if after == "" {
-			return line[:idx], decoded, ""
-		}
-		if trace, ok := strings.CutPrefix(after, "\n"); ok {
-			return line[:idx], decoded, strings.TrimSpace(trace)
+				candidate := line[idx+len(consoleSeparator):]
+				after := ""
+				validCandidate := true
+				if i := strings.IndexAny(candidate, consoleSeparator+"\n"); i != -1 {
+					if candidate[i] != '\n' {
+						// Followed by another field, so this is part of the message.
+						validCandidate = false
+					} else {
+						candidate, after = candidate[:i], candidate[i+1:]
+					}
+				}
+				// candidate[0] is always '{', so ending with '}' guarantees len(candidate) >= 2.
+				if validCandidate && candidate[len(candidate)-1] == '}' {
+					// Without '\t' or '\n', only '"', '}', ' ', or '\r' can legally follow '{' in JSON.
+					switch candidate[1] {
+					case '"', '}', ' ', '\r':
+						var decoded map[string]any
+						if err := json.Unmarshal([]byte(candidate), &decoded); err == nil {
+							return line[:idx], decoded, strings.TrimSpace(after)
+						}
+					}
+				}
+
+				// Any earlier "\t{" on this same line sits before line[idx] == '\t',
+				// so it cannot be the last tab-separated field on the line.
+				nl := strings.LastIndexByte(line[msgStart:idx], '\n')
+				if nl == -1 {
+					break
+				}
+				end = msgStart + nl
+			}
 		}
 	}
 
