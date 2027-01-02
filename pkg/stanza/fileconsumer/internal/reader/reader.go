@@ -159,13 +159,33 @@ func (r *Reader) createGzipReader() (int64, error) {
 		compressedStart = 0
 	}
 
-	// use a gzip Reader with an underlying SectionReader to pick up at the last
-	// offset of a gzip compressed file
-	gzipReader, err := gzip.NewReader(io.NewSectionReader(r.file, compressedStart, currentEOF-compressedStart))
+	// Verify the gzip stream from compressedStart to currentEOF is complete before
+	// scanning or advancing Offset. If the file is still being written, gzipReader
+	// returns io.ErrUnexpectedEOF mid-stream; deferring until the next poll prevents
+	// advancing Offset into the middle of a deflate stream.
+	section := io.NewSectionReader(r.file, compressedStart, currentEOF-compressedStart)
+	gzipReader, err := gzip.NewReader(section)
 	if err != nil {
 		if !errors.Is(err, io.EOF) {
 			r.set.Logger.Error("failed to create gzip reader", zap.Error(err))
 		}
+		return 0, err
+	}
+	if _, err := io.Copy(io.Discard, gzipReader); err != nil {
+		_ = gzipReader.Close()
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			r.set.Logger.Debug("gzip stream incomplete, deferring read until writer finishes")
+		} else {
+			r.set.Logger.Error("failed to validate gzip stream", zap.Error(err))
+		}
+		return 0, err
+	}
+	if _, err := section.Seek(0, io.SeekStart); err != nil {
+		_ = gzipReader.Close()
+		return 0, err
+	}
+	if err := gzipReader.Reset(section); err != nil {
+		_ = gzipReader.Close()
 		return 0, err
 	}
 
