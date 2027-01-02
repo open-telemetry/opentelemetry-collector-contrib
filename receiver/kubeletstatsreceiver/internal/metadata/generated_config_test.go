@@ -176,6 +176,11 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []K8sNodeNetworkIoMetricAttributeKey{K8sNodeNetworkIoMetricAttributeKeyInterface, K8sNodeNetworkIoMetricAttributeKeyDirection},
 					},
+					K8sNodeNetworkIoV1: K8sNodeNetworkIoV1MetricConfig{
+						Enabled:             true,
+						AggregationStrategy: AggregationStrategySum,
+						EnabledAttributes:   []K8sNodeNetworkIoV1MetricAttributeKey{K8sNodeNetworkIoV1MetricAttributeKeyNetworkInterfaceName, K8sNodeNetworkIoV1MetricAttributeKeyNetworkIoDirection},
+					},
 					K8sNodePidLimit: K8sNodePidLimitMetricConfig{
 						Enabled: true,
 					},
@@ -281,6 +286,11 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []K8sPodNetworkIoMetricAttributeKey{K8sPodNetworkIoMetricAttributeKeyInterface, K8sPodNetworkIoMetricAttributeKeyDirection},
+					},
+					K8sPodNetworkIoV1: K8sPodNetworkIoV1MetricConfig{
+						Enabled:             true,
+						AggregationStrategy: AggregationStrategySum,
+						EnabledAttributes:   []K8sPodNetworkIoV1MetricAttributeKey{K8sPodNetworkIoV1MetricAttributeKeyNetworkInterfaceName, K8sPodNetworkIoV1MetricAttributeKeyNetworkIoDirection},
 					},
 					K8sPodUptime: K8sPodUptimeMetricConfig{
 						Enabled: true,
@@ -472,6 +482,11 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []K8sNodeNetworkIoMetricAttributeKey{K8sNodeNetworkIoMetricAttributeKeyInterface, K8sNodeNetworkIoMetricAttributeKeyDirection},
 					},
+					K8sNodeNetworkIoV1: K8sNodeNetworkIoV1MetricConfig{
+						Enabled:             false,
+						AggregationStrategy: AggregationStrategySum,
+						EnabledAttributes:   []K8sNodeNetworkIoV1MetricAttributeKey{K8sNodeNetworkIoV1MetricAttributeKeyNetworkInterfaceName, K8sNodeNetworkIoV1MetricAttributeKeyNetworkIoDirection},
+					},
 					K8sNodePidLimit: K8sNodePidLimitMetricConfig{
 						Enabled: false,
 					},
@@ -578,6 +593,11 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []K8sPodNetworkIoMetricAttributeKey{K8sPodNetworkIoMetricAttributeKeyInterface, K8sPodNetworkIoMetricAttributeKeyDirection},
 					},
+					K8sPodNetworkIoV1: K8sPodNetworkIoV1MetricConfig{
+						Enabled:             false,
+						AggregationStrategy: AggregationStrategySum,
+						EnabledAttributes:   []K8sPodNetworkIoV1MetricAttributeKey{K8sPodNetworkIoV1MetricAttributeKeyNetworkInterfaceName, K8sPodNetworkIoV1MetricAttributeKeyNetworkIoDirection},
+					},
 					K8sPodUptime: K8sPodUptimeMetricConfig{
 						Enabled: false,
 					},
@@ -618,7 +638,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(ContainerCPUTimeMetricConfig{}, ContainerCPUUsageMetricConfig{}, ContainerFilesystemAvailableMetricConfig{}, ContainerFilesystemAvailableV1MetricConfig{}, ContainerFilesystemCapacityMetricConfig{}, ContainerFilesystemCapacityV1MetricConfig{}, ContainerFilesystemUsageMetricConfig{}, ContainerFilesystemUsageV1MetricConfig{}, ContainerMemoryAvailableMetricConfig{}, ContainerMemoryAvailableV1MetricConfig{}, ContainerMemoryMajorPageFaultsMetricConfig{}, ContainerMemoryPageFaultsMetricConfig{}, ContainerMemoryRssMetricConfig{}, ContainerMemoryRssV1MetricConfig{}, ContainerMemoryUsageMetricConfig{}, ContainerMemoryUsageV1MetricConfig{}, ContainerMemoryWorkingSetMetricConfig{}, ContainerMemoryWorkingSetV1MetricConfig{}, ContainerUptimeMetricConfig{}, K8sContainerCPUNodeUtilizationMetricConfig{}, K8sContainerCPULimitUtilizationMetricConfig{}, K8sContainerCPURequestUtilizationMetricConfig{}, K8sContainerEphemeralStorageUsageMetricConfig{}, K8sContainerMemoryNodeUtilizationMetricConfig{}, K8sContainerMemoryLimitUtilizationMetricConfig{}, K8sContainerMemoryRequestUtilizationMetricConfig{}, K8sNodeCPUTimeMetricConfig{}, K8sNodeCPUUsageMetricConfig{}, K8sNodeFilesystemAvailableMetricConfig{}, K8sNodeFilesystemAvailableV1MetricConfig{}, K8sNodeFilesystemCapacityMetricConfig{}, K8sNodeFilesystemCapacityV1MetricConfig{}, K8sNodeFilesystemInodeCountMetricConfig{}, K8sNodeFilesystemInodeFreeMetricConfig{}, K8sNodeFilesystemUsageMetricConfig{}, K8sNodeFilesystemUsageV1MetricConfig{}, K8sNodeMemoryAvailableMetricConfig{}, K8sNodeMemoryAvailableV1MetricConfig{}, K8sNodeMemoryMajorPageFaultsMetricConfig{}, K8sNodeMemoryPageFaultsMetricConfig{}, K8sNodeMemoryRssMetricConfig{}, K8sNodeMemoryRssV1MetricConfig{}, K8sNodeMemoryUsageMetricConfig{}, K8sNodeMemoryUsageV1MetricConfig{}, K8sNodeMemoryWorkingSetMetricConfig{}, K8sNodeMemoryWorkingSetV1MetricConfig{}, K8sNodeNetworkErrorsMetricConfig{}, K8sNodeNetworkIoMetricConfig{}, K8sNodePidLimitMetricConfig{}, K8sNodePidUsageMetricConfig{}, K8sNodeSystemContainerCPUTimeMetricConfig{}, K8sNodeSystemContainerCPUUsageMetricConfig{}, K8sNodeSystemContainerMemoryUsageMetricConfig{}, K8sNodeSystemContainerMemoryWorkingSetMetricConfig{}, K8sNodeUptimeMetricConfig{}, K8sPodCPUNodeUtilizationMetricConfig{}, K8sPodCPUTimeMetricConfig{}, K8sPodCPUUsageMetricConfig{}, K8sPodCPULimitUtilizationMetricConfig{}, K8sPodCPURequestUtilizationMetricConfig{}, K8sPodFilesystemAvailableMetricConfig{}, K8sPodFilesystemAvailableV1MetricConfig{}, K8sPodFilesystemCapacityMetricConfig{}, K8sPodFilesystemCapacityV1MetricConfig{}, K8sPodFilesystemInodeUsedMetricConfig{}, K8sPodFilesystemUsageMetricConfig{}, K8sPodFilesystemUsageV1MetricConfig{}, K8sPodMemoryAvailableMetricConfig{}, K8sPodMemoryAvailableV1MetricConfig{}, K8sPodMemoryMajorPageFaultsMetricConfig{}, K8sPodMemoryNodeUtilizationMetricConfig{}, K8sPodMemoryPageFaultsMetricConfig{}, K8sPodMemoryRssMetricConfig{}, K8sPodMemoryRssV1MetricConfig{}, K8sPodMemoryUsageMetricConfig{}, K8sPodMemoryUsageV1MetricConfig{}, K8sPodMemoryWorkingSetMetricConfig{}, K8sPodMemoryWorkingSetV1MetricConfig{}, K8sPodMemoryLimitUtilizationMetricConfig{}, K8sPodMemoryRequestUtilizationMetricConfig{}, K8sPodNetworkErrorsMetricConfig{}, K8sPodNetworkIoMetricConfig{}, K8sPodUptimeMetricConfig{}, K8sPodVolumeUsageMetricConfig{}, K8sVolumeAvailableMetricConfig{}, K8sVolumeCapacityMetricConfig{}, K8sVolumeInodesMetricConfig{}, K8sVolumeInodesFreeMetricConfig{}, K8sVolumeInodesUsedMetricConfig{}, ResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(ContainerCPUTimeMetricConfig{}, ContainerCPUUsageMetricConfig{}, ContainerFilesystemAvailableMetricConfig{}, ContainerFilesystemAvailableV1MetricConfig{}, ContainerFilesystemCapacityMetricConfig{}, ContainerFilesystemCapacityV1MetricConfig{}, ContainerFilesystemUsageMetricConfig{}, ContainerFilesystemUsageV1MetricConfig{}, ContainerMemoryAvailableMetricConfig{}, ContainerMemoryAvailableV1MetricConfig{}, ContainerMemoryMajorPageFaultsMetricConfig{}, ContainerMemoryPageFaultsMetricConfig{}, ContainerMemoryRssMetricConfig{}, ContainerMemoryRssV1MetricConfig{}, ContainerMemoryUsageMetricConfig{}, ContainerMemoryUsageV1MetricConfig{}, ContainerMemoryWorkingSetMetricConfig{}, ContainerMemoryWorkingSetV1MetricConfig{}, ContainerUptimeMetricConfig{}, K8sContainerCPUNodeUtilizationMetricConfig{}, K8sContainerCPULimitUtilizationMetricConfig{}, K8sContainerCPURequestUtilizationMetricConfig{}, K8sContainerEphemeralStorageUsageMetricConfig{}, K8sContainerMemoryNodeUtilizationMetricConfig{}, K8sContainerMemoryLimitUtilizationMetricConfig{}, K8sContainerMemoryRequestUtilizationMetricConfig{}, K8sNodeCPUTimeMetricConfig{}, K8sNodeCPUUsageMetricConfig{}, K8sNodeFilesystemAvailableMetricConfig{}, K8sNodeFilesystemAvailableV1MetricConfig{}, K8sNodeFilesystemCapacityMetricConfig{}, K8sNodeFilesystemCapacityV1MetricConfig{}, K8sNodeFilesystemInodeCountMetricConfig{}, K8sNodeFilesystemInodeFreeMetricConfig{}, K8sNodeFilesystemUsageMetricConfig{}, K8sNodeFilesystemUsageV1MetricConfig{}, K8sNodeMemoryAvailableMetricConfig{}, K8sNodeMemoryAvailableV1MetricConfig{}, K8sNodeMemoryMajorPageFaultsMetricConfig{}, K8sNodeMemoryPageFaultsMetricConfig{}, K8sNodeMemoryRssMetricConfig{}, K8sNodeMemoryRssV1MetricConfig{}, K8sNodeMemoryUsageMetricConfig{}, K8sNodeMemoryUsageV1MetricConfig{}, K8sNodeMemoryWorkingSetMetricConfig{}, K8sNodeMemoryWorkingSetV1MetricConfig{}, K8sNodeNetworkErrorsMetricConfig{}, K8sNodeNetworkIoMetricConfig{}, K8sNodeNetworkIoV1MetricConfig{}, K8sNodePidLimitMetricConfig{}, K8sNodePidUsageMetricConfig{}, K8sNodeSystemContainerCPUTimeMetricConfig{}, K8sNodeSystemContainerCPUUsageMetricConfig{}, K8sNodeSystemContainerMemoryUsageMetricConfig{}, K8sNodeSystemContainerMemoryWorkingSetMetricConfig{}, K8sNodeUptimeMetricConfig{}, K8sPodCPUNodeUtilizationMetricConfig{}, K8sPodCPUTimeMetricConfig{}, K8sPodCPUUsageMetricConfig{}, K8sPodCPULimitUtilizationMetricConfig{}, K8sPodCPURequestUtilizationMetricConfig{}, K8sPodFilesystemAvailableMetricConfig{}, K8sPodFilesystemAvailableV1MetricConfig{}, K8sPodFilesystemCapacityMetricConfig{}, K8sPodFilesystemCapacityV1MetricConfig{}, K8sPodFilesystemInodeUsedMetricConfig{}, K8sPodFilesystemUsageMetricConfig{}, K8sPodFilesystemUsageV1MetricConfig{}, K8sPodMemoryAvailableMetricConfig{}, K8sPodMemoryAvailableV1MetricConfig{}, K8sPodMemoryMajorPageFaultsMetricConfig{}, K8sPodMemoryNodeUtilizationMetricConfig{}, K8sPodMemoryPageFaultsMetricConfig{}, K8sPodMemoryRssMetricConfig{}, K8sPodMemoryRssV1MetricConfig{}, K8sPodMemoryUsageMetricConfig{}, K8sPodMemoryUsageV1MetricConfig{}, K8sPodMemoryWorkingSetMetricConfig{}, K8sPodMemoryWorkingSetV1MetricConfig{}, K8sPodMemoryLimitUtilizationMetricConfig{}, K8sPodMemoryRequestUtilizationMetricConfig{}, K8sPodNetworkErrorsMetricConfig{}, K8sPodNetworkIoMetricConfig{}, K8sPodNetworkIoV1MetricConfig{}, K8sPodUptimeMetricConfig{}, K8sPodVolumeUsageMetricConfig{}, K8sVolumeAvailableMetricConfig{}, K8sVolumeCapacityMetricConfig{}, K8sVolumeInodesMetricConfig{}, K8sVolumeInodesFreeMetricConfig{}, K8sVolumeInodesUsedMetricConfig{}, ResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -660,6 +680,18 @@ func TestK8sNodeNetworkIoMetricsConfig_Validate(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }
 
+func TestK8sNodeNetworkIoV1MetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().K8sNodeNetworkIoV1
+	require.NoError(t, cfg.Validate())
+
+	cfg.EnabledAttributes = []K8sNodeNetworkIoV1MetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric k8s.node.network.io@v1 doesn't have an attribute invalid, valid attributes: [network.interface.name, network.io.direction]")
+
+	cfg = DefaultMetricsConfig().K8sNodeNetworkIoV1
+	cfg.AggregationStrategy = "invalid"
+	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
+}
+
 func TestK8sPodNetworkErrorsMetricsConfig_Validate(t *testing.T) {
 	cfg := DefaultMetricsConfig().K8sPodNetworkErrors
 	require.NoError(t, cfg.Validate())
@@ -680,6 +712,18 @@ func TestK8sPodNetworkIoMetricsConfig_Validate(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "metric k8s.pod.network.io doesn't have an attribute invalid, valid attributes: [interface, direction]")
 
 	cfg = DefaultMetricsConfig().K8sPodNetworkIo
+	cfg.AggregationStrategy = "invalid"
+	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
+}
+
+func TestK8sPodNetworkIoV1MetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().K8sPodNetworkIoV1
+	require.NoError(t, cfg.Validate())
+
+	cfg.EnabledAttributes = []K8sPodNetworkIoV1MetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric k8s.pod.network.io@v1 doesn't have an attribute invalid, valid attributes: [network.interface.name, network.io.direction]")
+
+	cfg = DefaultMetricsConfig().K8sPodNetworkIoV1
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }

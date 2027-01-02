@@ -100,6 +100,9 @@ all_set:
     k8s.node.network.io:
       enabled: true
       attributes: ["interface","direction"]
+    k8s.node.network.io@v1:
+      enabled: true
+      attributes: ["network.interface.name","network.io.direction"]
     k8s.node.pid.limit:
       enabled: true
     k8s.node.pid.usage:
@@ -170,6 +173,9 @@ all_set:
     k8s.pod.network.io:
       enabled: true
       attributes: ["interface","direction"]
+    k8s.pod.network.io@v1:
+      enabled: true
+      attributes: ["network.interface.name","network.io.direction"]
     k8s.pod.uptime:
       enabled: true
     k8s.pod.volume.usage:
@@ -306,6 +312,9 @@ reaggregate_set:
     k8s.node.network.io:
       enabled: true
       attributes: []
+    k8s.node.network.io@v1:
+      enabled: true
+      attributes: []
     k8s.node.pid.limit:
       enabled: true
     k8s.node.pid.usage:
@@ -374,6 +383,9 @@ reaggregate_set:
       enabled: true
       attributes: []
     k8s.pod.network.io:
+      enabled: true
+      attributes: []
+    k8s.pod.network.io@v1:
       enabled: true
       attributes: []
     k8s.pod.uptime:
@@ -512,6 +524,9 @@ none_set:
     k8s.node.network.io:
       enabled: false
       attributes: ["interface","direction"]
+    k8s.node.network.io@v1:
+      enabled: false
+      attributes: ["network.interface.name","network.io.direction"]
     k8s.node.pid.limit:
       enabled: false
     k8s.node.pid.usage:
@@ -582,6 +597,9 @@ none_set:
     k8s.pod.network.io:
       enabled: false
       attributes: ["interface","direction"]
+    k8s.pod.network.io@v1:
+      enabled: false
+      attributes: ["network.interface.name","network.io.direction"]
     k8s.pod.uptime:
       enabled: false
     k8s.pod.volume.usage:

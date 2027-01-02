@@ -1055,6 +1055,55 @@ func (ms *K8sNodeNetworkIoMetricConfig) Validate() error {
 	return nil
 }
 
+// K8sNodeNetworkIoV1MetricAttributeKey specifies the key of an attribute for the k8s.node.network.io@v1 metric.
+type K8sNodeNetworkIoV1MetricAttributeKey string
+
+const (
+	K8sNodeNetworkIoV1MetricAttributeKeyNetworkInterfaceName K8sNodeNetworkIoV1MetricAttributeKey = "network.interface.name"
+	K8sNodeNetworkIoV1MetricAttributeKeyNetworkIoDirection   K8sNodeNetworkIoV1MetricAttributeKey = "network.io.direction"
+)
+
+// K8sNodeNetworkIoV1MetricConfig provides config for the k8s.node.network.io@v1 metric.
+type K8sNodeNetworkIoV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                 `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []K8sNodeNetworkIoV1MetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *K8sNodeNetworkIoV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *K8sNodeNetworkIoV1MetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case K8sNodeNetworkIoV1MetricAttributeKeyNetworkInterfaceName, K8sNodeNetworkIoV1MetricAttributeKeyNetworkIoDirection:
+		default:
+			return fmt.Errorf("metric k8s.node.network.io@v1 doesn't have an attribute %v, valid attributes: [network.interface.name, network.io.direction]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
 // K8sNodePidLimitMetricConfig provides config for the k8s.node.pid.limit metric.
 type K8sNodePidLimitMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -1793,6 +1842,55 @@ func (ms *K8sPodNetworkIoMetricConfig) Validate() error {
 	return nil
 }
 
+// K8sPodNetworkIoV1MetricAttributeKey specifies the key of an attribute for the k8s.pod.network.io@v1 metric.
+type K8sPodNetworkIoV1MetricAttributeKey string
+
+const (
+	K8sPodNetworkIoV1MetricAttributeKeyNetworkInterfaceName K8sPodNetworkIoV1MetricAttributeKey = "network.interface.name"
+	K8sPodNetworkIoV1MetricAttributeKeyNetworkIoDirection   K8sPodNetworkIoV1MetricAttributeKey = "network.io.direction"
+)
+
+// K8sPodNetworkIoV1MetricConfig provides config for the k8s.pod.network.io@v1 metric.
+type K8sPodNetworkIoV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []K8sPodNetworkIoV1MetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *K8sPodNetworkIoV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *K8sPodNetworkIoV1MetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case K8sPodNetworkIoV1MetricAttributeKeyNetworkInterfaceName, K8sPodNetworkIoV1MetricAttributeKeyNetworkIoDirection:
+		default:
+			return fmt.Errorf("metric k8s.pod.network.io@v1 doesn't have an attribute %v, valid attributes: [network.interface.name, network.io.direction]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
 // K8sPodUptimeMetricConfig provides config for the k8s.pod.uptime metric.
 type K8sPodUptimeMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -1983,6 +2081,7 @@ type MetricsConfig struct {
 	K8sNodeMemoryWorkingSetV1              K8sNodeMemoryWorkingSetV1MetricConfig              `mapstructure:"k8s.node.memory.working_set@v1"`
 	K8sNodeNetworkErrors                   K8sNodeNetworkErrorsMetricConfig                   `mapstructure:"k8s.node.network.errors"`
 	K8sNodeNetworkIo                       K8sNodeNetworkIoMetricConfig                       `mapstructure:"k8s.node.network.io"`
+	K8sNodeNetworkIoV1                     K8sNodeNetworkIoV1MetricConfig                     `mapstructure:"k8s.node.network.io@v1"`
 	K8sNodePidLimit                        K8sNodePidLimitMetricConfig                        `mapstructure:"k8s.node.pid.limit"`
 	K8sNodePidUsage                        K8sNodePidUsageMetricConfig                        `mapstructure:"k8s.node.pid.usage"`
 	K8sNodeSystemContainerCPUTime          K8sNodeSystemContainerCPUTimeMetricConfig          `mapstructure:"k8s.node.system_container.cpu.time"`
@@ -2017,6 +2116,7 @@ type MetricsConfig struct {
 	K8sPodMemoryRequestUtilization         K8sPodMemoryRequestUtilizationMetricConfig         `mapstructure:"k8s.pod.memory_request_utilization"`
 	K8sPodNetworkErrors                    K8sPodNetworkErrorsMetricConfig                    `mapstructure:"k8s.pod.network.errors"`
 	K8sPodNetworkIo                        K8sPodNetworkIoMetricConfig                        `mapstructure:"k8s.pod.network.io"`
+	K8sPodNetworkIoV1                      K8sPodNetworkIoV1MetricConfig                      `mapstructure:"k8s.pod.network.io@v1"`
 	K8sPodUptime                           K8sPodUptimeMetricConfig                           `mapstructure:"k8s.pod.uptime"`
 	K8sPodVolumeUsage                      K8sPodVolumeUsageMetricConfig                      `mapstructure:"k8s.pod.volume.usage"`
 	K8sVolumeAvailable                     K8sVolumeAvailableMetricConfig                     `mapstructure:"k8s.volume.available"`
@@ -2178,6 +2278,11 @@ func DefaultMetricsConfig() MetricsConfig {
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []K8sNodeNetworkIoMetricAttributeKey{K8sNodeNetworkIoMetricAttributeKeyInterface, K8sNodeNetworkIoMetricAttributeKeyDirection},
 		},
+		K8sNodeNetworkIoV1: K8sNodeNetworkIoV1MetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []K8sNodeNetworkIoV1MetricAttributeKey{K8sNodeNetworkIoV1MetricAttributeKeyNetworkInterfaceName, K8sNodeNetworkIoV1MetricAttributeKeyNetworkIoDirection},
+		},
 		K8sNodePidLimit: K8sNodePidLimitMetricConfig{
 			Enabled: false,
 		},
@@ -2283,6 +2388,11 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []K8sPodNetworkIoMetricAttributeKey{K8sPodNetworkIoMetricAttributeKeyInterface, K8sPodNetworkIoMetricAttributeKeyDirection},
+		},
+		K8sPodNetworkIoV1: K8sPodNetworkIoV1MetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []K8sPodNetworkIoV1MetricAttributeKey{K8sPodNetworkIoV1MetricAttributeKeyNetworkInterfaceName, K8sPodNetworkIoV1MetricAttributeKeyNetworkIoDirection},
 		},
 		K8sPodUptime: K8sPodUptimeMetricConfig{
 			Enabled: false,

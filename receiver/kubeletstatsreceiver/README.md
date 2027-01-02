@@ -467,6 +467,17 @@ but have a different type, they cannot be emitted side by side: enabling `receiv
 alone already replaces the legacy version with the new one, and a warning is logged at startup.
 Dashboards and alerts that rely on these metrics being Gauges should be reviewed before enabling the feature gate.
 
+The [K8s network metrics migration](https://opentelemetry.io/docs/specs/semconv/non-normative/k8s-migration/#k8s-network-metrics)
+renames two data point attributes on `k8s.node.network.io` and `k8s.pod.network.io`.
+
+| Legacy attribute | Semantic convention attribute |
+| --- | --- |
+| `interface` | `network.interface.name` |
+| `direction` | `network.io.direction` |
+
+The direction values are `receive` and `transmit`. With only `EmitV1K8sConventions` enabled, each data point
+carries both sets of keys. With both gates enabled, each data point carries only the semantic convention keys.
+
 To switch to the new schema, enable both feature gates:
 `--feature-gates=receiver.kubelet_stats.EmitV1K8sConventions,receiver.kubelet_stats.DontEmitV0K8sConventions`
 

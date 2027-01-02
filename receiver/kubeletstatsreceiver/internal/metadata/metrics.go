@@ -148,13 +148,20 @@ type NetworkMetrics struct {
 }
 
 var NodeNetworkMetrics = NetworkMetrics{
-	IO:     (*MetricsBuilder).RecordK8sNodeNetworkIoDataPoint,
+	IO:     networkIORecorder((*MetricsBuilder).RecordK8sNodeNetworkIoDataPoint),
 	Errors: (*MetricsBuilder).RecordK8sNodeNetworkErrorsDataPoint,
 }
 
 var PodNetworkMetrics = NetworkMetrics{
-	IO:     (*MetricsBuilder).RecordK8sPodNetworkIoDataPoint,
+	IO:     networkIORecorder((*MetricsBuilder).RecordK8sPodNetworkIoDataPoint),
 	Errors: (*MetricsBuilder).RecordK8sPodNetworkErrorsDataPoint,
+}
+
+// networkIORecorder supplies the same interface and direction to both schemas.
+func networkIORecorder(record func(*MetricsBuilder, pcommon.Timestamp, int64, string, AttributeDirection, string, AttributeNetworkIoDirection)) RecordIntDataPointWithDirectionFunc {
+	return func(mb *MetricsBuilder, ts pcommon.Timestamp, value int64, iface string, direction AttributeDirection) {
+		record(mb, ts, value, iface, direction, iface, MapAttributeNetworkIoDirection[direction.String()])
+	}
 }
 
 type VolumeMetrics struct {
