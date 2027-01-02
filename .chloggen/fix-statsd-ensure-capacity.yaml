@@ -1,0 +1,4 @@
+change_type: enhancement
+component: receiver/statsd
+note: Preallocate datapoint attribute maps with `EnsureCapacity` in metric translator
+issues: [54341]
