@@ -58,6 +58,7 @@ var defaultObserverCategory = ObserverCategory{
 // StatsDParser supports the Parse method for parsing StatsD messages with Tags.
 type StatsDParser struct {
 	instrumentsByAddress    map[netAddr]*instruments
+	attrsCache              map[string]attribute.Set
 	enableMetricType        bool
 	enableSimpleTags        bool
 	isMonotonicCounter      bool
@@ -209,6 +210,7 @@ func (t MetricType) FullName() protocol.TypeName {
 func (p *StatsDParser) resetState(when time.Time) {
 	p.lastIntervalTime = when
 	p.instrumentsByAddress = make(map[netAddr]*instruments)
+	p.attrsCache = make(map[string]attribute.Set)
 }
 
 func (p *StatsDParser) Initialize(enableMetricType, enableSimpleTags, isMonotonicCounter, enableIPOnlyAggregation, ignoreHost bool, sendTimerHistogram []protocol.TimerHistogramMapping, counterType protocol.CounterType) error {
@@ -352,7 +354,7 @@ func (p *StatsDParser) observerCategoryFor(t MetricType) ObserverCategory {
 
 // Aggregate for each metric line.
 func (p *StatsDParser) Aggregate(line string, addr net.Addr) error {
-	parsedMetric, err := parseMessageToMetric(line, p.enableMetricType, p.enableSimpleTags)
+	parsedMetric, err := parseMessageToMetric(line, p.enableMetricType, p.enableSimpleTags, p.attrsCache)
 	if err != nil {
 		return err
 	}
@@ -501,7 +503,8 @@ func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *in
 	}
 }
 
-func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) (statsDMetric, error) {
+// parseMessageToMetric parses one line. attrsCache, if not nil, reuses attribute Sets across lines with the same tags.
+func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool, attrsCache map[string]attribute.Set) (statsDMetric, error) {
 	if !utf8.ValidString(line) {
 		return statsDMetric{}, fmt.Errorf("invalid UTF-8 in metric line: %q", line)
 	}
@@ -538,8 +541,11 @@ func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) 
 		return result, fmt.Errorf("unsupported metric type: %s", inType)
 	}
 
-	var kvsBuf [16]attribute.KeyValue
+	var kvsBuf [32]attribute.KeyValue
 	kvs := kvsBuf[:0]
+	// Tag and container parts as written identify the attributes, so they key the Set cache.
+	var keyBuf [512]byte
+	attrsKey := append(keyBuf[:0], metricType...)
 
 	var part string
 	part, additionalParts, _ = strings.Cut(additionalParts, "|")
@@ -556,6 +562,7 @@ func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) 
 			result.sampleRate = f
 		case strings.HasPrefix(part, "#"):
 			tagsStr := strings.TrimPrefix(part, "#")
+			attrsKey = append(append(attrsKey, '|'), part...)
 
 			// handle an empty tag set
 			// where the tags part was still sent (some clients do this)
@@ -586,6 +593,7 @@ func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) 
 			// As per DogStatD protocol v1.2:
 			// https://docs.datadoghq.com/developers/dogstatsd/datagram_shell/?tab=metrics#dogstatsd-protocol-v12
 			containerID := strings.TrimPrefix(part, "c:")
+			attrsKey = append(append(attrsKey, '|'), part...)
 
 			if containerID != "" {
 				kvs = append(kvs, attribute.String(string(conventions.ContainerIDKey), containerID))
@@ -634,7 +642,7 @@ func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) 
 	}
 
 	if len(kvs) != 0 {
-		result.description.attrs = attribute.NewSet(kvs...)
+		result.description.attrs = cachedSet(attrsCache, attrsKey, kvs)
 	}
 
 	return result, nil
@@ -661,6 +669,20 @@ func parseMultiValue(valueStr string) ([]multiValue, error) {
 		return nil, errEmptyMetricValue
 	}
 	return values, nil
+}
+
+// cachedSet returns the Set for kvs, built only once per distinct key.
+func cachedSet(cache map[string]attribute.Set, key []byte, kvs []attribute.KeyValue) attribute.Set {
+	if cache == nil {
+		return attribute.NewSet(kvs...)
+	}
+	// NewSet boxes the attribute array on the heap, while a lookup keyed by string(bytes) does not allocate.
+	if set, ok := cache[string(key)]; ok {
+		return set
+	}
+	set := attribute.NewSet(kvs...)
+	cache[string(key)] = set
+	return set
 }
 
 type netAddr struct {
