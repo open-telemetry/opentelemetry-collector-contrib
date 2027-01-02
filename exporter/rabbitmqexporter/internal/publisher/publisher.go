@@ -110,7 +110,7 @@ func (p *publisher) Publish(ctx context.Context, message Message) error {
 		return err
 
 	case <-time.After(p.config.PublishConfirmationTimeout):
-		p.logger.Warn("Timeout waiting for publish confirmation", zap.Duration("timeout", p.config.ConnectionTimeout))
+		p.logger.Warn("Timeout waiting for publish confirmation", zap.Duration("timeout", p.config.PublishConfirmationTimeout))
 		err := fmt.Errorf("timeout waiting for publish confirmation after %s", p.config.PublishConfirmationTimeout)
 		return err
 	}

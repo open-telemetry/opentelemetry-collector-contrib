@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/rabbitmq"
 )
@@ -116,12 +118,20 @@ func TestPublishTimeoutBeforeAck(t *testing.T) {
 	emptyConfirmationChan := make(<-chan struct{})
 	confirmation.On("Done").Return(emptyConfirmationChan)
 
-	publisher, err := NewConnection(zap.NewNop(), client, makeDialConfig())
+	// Use a distinct connection timeout to verify that the publish confirmation timeout is the one logged
+	dialConfig := makeDialConfig()
+	dialConfig.ConnectionTimeout = 777 * time.Millisecond
+
+	core, logs := observer.New(zapcore.WarnLevel)
+	publisher, err := NewConnection(zap.New(core), client, dialConfig)
 	require.NoError(t, err)
 
 	err = publisher.Publish(t.Context(), makePublishMessage())
 
 	assert.EqualError(t, err, "timeout waiting for publish confirmation after 20ms")
+	timeoutLogs := logs.FilterMessage("Timeout waiting for publish confirmation").All()
+	require.Len(t, timeoutLogs, 1)
+	assert.Equal(t, dialConfig.PublishConfirmationTimeout, timeoutLogs[0].ContextMap()["timeout"])
 	client.AssertExpectations(t)
 	connection.AssertExpectations(t)
 	channel.AssertExpectations(t)
