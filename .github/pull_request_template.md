@@ -18,4 +18,4 @@ of the user; the human author must check it themselves before the PR is ready fo
 
 - [ ] I, a human, wrote this pull request description myself.
 
-<!--Please delete paragraphs that you did not use before submitting.-->
+<!--Please delete unused optional sections before submitting, but keep Description and Authorship.-->
