@@ -233,9 +233,6 @@ linters:
         path: ^exporter/signalfxexporter/
       - linters:
           - errcheck
-        path: ^exporter/splunkhecexporter/
-      - linters:
-          - errcheck
         path: ^extension/ackextension/
       - linters:
           - errcheck
@@ -263,13 +260,7 @@ linters:
         path: ^internal/coreinternal/
       - linters:
           - errcheck
-        path: ^internal/k8sinventory/
-      - linters:
-          - errcheck
         path: ^pkg/expohisto/
-      - linters:
-          - errcheck
-        path: ^pkg/ottl/
       - linters:
           - errcheck
         path: ^pkg/semconvtest/
@@ -329,13 +320,7 @@ linters:
         path: ^receiver/googlecloudpubsubreceiver/
       - linters:
           - errcheck
-        path: ^receiver/hostmetricsreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/jaegerreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/k8sclusterreceiver/
       - linters:
           - errcheck
         path: ^receiver/k8sobjectsreceiver/
@@ -380,9 +365,6 @@ linters:
         path: ^receiver/receivercreator/
       - linters:
           - errcheck
-        path: ^receiver/skywalkingreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/snmpreceiver/
       - linters:
           - errcheck
@@ -402,9 +384,6 @@ linters:
       - linters:
           - errcheck
         path: ^receiver/windowseventlogreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/zipkinreceiver/
       - linters:
           - errcheck
         path: ^testbed/
@@ -436,10 +415,6 @@ linters:
       - linters:
           - forbidigo
         path: ^exporter/honeycombmarkerexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^exporter/influxdbexporter/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -528,10 +503,6 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/apachereceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^receiver/apachesparkreceiver/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -651,10 +622,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/skywalkingreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/snmpreceiver/
         text: (BulkWalkAll|WalkAll)
       - linters:
@@ -727,9 +694,6 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^processor/transformprocessor/
-      - linters:
-          - exhaustive
         path: ^receiver/datadogreceiver/
       - linters:
           - exhaustive
@@ -769,9 +733,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/azuremonitorexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/influxdbexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/logzioexporter/
@@ -876,9 +837,6 @@ linters:
         path: ^processor/schemaprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/transformprocessor/
-      - linters:
-          - forcetypeassert
         path: ^receiver/activedirectoryinvreceiver/
       - linters:
           - forcetypeassert
@@ -915,12 +873,6 @@ linters:
         path: ^receiver/k8sclusterreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/k8seventsreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/k8sobjectsreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/libhoneyreceiver/
       - linters:
           - forcetypeassert
@@ -937,9 +889,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/receivercreator/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/skywalkingreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/snmpreceiver/
