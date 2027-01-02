@@ -1,0 +1,9 @@
+change_type: bug_fix
+
+component: processor/metricsgeneration
+
+note: Reject rules with a missing or invalid operation during configuration validation instead of silently skipping them.
+
+issues: [55188]
+
+change_logs: [user]
