@@ -153,7 +153,7 @@ func (config *Config) Validate() error {
 			return fmt.Errorf("missing required field %q", metric1FieldName)
 		}
 
-		if rule.Metric2 == "" {
+		if rule.Type == calculate && rule.Metric2 == "" {
 			return fmt.Errorf("missing required field %q for generation type %q", metric2FieldName, calculate)
 		}
 
@@ -161,7 +161,7 @@ func (config *Config) Validate() error {
 			return fmt.Errorf("field %q required to be greater than 0 for generation type %q", scaleByFieldName, scale)
 		}
 
-		if (rule.Type == calculate || rule.Operation != "") && !rule.Operation.isValid() {
+		if !rule.Operation.isValid() {
 			return fmt.Errorf("%q must be in %q", operationFieldName, operationTypeKeys())
 		}
 
