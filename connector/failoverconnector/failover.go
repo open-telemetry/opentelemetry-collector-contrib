@@ -126,6 +126,9 @@ func newBaseFailoverRouter[C any](provider consumerProvider[C], cfg *Config, set
 		conditions:  buildCondition(cfg.Condition.Get()),
 		logger:      set.Logger,
 	}
+	if cond := cfg.Condition.Get(); cond != nil && cond.ErrorCond != nil {
+		set.Logger.Warn("condition.error is deprecated and will be removed in a future release; use condition.include.error instead")
+	}
 	if err := f.registerTelemetry(set); err != nil {
 		return nil, err
 	}

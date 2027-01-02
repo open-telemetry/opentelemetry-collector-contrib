@@ -1,19 +1,58 @@
 $defs:
-  conditions_config:
-    description: It plugs in all the available implementations of `Condition`. At
-      most only one condition can be set
+  condition_matcher:
+    description: ConditionMatcher plugs in all the available condition types. A failure
+      matches when it matches any of the configured condition types.
     type: object
     properties:
       error:
+        description: Error matches downstream errors.
+        x-pointer: true
+        $ref: error_matcher
+  conditions_config:
+    description: ConditionsConfig decides when the connector fails over. A failure
+      triggers failover when it matches Include and does not match Exclude.
+    type: object
+    properties:
+      error:
+        description: 'Deprecated: [v0.168.0] Use Include.Error.Contains instead.'
         x-pointer: true
         $ref: error_condition
+      exclude:
+        description: Exclude lists the conditions that never trigger failover, even
+          when they match Include.
+        x-pointer: true
+        $ref: condition_matcher
+      include:
+        description: Include lists the conditions that trigger failover. When omitted,
+          every failure that does not match Exclude triggers failover.
+        x-pointer: true
+        $ref: condition_matcher
+  error_class:
+    description: ErrorClass classifies downstream errors by whether retrying them
+      can succeed.
+    type: string
   error_condition:
-    description: ErrorCondition implements Condition
+    description: ErrorCondition is the deprecated form of Include.Error.Contains.
     type: object
     properties:
       contains:
         description: Contains lists case-insensitive substrings matched against downstream
           errors. An error matching any substring triggers failover.
+        type: array
+        items:
+          type: string
+  error_matcher:
+    description: ErrorMatcher matches downstream errors. An error matches when it
+      matches all of the configured fields.
+    type: object
+    properties:
+      class:
+        description: 'Class matches errors by their classification: "permanent" or
+          "retryable".'
+        $ref: error_class
+      contains:
+        description: Contains lists case-insensitive substrings matched against the
+          error message. The message must contain at least one of them.
         type: array
         items:
           type: string

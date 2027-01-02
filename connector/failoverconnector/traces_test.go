@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/collector/connector"
 	"go.opentelemetry.io/collector/connector/connectortest"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -198,7 +199,7 @@ func TestTracesWithErrorCondition(t *testing.T) {
 		PipelinePriority: [][]pipeline.ID{{tracesFirst}, {tracesSecond}},
 		RetryInterval:    50 * time.Millisecond,
 		Condition: configoptional.Some(ConditionsConfig{
-			ErrorCond: &ErrorCondition{Contains: []string{"network failure", "connection refused"}},
+			Include: &ConditionMatcher{Error: &ErrorMatcher{Contains: []string{"network failure", "connection refused"}}},
 		}),
 	}
 
@@ -235,6 +236,69 @@ func TestTracesWithErrorCondition(t *testing.T) {
 	assert.Len(t, sinkSecond.AllTraces(), 2, "subsequent data must reach the second pipeline")
 }
 
+func TestTracesConditionWithMultiplePipelinesAtLevel(t *testing.T) {
+	connRefused := errors.New("connection refused")
+	queueFull := errors.New("queue full")
+	permanent := consumererror.NewPermanent(errors.New("bad request"))
+
+	includeConnRefused := ConditionsConfig{
+		Include: &ConditionMatcher{Error: &ErrorMatcher{Contains: []string{"connection refused"}}},
+	}
+	excludePermanent := ConditionsConfig{
+		Exclude: &ConditionMatcher{Error: &ErrorMatcher{Class: ErrorClassPermanent}},
+	}
+
+	tests := []struct {
+		name         string
+		cond         ConditionsConfig
+		firstErr     error
+		alsoFirstErr error
+		wantFailover bool
+	}{
+		{name: "one pipeline matches include", cond: includeConnRefused, firstErr: connRefused, alsoFirstErr: queueFull, wantFailover: true},
+		{name: "no pipeline matches include", cond: includeConnRefused, firstErr: queueFull, alsoFirstErr: permanent, wantFailover: false},
+		{name: "one pipeline not excluded", cond: excludePermanent, firstErr: permanent, alsoFirstErr: queueFull, wantFailover: true},
+		{name: "every pipeline excluded", cond: excludePermanent, firstErr: permanent, alsoFirstErr: consumererror.NewPermanent(connRefused), wantFailover: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var second consumertest.TracesSink
+			firstID := pipeline.NewIDWithName(pipeline.SignalTraces, "first")
+			alsoFirstID := pipeline.NewIDWithName(pipeline.SignalTraces, "also_first")
+			secondID := pipeline.NewIDWithName(pipeline.SignalTraces, "second")
+			cfg := &Config{
+				PipelinePriority: [][]pipeline.ID{{firstID, alsoFirstID}, {secondID}},
+				RetryInterval:    time.Hour,
+				Condition:        configoptional.Some(tt.cond),
+			}
+			router := connector.NewTracesRouter(map[pipeline.ID]consumer.Traces{
+				firstID:     consumertest.NewErr(tt.firstErr),
+				alsoFirstID: consumertest.NewErr(tt.alsoFirstErr),
+				secondID:    &second,
+			})
+			conn, err := NewFactory().CreateTracesToTraces(t.Context(),
+				connectortest.NewNopSettings(metadata.Type), cfg, router.(consumer.Traces))
+			require.NoError(t, err)
+			f := conn.(*tracesFailover)
+			defer func() {
+				assert.NoError(t, f.Shutdown(t.Context()))
+			}()
+
+			err = f.ConsumeTraces(t.Context(), sampleTrace())
+			if tt.wantFailover {
+				require.NoError(t, err)
+				assert.Equal(t, 1, f.failover.TestGetCurrentConsumerIndex())
+				assert.Len(t, second.AllTraces(), 1)
+				return
+			}
+			require.ErrorIs(t, err, tt.firstErr)
+			require.ErrorIs(t, err, tt.alsoFirstErr)
+			assert.Equal(t, 0, f.failover.TestGetCurrentConsumerIndex())
+			assert.Empty(t, second.AllTraces())
+		})
+	}
+}
+
 func TestTracesRetryWithNonMatchingError(t *testing.T) {
 	var first, second consumertest.TracesSink
 	firstID := pipeline.NewIDWithName(pipeline.SignalTraces, "first")
@@ -242,7 +306,7 @@ func TestTracesRetryWithNonMatchingError(t *testing.T) {
 	cfg := &Config{
 		PipelinePriority: [][]pipeline.ID{{firstID}, {secondID}},
 		RetryInterval:    time.Hour,
-		Condition:        configoptional.Some(ConditionsConfig{ErrorCond: &ErrorCondition{Contains: []string{"network failure"}}}),
+		Condition:        configoptional.Some(ConditionsConfig{Include: &ConditionMatcher{Error: &ErrorMatcher{Contains: []string{"network failure"}}}}),
 	}
 	router := connector.NewTracesRouter(map[pipeline.ID]consumer.Traces{firstID: &first, secondID: &second})
 	conn, err := NewFactory().CreateTracesToTraces(t.Context(), connectortest.NewNopSettings(metadata.Type), cfg, router.(consumer.Traces))
