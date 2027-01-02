@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,8 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/elasticsearchreceiver/internal/model"
 )
@@ -267,6 +270,32 @@ func TestMetadataNoPassword(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, &actualMetadata, metadata)
+}
+
+func TestClusterMetadataWithMalformedVersion(t *testing.T) {
+	const malformedVersion = "not-a-version"
+	server := newMockServer(t, func(mock *mockServer) {
+		mock.metadata = []byte(`{"version":{"number":"` + malformedVersion + `"}}`)
+	})
+	t.Cleanup(server.Close)
+
+	endpoint, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	core, logs := observer.New(zap.DebugLevel)
+	client := defaultElasticsearchClient{
+		client:   server.Client(),
+		endpoint: endpoint,
+		logger:   zap.New(core),
+	}
+
+	metadata, err := client.ClusterMetadata(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, malformedVersion, metadata.Version.Number)
+	require.Nil(t, client.version)
+	entries := logs.FilterMessage("Failed to parse Elasticsearch version").All()
+	require.Len(t, entries, 1)
+	require.Equal(t, zap.DebugLevel, entries[0].Level)
+	require.Contains(t, entries[0].ContextMap()["error"], malformedVersion)
 }
 
 func TestMetadataAuthentication(t *testing.T) {
