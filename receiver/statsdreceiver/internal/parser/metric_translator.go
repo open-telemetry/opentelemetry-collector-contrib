@@ -32,6 +32,7 @@ func buildCounterMetric(parsedMetric statsDMetric, isMonotonicCounter bool, coun
 
 	dp := nm.Sum().DataPoints().AppendEmpty()
 	setCounterValue(dp, parsedMetric.counterValue(), counterType)
+	dp.Attributes().EnsureCapacity(parsedMetric.description.attrs.Len())
 	for i := parsedMetric.description.attrs.Iter(); i.Next(); {
 		dp.Attributes().PutStr(string(i.Attribute().Key), i.Attribute().Value.AsString())
 	}
@@ -98,6 +99,7 @@ func buildGaugeMetric(parsedMetric statsDMetric, timeNow time.Time) pmetric.Scop
 	dp := nm.SetEmptyGauge().DataPoints().AppendEmpty()
 	dp.SetDoubleValue(parsedMetric.gaugeValue())
 	dp.SetTimestamp(pcommon.NewTimestampFromTime(timeNow))
+	dp.Attributes().EnsureCapacity(parsedMetric.description.attrs.Len())
 	for i := parsedMetric.description.attrs.Iter(); i.Next(); {
 		dp.Attributes().PutStr(string(i.Attribute().Key), i.Attribute().Value.AsString())
 	}
@@ -124,6 +126,7 @@ func buildSummaryMetric(desc statsDMetricDescription, summary summaryMetric, sta
 
 	dp.SetStartTimestamp(pcommon.NewTimestampFromTime(startTime))
 	dp.SetTimestamp(pcommon.NewTimestampFromTime(timeNow))
+	dp.Attributes().EnsureCapacity(desc.attrs.Len())
 	for i := desc.attrs.Iter(); i.Next(); {
 		dp.Attributes().PutStr(string(i.Attribute().Key), i.Attribute().Value.AsString())
 	}
@@ -172,6 +175,7 @@ func buildExplicitBucketHistogramMetric(desc statsDMetricDescription, histogram 
 	dp.SetStartTimestamp(pcommon.NewTimestampFromTime(startTime))
 	dp.SetTimestamp(pcommon.NewTimestampFromTime(timeNow))
 
+	dp.Attributes().EnsureCapacity(desc.attrs.Len())
 	for i := desc.attrs.Iter(); i.Next(); {
 		dp.Attributes().PutStr(string(i.Attribute().Key), i.Attribute().Value.AsString())
 	}
@@ -206,6 +210,7 @@ func buildExponentialBucketHistogramMetric(desc statsDMetricDescription, histogr
 	dp.SetStartTimestamp(pcommon.NewTimestampFromTime(startTime))
 	dp.SetTimestamp(pcommon.NewTimestampFromTime(timeNow))
 
+	dp.Attributes().EnsureCapacity(desc.attrs.Len())
 	for i := desc.attrs.Iter(); i.Next(); {
 		dp.Attributes().PutStr(string(i.Attribute().Key), i.Attribute().Value.AsString())
 	}
