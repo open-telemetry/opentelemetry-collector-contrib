@@ -28,6 +28,9 @@ resource_attributes:
     enabled: false
 
 tests:
+  host: newTestHost()
   config:
-    client_secret: "secret"
-    tenant_id: "id"
+    auth:
+      authenticator: azure_auth/monitor
+    initial_delay: 1h
+    subscription_ids: [test]
