@@ -3,6 +3,7 @@
 package add
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -355,6 +356,65 @@ func TestProcessAndBuild(t *testing.T) {
 				require.NoError(t, err)
 				fake.ExpectEntry(t, tc.output())
 			}
+		})
+	}
+}
+
+func TestAddDoesNotShareValueBetweenEntries(t *testing.T) {
+	newValue := func() map[string]any {
+		return map[string]any{
+			"map":   map[string]any{"key": "original"},
+			"slice": []any{"original", 1},
+		}
+	}
+
+	cfg := NewConfig()
+	cfg.Field = entry.NewAttributeField("new")
+	cfg.Value = newValue()
+	cfg.OutputIDs = []string{"fake"}
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+	add := op.(*Transformer)
+
+	first := entry.New()
+	require.NoError(t, add.Transform(first))
+	require.Equal(t, map[string]any{"new": newValue()}, first.Attributes)
+	require.NoError(t, entry.NewAttributeField("new", "map", "key").Set(first, "changed"))
+	first.Attributes["new"].(map[string]any)["slice"].([]any)[0] = "changed"
+
+	second := entry.New()
+	require.NoError(t, add.Transform(second))
+	require.Equal(t, map[string]any{"new": newValue()}, second.Attributes)
+}
+
+// A map that contains itself overflows the stack when the entry is converted to pdata.
+func TestAddExprIntoOwnSubfield(t *testing.T) {
+	cases := []struct {
+		name     string
+		value    string
+		expected string
+	}{
+		{"map", "EXPR(attributes)", `{"key": "val", "backup": {"key": "val"}}`},
+		{"slice", "EXPR([attributes])", `{"key": "val", "backup": [{"key": "val"}]}`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := NewConfig()
+			cfg.Field = entry.NewAttributeField("backup")
+			cfg.Value = tc.value
+			cfg.OutputIDs = []string{"fake"}
+			op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+			require.NoError(t, err)
+
+			e := entry.New()
+			e.Attributes = map[string]any{"key": "val"}
+			require.NoError(t, op.(*Transformer).Transform(e))
+
+			// json.Marshal returns an error for a map that contains itself.
+			actual, err := json.Marshal(e.Attributes)
+			require.NoError(t, err)
+			require.JSONEq(t, tc.expected, string(actual))
 		})
 	}
 }
