@@ -1158,7 +1158,11 @@ func (p *adaptiveTailSamplingProcessor) assembleTrace(ctx context.Context, spans
 // updateTraceState parses the existing TraceState, updates the OTel T-value to
 // reflect the sampling threshold, and serializes the result back onto the
 // span. `UpdateTValueWithSampling` refuses to lower a stricter incoming
-// threshold; that is spec-correct and treated as a silent no-op. Parse
+// threshold, which is spec-correct and treated as a silent no-op. It also
+// refuses to set a threshold on a span carrying the zero-count flag
+// (`ot=zc:1`), which is mutually exclusive with `th`; that span is still
+// re-serialized so a `th` that arrived alongside `zc`, which parsing
+// erased, is dropped. Parse
 // failures on the incoming tracestate are counted in readIncomingSampling
 // (which runs on every decision path); here we silently skip the span.
 // emptyTS is the precomputed serialized tracestate to apply when the span has
@@ -1175,7 +1179,7 @@ func (*adaptiveTailSamplingProcessor) updateTraceState(_ context.Context, span p
 	if err != nil {
 		return
 	}
-	if err := w3c.OTelValue().UpdateTValueWithSampling(threshold); err != nil {
+	if err := w3c.OTelValue().UpdateTValueWithSampling(threshold); err != nil && !errors.Is(err, sampling.ErrZeroCount) {
 		return
 	}
 	var sb strings.Builder

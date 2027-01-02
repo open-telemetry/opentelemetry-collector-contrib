@@ -71,7 +71,10 @@ func sampleExemplars(nodes []*spanNode, multiplier float64) (remaining, exemplar
 // consumers can extrapolate via adjusted counts.
 //
 // If the span carries no prior th-value, the TraceState is left untouched —
-// we do not fabricate CPS context where the upstream provided none.
+// we do not fabricate CPS context where the upstream provided none. If the
+// span carries the zero-count flag, no th-value is composed, but the
+// TraceState is re-serialized so that a th-value that arrived alongside the
+// flag, which parsing erased, is dropped.
 func updateExemplarThreshold(span ptrace.Span, sampleSize, groupSize int) {
 	if sampleSize <= 0 || groupSize <= 0 {
 		return
@@ -82,6 +85,13 @@ func updateExemplarThreshold(span ptrace.Span, sampleSize, groupSize int) {
 		return
 	}
 	otts := w3c.OTelValue()
+	if otts.ZeroCount() {
+		var serialized strings.Builder
+		if w3c.Serialize(&serialized) == nil && serialized.String() != raw {
+			span.TraceState().FromRaw(serialized.String())
+		}
+		return
+	}
 	priorThreshold, hasPriorTh := otts.TValueThreshold()
 	if !hasPriorTh {
 		return
@@ -100,7 +110,8 @@ func updateExemplarThreshold(span ptrace.Span, sampleSize, groupSize int) {
 	if err := otts.UpdateTValueWithSampling(newThreshold); err != nil {
 		// ErrInconsistentSampling cannot occur here since sampleSize/groupSize
 		// is at most 1, so the new threshold is never smaller than the prior.
-		// Any other error indicates a malformed tracestate we don't want to
+		// ErrZeroCount cannot occur since zero-count spans return above. Any
+		// other error indicates a malformed tracestate we don't want to
 		// overwrite.
 		return
 	}
