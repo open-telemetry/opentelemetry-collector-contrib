@@ -999,6 +999,63 @@ func TestStaleCustomBucketMarkerCarriesNoPopulation(t *testing.T) {
 	}
 }
 
+func TestStaleSampleHasNoRecordedValue(t *testing.T) {
+	// A stale marker says the series stopped, so it must not be published as a value. Any other
+	// NaN is a value the series reported, so it still is.
+	for _, metricType := range []writev2.Metadata_MetricType{
+		writev2.Metadata_METRIC_TYPE_UNSPECIFIED,
+		writev2.Metadata_METRIC_TYPE_COUNTER,
+		writev2.Metadata_METRIC_TYPE_GAUGE,
+		writev2.Metadata_METRIC_TYPE_INFO,
+		writev2.Metadata_METRIC_TYPE_STATESET,
+	} {
+		t.Run(metricType.String(), func(t *testing.T) {
+			prwReceiver := setupMetricsReceiver(t)
+
+			metrics, stats, err := prwReceiver.translateV2(t.Context(), &writev2.Request{
+				Symbols: []string{
+					"",
+					"__name__", "test_metric", // 1, 2
+					"job", "service-x/test", // 3, 4
+					"instance", "107cn001", // 5, 6
+					"d", "e", // 7, 8
+				},
+				Timeseries: []writev2.TimeSeries{
+					{
+						Metadata:   writev2.Metadata{Type: metricType},
+						LabelsRefs: []uint32{1, 2, 3, 4, 5, 6, 7, 8},
+						Samples: []writev2.Sample{
+							{Value: math.NaN(), Timestamp: 1, StartTimestamp: 1},
+							{Value: math.Float64frombits(value.StaleNaN), Timestamp: 2, StartTimestamp: 1},
+						},
+					},
+				},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, 2, stats.Samples, "the stale marker is counted as written")
+
+			metric := metrics.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+			var dps pmetric.NumberDataPointSlice
+			if metric.Type() == pmetric.MetricTypeGauge {
+				dps = metric.Gauge().DataPoints()
+			} else {
+				dps = metric.Sum().DataPoints()
+			}
+			require.Equal(t, 2, dps.Len(), "the stale marker is published")
+
+			assert.False(t, dps.At(0).Flags().NoRecordedValue(), "an ordinary NaN is not a stale marker")
+			assert.True(t, math.IsNaN(dps.At(0).DoubleValue()))
+
+			stale := dps.At(1)
+			assert.True(t, stale.Flags().NoRecordedValue())
+			assert.Equal(t, pmetric.NumberDataPointValueTypeEmpty, stale.ValueType(), "the marker is not a value")
+			assert.Equal(t, pcommon.Timestamp(2*time.Millisecond), stale.Timestamp())
+			assert.Equal(t, pcommon.Timestamp(1*time.Millisecond), stale.StartTimestamp())
+			assert.Equal(t, map[string]any{"d": "e"}, stale.Attributes().AsRaw())
+		})
+	}
+}
+
 func TestNHCBWithoutBoundsIsKept(t *testing.T) {
 	// Bounds sit between buckets, so a histogram with none of them still has the bucket above the
 	// last one. Prometheus produces that shape for a classic histogram whose only bucket was +Inf.

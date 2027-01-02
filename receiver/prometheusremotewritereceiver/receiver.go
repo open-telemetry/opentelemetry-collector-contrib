@@ -1354,7 +1354,12 @@ func addNumberDatapoints(datapoints pmetric.NumberDataPointSlice, ls labels.Labe
 		dp.SetStartTimestamp(pcommon.Timestamp(sample.StartTimestamp * int64(time.Millisecond)))
 		// Set timestamp in nanoseconds (Prometheus uses milliseconds)
 		dp.SetTimestamp(pcommon.Timestamp(sample.Timestamp * int64(time.Millisecond)))
-		dp.SetDoubleValue(sample.Value)
+		if value.IsStaleNaN(sample.Value) {
+			// A stale marker records that the series stopped, so its NaN is not a value.
+			dp.SetFlags(pmetric.DefaultDataPointFlags.WithNoRecordedValue(true))
+		} else {
+			dp.SetDoubleValue(sample.Value)
+		}
 
 		attributes := dp.Attributes()
 		attrs.CopyTo(attributes)
