@@ -361,6 +361,8 @@ func (p *StatsDParser) Aggregate(line string, addr net.Addr) error {
 		if err := validateValue(parsedMetric.description.name, parsedMetric.asFloat); err != nil {
 			return err
 		}
+		single := [1]multiValue{{value: parsedMetric.asFloat, addition: parsedMetric.addition}}
+		parsedMetric.values = single[:]
 		p.aggregateMetric(parsedMetric, p.instrumentsFor(addr))
 		return nil
 	}
@@ -371,12 +373,7 @@ func (p *StatsDParser) Aggregate(line string, addr net.Addr) error {
 			return err
 		}
 	}
-	instrument := p.instrumentsFor(addr)
-	for _, v := range parsedMetric.values {
-		parsedMetric.asFloat = v.value
-		parsedMetric.addition = v.addition
-		p.aggregateMetric(parsedMetric, instrument)
-	}
+	p.aggregateMetric(parsedMetric, p.instrumentsFor(addr))
 	return nil
 }
 
@@ -408,26 +405,49 @@ func validateValue(name string, v float64) error {
 }
 
 func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *instruments) {
+	values := parsedMetric.values
 	switch parsedMetric.description.metricType {
 	case GaugeType:
-		_, ok := instrument.gauges[parsedMetric.description]
+		now := timeNowFunc()
+		metrics, ok := instrument.gauges[parsedMetric.description]
 		if !ok {
-			instrument.gauges[parsedMetric.description] = buildGaugeMetric(parsedMetric, timeNowFunc())
-		} else {
-			if parsedMetric.addition {
-				point := instrument.gauges[parsedMetric.description].Metrics().At(0).Gauge().DataPoints().At(0)
+			parsedMetric.asFloat = values[0].value
+			parsedMetric.addition = values[0].addition
+			metrics = buildGaugeMetric(parsedMetric, now)
+			instrument.gauges[parsedMetric.description] = metrics
+			values = values[1:]
+		}
+		if len(values) == 0 {
+			return
+		}
+		point := metrics.Metrics().At(0).Gauge().DataPoints().At(0)
+		ts := pcommon.NewTimestampFromTime(now)
+		for _, v := range values {
+			parsedMetric.asFloat = v.value
+			parsedMetric.addition = v.addition
+			if v.addition {
 				point.SetDoubleValue(point.DoubleValue() + parsedMetric.gaugeValue())
 			} else {
-				instrument.gauges[parsedMetric.description] = buildGaugeMetric(parsedMetric, timeNowFunc())
+				point.SetDoubleValue(parsedMetric.gaugeValue())
+				point.SetTimestamp(ts)
 			}
 		}
 
 	case CounterType:
-		_, ok := instrument.counters[parsedMetric.description]
+		metrics, ok := instrument.counters[parsedMetric.description]
 		if !ok {
-			instrument.counters[parsedMetric.description] = buildCounterMetric(parsedMetric, p.isMonotonicCounter, p.counterType)
-		} else {
-			point := instrument.counters[parsedMetric.description].Metrics().At(0).Sum().DataPoints().At(0)
+			parsedMetric.asFloat = values[0].value
+			parsedMetric.addition = values[0].addition
+			metrics = buildCounterMetric(parsedMetric, p.isMonotonicCounter, p.counterType)
+			instrument.counters[parsedMetric.description] = metrics
+			values = values[1:]
+		}
+		if len(values) == 0 {
+			return
+		}
+		point := metrics.Metrics().At(0).Sum().DataPoints().At(0)
+		for _, v := range values {
+			parsedMetric.asFloat = v.value
 			aggregateCounterValue(point, parsedMetric.counterValue(), p.counterType)
 		}
 
@@ -435,24 +455,42 @@ func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *in
 		category := p.observerCategoryFor(parsedMetric.description.metricType)
 		switch category.method {
 		case protocol.GaugeObserver:
-			instrument.timersAndDistributions = append(instrument.timersAndDistributions, buildGaugeMetric(parsedMetric, timeNowFunc()))
+			now := timeNowFunc()
+			parsedMetric.asFloat = values[0].value
+			parsedMetric.addition = values[0].addition
+			base := buildGaugeMetric(parsedMetric, now)
+			instrument.timersAndDistributions = append(instrument.timersAndDistributions, base)
+			baseAttrs := base.Metrics().At(0).Gauge().DataPoints().At(0).Attributes()
+			ts := pcommon.NewTimestampFromTime(now)
+			for _, v := range values[1:] {
+				parsedMetric.asFloat = v.value
+				parsedMetric.addition = v.addition
+				sm := pmetric.NewScopeMetrics()
+				metric := sm.Metrics().AppendEmpty()
+				metric.SetName(parsedMetric.description.name)
+				dp := metric.SetEmptyGauge().DataPoints().AppendEmpty()
+				dp.SetDoubleValue(parsedMetric.gaugeValue())
+				dp.SetTimestamp(ts)
+				baseAttrs.CopyTo(dp.Attributes())
+				instrument.timersAndDistributions = append(instrument.timersAndDistributions, sm)
+			}
 		case protocol.SummaryObserver:
-			raw := parsedMetric.sampleValue()
-			if existing, ok := instrument.summaries[parsedMetric.description]; !ok {
-				instrument.summaries[parsedMetric.description] = summaryMetric{
-					points:      []float64{raw.value},
-					weights:     []float64{raw.count},
-					percentiles: category.summaryPercentiles,
-				}
-			} else {
-				instrument.summaries[parsedMetric.description] = summaryMetric{
-					points:      append(existing.points, raw.value),
-					weights:     append(existing.weights, raw.count),
+			existing, ok := instrument.summaries[parsedMetric.description]
+			if !ok {
+				existing = summaryMetric{
+					points:      make([]float64, 0, len(values)),
+					weights:     make([]float64, 0, len(values)),
 					percentiles: category.summaryPercentiles,
 				}
 			}
+			for _, v := range values {
+				parsedMetric.asFloat = v.value
+				raw := parsedMetric.sampleValue()
+				existing.points = append(existing.points, raw.value)
+				existing.weights = append(existing.weights, raw.count)
+			}
+			instrument.summaries[parsedMetric.description] = existing
 		case protocol.HistogramObserver:
-			raw := parsedMetric.sampleValue()
 			var agg *histogramStructure
 			var eb *explicitBucket
 
@@ -488,12 +526,20 @@ func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *in
 			}
 
 			if eb != nil {
-				eb.UpdateByIncr(raw.value, uint64(raw.count))
+				for _, v := range values {
+					parsedMetric.asFloat = v.value
+					raw := parsedMetric.sampleValue()
+					eb.UpdateByIncr(raw.value, uint64(raw.count))
+				}
 			} else {
-				agg.UpdateByIncr(
-					raw.value,
-					uint64(raw.count), // Note! Rounding float64 to uint64 here.
-				)
+				for _, v := range values {
+					parsedMetric.asFloat = v.value
+					raw := parsedMetric.sampleValue()
+					agg.UpdateByIncr(
+						raw.value,
+						uint64(raw.count), // Note! Rounding float64 to uint64 here.
+					)
+				}
 			}
 		case protocol.DisableObserver:
 			// No action.
