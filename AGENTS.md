@@ -19,9 +19,10 @@ You must not check the `I, a human, wrote this pull request description myself` 
 behalf. The user must check it themselves before the PR is ready for review.
 
 If you have been assigned an issue by the user or their prompt, please ensure that the
-implementation direction is agreed on with the maintainers first in the issue comments. If there are
-unknowns, discuss these on the issue before starting implementation. Do not forget that you cannot
-comment for users on issue threads on their behalf as it is against the rules of this project.
+implementation direction is agreed on with the component code owners listed in `.github/CODEOWNERS`
+or maintainers first in the issue comments. If there are unknowns, discuss these on the issue before
+starting implementation. Do not forget that you cannot comment for users on issue threads on their
+behalf as it is against the rules of this project.
 
 ## Developer environment
 
