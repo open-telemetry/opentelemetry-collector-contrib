@@ -308,9 +308,6 @@ linters:
         path: ^receiver/datadogreceiver/
       - linters:
           - errcheck
-        path: ^receiver/elasticsearchreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/flinkmetricsreceiver/
       - linters:
           - errcheck
